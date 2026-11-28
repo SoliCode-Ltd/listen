@@ -15,14 +15,18 @@ if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
     DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-echo 'subscription_cancellations exists: ', Schema::hasTable('subscription_cancellations') ? 'yes' : 'NO', "\n";
-echo 'migration recorded: ', DB::table('migrations')->where('migration', '2026_12_14_090000_create_subscription_cancellations_table')->exists() ? 'yes' : 'NO', "\n";
-if (Schema::hasTable('subscription_cancellations')) {
-    echo 'cancellations recorded so far: ', DB::table('subscription_cancellations')->count(), ' (with cancelled_at: ', DB::table('subscription_cancellations')->whereNotNull('cancelled_at')->count(), ")\n";
-}
-echo 'cancel requests to Stripe since 08:53 UTC (subscriptions newly set to end): ', DB::table('billing_subscriptions')->where('updated_at', '>=', '2026-11-28 08:53:00')->whereNotNull('ends_at')->count(), "\n";
+$t = DB::table('subscription_cancellations');
+echo 'migration 2026_12_15 recorded: ', DB::table('migrations')->where('migration', '2026_12_15_090000_add_source_and_resumed_to_subscription_cancellations')->exists() ? 'yes' : 'NO', "\n";
+echo 'rows by where: ', json_encode((clone $t)->selectRaw('source, count(*) n')->groupBy('source')->pluck('n', 'source')), "\n";
+echo 'rows with no Stripe subscription: ', (clone $t)->whereNull('stripe_subscription_id')->count(), "\n";
+$counted = fn () => DB::table('subscription_cancellations')->whereNotNull('cancelled_at')->whereNull('resumed_at');
+echo 'counted, last 90 days: ', $counted()->where('cancelled_at', '>=', now()->subDays(90))->count(), '; last 30: ', $counted()->where('cancelled_at', '>=', now()->subDays(30))->count(), '; in all: ', $counted()->count(), "\n";
+echo 'kept their plan: ', (clone $t)->whereNotNull('resumed_at')->count(), "\n";
+echo 'subscriptions counted more than once: ', $counted()->whereNotNull('stripe_subscription_id')->selectRaw('stripe_subscription_id')->groupBy('stripe_subscription_id')->havingRaw('count(*) > 1')->get()->count(), "\n";
+echo 'members with a dialog row and an imported row: ', DB::table('subscription_cancellations as a')->join('subscription_cancellations as b', 'a.user_id', '=', 'b.user_id')
+    ->where('a.source', 'site')->where('b.source', 'import')->distinct()->count('a.user_id'), "\n";
 $log = storage_path('logs/laravel.log');
-echo "== log since 2026-11-28 08:53 UTC: errors, and anything from the cancel flow ==\n";
+echo "== log since 2026-11-28 12:56 UTC: errors, and anything from the cancel flow ==\n";
 if (! is_file($log)) {
     echo "  no laravel.log\n";
 } else {
@@ -33,7 +37,7 @@ if (! is_file($log)) {
     fclose($fh);
     $shown = 0; $errors = 0;
     foreach (preg_split('/\r?\n/', (string) $chunk) as $line) {
-        if (! preg_match('/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/', $line, $m) || $m[1] < '2026-11-28 08:53:00') {
+        if (! preg_match('/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/', $line, $m) || $m[1] < '2026-11-28 12:56:00') {
             continue;
         }
         $isError = preg_match('/\.(ERROR|CRITICAL|ALERT|EMERGENCY):/', $line);
