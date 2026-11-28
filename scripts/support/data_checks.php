@@ -1,53 +1,100 @@
 <?php
 
 /*
- * One-off, read-only, after deploying solicode-ltd/listen#419: the cancellations table is
- * there, and the log since the deploy has no error from the cancel flow. Prints log lines
- * only when they match the cancel flow or are errors, cut short, never secrets.
+ * One-off, read-only: has outside mail stopped reaching the Titan help mailbox since the
+ * domain's MX records gained smtp.google.com (priority 1, created 9 Nov 2026)? Opens the
+ * mailbox with EXAMINE (read-only: nothing is marked read, moved or deleted) and prints
+ * only how many messages arrived each day, and how many of those came from outside
+ * listenai.studio. No sender, subject or content is printed.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
-if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-    DB::statement('SET SESSION TRANSACTION READ ONLY');
-}
+use App\Support\TitanMailbox;
+
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-$t = DB::table('subscription_cancellations');
-echo 'migration 2026_12_15 recorded: ', DB::table('migrations')->where('migration', '2026_12_15_090000_add_source_and_resumed_to_subscription_cancellations')->exists() ? 'yes' : 'NO', "\n";
-echo 'rows by where: ', json_encode((clone $t)->selectRaw('source, count(*) n')->groupBy('source')->pluck('n', 'source')), "\n";
-echo 'rows with no Stripe subscription: ', (clone $t)->whereNull('stripe_subscription_id')->count(), "\n";
-$counted = fn () => DB::table('subscription_cancellations')->whereNotNull('cancelled_at')->whereNull('resumed_at');
-echo 'counted, last 90 days: ', $counted()->where('cancelled_at', '>=', now()->subDays(90))->count(), '; last 30: ', $counted()->where('cancelled_at', '>=', now()->subDays(30))->count(), '; in all: ', $counted()->count(), "\n";
-echo 'kept their plan: ', (clone $t)->whereNotNull('resumed_at')->count(), "\n";
-echo 'subscriptions counted more than once: ', $counted()->whereNotNull('stripe_subscription_id')->selectRaw('stripe_subscription_id')->groupBy('stripe_subscription_id')->havingRaw('count(*) > 1')->get()->count(), "\n";
-echo 'members with a dialog row and an imported row: ', DB::table('subscription_cancellations as a')->join('subscription_cancellations as b', 'a.user_id', '=', 'b.user_id')
-    ->where('a.source', 'site')->where('b.source', 'import')->distinct()->count('a.user_id'), "\n";
-$log = storage_path('logs/laravel.log');
-echo "== log since 2026-11-28 12:56 UTC: errors, and anything from the cancel flow ==\n";
-if (! is_file($log)) {
-    echo "  no laravel.log\n";
-} else {
-    $size = filesize($log);
-    $fh = fopen($log, 'r');
-    fseek($fh, max(0, $size - 3000000));
-    $chunk = stream_get_contents($fh);
-    fclose($fh);
-    $shown = 0; $errors = 0;
-    foreach (preg_split('/\r?\n/', (string) $chunk) as $line) {
-        if (! preg_match('/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/', $line, $m) || $m[1] < '2026-11-28 12:56:00') {
-            continue;
-        }
-        $isError = preg_match('/\.(ERROR|CRITICAL|ALERT|EMERGENCY):/', $line);
-        $isCancel = preg_match('/SubscriptionCancellation|subscription_cancellations|CancellationEmail|cancellation email|billing\/cancel|cancel Stripe subscription|manage-subscription/i', $line);
-        $errors += $isError ? 1 : 0;
-        if (($isError || $isCancel) && $shown < 25) {
-            $line = preg_replace('/(password|secret|token|key)[^,}]{0,80}/i', '$1=[hidden]', $line);
-            echo '  ', mb_substr($line, 0, 260), "\n";
-            $shown++;
+$user = TitanMailbox::username();
+echo 'mailbox: help@ (', $user === 'help@listenai.studio' ? 'as expected' : 'a different address', ")\n";
+try {
+    $password = TitanMailbox::requirePassword();
+} catch (Throwable $e) {
+    echo "no mailbox password saved; stopping\n";
+    exit(0);
+}
+
+$fp = @stream_socket_client('ssl://imap.titan.email:993', $errno, $errstr, 20);
+if (! $fp) {
+    echo "could not reach imap.titan.email:993 ($errno)\n";
+    exit(0);
+}
+stream_set_timeout($fp, 30);
+$n = 0;
+$cmd = function (string $line) use ($fp, &$n): array {
+    $tag = 'a'.(++$n);
+    fwrite($fp, $tag.' '.$line."\r\n");
+    $out = [];
+    while (($l = fgets($fp)) !== false) {
+        $out[] = rtrim($l, "\r\n");
+        if (str_starts_with($l, $tag.' ')) {
+            break;
         }
     }
-    echo '  errors since the deploy: ', $errors, "\n";
+
+    return $out;
+};
+fgets($fp);
+$quote = fn (string $s) => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $s).'"';
+$login = $cmd('LOGIN '.$quote($user).' '.$quote($password));
+if (! str_contains((string) end($login), 'OK')) {
+    echo "login refused\n";
+    exit(0);
 }
+echo "signed in (read-only from here)\n";
+
+foreach ($cmd('LIST "" "*"') as $l) {
+    if (preg_match('/^\* LIST \(([^)]*)\) "[^"]*" (.+)$/', $l, $m)) {
+        $folder = trim($m[2], '"');
+        $status = implode(' ', $cmd('STATUS '.$quote($folder).' (MESSAGES)'));
+        preg_match('/MESSAGES (\d+)/', $status, $c);
+        echo '  folder ', $folder, ': ', $c[1] ?? '?', " messages\n";
+    }
+}
+
+foreach (['INBOX', 'Spam', 'Junk'] as $folder) {
+    $ex = $cmd('EXAMINE '.$quote($folder));
+    if (! str_contains((string) end($ex), 'OK')) {
+        continue;
+    }
+    $ids = [];
+    foreach ($cmd('SEARCH SINCE 15-Oct-2026') as $l) {
+        if (str_starts_with($l, '* SEARCH')) {
+            $ids = array_filter(explode(' ', trim(substr($l, 8))));
+        }
+    }
+    echo "== $folder: arrived since 15 Oct 2026: ", count($ids), " ==\n";
+    if (! $ids) {
+        continue;
+    }
+    $days = [];
+    $current = null;
+    foreach ($cmd('FETCH '.implode(',', $ids).' (INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM)])') as $l) {
+        if (preg_match('/INTERNALDATE "([^"]+)"/', $l, $m)) {
+            $current = date('Y-m-d', strtotime($m[1]));
+            $days[$current] ??= ['all' => 0, 'outside' => 0];
+            $days[$current]['all']++;
+        }
+        if ($current && preg_match('/^From:.*@([A-Za-z0-9.-]+)/i', $l, $m)) {
+            if (strtolower($m[1]) !== 'listenai.studio') {
+                $days[$current]['outside']++;
+            }
+            $current = null;
+        }
+    }
+    ksort($days);
+    foreach ($days as $day => $c) {
+        echo '  ', $day, ': ', $c['all'], ' (from outside: ', $c['outside'], ")\n";
+    }
+}
+$cmd('LOGOUT');
+fclose($fp);
