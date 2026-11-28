@@ -28,6 +28,10 @@ $last = Carbon::parse($rows->last()->paid_at, 'UTC')->tz($tz);
 echo 'from ', $first->toDateString(), ' to ', $last->toDateTimeString(), " (Cairo)\n";
 echo 'by method: ', json_encode($rows->countBy('method')->all()), "\n";
 
+$add = function (array &$arr, $key, string $kind): void {
+    $arr[$key] ??= ['new' => 0, 'repeat' => 0];
+    $arr[$key][$kind]++;
+};
 $seen = [];
 $byDom = []; $byDow = []; $byDate = []; $byMonth = [];
 foreach ($rows as $r) {
@@ -36,11 +40,10 @@ foreach ($rows as $r) {
     if ($r->user_id) {
         $seen[$r->user_id] = true;
     }
-    foreach ([[&$byDom, $t->day], [&$byDow, $t->dayOfWeekIso], [&$byDate, $t->toDateString()], [&$byMonth, $t->format('Y-m')]] as [&$arr, $key]) {
-        $arr[$key] ??= ['new' => 0, 'repeat' => 0];
-        $arr[$key][$kind]++;
-    }
-    unset($arr);
+    $add($byDom, $t->day, $kind);
+    $add($byDow, $t->dayOfWeekIso, $kind);
+    $add($byDate, $t->toDateString(), $kind);
+    $add($byMonth, $t->format('Y-m'), $kind);
 }
 
 // How many times each day of the month (and weekday) occurred in the range, so a
