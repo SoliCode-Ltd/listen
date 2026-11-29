@@ -137,25 +137,29 @@ accepted: the least important are last.
 
 ## 3. The pictures
 
-They are ready in `mobile/ios/store/`. Upload them as they are, in number order.
+They are ready in `mobile/ios/store/`. Upload **pictures 1 to 7** as they are, in number
+order. Picture 8 stays out for now (the reason is below the table).
 
 | Where in App Store Connect | Files |
 |---|---|
-| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…8.jpg` |
-| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…8.jpg` |
-| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…8.jpg`, `iphone-ar-1206x2622-1…8.jpg` |
+| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…7.jpg` |
+| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…7.jpg` |
+| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…7.jpg`, `iphone-ar-1206x2622-1…7.jpg` |
 
 - If the page offers only one iPhone size, drag one set in: it accepts a set only if its
   size fits, so try the 1206×2622 set first, then the 1320×2868 one. Apple makes the
-  other sizes from it. Up to ten pictures are allowed for each size; there are eight.
+  other sizes from it. Up to ten pictures are allowed for each size; seven are used.
 - No iPad pictures: the app is for iPhone.
-- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4, 6 and 8
-  are light. Keep them in number order so the mix shows in the store.
+- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4 and 6 are
+  light. Keep them in number order so the mix shows in the store.
 - Order: the studio, Arabic dialects, English accents, emotions, voice cloning, voice
-  design, voice agents, voices in more languages. They are the same eight as on Google
-  Play, taken again from the pages as the iPhone app shows them. No price is in any of them.
-- Picture 8 shows the French, Spanish, German and other voices. Leave it out if members
-  cannot make a voice in those languages yet.
+  design, voice agents. They were taken again on 29 November 2026 from the pages as the
+  iPhone app shows them today. No price is in any of them.
+- **Picture 8 ("Voices in more languages") is left out on purpose.** It shows the French,
+  Spanish, German and other sample voices, which are in the app to listen to, but the
+  studio makes voices in Arabic and English only. Apple rejects pictures that promise
+  more than the app does (2.3.1, 2.3.3). Add it the day members can make a voice in those
+  languages; the file stays in the folder for that day.
 - The app icon comes from the build itself; there is nothing to upload for it.
 - These are the sizes Apple asks for today. From April 2027 Apple also asks for pictures
   in one more size, for a new iPhone model ("iPhone Duo"), from apps built with its newest
