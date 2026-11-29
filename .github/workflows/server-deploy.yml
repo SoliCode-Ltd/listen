@@ -100,6 +100,11 @@ name: Server deploy
 #            length, the speaking rates by language and engine, and a fit of
 #            the seconds against what the texts hold. Totals only, never a
 #            text or a member (scripts/support/speech_rates.php).
+#   plan-facts: read-only (READ ONLY database session). Whether a business
+#            plan is needed: every active plan and its subscriptions, how full
+#            paid plans' credits get, extra credits bought, the developer API's
+#            use by plan, and how many enquiries mention a company or the API.
+#            Counts and figures only (scripts/support/business_plan_facts.php).
 #   agent-plans: read-only (READ ONLY database session). Every plan as it is,
 #            to choose its voice agent settings: price, credits, the agent
 #            settings (when the site has them), how its pricing card is
@@ -279,7 +284,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, plan-facts, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -628,6 +633,12 @@ jobs:
             tool plan_lines.php | $S "$FIND; APPLY=$([ "$MODE" = plan-lines-apply ] && echo 1 || echo 0) php"
             rm -f ~/.ssh/id_deploy
             exit 0
+          fi
+          if [ "$MODE" = plan-facts ]; then
+            failed=0
+            tool business_plan_facts.php | $S "$FIND; nice php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
           fi
           if [ "$MODE" = agent-plans ]; then
             tool agent_plans.php | $S "$FIND; php"
