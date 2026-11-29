@@ -207,6 +207,8 @@ class YearlyInviteTest extends TestCase
         $this->assertSame([strtolower($card->email)], $emails, 'Card members only: never manual payments or plans assigned by the team.');
         $this->member();
         $this->assertSame(2, $audience->count($newsletter->fresh()), 'A member who starts a monthly card plan later is included.');
+        $newsletter->forceFill(['excluded_emails' => $card->email])->save();
+        $this->assertSame(1, $audience->count($newsletter->fresh()), 'A member the owner leaves out by hand is not reached.');
 
         $renderer = app(\App\Services\Newsletter\NewsletterRenderer::class);
         foreach ([$card] as $who) {

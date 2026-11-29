@@ -171,6 +171,11 @@ class NewsletterResource extends Resource
                         ->required(fn (Get $get): bool => $get('audience') === Newsletter::AUDIENCE_CUSTOM)
                         ->helperText('One address per line. Commas and spaces also work.')
                         ->columnSpanFull(),
+                    Textarea::make('excluded_emails')
+                        ->label('Leave these people out')
+                        ->rows(3)
+                        ->helperText('One address per line (commas and spaces also work). They never receive this newsletter, whatever the audience above.')
+                        ->columnSpanFull(),
                     Toggle::make('exclude_blocked')
                         ->label('Skip blocked accounts')
                         ->default(true),

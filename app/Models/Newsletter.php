@@ -46,6 +46,7 @@ class Newsletter extends Model
         'plan_id',
         'plan_ids',
         'custom_emails',
+        'excluded_emails',
         'exclude_blocked',
         'exclude_unsubscribed',
         'exclude_already_sent',

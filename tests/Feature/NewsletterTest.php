@@ -938,6 +938,44 @@ class NewsletterTest extends TestCase
         ]);
     }
 
+    public function test_people_left_out_by_hand_never_receive_it_whatever_the_audience(): void
+    {
+        Mail::fake();
+        User::factory()->create(['email' => 'stays@example.com']);
+        User::factory()->create(['email' => 'Left.Out@Example.com']);
+        $everyone = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'audience' => Newsletter::AUDIENCE_ALL,
+            'excluded_emails' => "left.out@example.com\nnobody@example.com",
+        ]));
+        $this->assertNotContains('left.out@example.com', $this->audienceEmails($everyone), 'Matched whatever the capitals.');
+        $this->assertContains('stays@example.com', $this->audienceEmails($everyone));
+        $this->assertSame(count($this->audienceEmails($everyone)), app(NewsletterAudience::class)->count($everyone));
+
+        $custom = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'name' => 'Typed list',
+            'audience' => Newsletter::AUDIENCE_CUSTOM,
+            'custom_emails' => "stays@example.com\nleft.out@example.com",
+            'excluded_emails' => 'left.out@example.com',
+        ]));
+        $this->assertSame(['stays@example.com'], $this->audienceEmails($custom), 'Even when typed in the list itself.');
+
+        // Left out after the batch was queued: not sent either.
+        $later = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'name' => 'Left out later',
+            'audience' => Newsletter::AUDIENCE_ALL,
+        ]));
+        app(NewsletterSender::class)->queueNextBatch($later, 10, true, false);
+        $later->forceFill(['excluded_emails' => 'left.out@example.com'])->save();
+        app(NewsletterSender::class)->drain(10, true);
+        Mail::assertNotSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->hasTo('left.out@example.com'));
+        $this->assertDatabaseHas('newsletter_deliveries', [
+            'newsletter_id' => $later->id,
+            'email' => 'left.out@example.com',
+            'status' => NewsletterDelivery::STATUS_FAILED,
+            'error' => 'Left out of this newsletter by hand.',
+        ]);
+    }
+
     public function test_phone_sign_in_addresses_are_never_emailed(): void
     {
         Mail::fake();
