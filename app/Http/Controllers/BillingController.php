@@ -66,7 +66,9 @@ class BillingController extends Controller
         $stripeSecret = (string) config('services.stripe.secret', '');
         $stripeReady = trim($stripeKey) !== '' && trim($stripeSecret) !== '';
 
-        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady);
+        // The card renewals use, as Manage Subscription finds it: the subscription's own card
+        // first, so a member whose card is kept only on the subscription is not asked for it again.
+        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady, $subscription && $subscription->valid() ? $subscription : null);
         $countryContext = $this->localizedPricingService->resolveCountryContext($request);
         $selectedPlan = trim((string) $request->query('plan', ''));
         $validPlanSlugs = Plan::query()->subscriptionPlans()
@@ -1123,6 +1125,13 @@ class BillingController extends Controller
         $stripeId = (string) $subscription->stripe_id;
         $stripe = Cashier::stripe();
         $current = $stripe->subscriptions->retrieve($stripeId, []);
+        // The renewal that started this period is still being charged: nothing changes yet,
+        // or it would be charged on top of the new plan with nothing given back for it.
+        if (! $subscription->onTrial() && $this->unusedCredits->renewalBeingCharged($current)) {
+            $charged = false;
+
+            return response()->json(['ok' => false, 'wait' => true, 'message' => __('ui.backend.billing_renewal_in_progress')], 409);
+        }
         // A lower plan waiting for the renewal gives way to this one, and the schedule
         // that carried it lets the subscription go before it is changed.
         $this->planChanges->releaseScheduleOf($current, (int) $user->id, 'upgraded');
@@ -1594,6 +1603,9 @@ class BillingController extends Controller
         try {
             $stripe = Cashier::stripe();
             $current = $stripe->subscriptions->retrieve((string) $subscription->stripe_id, []);
+            if (! $subscription->onTrial() && $this->unusedCredits->renewalBeingCharged($current)) {
+                return response()->json(['ok' => false, 'change' => true, 'wait' => true, 'message' => __('ui.backend.billing_renewal_in_progress')], 409);
+            }
             $credit = $this->upgradeCredit($user, $current, $priceId, $prorationDate, true);
             $invoice = $stripe->invoices->createPreview($this->planChangePreviewParams(
                 $user, $current, $priceId, $prorationDate, $credit, $this->resolveCheckoutCouponId($plan, $cycle)

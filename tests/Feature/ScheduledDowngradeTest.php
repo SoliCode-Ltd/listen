@@ -175,6 +175,17 @@ class ScheduledDowngradeTest extends TestCase
             ->postJson($this->localizedRoute('billing.plan-change.keep'));
     }
 
+    /** A paid invoice for the plan period now running, as Stripe lists it. */
+    private function paidPlanInvoice(int $amount, string $status = 'paid'): array
+    {
+        return ['id' => 'in_'.$status, 'object' => 'invoice', 'status' => $status, 'currency' => 'usd',
+            'lines' => ['object' => 'list', 'data' => [[
+                'id' => 'il_plan', 'object' => 'line_item', 'amount' => $amount, 'currency' => 'usd',
+                'period' => ['start' => $this->periodStart, 'end' => $this->periodEnd],
+                'parent' => ['type' => 'subscription_item_details', 'subscription_item_details' => ['proration' => false]],
+            ]]]];
+    }
+
     private function planOf(User $user): string
     {
         return (string) app(PlanAccessService::class)->resolveActivePlanForUserId((int) $user->id)?->slug;
@@ -325,6 +336,157 @@ class ScheduledDowngradeTest extends TestCase
         $this->assertSame(['cancelled', 'scheduled'], PlanChange::query()->orderBy('id')->pluck('status')->all());
         $this->assertSame('replaced', PlanChange::query()->orderBy('id')->first()->cancel_reason);
         $this->assertSame($this->starter->id, (int) PlanChange::query()->scheduled()->sole()->to_plan_id);
+    }
+
+    // ── Moving the member's own plan from monthly to yearly (the yearly invitation email) ──
+
+    /** Credits follow the plan's own dates, as on the live site. */
+    private function creditsFollowThePlan(): void
+    {
+        SiteSetting::set(\App\Support\CreditPeriod::SWITCH_SETTING, '2026-10-01 00:00:00', 'billing');
+    }
+
+    /** @return array<string, mixed> the one change of price sent to Stripe since $from */
+    private function theOneChangeSince(int $from): array
+    {
+        $changes = array_values(array_filter(array_slice($this->stripe->requests, $from),
+            fn ($r) => $r['method'] === 'post' && $r['path'] === '/v1/subscriptions/sub_dn' && isset($r['params']['items'])));
+        $this->assertCount(1, $changes, 'One change of price, so one payment.');
+        $this->assertNull($this->stripe->indexOf('post', '/v1/subscriptions', $from), 'No second subscription is ever made.');
+
+        return $changes[0]['params'];
+    }
+
+    public function test_a_monthly_card_member_moving_their_own_plan_to_yearly_pays_the_year_less_the_unused_credits(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        // $22 paid for this month; a third of its 1,500,000 credits used.
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        \App\Support\CreditPeriod::counter($user->id)->increment('total_chars', 500000);
+
+        $preview = $this->preview($user, 'creator', 'yearly')->assertOk()->assertJsonPath('change', true);
+        $this->assertSame("Your new plan starts with its full credits.", $preview->json('note'));
+        $before = count($this->stripe->requests);
+        $this->subscribe($user, 'creator', 'yearly', ['proration_date' => $preview->json('proration_date')])
+            ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('charged', true);
+
+        $change = $this->theOneChangeSince($before);
+        $this->assertSame('price_creator_y', $change['items'][0]['price']);
+        $this->assertSame('pending_if_incomplete', $change['payment_behavior'], 'Nothing changes unless the year is paid.');
+        $this->assertSame('now', $change['billing_cycle_anchor'], 'The year starts today.');
+        $this->assertSame('none', $change['proration_behavior']);
+        // The two unused thirds of the $22 paid come off, in the same payment: $14.66.
+        $this->assertSame(-1466, (int) $change['add_invoice_items'][0]['price_data']['unit_amount']);
+        $this->assertCount(1, $change['add_invoice_items']);
+        $this->assertSame('price_creator_y', $this->stripe->subscription['price']);
+        $this->assertSame('creator', $this->planOf($user), 'The same plan, now yearly.');
+    }
+
+    public function test_moving_to_yearly_after_asking_to_cancel_calls_the_cancellation_off(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m', 'active', null, true);
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $before = count($this->stripe->requests);
+
+        $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
+
+        $change = $this->theOneChangeSince($before);
+        $this->assertSame('price_creator_y', $change['items'][0]['price']);
+        $this->assertSame('false', (string) $change['cancel_at_period_end'], 'The year is not cancelled at its end.');
+        $this->assertFalse((bool) $this->stripe->subscription['cancel_at_period_end']);
+        $this->assertNull(\App\Models\BillingSubscription::query()->where('user_id', $user->id)->sole()->ends_at);
+    }
+
+    public function test_moving_to_yearly_lets_a_booked_lower_plan_go_first(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->subscribe($user, 'starter')->assertOk();
+        $before = count($this->stripe->requests);
+
+        $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
+
+        $release = $this->stripe->indexOf('post', '/v1/subscription_schedules/sub_sched_1/release', $before);
+        $change = $this->stripe->indexOfWith('post', '/v1/subscriptions/sub_dn', 'items', $before);
+        $this->assertNotNull($release);
+        $this->assertLessThan($change, $release, 'The booking goes before the price changes.');
+        $this->theOneChangeSince($before);
+        $this->assertSame('price_creator_y', $this->stripe->subscription['price']);
+        $this->assertSame('upgraded', PlanChange::query()->sole()->cancel_reason, 'The lower plan no longer waits for the renewal.');
+    }
+
+    public function test_a_move_to_yearly_stripe_refuses_leaves_the_monthly_plan_as_it_was(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->stripe->failItemsUpdate = true;
+
+        $this->subscribe($user, 'creator', 'yearly')->assertJsonPath('ok', false);
+
+        $this->assertSame('price_creator_m', $this->stripe->subscription['price']);
+        $this->assertSame('creator', $this->planOf($user));
+        $this->assertSame('monthly', app(\App\Services\Billing\PlanChanges::class)->currentCycle($user->fresh()));
+    }
+
+    public function test_while_the_renewal_is_being_charged_nothing_changes_and_the_member_is_told_to_wait(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        // The month started minutes ago: its invoice is made, not charged yet.
+        $this->stripe->unpaidInvoices = [$this->paidPlanInvoice(2200, 'draft')];
+        $this->subscribe($user, 'starter')->assertOk();
+        $before = count($this->stripe->requests);
+
+        $this->preview($user, 'creator', 'yearly')->assertStatus(409)
+            ->assertJsonPath('wait', true)->assertJsonPath('message', __('ui.backend.billing_renewal_in_progress'));
+        $this->subscribe($user, 'creator', 'yearly')->assertStatus(409)
+            ->assertJsonPath('ok', false)->assertJsonPath('message', __('ui.backend.billing_renewal_in_progress'));
+
+        $this->assertNull($this->stripe->indexOfWith('post', '/v1/subscriptions/sub_dn', 'items', $before), 'Nothing is charged.');
+        $this->assertNull($this->stripe->indexOf('post', '/v1/subscription_schedules/sub_sched_1/release', $before), 'The booked lower plan stays booked.');
+        $this->assertSame('price_creator_m', $this->stripe->subscription['price']);
+        $this->assertTrue(PlanChange::query()->sole()->isScheduled());
+        $this->assertSame('تجديد باقتك قيد المعالجة الآن. يُرجى المحاولة مرة أخرى بعد ساعة تقريباً، ولم يُخصم أي مبلغ.', __('ui.backend.billing_renewal_in_progress', [], 'ar'));
+
+        // Once Stripe has charged it, the same move goes through, with the money back.
+        $this->stripe->unpaidInvoices = [];
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
+        $this->assertSame('price_creator_y', $this->stripe->subscription['price']);
+    }
+
+    public function test_a_card_kept_only_on_the_subscription_is_the_one_the_billing_page_pays_with(): void
+    {
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->cardOnSubscriptionOnly = true;
+
+        $this->actingAs($user)->withoutMiddleware($this->without())
+            ->get($this->localizedRoute('billing.page').'?billing_cycle=yearly')->assertOk()
+            ->assertSee('const hasDefaultPaymentMethod = true;', false)
+            ->assertSee('4242');
+    }
+
+    public function test_an_older_monthly_price_moves_to_todays_yearly_price(): void
+    {
+        $this->creditsFollowThePlan();
+        app(\App\Services\Billing\StripePricePlans::class)->rememberPlanPrice($this->creator, 'price_creator_old_m', 'monthly');
+        $user = $this->cardMember('price_creator_old_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        // The fake's prices cost $9: lower than Creator's $22 today, so the email's saving would
+        // not be true for this member and they are not invited.
+        $this->assertNull(\App\Support\YearlyInvite::offer($user), 'An older, cheaper monthly price is not invited.');
+        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_creator_old_m', ['amount' => 2200, 'currency' => 'usd'], 60);
+        $this->assertNotNull(\App\Support\YearlyInvite::offer($user), 'An older price at today\'s amount is invited.');
+        $before = count($this->stripe->requests);
+
+        $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
+
+        $this->assertSame('price_creator_y', $this->theOneChangeSince($before)['items'][0]['price']);
+        $this->assertSame('creator', $this->planOf($user));
     }
 
     public function test_an_upgrade_lets_the_schedule_go_first_and_charges_the_difference(): void
@@ -1270,6 +1432,15 @@ class DowngradeStripeFake implements ClientInterface
     /** The renewal's invoice could not be paid. */
     public bool $failedRenewal = false;
 
+    /** Paid invoices of the subscription (what an upgrade's money back is worked out from). */
+    public array $paidInvoices = [];
+
+    /** Invoices of the subscription Stripe has not charged yet (a renewal of minutes ago). */
+    public array $unpaidInvoices = [];
+
+    /** The card is kept on the subscription only, not as the customer's default. */
+    public bool $cardOnSubscriptionOnly = false;
+
     private int $coupons = 0;
 
     public function __construct(private int $periodStart, private int $periodEnd) {}
@@ -1322,10 +1493,16 @@ class DowngradeStripeFake implements ClientInterface
                 'total_discount_amounts' => [], 'lines' => ['object' => 'list', 'data' => []]]);
         }
         if ($path === '/v1/invoices' && $method === 'get') {
-            return $this->json(['object' => 'list', 'data' => [], 'has_more' => false, 'url' => '/v1/invoices']);
+            $list = match ($params['status'] ?? '') {
+                'paid' => $this->paidInvoices,
+                '' => array_merge($this->unpaidInvoices, $this->paidInvoices),
+                default => [],
+            };
+
+            return $this->json(['object' => 'list', 'data' => $list, 'has_more' => false, 'url' => '/v1/invoices']);
         }
         if ($path === '/v1/customers/cus_dn') {
-            return $this->json(['id' => 'cus_dn', 'object' => 'customer', 'invoice_settings' => ['default_payment_method' => 'pm_card']]);
+            return $this->json(['id' => 'cus_dn', 'object' => 'customer', 'invoice_settings' => ['default_payment_method' => $this->cardOnSubscriptionOnly ? null : 'pm_card']]);
         }
         if (str_starts_with($path, '/v1/payment_methods/pm_card')) {
             return $this->json(['id' => 'pm_card', 'object' => 'payment_method', 'type' => 'card', 'customer' => 'cus_dn', 'card' => ['brand' => 'visa', 'last4' => '4242']]);
@@ -1519,7 +1696,10 @@ class DowngradeStripeFake implements ClientInterface
             // As in Stripe: a subscription set to end says when.
             'cancel_at' => ($this->subscription['cancel_at_period_end'] ?? false) ? ($this->subscription['trial_end'] ?? $this->periodEnd) : null, 'ended_at' => null,
             'trial_end' => $this->subscription['trial_end'] ?? null, 'trial_start' => null,
-            'schedule' => $this->subscription['schedule'] ?? null, 'default_payment_method' => 'pm_card',
+            'schedule' => $this->subscription['schedule'] ?? null,
+            'default_payment_method' => $this->cardOnSubscriptionOnly
+                ? ['id' => 'pm_card', 'object' => 'payment_method', 'type' => 'card', 'card' => ['brand' => 'visa', 'last4' => '4242']]
+                : 'pm_card',
             'created' => $this->periodStart - 86400, 'metadata' => [], 'discounts' => [], 'pending_update' => null,
             'current_period_start' => $this->periodStart, 'current_period_end' => $this->periodEnd,
             'items' => ['object' => 'list', 'data' => [[

@@ -335,7 +335,7 @@ class PasswordResetTest extends TestCase
         $this->choose($this->linkIn($this->onlyEmail()), 'new-password-1');
         $this->ask('nobody@example.com');
 
-        $this->assertSame('Newsletter', PasswordResetRequestResource::getNavigationGroup());
+        $this->assertSame('Emails', PasswordResetRequestResource::getNavigationGroup());
         $this->assertGreaterThan(\App\Filament\Pages\PaidWelcomeEmail::getNavigationSort(), PasswordResetRequestResource::getNavigationSort());
         $this->assertLessThan(\App\Filament\Resources\NewsletterSuppressionResource::getNavigationSort(), PasswordResetRequestResource::getNavigationSort());
         $this->assertLessThan(\App\Filament\Pages\PlanEndReminderEmail::getNavigationSort(), PasswordResetRequestResource::getNavigationSort());

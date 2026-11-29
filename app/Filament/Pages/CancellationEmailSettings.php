@@ -32,7 +32,7 @@ class CancellationEmailSettings extends Page implements HasForms
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-hand-raised';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Newsletter';
+    protected static string | \UnitEnum | null $navigationGroup = 'Emails';
 
     protected static ?string $navigationLabel = 'Cancellation';
 

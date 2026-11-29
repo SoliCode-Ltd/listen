@@ -26,6 +26,10 @@ class Newsletter extends Model
 
     public const AUDIENCE_CUSTOM = 'custom';
 
+    // Everyone with a card subscription in Stripe on a monthly price (App\Support\YearlyInvite),
+    // worked out when the newsletter is sent.
+    public const AUDIENCE_MONTHLY_CARD = 'monthly_card';
+
     public const LANGUAGE_EN = 'en';
 
     public const LANGUAGE_AR = 'ar';
@@ -42,6 +46,7 @@ class Newsletter extends Model
         'plan_id',
         'plan_ids',
         'custom_emails',
+        'excluded_emails',
         'exclude_blocked',
         'exclude_unsubscribed',
         'exclude_already_sent',

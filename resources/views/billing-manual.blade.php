@@ -273,7 +273,7 @@
             </dl>
             <dl class="manual-detail">
               <dt>{{ __('ui.billing.billing_cycle') }}</dt>
-              <dd>{{ $billingCycle === 'one_time' ? __('ui.pack.one_time_payment') : ($billingCycle === 'yearly' ? __('ui.billing.yearly_save_20') : __('ui.billing.monthly')) }}</dd>
+              <dd>{{ $billingCycle === 'one_time' ? __('ui.pack.one_time_payment') : ($billingCycle === 'yearly' ? (\App\Models\SiteSetting::yearlyDiscountPercent() > 0 ? __('ui.billing.yearly_save', ['percent' => \App\Models\SiteSetting::yearlyDiscountPercent()]) : __('ui.billing.yearly')) : __('ui.billing.monthly')) }}</dd>
             </dl>
             <dl class="manual-detail">
               <dt>{{ __('ui.billing.manual_payment_method') }}</dt>

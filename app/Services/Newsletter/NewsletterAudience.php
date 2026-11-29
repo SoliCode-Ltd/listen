@@ -196,9 +196,10 @@ class NewsletterAudience
                 ->all();
         }
 
+        $excluded = array_flip($this->excludedEmails($newsletter));
         $recipients = [];
         foreach ($emails as $email) {
-            if (! $this->isDeliverableEmail($email)) {
+            if (! $this->isDeliverableEmail($email) || isset($excluded[$email])) {
                 continue;
             }
             if (isset($suppressed[$email]) || isset($sent[$email])) {
@@ -222,6 +223,16 @@ class NewsletterAudience
         }
 
         return $recipients;
+    }
+
+    /**
+     * The addresses this newsletter never goes to, whatever its audience.
+     *
+     * @return list<string>
+     */
+    public function excludedEmails(Newsletter $newsletter): array
+    {
+        return $this->parseEmails((string) $newsletter->excluded_emails);
     }
 
     /**
@@ -258,6 +269,12 @@ class NewsletterAudience
 
         // Phone sign-ins' internal addresses are never emailed (they bounce).
         $query->whereRaw('lower(email) not like ?', ['%@users.listen.local']);
+
+        // People the owner left out of this newsletter by hand.
+        $excluded = $this->excludedEmails($newsletter);
+        if ($excluded !== []) {
+            $query->whereNotIn(DB::raw('lower(email)'), $excluded);
+        }
 
         if ($newsletter->exclude_admins) {
             $query->where(function (Builder $admins): void {
@@ -296,6 +313,8 @@ class NewsletterAudience
             } else {
                 $query->whereIn('id', $this->userIdsOnPlansQuery($planIds));
             }
+        } elseif ($audience === Newsletter::AUDIENCE_MONTHLY_CARD) {
+            $query->whereIn('id', \App\Support\YearlyInvite::memberIds());
         } elseif ($audience === Newsletter::AUDIENCE_ALL) {
             // Every registered account that passed the filters above.
         } elseif ($audience === Newsletter::AUDIENCE_CUSTOM) {
