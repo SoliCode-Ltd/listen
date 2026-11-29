@@ -1,59 +1,47 @@
 <?php
 
 /*
- * One-off, read-only, after the yearly invitation went live: the saved draft's state (never
- * sent) and the app log's errors since the deploy (08:29 UTC), grouped by message, with no
- * member data. Writes nothing.
+ * One-off, read-only: of the people the yearly invitation (newsletter 7) would reach today,
+ * the ones who have paid at least twice by card (card, Apple Pay, Google Pay, Link; not
+ * refunded in full), the rule the invitation first used. Prints their emails for the owner
+ * to paste into "Leave these people out". Writes nothing. The run's log is deleted after.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+use App\Models\Newsletter;
+use App\Models\Payment;
+use App\Services\Newsletter\NewsletterAudience;
 use Illuminate\Support\Facades\DB;
 
 if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
     DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
-echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n== newsletter 7 ==\n";
-$n = DB::table('newsletters')->where('id', 7)->first();
-if ($n) {
-    foreach (['name', 'status', 'audience', 'language', 'excluded_emails', 'custom_emails', 'sent_at', 'scheduled_at', 'created_at'] as $k) {
-        if (property_exists($n, $k)) {
-            echo "  {$k}: ", var_export($n->{$k}, true), "\n";
-        }
+$card = [Payment::METHOD_CARD, Payment::METHOD_APPLE_PAY, Payment::METHOD_GOOGLE_PAY, Payment::METHOD_LINK];
+$n = Newsletter::query()->findOrFail(7);
+echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\nNewsletter 7: {$n->name}, status {$n->status}\n";
+$all = [];
+app(NewsletterAudience::class)->each($n, function (array $r) use (&$all) {
+    $all[] = $r;
+});
+$by = [];
+$twice = [];
+foreach ($all as $r) {
+    $paid = $r['user_id'] ? Payment::query()->where('user_id', $r['user_id'])->whereIn('method', $card)
+        ->whereColumn('refunded_minor', '<', 'amount_minor')->count() : 0;
+    $by[$paid] = ($by[$paid] ?? 0) + 1;
+    if ($paid >= 2) {
+        $twice[] = [$r['email'], $paid];
     }
-} else {
-    echo "  missing\n";
 }
-echo 'deliveries for it: ', DB::getSchemaBuilder()->hasTable('newsletter_deliveries') ? DB::table('newsletter_deliveries')->where('newsletter_id', 7)->count() : 'no table', "\n";
-echo 'newsletters sending now: ', DB::table('newsletters')->where('status', 'sending')->count(), "\n";
-
-echo "== log errors since 2026-11-29 08:29 UTC ==\n";
-$since = '2026-11-29 08:29:00';
-$counts = [];
-foreach (glob(storage_path('logs/*.log')) as $file) {
-    if (filemtime($file) < strtotime($since.' UTC')) {
-        continue;
-    }
-    $fh = fopen($file, 'r');
-    while (($line = fgets($fh)) !== false) {
-        if (! preg_match('/^\[(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)[^\]]*\]\s+\w+\.(ERROR|CRITICAL|ALERT|EMERGENCY):\s*(.{0,140})/', $line, $m)) {
-            continue;
-        }
-        if (strtotime($m[1].' UTC') < strtotime($since.' UTC')) {
-            continue;
-        }
-        $msg = preg_replace('/[\w.+-]+@[\w-]+\.[\w.]+/', '<email>', $m[3]);
-        $msg = preg_replace('/\d{3,}/', 'N', $msg);
-        $key = basename($file).' | '.$m[2].' | '.$msg;
-        $counts[$key] = ($counts[$key] ?? 0) + 1;
-    }
-    fclose($fh);
+ksort($by);
+echo 'Recipients today: ', count($all), "\nBy number of card payments: ";
+foreach ($by as $k => $c) {
+    echo "{$k}x: {$c}  ";
 }
-arsort($counts);
-foreach ($counts as $k => $c) {
-    echo "  {$c}x {$k}\n";
+echo "\n\n== Paid at least twice by card: ", count($twice), " ==\n";
+foreach ($twice as [$e, $p]) {
+    echo "  {$e}  ({$p} payments)\n";
 }
-if (! $counts) {
-    echo "  none\n";
-}
+echo "\n== One line, to paste ==\n", implode(', ', array_column($twice, 0)), "\n";
