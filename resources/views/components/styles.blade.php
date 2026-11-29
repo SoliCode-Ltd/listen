@@ -87,10 +87,11 @@ body {
   overflow-x: hidden;
 }
 
-/* One soft violet light at the top of every page, scrolling away with it; below it the
-   colour is left to the voice orbs. */
+/* The light theme's page is one flat warm off-white, from top to bottom: no light at the top,
+   so the white cards and the voice orbs carry the colour. The dark theme keeps one soft violet
+   light at the top of every page, scrolling away with it. */
 html[data-theme="light"] body {
-  background: var(--bg) radial-gradient(70% 640px at 50% -160px, rgba(118, 89, 250, .2), rgba(118, 89, 250, .06) 55%, transparent 80%) no-repeat;
+  background: var(--bg);
 }
 html:not([data-theme="light"]) body {
   background: var(--bg) radial-gradient(70% 640px at 50% -160px, rgba(118, 89, 250, .16), rgba(118, 89, 250, .04) 55%, transparent 80%) no-repeat;
