@@ -9,7 +9,6 @@ use App\Models\Plan;
 use App\Models\PlanChange;
 use App\Models\SiteSetting;
 use App\Models\User;
-use App\Services\ManualPaymentService;
 use App\Services\PlanAccessService;
 use App\Support\YearlyInvite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,11 +16,11 @@ use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
- * The email inviting members to pay yearly goes to everyone on a paid plan they pay monthly, by
- * card or manual payment (never a yearly plan, a free trial, a plan given by the team, a pack or
- * an unpaid card renewal); its button opens their own plan, yearly, with their own way of paying.
- * Paying by manual payment monthly, the billing page offers yearly in one click. A manual yearly
- * payment for the same plan starts when the month already paid ends. Nothing is shown in the studio.
+ * The email inviting members to pay yearly goes only to members with a card subscription in
+ * Stripe on a monthly price: never a plan paid by manual payment or assigned by the team, a
+ * yearly plan, a free trial, a pack or an unpaid card renewal. Its button opens their own plan,
+ * yearly. Paying by manual payment monthly, the billing page offers yearly in one click.
+ * Nothing is shown in the studio.
  */
 class YearlyInviteTest extends TestCase
 {
@@ -91,7 +90,7 @@ class YearlyInviteTest extends TestCase
         return $user->fresh();
     }
 
-    public function test_everyone_paying_monthly_for_a_plan_is_invited_to_their_own_plan_yearly(): void
+    public function test_every_member_paying_monthly_by_card_is_invited_to_their_own_plan_yearly(): void
     {
         $once = YearlyInvite::offer($this->member(payments: 1));
         $this->assertNotNull($once, 'One payment is enough: everyone on a monthly plan.');
@@ -101,14 +100,13 @@ class YearlyInviteTest extends TestCase
         $this->assertStringContainsString('billing_cycle=yearly', $once['url']);
 
         $this->assertNotNull(YearlyInvite::offer($this->member(subscription: ['ends_at' => now()->addDays(20)])), 'Asked to cancel: still on the plan.');
-        $manual = YearlyInvite::offer($this->manualMember());
-        $this->assertNotNull($manual, 'Paying by manual payment monthly.');
-        $this->assertSame(YearlyInvite::WAY_MANUAL, $manual['way']);
-        $this->assertNotNull(YearlyInvite::offer($this->manualMember(method: 'vodafone_cash')));
     }
 
-    public function test_nobody_the_email_would_not_be_true_for_is_invited(): void
+    public function test_nobody_without_a_monthly_card_subscription_in_stripe_is_invited(): void
     {
+        $this->assertNull(YearlyInvite::offer($this->manualMember()), 'Paid by manual payment (InstaPay).');
+        $this->assertNull(YearlyInvite::offer($this->manualMember(method: 'vodafone_cash')), 'Paid by manual payment (Vodafone Cash).');
+        $this->assertNull(YearlyInvite::offer($this->manualMember(paid: false)), 'Assigned by the team.');
         $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_y')), 'Already yearly by card.');
         $this->assertNull(YearlyInvite::offer($this->manualMember(cycle: 'yearly')), 'Already yearly by manual payment.');
         $this->assertNull(YearlyInvite::offer($this->member(status: 'trialing', subscription: ['trial_ends_at' => now()->addDays(3)])), 'A free trial: nothing paid yet.');
@@ -135,35 +133,6 @@ class YearlyInviteTest extends TestCase
 
         SiteSetting::set('billing_yearly_discount_percentage', '0', 'billing');
         $this->assertNull(YearlyInvite::offer($this->member()), 'No yearly saving to offer.');
-    }
-
-    public function test_a_manual_yearly_payment_for_the_same_plan_starts_when_the_paid_month_ends_at_the_full_price(): void
-    {
-        $this->manualMethodsOn();
-        $user = $this->manualMember();
-        $paidUntil = \App\Models\Subscription::query()->where('user_id', $user->id)->latest('id')->value('current_period_end');
-
-        $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
-            \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
-        ])->actingAs($user)->withHeaders(['CF-IPCountry' => 'EG'])
-            ->post($this->localizedRoute('billing.manual.confirm'), ['plan' => 'starter', 'billing_cycle' => 'yearly', 'payment_method' => 'instapay'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-
-        $request = ManualPaymentRequest::query()->where('user_id', $user->id)->where('billing_cycle', 'yearly')->sole();
-        $yearly = (int) app(\App\Services\LocalizedPricingService::class)->egpPriceQuote($this->starter, 'yearly')['amount_minor'];
-        $this->assertSame($yearly, (int) $request->expected_amount_minor, 'The full yearly price: nothing is taken off a renewal.');
-        $this->assertArrayNotHasKey('upgrade', (array) $request->price_snapshot);
-
-        app(ManualPaymentService::class)->approve($request, User::factory()->create(['is_admin' => true]));
-
-        $row = \App\Models\Subscription::query()->where('user_id', $user->id)->latest('id')->first();
-        $this->assertSame('starter', $row->plan->slug);
-        $this->assertSame($paidUntil->copy()->addYear()->toDateTimeString(), $row->current_period_end->toDateTimeString(), 'The year starts when the paid month ends: no day lost.');
-        $this->assertSame('yearly', app(\App\Services\Billing\PlanChanges::class)->currentCycle($user->fresh()));
-        $this->assertNull(YearlyInvite::offer($user->fresh()), 'Now yearly: not invited again.');
     }
 
     public function test_paying_by_hand_monthly_the_billing_page_offers_yearly_in_one_click(): void
@@ -221,21 +190,18 @@ class YearlyInviteTest extends TestCase
         $this->assertSame('https://listenai.studio/en/billing?billing_cycle=yearly', $content['cta_url_en']);
         $newsletter = \App\Models\Newsletter::create($content);
 
-        // Who it reaches is worked out when it is sent: card and manual payment alike.
+        // Who it reaches is worked out when it is sent.
         $audience = app(\App\Services\Newsletter\NewsletterAudience::class);
         $emails = [];
         $audience->each($newsletter, function (array $recipient) use (&$emails): void {
             $emails[] = $recipient['email'];
         });
-        sort($emails);
-        $expected = [strtolower($card->email), strtolower($manual->email)];
-        sort($expected);
-        $this->assertSame($expected, $emails);
+        $this->assertSame([strtolower($card->email)], $emails, 'Card members only: never manual payments or plans assigned by the team.');
         $this->member();
-        $this->assertSame(3, $audience->count($newsletter->fresh()), 'A member who joins a monthly plan later is included.');
+        $this->assertSame(2, $audience->count($newsletter->fresh()), 'A member who starts a monthly card plan later is included.');
 
         $renderer = app(\App\Services\Newsletter\NewsletterRenderer::class);
-        foreach ([$card, $manual] as $who) {
+        foreach ([$card] as $who) {
             $recipient = ['email' => $who->email, 'name' => 'Sara Ali', 'user_id' => $who->id];
             $en = $renderer->text($newsletter, 'en', $recipient);
             $ar = $renderer->text($newsletter, 'ar', $recipient);
@@ -258,7 +224,7 @@ class YearlyInviteTest extends TestCase
         $this->assertStringContainsString('The same plan, paid once a year, for 20% less.', $renderer->html($newsletter, 'en', $recipient));
     }
 
-    public function test_the_yearly_link_opens_the_members_own_plan_yearly_with_their_own_way_of_paying(): void
+    public function test_the_yearly_link_opens_the_members_own_plan_yearly_by_card(): void
     {
         $this->manualMethodsOn();
         Plan::create([
@@ -273,15 +239,9 @@ class YearlyInviteTest extends TestCase
             ->assertSee('<option value="starter" selected>', false)
             ->assertSee('<option value="yearly" selected>', false);
 
-        // By card: the card, as always.
         $card = $this->member();
         $card->forceFill(['subscription_status_checked_at' => now()])->save();
-        $open($card)->assertSee('const initialPaymentMethod = "";', false)
-            ->assertSee('value="stripe" checked', false);
-
-        // By manual payment: their own way, so the year follows the month already paid.
-        $open($this->manualMember())->assertSee('const initialPaymentMethod = "instapay";', false);
-        $open($this->manualMember(method: 'vodafone_cash'))->assertSee('const initialPaymentMethod = "vodafone_cash";', false);
+        $open($card)->assertSee('value="stripe" checked', false);
     }
 
 }

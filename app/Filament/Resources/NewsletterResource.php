@@ -133,7 +133,7 @@ class NewsletterResource extends Resource
                             Newsletter::AUDIENCE_PAID => 'Paid subscribers',
                             Newsletter::AUDIENCE_ALL => 'Every registered user',
                             Newsletter::AUDIENCE_PLAN => 'Chosen plans',
-                            Newsletter::AUDIENCE_MONTHLY_CARD => 'Members on a monthly plan',
+                            Newsletter::AUDIENCE_MONTHLY_CARD => 'Members paying monthly by card',
                             Newsletter::AUDIENCE_CUSTOM => 'Only the addresses I list',
                         ])
                         ->descriptions([
@@ -141,7 +141,7 @@ class NewsletterResource extends Resource
                             Newsletter::AUDIENCE_PAID => 'Accounts on an active paid or trial plan.',
                             Newsletter::AUDIENCE_ALL => 'Every registered account with a real email address.',
                             Newsletter::AUDIENCE_PLAN => 'Accounts whose current plan is one of the plans you pick. Pick as many as you like.',
-                            Newsletter::AUDIENCE_MONTHLY_CARD => 'Everyone on a paid plan they pay monthly, by card or manual payment. Not yearly plans, free trials, plans given by the team, packs, or card renewals still unpaid. Worked out when you send, so it is always up to date.',
+                            Newsletter::AUDIENCE_MONTHLY_CARD => 'Everyone with a card subscription in Stripe on a monthly price. Never plans paid by manual payment or assigned by the team, yearly plans, free trials, or card renewals still unpaid. Worked out when you send, so it is always up to date.',
                             Newsletter::AUDIENCE_CUSTOM => 'Ignores free and paid. Sends only to the addresses below.',
                         ])
                         ->default(Newsletter::AUDIENCE_FREE)
@@ -358,7 +358,7 @@ class NewsletterResource extends Resource
                         Newsletter::AUDIENCE_PAID => 'Paid',
                         Newsletter::AUDIENCE_ALL => 'Everyone',
                         Newsletter::AUDIENCE_PLAN => 'Chosen plans',
-                        Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly plans',
+                        Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly by card',
                         Newsletter::AUDIENCE_CUSTOM => 'Address list',
                         default => 'Free users',
                     }),
@@ -395,7 +395,7 @@ class NewsletterResource extends Resource
                         Newsletter::AUDIENCE_PAID => 'Paid',
                         Newsletter::AUDIENCE_ALL => 'Everyone',
                         Newsletter::AUDIENCE_PLAN => 'Chosen plans',
-                        Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly plans',
+                        Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly by card',
                         Newsletter::AUDIENCE_CUSTOM => 'Address list',
                     ]),
             ])

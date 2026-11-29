@@ -5,10 +5,10 @@ namespace App\Services\Newsletter;
 use App\Models\Newsletter;
 
 /**
- * The email inviting members who pay monthly (by card or manual payment) to pay yearly, saved in
+ * The email inviting members who pay monthly by card (Stripe) to pay yearly, saved in
  * Admin → Newsletter as a draft that the owner sends when they want, like any newsletter.
  * Nothing in it is fixed when it is saved:
- * - it goes to "Members on a monthly plan" (App\Support\YearlyInvite), worked out
+ * - it goes to "Members paying monthly by card" (App\Support\YearlyInvite), worked out
  *   when it is sent;
  * - {yearly_discount} is the yearly discount set in Billing when it is sent;
  * - each member reads their own plan ({plan}), and the button opens it, yearly.
@@ -66,7 +66,7 @@ class YearlyInviteEmail
             'from_name' => 'Listen',
             'from_address' => 'help@listenai.studio',
             'reply_to' => null,
-            'internal_notes' => 'To every member on a paid plan they pay monthly, by card or manual payment, worked out when you send. {yearly_discount} is the yearly discount set in Billing when you send. Send it whenever you like.',
+            'internal_notes' => 'To every member with a card subscription in Stripe on a monthly price (never manual payments or plans assigned by the team), worked out when you send. {yearly_discount} is the yearly discount set in Billing when you send. Send it whenever you like.',
         ];
     }
 }

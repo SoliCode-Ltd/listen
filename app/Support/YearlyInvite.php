@@ -3,32 +3,25 @@
 namespace App\Support;
 
 use App\Models\BillingSubscription;
-use App\Models\ManualPaymentRequest;
 use App\Models\Plan;
 use App\Models\SiteSetting;
-use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\StripePricePlans;
 
 /**
  * Who the email inviting members to pay yearly goes to (App\Services\Newsletter\YearlyInviteEmail),
- * the newsletter's "Members on a monthly plan" audience: every member on a paid plan who pays
- * for it monthly, by card or by manual payment, for their own plan billed yearly.
+ * the newsletter's "Members paying monthly by card" audience: every member with a card
+ * subscription in Stripe, active and on a monthly price, for their own plan billed yearly.
  *
- * Left out, because the email would not be true for them or its button would not work:
- * - a member who already pays yearly;
- * - a free trial (nothing paid yet), or a card renewal still unpaid;
- * - a plan the team gave (nothing paid by the member);
- * - a pack, a free plan, a plan no longer on sale or without a yearly price.
- *
+ * Only card subscriptions in Stripe: never a plan paid by manual payment or assigned by the
+ * team. Also left out: a member who already pays yearly, a free trial (nothing paid yet), a
+ * card renewal still unpaid, a pack, a plan no longer on sale or without a yearly price.
  * A card member who has asked to cancel, or booked a lower plan for the renewal, is included:
  * paying yearly calls the cancellation or the booking off (BillingController, tested).
  */
 final class YearlyInvite
 {
     public const WAY_CARD = 'card';
-
-    public const WAY_MANUAL = 'manual';
 
     /**
      * Everyone the email is for, as it stands now: the audience, worked out when it is sent.
@@ -38,10 +31,8 @@ final class YearlyInvite
     public static function memberIds(): array
     {
         $card = BillingSubscription::query()->where('type', 'default')->where('stripe_status', 'active')->pluck('user_id');
-        $manual = Subscription::query()->where('status', 'active')->where('billing_payment_state', 'manual_override')
-            ->where('current_period_end', '>', now())->pluck('user_id');
 
-        return User::query()->whereIn('id', $card->merge($manual)->unique()->values())->orderBy('id')->get()
+        return User::query()->whereIn('id', $card->unique()->values())->orderBy('id')->get()
             ->filter(fn (User $user): bool => self::offer($user) !== null)
             ->map(fn (User $user): int => (int) $user->id)
             ->values()
@@ -49,7 +40,7 @@ final class YearlyInvite
     }
 
     /**
-     * The member's own monthly plan and how they pay for it, or null when the email is not for them.
+     * The member's own monthly card plan, or null when the email is not for them.
      *
      * @return array{plan: Plan, way: string, percent: int, url: string}|null
      */
@@ -61,7 +52,7 @@ final class YearlyInvite
         }
 
         $card = BillingSubscription::query()->where('user_id', $user->id)->where('type', 'default')->latest('id')->first();
-        if ($card && $card->valid()) {
+        if ($card && $card->valid() && trim((string) $card->stripe_id) !== '') {
             // Paid by card: an active subscription (not a trial, not an unpaid renewal) on a monthly price.
             if (strtolower((string) $card->stripe_status) !== 'active' || $card->onTrial()) {
                 return null;
@@ -76,22 +67,8 @@ final class YearlyInvite
             return self::result($running['plan'] ?? null, self::WAY_CARD, $percent);
         }
 
-        // Paid by manual payment: the plan running now, set by an approved monthly payment.
-        $row = Subscription::query()->where('user_id', $user->id)->latest('id')->with('plan')->first();
-        if (! $row || $row->status !== 'active' || (string) $row->billing_payment_state !== 'manual_override'
-            || $row->current_period_end === null || $row->current_period_end->isPast()) {
-            return null;
-        }
-        $paid = ManualPaymentRequest::query()->where('user_id', $user->id)
-            ->where('status', ManualPaymentRequest::STATUS_APPROVED)
-            ->where('approved_subscription_id', $row->id)->where('plan_id', $row->plan_id)
-            ->latest('id')->first();
-        if (! $paid || strtolower((string) $paid->billing_cycle) !== 'monthly') {
-            // No payment behind it: given by the team. Or already yearly.
-            return null;
-        }
-
-        return self::result($row->plan, self::WAY_MANUAL, $percent);
+        // No card subscription in Stripe (a plan paid by manual payment or assigned by the team): not for this email.
+        return null;
     }
 
     /** @return array{plan: Plan, way: string, percent: int, url: string}|null */

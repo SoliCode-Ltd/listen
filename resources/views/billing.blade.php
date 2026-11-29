@@ -1079,16 +1079,6 @@
     $hasUpgradePlans = !empty($upgradePlansForUi);
     $selectedBillingCycle = old('billing_cycle', (string) request('billing_cycle', 'monthly'));
     $selectedPaymentMethod = old('payment_method', (string) request('payment_method', ''));
-    // From the yearly invitation, a member paying by manual payment keeps their own way of paying
-    // (a card from here would start a new card plan today, ending the month paid by hand early).
-    if ($yearlyOwnPlan && $selectedPaymentMethod === '' && $showEgyptManualMethods && auth()->check()
-        && ! \App\Models\BillingSubscription::query()->where('user_id', auth()->id())->where('type', 'default')->latest('id')->first()?->valid()) {
-      $usualManualWay = (string) \App\Models\ManualPaymentRequest::query()->where('user_id', auth()->id())
-        ->where('status', \App\Models\ManualPaymentRequest::STATUS_APPROVED)->latest('id')->value('payment_method');
-      if (in_array($usualManualWay, ['instapay', 'vodafone_cash'], true)) {
-        $selectedPaymentMethod = $usualManualWay;
-      }
-    }
     $initialMessageText = session('manual_payment_success')
       ?: $errors->first('manual_payment')
       ?: $errors->first('payment_method');

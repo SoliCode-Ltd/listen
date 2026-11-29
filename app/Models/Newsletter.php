@@ -26,7 +26,7 @@ class Newsletter extends Model
 
     public const AUDIENCE_CUSTOM = 'custom';
 
-    // Everyone on a paid plan they pay monthly, by card or manual payment (App\Support\YearlyInvite),
+    // Everyone with a card subscription in Stripe on a monthly price (App\Support\YearlyInvite),
     // worked out when the newsletter is sent.
     public const AUDIENCE_MONTHLY_CARD = 'monthly_card';
 

@@ -28,7 +28,7 @@ $base = rtrim((string) config('app.url'), '/');
 $content = app(YearlyInviteEmail::class)->content($base);
 $probe = new Newsletter($content);
 
-echo 'Audience: members on a monthly plan, by card or manual payment (worked out when it is sent).'."\n";
+echo 'Audience: members paying monthly by card in Stripe, never manual payments or plans assigned by the team (worked out when it is sent).'."\n";
 echo 'Today it would reach, after the skips (unsubscribed, blocked, admins, phone-only): '.app(NewsletterAudience::class)->count($probe)."\n";
 echo 'Yearly discount in Billing now: '.\App\Models\SiteSetting::yearlyDiscountPercent()."% (read again when it is sent)\n";
 $renderer = app(NewsletterRenderer::class);
