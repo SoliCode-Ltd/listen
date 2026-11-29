@@ -112,6 +112,9 @@ Terms: https://listenai.studio/en/terms-of-service
 - Arabic: `تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي,معلق`
 
 (The words of the name and the subtitle are searched already, so they are not repeated.)
+The Arabic line is 91 characters. If the box says it is too long all the same (Apple has
+at times counted Arabic letters as two), delete whole words from the end until it is
+accepted: the least important are last.
 
 **Links and small boxes**
 
@@ -134,26 +137,34 @@ Terms: https://listenai.studio/en/terms-of-service
 
 ## 3. The pictures
 
-They are ready in `mobile/ios/store/`. Upload them as they are, in number order.
+They are ready in `mobile/ios/store/`. Upload **pictures 1 to 7** as they are, in number
+order. Picture 8 stays out for now (the reason is below the table).
 
 | Where in App Store Connect | Files |
 |---|---|
-| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…8.jpg` |
-| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…8.jpg` |
-| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…8.jpg`, `iphone-ar-1206x2622-1…8.jpg` |
+| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…7.jpg` |
+| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…7.jpg` |
+| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…7.jpg`, `iphone-ar-1206x2622-1…7.jpg` |
 
 - If the page offers only one iPhone size, drag one set in: it accepts a set only if its
   size fits, so try the 1206×2622 set first, then the 1320×2868 one. Apple makes the
-  other sizes from it. Up to ten pictures are allowed for each size; there are eight.
+  other sizes from it. Up to ten pictures are allowed for each size; seven are used.
 - No iPad pictures: the app is for iPhone.
-- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4, 6 and 8
-  are light. Keep them in number order so the mix shows in the store.
+- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4 and 6 are
+  light. Keep them in number order so the mix shows in the store.
 - Order: the studio, Arabic dialects, English accents, emotions, voice cloning, voice
-  design, voice agents, voices in more languages. They are the same eight as on Google
-  Play, taken again from the pages as the iPhone app shows them. No price is in any of them.
-- Picture 8 shows the French, Spanish, German and other voices. Leave it out if members
-  cannot make a voice in those languages yet.
+  design, voice agents. They were taken again on 29 November 2026 from the pages as the
+  iPhone app shows them today. No price is in any of them.
+- **Picture 8 ("Voices in more languages") is left out on purpose.** It shows the French,
+  Spanish, German and other sample voices, which are in the app to listen to, but the
+  studio makes voices in Arabic and English only. Apple rejects pictures that promise
+  more than the app does (2.3.1, 2.3.3). Add it the day members can make a voice in those
+  languages; the file stays in the folder for that day.
 - The app icon comes from the build itself; there is nothing to upload for it.
+- These are the sizes Apple asks for today. From April 2027 Apple also asks for pictures
+  in one more size, for a new iPhone model ("iPhone Duo"), from apps built with its newest
+  tools. They are not needed before then; `START-HERE.md` (step 9) says what to do if you
+  submit that late.
 - To make them again after the app's look changes: `node mobile/ios/store/make-screenshots.js`
   (the top of that file says how). Apple asks that pictures show the app as it is.
 
@@ -172,12 +183,17 @@ out as **4+**).
 | User-generated content (shown widely to other users) | No (each member sees only their own work) |
 | Social media | No |
 | Messaging and chat (between users) | No |
+| Shared location (new since 16 November 2026) | No (the app never asks for the phone's location) |
+| Dating (new since 16 November 2026) | No |
 | Advertising | No |
 | Profanity or crude humour; horror or fear; alcohol, tobacco or drugs; medical or treatment information; mature or suggestive themes; sexual content or nudity; violence of any kind; guns or other weapons | **None** for every one |
 | Gambling; simulated gambling; contests | No |
 | Made for Kids | No |
 
 If the page offers to set a higher age than the one it worked out, you may leave it.
+If it asks something that is not in this table, send me the question as it is worded
+before answering: Apple adds questions from time to time, and a wrong answer here is a
+reason for removal later.
 
 ---
 
@@ -249,7 +265,7 @@ enrol. No bank or tax forms are needed, because nothing is sold in the app.
 - **Notes**: paste this as it is.
 
 ```
-Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio (also on Android).
+Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio.
 
 SIGNING IN
 The demo account above is an ordinary member account with every feature switched on. You can also create a new account in the app (email, Sign in with Apple, or Google).
@@ -268,14 +284,14 @@ WHAT TO TRY
 ACCOUNT DELETION (5.1.1(v))
 Account tab > "Delete my account". It is done inside the app, immediately, after a confirmation. Accounts made with Sign in with Apple have their Apple tokens revoked. If you want to complete a deletion, please do it with a new account that you create, so the demo account stays available to you.
 
-PURCHASES
-Nothing is sold in the app. It shows no prices, no plans to buy, and no links or calls to buy anywhere. A new account can try the studio without paying. Listen is also used on the web and on Android, and members sign in here with the account they already have.
+PURCHASES (3.1.3(f))
+Listen is a web service whose paid plans are sold only on its website. This app is the free companion to it: there is no purchasing in the app, and it shows no prices, no plans and no links or calls to buy elsewhere. Members sign in with the account they already have. A new account made in the app gets a free try without paying (a short text in the Studio tab); the demo account above has every feature, so nothing is held back from review.
 
 WHAT THE APP ADDS TO THE WEB SITE (4.2)
 Audio that keeps playing in the background with Lock Screen and Control Centre controls; a push notification when a long voice is ready; saving to Files and the share sheet; microphone recording with the system permission; universal links that open in the app; Home Screen quick actions (press and hold the icon); Sign in with Apple; its own launch and "no connection" screens; app navigation with a tab bar instead of a web menu, laid out for the iPhone's safe areas.
 
-CONTENT
-Speech is generated by AI from the member's own text. The service refuses abusive wording and can block accounts. Members see only their own work; nothing is shared between users inside the app. Contact and reports: Account tab > "Help and contact".
+CONTENT AND SAFETY (1.2)
+Speech is generated by AI from the member's own text. Each text is checked before any audio is made, and abusive or prohibited text is refused with a message. Voice cloning needs the speaker's own agreement: they read a consent sentence aloud, and the voice is not created unless that recording matches the voice sample. Accounts that abuse the service are blocked. Members see only their own work; nothing is shared between users inside the app. Contact and reports: Account tab > "Help and contact".
 
 PERMISSIONS
 Microphone: to record a voice sample for cloning and to talk to a voice agent, only when the member starts it. Notifications: optional, asked in context, never at launch. Camera: only if the member chooses to take a video in the system file picker.

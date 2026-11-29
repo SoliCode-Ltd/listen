@@ -93,7 +93,18 @@ final class AppUrlsTests: XCTestCase {
         XCTAssertNil(AppUrls(origin: "http://listenai.studio"))
         XCTAssertNil(AppUrls(origin: "https://listenai.studio/somewhere"))
         XCTAssertNil(AppUrls(origin: "https://user@listenai.studio"))
+        XCTAssertNil(AppUrls(origin: "https://listenai.studio:8443"))
         XCTAssertNil(AppUrls(origin: ""))
+    }
+
+    func testKeepsTheSiteTheWayAWebViewReportsAddresses() {
+        // The app compares whole addresses (the page that ends a sign-in), so a site typed
+        // with capitals or ":443" must still give the address a web view would report.
+        let typed = AppUrls(origin: " https://ListenAI.Studio:443/ ")!
+        XCTAssertEqual("https://listenai.studio", typed.origin)
+        XCTAssertEqual("listenai.studio", typed.host)
+        XCTAssertEqual("https://listenai.studio/app/start", typed.startUrl)
+        XCTAssertEqual(urls.signInCompleteUrl(code: "abc", verifier: "def"), typed.signInCompleteUrl(code: "abc", verifier: "def"))
     }
 
     func testNormalisesLocales() {

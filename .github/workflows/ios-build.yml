@@ -90,6 +90,22 @@ jobs:
           (cd ios/App && xcodegen generate)
           npx cap update ios
           xcodebuild -version
+          # For the record: every Xcode this machine has (Apple asks for the next one from April 2027).
+          ls /Applications | grep -i '^xcode' || true
+
+      # Capacitor's own package is downloaded from GitHub. A dropped connection there must not
+      # fail the build (it did once): it is tried up to four times, and what was downloaded is
+      # then used by every build step below.
+      - name: Fetch the app's packages
+        working-directory: mobile/ios/App
+        run: |
+          for attempt in 1 2 3 4; do
+            if xcodebuild -resolvePackageDependencies -project App.xcodeproj -scheme App -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm"; then exit 0; fi
+            echo "::warning::The packages could not be fetched (attempt $attempt of 4)."
+            sleep $((attempt * 20))
+          done
+          echo "::error::The app's packages could not be downloaded from GitHub after four tries. Nothing is wrong with the app: run the workflow again."
+          exit 1
 
       - name: Unit tests
         working-directory: mobile/ios/App
@@ -101,6 +117,7 @@ jobs:
             -project App.xcodeproj -scheme App \
             -destination "platform=iOS Simulator,id=${DEVICE_ID}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             -resultBundlePath "$RUNNER_TEMP/unit-tests.xcresult" \
             MARKETING_VERSION="$LISTEN_VERSION_NAME" CURRENT_PROJECT_VERSION="$LISTEN_BUILD_NUMBER" \
             LISTEN_APP_URL="$LISTEN_APP_URL" \
@@ -128,6 +145,7 @@ jobs:
               -destination 'generic/platform=iOS' \
               -archivePath "$RUNNER_TEMP/Check.xcarchive" \
               -derivedDataPath "$RUNNER_TEMP/dd-release" \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
               CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic "$@" \
               MARKETING_VERSION="$LISTEN_VERSION_NAME" CURRENT_PROJECT_VERSION="$LISTEN_BUILD_NUMBER" \
               LISTEN_APP_URL="$LISTEN_APP_URL" | xcbeautify --renderer github-actions
@@ -218,6 +236,20 @@ jobs:
           (cd ios/App && xcodegen generate)
           npx cap update ios
 
+      # Capacitor's own package is downloaded from GitHub. A dropped connection there must not
+      # fail the build (it did once): it is tried up to four times, and what was downloaded is
+      # then used by every build step below.
+      - name: Fetch the app's packages
+        working-directory: mobile/ios/App
+        run: |
+          for attempt in 1 2 3 4; do
+            if xcodebuild -resolvePackageDependencies -project App.xcodeproj -scheme App -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm"; then exit 0; fi
+            echo "::warning::The packages could not be fetched (attempt $attempt of 4)."
+            sleep $((attempt * 20))
+          done
+          echo "::error::The app's packages could not be downloaded from GitHub after four tries. Nothing is wrong with the app: run the workflow again."
+          exit 1
+
       # The key lives only in this machine's temporary folder, for this run.
       - name: Put the App Store Connect key in place
         run: |
@@ -237,6 +269,7 @@ jobs:
             -project App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Listen.xcarchive" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             MARKETING_VERSION="$LISTEN_VERSION_NAME" CURRENT_PROJECT_VERSION="$LISTEN_BUILD_NUMBER" \

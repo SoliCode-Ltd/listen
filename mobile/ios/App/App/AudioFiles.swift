@@ -262,6 +262,8 @@ extension AudioFiles {
     /// "Share": the share sheet with the file. The receiving app gets this one file only.
     func presentShare(_ file: URL, from presenter: UIViewController, completion: @escaping () -> Void) {
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        // The app never asks for the photo library, so the sheet does not offer it for a video.
+        sheet.excludedActivityTypes = [.saveToCameraRoll]
         let top = AudioFiles.top(of: presenter)
         // On a wide screen the sheet hangs from a point: the middle of the bottom edge.
         sheet.popoverPresentationController?.sourceView = top.view

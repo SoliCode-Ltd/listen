@@ -8,6 +8,7 @@ use App\Models\AgentConversation;
 use App\Models\Plan;
 use App\Models\AgentWidget;
 use App\Models\User;
+use App\Services\Agents\WordPressPlugin;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -215,6 +216,8 @@ class AgentPagesTest extends TestCase
             ->assertSee('data-ag-install-panel="html"', false)
             ->assertSee(route('voice-agents.install-status', ['agent' => $agent]), false)
             ->assertSee(route('voice-agents.plugin', ['agent' => $agent, 'platform' => 'wordpress']), false)
+            // Named as the zip it is, so the phone apps do not save it as a sound file.
+            ->assertSee('download="'.WordPressPlugin::SLUG.'.zip"', false)
             // A path through the platform's menus, never split, and the paste line in full.
             ->assertSee('<code dir="ltr" class="is-path">Plugins</code>', false)
             ->assertSee('<code dir="ltr">Install Now</code>', false);

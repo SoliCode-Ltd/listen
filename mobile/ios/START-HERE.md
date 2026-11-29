@@ -18,6 +18,15 @@ Two things to know before you start:
    cause a rejection has been closed or is named in `PRE-SUBMISSION-AUDIT.md`. The two
    that cannot be brought to zero are "this is a website in an app" (4.2) and "paid
    features without Apple's payment" (3.1.1). Section 9 says what to answer if either comes.
+3. **One decision is yours before you submit, and it is the largest risk left.** Today a
+   new free member gets one short free try and then nothing more each month. In the
+   iPhone app that member is told, truthfully, that the try is used, and is offered
+   nothing, because Apple forbids pointing to the website's plans. A reviewer who makes
+   their own account can see that and ask for Apple's in-app purchase. Table 4 of
+   `PRE-SUBMISSION-AUDIT.md` sets out the three ways to go; tell me which.
+4. **Send it before April 2027.** From that month Apple accepts only apps made with its
+   next build tool and asks for one more set of pictures. Before then, everything here is
+   as Apple wants it. Later, tell me first (step 9).
 
 ---
 
@@ -149,8 +158,10 @@ touch a real customer's subscription: staging refuses to delete an account that 
 
 ## 6. The first build, onto a real iPhone (TestFlight)
 
-After #358 is merged: GitHub → **Actions** → **iOS build** → **Run workflow** → branch
-`main` → tick **Sign the build and send it to TestFlight** → Run.
+GitHub → **Actions** → **iOS build** → **Run workflow** → branch `main` → tick **Sign the
+build and send it to TestFlight** → Run. (There is no app file for you to download or
+upload: GitHub's Mac builds the app, signs it and hands it to Apple by itself, with the
+four secrets of step 4.)
 
 - It takes about 50 minutes and costs about 3 US dollars of GitHub's Mac time (two Mac
   jobs: the checks, then the signing and upload). A run without the tick is about half an
@@ -162,6 +173,12 @@ After #358 is merged: GitHub → **Actions** → **iOS build** → **Run workflo
   anywhere: Apple makes and keeps the signing certificate itself.
 - When it is green, the build shows in App Store Connect → the app → **TestFlight** after
   10 to 30 minutes ("Processing", then ready).
+- Send me the link of that first green run too. I read in its record that Apple signed
+  the app with notifications, Sign in with Apple and links to the site all switched on;
+  that can only be read there, on the first real upload.
+- If the download of the app's parts from GitHub fails, the run now tries it four times by
+  itself. A red run that says "could not be downloaded" is a network fault on GitHub's
+  side: press **Re-run jobs**.
 
 Who tries it: the person needs an iPhone with iOS 16.4 or later (an iPhone 8 or newer) and
 the free **TestFlight** app.
@@ -210,10 +227,11 @@ checklist must be done, and the site's side must be live (step 5).
   (the review notes already do) and offers a short video from the tester's phone: sound
   on the lock screen, a notification, saving a file.
 - **3.1.1 "In-app purchase" (paid features bought elsewhere).** The app sells nothing and
-  shows no price or link, and new members can use it free. If Apple still insists, the
-  choice is yours: sell the plans through Apple's payment inside the iPhone app (a large
-  piece of work, and Apple keeps 15%), or keep the app for existing members only. Nothing
-  is decided until then.
+  shows no price or link, and the notes say plainly that the plans are sold on the website
+  only (Apple's rule 3.1.3(f) allows a free companion app to a paid web service). If Apple
+  still insists, the choice is yours: give free members a monthly allowance in the app,
+  sell the plans through Apple's payment inside the iPhone app (a large piece of work, and
+  Apple keeps 15%), or both. Table 4 of `PRE-SUBMISSION-AUDIT.md` has the detail.
 - **5.1.2 "Who receives the data".** The page before a first voice names the provider and
   asks for a yes; the notes say where it is.
 - **2.1 "We could not sign in" or "something did not load".** Usually the reviewer's
@@ -221,6 +239,12 @@ checklist must be done, and the site's side must be live (step 5).
 
 After approval the app is not public until you press **Release this version** (the
 listing is set to manual release).
+
+**If you submit in April 2027 or later**, tell me before you run the build. From then
+Apple accepts only apps built with its next tool (Xcode 27) and asks for pictures in one
+more size, for a new iPhone model it calls "iPhone Duo". Both are changes on my side
+(the build recipe, a new set of pictures, and a look at the app on that screen); nothing
+in this guide changes for you.
 
 ---
 
