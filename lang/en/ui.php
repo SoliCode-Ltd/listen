@@ -1611,14 +1611,6 @@ return [
     ],
 
     // ===== EMAIL CONFIRMATION (accounts made with an email and a password, before the free demo) =====
-    // The studio's invitation to pay yearly (App\Support\YearlyInvite).
-    'yearly_invite' => [
-        'title_months' => 'Save :months months by paying yearly',
-        'title_percent' => 'Save :percent% by paying yearly',
-        'body' => "You pay for :plan every month. Switch to yearly billing and pay :percent% less. Whatever you haven't used of this month's credits comes off the price.",
-        'switch' => 'Switch to yearly',
-        'dismiss' => 'No thanks',
-    ],
     'verify_email' => [
         'mail_subject' => 'Confirm your email for Listen',
         'mail_preheader' => 'One click confirms your email and finishes setting up your account.',

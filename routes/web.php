@@ -567,8 +567,6 @@ Route::group([
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');
         Route::delete('/dashboard/demo-jobs/{generation}', [DashboardController::class, 'destroyDemo'])->name('dashboard.demo-jobs.destroy');
         Route::put('/dashboard/favorite-voices', [FavoriteVoicesController::class, 'update'])->name('dashboard.favorite-voices');
-        // Closing the studio's invitation to pay yearly (App\Support\YearlyInvite).
-        Route::post('/dashboard/yearly-invite/dismiss', [\App\Http\Controllers\YearlyInviteController::class, 'dismiss'])->middleware('throttle:20,1')->name('dashboard.yearly-invite.dismiss');
 
         Route::get('/billing', [BillingController::class, 'index'])->name('billing.page');
         Route::get('/billing/pack', [CharPackController::class, 'show'])->name('billing.pack');

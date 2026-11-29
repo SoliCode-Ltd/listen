@@ -15,9 +15,10 @@ use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
- * The studio's invitation to pay yearly: only for members who pay monthly by card and have
- * paid at least twice, never on a trial, a plan set to end, an unpaid renewal, a waiting plan
- * change, or once closed. Paying by hand monthly, the billing page offers yearly in one click.
+ * The email inviting members to pay yearly goes only to members who pay monthly by card and
+ * have paid at least twice, never on a trial, a plan set to end, an unpaid renewal or a
+ * waiting plan change; its button opens their own plan, yearly. Paying by hand monthly, the
+ * billing page offers yearly in one click. Nothing is shown in the studio.
  */
 class YearlyInviteTest extends TestCase
 {
@@ -63,6 +64,12 @@ class YearlyInviteTest extends TestCase
         return $user->fresh();
     }
 
+    public function test_the_studio_shows_nothing(): void
+    {
+        $this->assertFileDoesNotExist(resource_path('views/components/yearly-invite.blade.php'));
+        $this->assertStringNotContainsString('yearly-invite', file_get_contents(resource_path('views/dashboard.blade.php')));
+    }
+
     public function test_a_monthly_card_member_who_paid_twice_is_invited_to_their_own_plan_yearly(): void
     {
         $offer = YearlyInvite::offer($this->member());
@@ -97,34 +104,6 @@ class YearlyInviteTest extends TestCase
 
         SiteSetting::set('billing_yearly_discount_percentage', '0', 'billing');
         $this->assertNull(YearlyInvite::offer($this->member()), 'No yearly saving to offer.');
-    }
-
-    public function test_the_studio_shows_it_and_no_thanks_closes_it_for_good(): void
-    {
-        $user = $this->member();
-        $this->actingAs($user);
-
-        $html = view('components.yearly-invite')->render();
-        $this->assertStringContainsString('Save 6 months by paying yearly', $html);
-        $this->assertStringContainsString('You pay for Starter every month.', $html);
-        $this->assertStringContainsString('billing_cycle=yearly', $html);
-
-        $this->withoutMiddleware(\App\Http\Middleware\SyncSubscriptionStatus::class)
-            ->postJson(route('dashboard.yearly-invite.dismiss'))->assertOk();
-        $this->assertNotNull($user->fresh()->yearly_invite_dismissed_at);
-        $this->actingAs($user->fresh());
-        $this->assertStringNotContainsString('yearlyInvite', view('components.yearly-invite')->render());
-    }
-
-    public function test_it_reads_in_arabic(): void
-    {
-        $this->actingAs($this->member());
-        app()->setLocale('ar');
-
-        $html = view('components.yearly-invite')->render();
-        $this->assertStringContainsString('وفّر 6 أشهر مع الدفع السنوي', $html);
-        $this->assertStringContainsString('التحويل إلى سنوي', $html);
-        $this->assertStringContainsString('لا، شكراً', $html);
     }
 
     public function test_paying_by_hand_monthly_the_billing_page_offers_yearly_in_one_click(): void
@@ -213,10 +192,5 @@ class YearlyInviteTest extends TestCase
         ])->get($this->localizedRoute('billing.page').'?billing_cycle=yearly')->assertOk()
             ->assertSee('<option value="starter" selected>', false)
             ->assertSee('<option value="yearly" selected>', false);
-    }
-
-    public function test_closing_it_needs_a_signed_in_member(): void
-    {
-        $this->post(route('dashboard.yearly-invite.dismiss'))->assertRedirect();
     }
 }

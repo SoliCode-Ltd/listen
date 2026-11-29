@@ -10,8 +10,8 @@ use App\Support\YearlyInvite;
 use Illuminate\Support\Collection;
 
 /**
- * The one-time email inviting members who pay monthly by card to pay yearly instead: the
- * same members the studio invites (App\Support\YearlyInvite), saved in Admin → Newsletter
+ * The one-time email inviting members who pay monthly by card to pay yearly instead (who it
+ * goes to: App\Support\YearlyInvite), saved in Admin → Newsletter
  * as a draft to the chosen addresses. It never sends anything: the owner sends it there.
  * Each member reads their own plan ({plan}); the button opens their own plan, yearly.
  */

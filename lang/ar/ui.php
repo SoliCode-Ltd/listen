@@ -1613,14 +1613,6 @@ return [
     ],
 
     // ===== EMAIL CONFIRMATION (accounts made with an email and a password, before the free demo) =====
-    // دعوة الاستوديو إلى الدفع السنوي (App\Support\YearlyInvite).
-    'yearly_invite' => [
-        'title_months' => 'وفّر :months أشهر مع الدفع السنوي',
-        'title_percent' => 'وفّر :percent% مع الدفع السنوي',
-        'body' => 'تدفع باقة :plan كل شهر. حوّلها إلى الدفع السنوي وادفع أقل بـ:percent%، ويُخصم من السعر ما لم تستخدمه من رصيد هذا الشهر.',
-        'switch' => 'التحويل إلى سنوي',
-        'dismiss' => 'لا، شكراً',
-    ],
     'verify_email' => [
         'mail_subject' => 'أكّد بريدك الإلكتروني في إسمع',
         'mail_preheader' => 'نقرة واحدة تؤكد بريدك الإلكتروني وتُكمل إعداد حسابك.',

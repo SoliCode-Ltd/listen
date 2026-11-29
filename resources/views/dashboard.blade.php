@@ -2287,8 +2287,6 @@
         @if($errors->any())<div class="error">{{ $errors->first() }}</div>@endif
         {{-- Free credits wait for a confirmed email: what to do, with a button for a new link. --}}
         @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => __('ui.verify_email.studio_notice_title')])
-        {{-- Members paying monthly by card: their own plan, yearly (App\Support\YearlyInvite). --}}
-        @include('components.yearly-invite')
         @php
           $prefillValue = fn (string $key, mixed $default = null) => old($key, data_get($reusePreset ?? [], $key, $default));
           $prefillTranslate = (string) old('translate', data_get($reusePreset ?? [], 'translate') ? '1' : '0');

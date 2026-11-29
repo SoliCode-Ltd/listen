@@ -16,17 +16,12 @@ use App\Services\Newsletter\NewsletterAudience;
 use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\YearlyInviteEmail;
 use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Support\Facades\Schema;
 
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
 $apply = getenv('NL_APPLY') === '1';
-if (! Schema::hasColumn('users', 'yearly_invite_dismissed_at')) {
-    echo "STOPPED: the yearly invitation migration has not run here yet (run migrate first).\n";
-    exit(1);
-}
 
 $email = app(YearlyInviteEmail::class);
 $recipients = $email->recipients();

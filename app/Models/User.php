@@ -231,7 +231,6 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
     {
         return [
             'email_verified_at' => 'datetime',
-            'yearly_invite_dismissed_at' => 'datetime',
             'phone_verified_at' => 'datetime',
             'password' => 'hashed',
             'api_key_created_at' => 'datetime',

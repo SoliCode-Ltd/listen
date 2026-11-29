@@ -9,15 +9,15 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\StripePricePlans;
-use App\Support\InApp\InApp;
 
 /**
- * The studio's invitation to pay yearly, for members who already pay monthly by card
- * and have paid at least twice: their own plan, billed yearly at the yearly discount,
- * through the billing page's usual switch (the rest of the month is taken off the price).
+ * Who the one-time email inviting members to pay yearly goes to
+ * (App\Services\Newsletter\YearlyInviteEmail): members who pay monthly by card and have
+ * paid at least twice, for their own plan billed yearly at the yearly discount, through the
+ * billing page's usual switch (what they haven't used of the month's credits comes off).
  *
- * Never shown to a member on a trial, whose plan is set to end, whose renewal is unpaid,
- * who has a plan change waiting, who closed it, or in an app that shows nothing about plans.
+ * Never a member on a trial, whose plan is set to end, whose renewal is unpaid, or who has a
+ * plan change waiting.
  */
 final class YearlyInvite
 {
@@ -28,26 +28,12 @@ final class YearlyInvite
     public const CARD_METHODS = [Payment::METHOD_CARD, Payment::METHOD_APPLE_PAY, Payment::METHOD_GOOGLE_PAY, Payment::METHOD_LINK];
 
     /**
-     * What the studio shows, or null when nothing is.
-     *
-     * @return array{plan: Plan, plan_name: string, percent: int, months: int, url: string}|null
-     */
-    public static function for(?User $user): ?array
-    {
-        if ($user === null || rescue(fn () => InApp::hidesPlans(), true, false)) {
-            return null;
-        }
-
-        return rescue(fn () => self::offer($user), null, false);
-    }
-
-    /**
      * @return array{plan: Plan, plan_name: string, percent: int, months: int, url: string}|null
      */
     public static function offer(User $user): ?array
     {
         $percent = SiteSetting::yearlyDiscountPercent();
-        if ($percent <= 0 || $user->yearly_invite_dismissed_at !== null) {
+        if ($percent <= 0) {
             return null;
         }
 
@@ -83,11 +69,5 @@ final class YearlyInvite
             'months' => (int) round(12 * $percent / 100),
             'url' => route('billing.page', ['plan' => (string) $plan->slug, 'billing_cycle' => 'yearly']),
         ];
-    }
-
-    /** The member closed it: it stays closed. */
-    public static function dismiss(User $user): void
-    {
-        $user->forceFill(['yearly_invite_dismissed_at' => now()])->save();
     }
 }
