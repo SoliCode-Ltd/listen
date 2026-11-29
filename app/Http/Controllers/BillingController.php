@@ -66,7 +66,9 @@ class BillingController extends Controller
         $stripeSecret = (string) config('services.stripe.secret', '');
         $stripeReady = trim($stripeKey) !== '' && trim($stripeSecret) !== '';
 
-        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady);
+        // The card renewals use, as Manage Subscription finds it: the subscription's own card
+        // first, so a member whose card is kept only on the subscription is not asked for it again.
+        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady, $subscription && $subscription->valid() ? $subscription : null);
         $countryContext = $this->localizedPricingService->resolveCountryContext($request);
         $selectedPlan = trim((string) $request->query('plan', ''));
         $validPlanSlugs = Plan::query()->subscriptionPlans()

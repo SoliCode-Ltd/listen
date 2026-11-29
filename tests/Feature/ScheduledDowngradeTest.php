@@ -459,6 +459,17 @@ class ScheduledDowngradeTest extends TestCase
         $this->assertSame('price_creator_y', $this->stripe->subscription['price']);
     }
 
+    public function test_a_card_kept_only_on_the_subscription_is_the_one_the_billing_page_pays_with(): void
+    {
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->cardOnSubscriptionOnly = true;
+
+        $this->actingAs($user)->withoutMiddleware($this->without())
+            ->get($this->localizedRoute('billing.page').'?billing_cycle=yearly')->assertOk()
+            ->assertSee('const hasDefaultPaymentMethod = true;', false)
+            ->assertSee('4242');
+    }
+
     public function test_an_older_monthly_price_moves_to_todays_yearly_price(): void
     {
         $this->creditsFollowThePlan();
@@ -1427,6 +1438,9 @@ class DowngradeStripeFake implements ClientInterface
     /** Invoices of the subscription Stripe has not charged yet (a renewal of minutes ago). */
     public array $unpaidInvoices = [];
 
+    /** The card is kept on the subscription only, not as the customer's default. */
+    public bool $cardOnSubscriptionOnly = false;
+
     private int $coupons = 0;
 
     public function __construct(private int $periodStart, private int $periodEnd) {}
@@ -1488,7 +1502,7 @@ class DowngradeStripeFake implements ClientInterface
             return $this->json(['object' => 'list', 'data' => $list, 'has_more' => false, 'url' => '/v1/invoices']);
         }
         if ($path === '/v1/customers/cus_dn') {
-            return $this->json(['id' => 'cus_dn', 'object' => 'customer', 'invoice_settings' => ['default_payment_method' => 'pm_card']]);
+            return $this->json(['id' => 'cus_dn', 'object' => 'customer', 'invoice_settings' => ['default_payment_method' => $this->cardOnSubscriptionOnly ? null : 'pm_card']]);
         }
         if (str_starts_with($path, '/v1/payment_methods/pm_card')) {
             return $this->json(['id' => 'pm_card', 'object' => 'payment_method', 'type' => 'card', 'customer' => 'cus_dn', 'card' => ['brand' => 'visa', 'last4' => '4242']]);
@@ -1682,7 +1696,10 @@ class DowngradeStripeFake implements ClientInterface
             // As in Stripe: a subscription set to end says when.
             'cancel_at' => ($this->subscription['cancel_at_period_end'] ?? false) ? ($this->subscription['trial_end'] ?? $this->periodEnd) : null, 'ended_at' => null,
             'trial_end' => $this->subscription['trial_end'] ?? null, 'trial_start' => null,
-            'schedule' => $this->subscription['schedule'] ?? null, 'default_payment_method' => 'pm_card',
+            'schedule' => $this->subscription['schedule'] ?? null,
+            'default_payment_method' => $this->cardOnSubscriptionOnly
+                ? ['id' => 'pm_card', 'object' => 'payment_method', 'type' => 'card', 'card' => ['brand' => 'visa', 'last4' => '4242']]
+                : 'pm_card',
             'created' => $this->periodStart - 86400, 'metadata' => [], 'discounts' => [], 'pending_update' => null,
             'current_period_start' => $this->periodStart, 'current_period_end' => $this->periodEnd,
             'items' => ['object' => 'list', 'data' => [[
