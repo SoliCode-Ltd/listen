@@ -130,6 +130,55 @@ final class PlanPricingLines
     }
 
     /**
+     * Lines said once for the whole pricing page, under "Also on every plan", when every plan
+     * reads the same: they are then left off each card and out of the comparison table.
+     */
+    public const SAID_ONCE = ['voice_quality', 'voice_controls'];
+
+    /**
+     * The pricing page's plans with each SAID_ONCE line taken off their cards and comparison
+     * lines, when every plan (packs aside) has that line with the same value. A plan that reads
+     * differently (a standard-voice plan, say) brings the line back on every card.
+     *
+     * @param  array<int, array<string, mixed>>  $plans  as the pricing page builds them
+     * @return array<int, array<string, mixed>>
+     */
+    public static function withoutShared(array $plans, string $locale): array
+    {
+        $locale = self::locale($locale);
+        $plain = array_values(array_filter($plans, fn (array $plan): bool => empty($plan['is_pack'])));
+        if (count($plain) < 2) {
+            return $plans;
+        }
+        foreach (self::SAID_ONCE as $key) {
+            $label = self::t('label_'.$key, $locale);
+            // The cards and the table are judged apart: a hand-written card may word it differently.
+            foreach (['features', 'compare_lines'] as $list) {
+                $values = array_map(function (array $plan) use ($label, $list): ?string {
+                    foreach ((array) ($plan[$list] ?? []) as $line) {
+                        if (is_array($line) && ($line['label'] ?? null) === $label) {
+                            return (string) ($line['value'] ?? '');
+                        }
+                    }
+
+                    return null;
+                }, $plain);
+                if (in_array(null, $values, true) || count(array_unique($values)) !== 1) {
+                    continue;
+                }
+                foreach ($plans as $i => $plan) {
+                    $plans[$i][$list] = array_values(array_filter(
+                        (array) ($plan[$list] ?? []),
+                        fn (mixed $line): bool => ! is_array($line) || ($line['label'] ?? null) !== $label,
+                    ));
+                }
+            }
+        }
+
+        return $plans;
+    }
+
+    /**
      * What the plan's card lists in this language.
      *
      * @return array<int, array{label:string, value:string, icon:string}>
