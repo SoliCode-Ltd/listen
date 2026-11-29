@@ -102,8 +102,8 @@ class NewsletterRenderer
     {
         $locale = $this->normalizeLocale($locale);
         // The subject is the same for everyone: only the site's own figures are filled in.
-        $english = trim(strtr((string) $newsletter->subject_en, self::siteFill()));
-        $arabic = trim(strtr((string) $newsletter->subject_ar, self::siteFill()));
+        $english = trim(strtr((string) $newsletter->subject_en, self::siteFill('en')));
+        $arabic = trim(strtr((string) $newsletter->subject_ar, self::siteFill('ar')));
 
         if ($locale === Newsletter::LANGUAGE_AR) {
             return $arabic !== '' ? $arabic : $english;
@@ -264,18 +264,46 @@ class NewsletterRenderer
             '{name}' => $name,
             '{plan}' => $plan ? ((string) ($plan->getLocalizedName($lang) ?: $plan->name)) : ($lang === 'ar' ? 'إسمع' : 'Listen'),
             '{stt_minutes}' => $plan ? number_format(TranscriptionAccess::monthlyMinutes($plan)) : '',
-        ] + self::siteFill();
+        ] + self::siteFill($lang);
     }
 
     /**
-     * What the site's own figures become, the same for everyone: {yearly_discount} is the
-     * yearly discount set in Billing when the email is written out ("50%").
+     * What the site's own figures become, the same for everyone, from the yearly discount set
+     * in Billing when the email is written out:
+     * - {yearly_discount}: "50%";
+     * - {yearly_saving}: what yearly saves, in months when that is a whole number ("6 months",
+     *   "6 أشهر"), otherwise the percentage ("20%");
+     * - {yearly_year_for}: "a full year for the price of 6 months" in whole months, otherwise
+     *   "compared with paying every month", so the sentence stays true at any discount.
      *
      * @return array<string, string>
      */
-    private static function siteFill(): array
+    public static function siteFill(string $lang = 'en'): array
     {
-        return ['{yearly_discount}' => \App\Models\SiteSetting::yearlyDiscountPercent().'%'];
+        $arabic = $lang === 'ar';
+        $percent = \App\Models\SiteSetting::yearlyDiscountPercent();
+        $saved = 12 * $percent / 100;
+        $whole = $percent > 0 && abs($saved - round($saved)) < 1e-9 && $saved >= 1 && $saved <= 11;
+        $months = function (int $n) use ($arabic): string {
+            if (! $arabic) {
+                return $n === 1 ? '1 month' : $n.' months';
+            }
+
+            return match (true) {
+                $n === 1 => 'شهر واحد',
+                $n === 2 => 'شهرين',
+                $n <= 10 => $n.' أشهر',
+                default => $n.' شهراً',
+            };
+        };
+
+        return [
+            '{yearly_discount}' => $percent.'%',
+            '{yearly_saving}' => $whole ? $months((int) round($saved)) : $percent.'%',
+            '{yearly_year_for}' => $whole
+                ? ($arabic ? 'سنة كاملة بسعر '.$months(12 - (int) round($saved)) : 'a full year for the price of '.$months(12 - (int) round($saved)))
+                : ($arabic ? 'مقارنةً بالدفع الشهري' : 'compared with paying every month'),
+        ];
     }
 
     /**

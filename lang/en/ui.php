@@ -1925,6 +1925,7 @@ return [
         'extension_key_revoked' => 'API key revoked.',
         'extension_key_revoked_redirect' => 'API key revoked.',
         'billing_not_configured' => 'Billing is not configured.',
+        'billing_renewal_in_progress' => "Your plan's renewal is being processed right now. Please try again in about an hour; nothing has been charged.",
         'billing_price_not_configured' => 'Price is not configured for this plan.',
         'billing_auth_required' => 'Authentication required.',
         'billing_add_payment_method' => 'Please add a payment method.',

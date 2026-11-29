@@ -2246,6 +2246,8 @@
       const cached = planChange.cache[key];
       if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
       const response = await post(planChange.url, { plan: selected.plan.slug, billing_cycle: selected.cycle });
+      // The renewal is still being charged: say so, and show no amount (Pay answers the same).
+      if (response.data?.wait) throw Object.assign(new Error('wait'), { wait: String(response.data.message || '') });
       const data = response.ok && response.data?.ok ? response.data : null;
       if (data) planChange.cache[key] = { at: Date.now(), data: data };
       return data;
@@ -2290,12 +2292,17 @@
           return;
         }
         paintPlanChange(selected, data, discountHint);
-      }).catch(function() {
+      }).catch(function(error) {
         if (seq !== planChange.seq) return;
         renderWallet();
-        // No preview: the most it can be is the new plan's price, less the credit.
         orderDetails.hidden = true;
         quoteAmountLabel.textContent = '';
+        if (error && error.wait) {
+          quoteAmount.textContent = '-';
+          quoteHint.textContent = error.wait;
+          return;
+        }
+        // No preview: the most it can be is the new plan's price, less the credit.
         quoteAmount.textContent = cardCharge(selected.meta).amount || '-';
         quoteHint.textContent = i18n.order_fallback_hint;
       });

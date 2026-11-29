@@ -218,6 +218,35 @@ final class UnusedCredits
     }
 
     /**
+     * Whether the renewal that started this period is still being charged: Stripe makes the
+     * period's invoice when it starts and charges it about an hour later. Until then nothing
+     * was paid for the period (so nothing could be given back for it) and that invoice would
+     * still be charged after a change of plan, so a change waits until it is paid.
+     */
+    public function renewalBeingCharged(object $stripeSubscription): bool
+    {
+        $id = trim((string) ($stripeSubscription->id ?? ''));
+        $item = $stripeSubscription->items->data[0] ?? null;
+        $start = (int) ($item->current_period_start ?? $stripeSubscription->current_period_start ?? 0);
+        if ($id === '' || $start <= 0) {
+            return false;
+        }
+
+        foreach (Cashier::stripe()->invoices->all(['subscription' => $id, 'limit' => 5])->data ?? [] as $invoice) {
+            if (! in_array((string) ($invoice->status ?? ''), ['draft', 'open'], true)) {
+                continue;
+            }
+            foreach ($invoice->lines->data ?? [] as $line) {
+                if (is_object($line) && self::isPlanLine($line) && abs((int) ($line->period->start ?? 0) - $start) <= 300) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The Stripe product the money back is listed under on the invoice. Made
      * once per Stripe account; the plan's own product stands in if it cannot be.
      */

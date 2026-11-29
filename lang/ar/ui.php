@@ -1925,6 +1925,7 @@ return [
         'extension_key_revoked' => 'تم إلغاء مفتاح الإضافة.',
         'extension_key_revoked_redirect' => 'تم إلغاء مفتاح الإضافة.',
         'billing_not_configured' => 'لم يتم إعداد نظام الفوترة.',
+        'billing_renewal_in_progress' => 'تجديد باقتك قيد المعالجة الآن. يُرجى المحاولة مرة أخرى بعد ساعة تقريباً، ولم يُخصم أي مبلغ.',
         'billing_price_not_configured' => 'لم يتم تحديد سعر لهذه الخطة.',
         'billing_auth_required' => 'يجب تسجيل الدخول.',
         'billing_add_payment_method' => 'يرجى إضافة طريقة دفع.',

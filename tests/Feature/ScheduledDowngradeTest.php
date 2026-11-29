@@ -176,9 +176,9 @@ class ScheduledDowngradeTest extends TestCase
     }
 
     /** A paid invoice for the plan period now running, as Stripe lists it. */
-    private function paidPlanInvoice(int $amount): array
+    private function paidPlanInvoice(int $amount, string $status = 'paid'): array
     {
-        return ['id' => 'in_paid', 'object' => 'invoice', 'status' => 'paid', 'currency' => 'usd',
+        return ['id' => 'in_'.$status, 'object' => 'invoice', 'status' => $status, 'currency' => 'usd',
             'lines' => ['object' => 'list', 'data' => [[
                 'id' => 'il_plan', 'object' => 'line_item', 'amount' => $amount, 'currency' => 'usd',
                 'period' => ['start' => $this->periodStart, 'end' => $this->periodEnd],
@@ -432,13 +432,44 @@ class ScheduledDowngradeTest extends TestCase
         $this->assertSame('monthly', app(\App\Services\Billing\PlanChanges::class)->currentCycle($user->fresh()));
     }
 
+    public function test_while_the_renewal_is_being_charged_nothing_changes_and_the_member_is_told_to_wait(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        // The month started minutes ago: its invoice is made, not charged yet.
+        $this->stripe->unpaidInvoices = [$this->paidPlanInvoice(2200, 'draft')];
+        $this->subscribe($user, 'starter')->assertOk();
+        $before = count($this->stripe->requests);
+
+        $this->preview($user, 'creator', 'yearly')->assertStatus(409)
+            ->assertJsonPath('wait', true)->assertJsonPath('message', __('ui.backend.billing_renewal_in_progress'));
+        $this->subscribe($user, 'creator', 'yearly')->assertStatus(409)
+            ->assertJsonPath('ok', false)->assertJsonPath('message', __('ui.backend.billing_renewal_in_progress'));
+
+        $this->assertNull($this->stripe->indexOfWith('post', '/v1/subscriptions/sub_dn', 'items', $before), 'Nothing is charged.');
+        $this->assertNull($this->stripe->indexOf('post', '/v1/subscription_schedules/sub_sched_1/release', $before), 'The booked lower plan stays booked.');
+        $this->assertSame('price_creator_m', $this->stripe->subscription['price']);
+        $this->assertTrue(PlanChange::query()->sole()->isScheduled());
+        $this->assertSame('تجديد باقتك قيد المعالجة الآن. يُرجى المحاولة مرة أخرى بعد ساعة تقريباً، ولم يُخصم أي مبلغ.', __('ui.backend.billing_renewal_in_progress', [], 'ar'));
+
+        // Once Stripe has charged it, the same move goes through, with the money back.
+        $this->stripe->unpaidInvoices = [];
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
+        $this->assertSame('price_creator_y', $this->stripe->subscription['price']);
+    }
+
     public function test_an_older_monthly_price_moves_to_todays_yearly_price(): void
     {
         $this->creditsFollowThePlan();
         app(\App\Services\Billing\StripePricePlans::class)->rememberPlanPrice($this->creator, 'price_creator_old_m', 'monthly');
         $user = $this->cardMember('price_creator_old_m');
-        $this->stripe->paidInvoices = [$this->paidPlanInvoice(1500)];
-        $this->assertNotNull(\App\Support\YearlyInvite::offer($user), 'A member on an older monthly price is invited too.');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        // The fake's prices cost $9: lower than Creator's $22 today, so the email's saving would
+        // not be true for this member and they are not invited.
+        $this->assertNull(\App\Support\YearlyInvite::offer($user), 'An older, cheaper monthly price is not invited.');
+        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_creator_old_m', ['amount' => 2200, 'currency' => 'usd'], 60);
+        $this->assertNotNull(\App\Support\YearlyInvite::offer($user), 'An older price at today\'s amount is invited.');
         $before = count($this->stripe->requests);
 
         $this->subscribe($user, 'creator', 'yearly')->assertOk()->assertJsonPath('charged', true);
@@ -1393,6 +1424,9 @@ class DowngradeStripeFake implements ClientInterface
     /** Paid invoices of the subscription (what an upgrade's money back is worked out from). */
     public array $paidInvoices = [];
 
+    /** Invoices of the subscription Stripe has not charged yet (a renewal of minutes ago). */
+    public array $unpaidInvoices = [];
+
     private int $coupons = 0;
 
     public function __construct(private int $periodStart, private int $periodEnd) {}
@@ -1445,7 +1479,13 @@ class DowngradeStripeFake implements ClientInterface
                 'total_discount_amounts' => [], 'lines' => ['object' => 'list', 'data' => []]]);
         }
         if ($path === '/v1/invoices' && $method === 'get') {
-            return $this->json(['object' => 'list', 'data' => ($params['status'] ?? '') === 'paid' ? $this->paidInvoices : [], 'has_more' => false, 'url' => '/v1/invoices']);
+            $list = match ($params['status'] ?? '') {
+                'paid' => $this->paidInvoices,
+                '' => array_merge($this->unpaidInvoices, $this->paidInvoices),
+                default => [],
+            };
+
+            return $this->json(['object' => 'list', 'data' => $list, 'has_more' => false, 'url' => '/v1/invoices']);
         }
         if ($path === '/v1/customers/cus_dn') {
             return $this->json(['id' => 'cus_dn', 'object' => 'customer', 'invoice_settings' => ['default_payment_method' => 'pm_card']]);

@@ -15,7 +15,8 @@ use App\Services\Billing\StripePricePlans;
  *
  * Only card subscriptions in Stripe: never a plan paid by manual payment or assigned by the
  * team. Also left out: a member who already pays yearly, a free trial (nothing paid yet), a
- * card renewal still unpaid, a pack, a plan no longer on sale or without a yearly price.
+ * card renewal still unpaid, a pack, a plan no longer on sale or without a yearly price, and a
+ * member on an older monthly price lower than today's (the email's saving would not be true).
  * A card member who has asked to cancel, or booked a lower plan for the renewal, is included:
  * paying yearly calls the cancellation or the booking off (BillingController, tested).
  */
@@ -60,15 +61,40 @@ final class YearlyInvite
             $price = trim((string) $card->stripe_price) ?: trim((string) ($card->items()->latest('id')->value('stripe_price') ?? ''));
             // Our own record of every price a plan has had: no call to Stripe.
             $running = $price !== '' ? app(StripePricePlans::class)->planFor($price) : null;
-            if (($running['cycle'] ?? '') !== 'monthly') {
+            if (($running['cycle'] ?? '') !== 'monthly' || ! ($running['plan'] ?? null) instanceof Plan) {
+                return null;
+            }
+            // "50% less, a year for the price of 6 months" must be true for them: never a member
+            // whose older monthly price is lower than the plan's price today (the yearly price is
+            // today's, so it would save them less).
+            if (! self::paysTodaysPriceOrMore($price, $running['plan'])) {
                 return null;
             }
 
-            return self::result($running['plan'] ?? null, self::WAY_CARD, $percent);
+            return self::result($running['plan'], self::WAY_CARD, $percent);
         }
 
         // No card subscription in Stripe (a plan paid by manual payment or assigned by the team): not for this email.
         return null;
+    }
+
+    /**
+     * Whether this monthly price is at least the plan's monthly price today, in the same
+     * currency. An older price is read from Stripe once and remembered for six hours; one
+     * that cannot be read counts as lower, so nobody is told something that may not be true.
+     */
+    private static function paysTodaysPriceOrMore(string $price, Plan $plan): bool
+    {
+        if ($price === trim((string) $plan->stripe_price_monthly)) {
+            return true;
+        }
+        $known = rescue(fn () => \Illuminate\Support\Facades\Cache::remember('yearly_invite:price:'.$price, now()->addHours(6), function () use ($price): array {
+            $object = \Laravel\Cashier\Cashier::stripe()->prices->retrieve($price, []);
+
+            return ['amount' => (int) ($object->unit_amount ?? 0), 'currency' => strtolower((string) ($object->currency ?? ''))];
+        }), null, false);
+
+        return is_array($known) && $known['currency'] === 'usd' && $known['amount'] > 0 && $known['amount'] >= (int) $plan->price_cents;
     }
 
     /** @return array{plan: Plan, way: string, percent: int, url: string}|null */

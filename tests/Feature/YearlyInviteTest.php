@@ -107,6 +107,14 @@ class YearlyInviteTest extends TestCase
         $this->assertNull(YearlyInvite::offer($this->manualMember()), 'Paid by manual payment (InstaPay).');
         $this->assertNull(YearlyInvite::offer($this->manualMember(method: 'vodafone_cash')), 'Paid by manual payment (Vodafone Cash).');
         $this->assertNull(YearlyInvite::offer($this->manualMember(paid: false)), 'Assigned by the team.');
+        // An older monthly price whose amount cannot be read from Stripe: left out, never guessed.
+        app(\App\Services\Billing\StripePricePlans::class)->rememberPlanPrice($this->starter, 'price_starter_old_m', 'monthly');
+        config(['cashier.secret' => null]);
+        $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price not read from Stripe.');
+        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 700, 'currency' => 'usd'], 60);
+        $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price lower than today\'s ($7 against $9).');
+        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 900, 'currency' => 'usd'], 60);
+        $this->assertNotNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price at today\'s amount.');
         $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_y')), 'Already yearly by card.');
         $this->assertNull(YearlyInvite::offer($this->manualMember(cycle: 'yearly')), 'Already yearly by manual payment.');
         $this->assertNull(YearlyInvite::offer($this->member(status: 'trialing', subscription: ['trial_ends_at' => now()->addDays(3)])), 'A free trial: nothing paid yet.');
@@ -205,23 +213,37 @@ class YearlyInviteTest extends TestCase
             $recipient = ['email' => $who->email, 'name' => 'Sara Ali', 'user_id' => $who->id];
             $en = $renderer->text($newsletter, 'en', $recipient);
             $ar = $renderer->text($newsletter, 'ar', $recipient);
-            $this->assertStringContainsString('Save 50% on Starter', $en);
-            $this->assertStringContainsString('Thank you for being a Listen member. You pay for your Starter plan every month', $en);
+            $this->assertStringContainsString('Save 6 months on Starter', $en);
+            $this->assertStringContainsString('Thank you for staying with Listen. You pay for your Starter plan every month', $en);
+            $this->assertStringContainsString('50% less: a full year for the price of 6 months.', $en);
+            $this->assertStringContainsString("The yearly price, less whatever you haven't used of this month's credits.", $en);
+            $this->assertStringContainsString('وفّر 6 أشهر على باقة', $ar);
+            $this->assertStringContainsString('أقل بـ50%: سنة كاملة بسعر 6 أشهر.', $ar);
+            $this->assertStringContainsString('ما الذي تدفعه اليوم', $ar);
             $this->assertStringNotContainsString('{', $en.$ar);
             $this->assertStringNotContainsString('manual payment', $en, 'No talk of ways of paying.');
             $this->assertStringNotContainsString('بالبطاقة', $ar);
-            $this->assertStringContainsString('شكراً لأنك من أعضاء إسمع', $ar);
+            $this->assertStringContainsString('شكراً لبقائك مع إسمع', $ar);
             $this->assertSame(1, substr_count($en, 'Sara'), 'The greeting once.');
         }
-        $this->assertSame('Pay yearly and save 50%', $renderer->subject($newsletter, 'en'));
-        $this->assertSame('ادفع سنوياً ووفّر 50%', $renderer->subject($newsletter, 'ar'));
+        $this->assertSame('Pay yearly and save 6 months', $renderer->subject($newsletter, 'en'));
+        $this->assertSame('ادفع سنوياً ووفّر 6 أشهر', $renderer->subject($newsletter, 'ar'));
 
         // The yearly discount set in Billing when it is sent.
         SiteSetting::set('billing_yearly_discount_percentage', '20', 'billing');
         $recipient = ['email' => $card->email, 'name' => 'Sara Ali', 'user_id' => $card->id];
+        // 20% is not a whole number of months: the percentage, and nothing about months.
         $this->assertSame('Pay yearly and save 20%', $renderer->subject($newsletter, 'en'));
-        $this->assertStringContainsString('Save 20% on Starter', $renderer->text($newsletter, 'en', $recipient));
+        $twenty = $renderer->text($newsletter, 'en', $recipient);
+        $this->assertStringContainsString('Save 20% on Starter', $twenty);
+        $this->assertStringContainsString('20% less: compared with paying every month.', $twenty);
+        $this->assertStringNotContainsString('months', $twenty);
+        $this->assertStringContainsString('أقل بـ20%: مقارنةً بالدفع الشهري.', $renderer->text($newsletter, 'ar', $recipient));
         $this->assertStringContainsString('The same plan, paid once a year, for 20% less.', $renderer->html($newsletter, 'en', $recipient));
+        // 25%: three months saved, a year for the price of nine.
+        SiteSetting::set('billing_yearly_discount_percentage', '25', 'billing');
+        $this->assertSame('ادفع سنوياً ووفّر 3 أشهر', $renderer->subject($newsletter, 'ar'));
+        $this->assertStringContainsString('25% less: a full year for the price of 9 months.', $renderer->text($newsletter, 'en', $recipient));
     }
 
     public function test_the_yearly_link_opens_the_members_own_plan_yearly_by_card(): void
