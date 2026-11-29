@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
+use App\Support\Agents\AgentAccess;
+use App\Support\Agents\AgentCost;
 use App\Support\PlanPricingLines;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Once;
 use Tests\TestCase;
 
 class PricingBusinessPlanTest extends TestCase
@@ -14,9 +18,17 @@ class PricingBusinessPlanTest extends TestCase
 
     private const MIGRATION = 'database/migrations/2026_12_17_090000_add_business_plan_and_more_pro_minutes.php';
 
+    private const RATE_MIGRATION = 'database/migrations/2026_12_17_090100_keep_the_agents_call_rate.php';
+
     private function migrate(): void
     {
         (require base_path(self::MIGRATION))->up();
+    }
+
+    private function keepTheCallRate(): void
+    {
+        (require base_path(self::RATE_MIGRATION))->up();
+        Once::flush();
     }
 
     /** Studio Max and Pro as they are on the live site when the migration runs. */
@@ -64,6 +76,45 @@ class PricingBusinessPlanTest extends TestCase
         $studio = DB::table('plans')->where('slug', 'studio_max')->first();
         $this->assertSame(12000, (int) $studio->price_cents);
         $this->assertSame('price_studio_m', $studio->stripe_price_monthly);
+    }
+
+    /**
+     * The voice agents' call rate stays as it was: it is saved before Business is switched on, so
+     * the cheaper credits Business sells do not raise it, and members keep their call minutes.
+     */
+    public function test_the_agents_call_rate_stays_as_it_was_once_business_is_switched_on(): void
+    {
+        SiteSetting::set('agents_credits_per_minute', '', 'agents');
+        SiteSetting::set('billing_yearly_discount_percentage', '50', 'billing');
+        $this->livePlans();
+        $before = AgentAccess::creditsPerMinute();
+        $this->assertFalse(AgentAccess::rateIsSet());
+
+        $this->migrate();
+        $this->keepTheCallRate();
+
+        $this->assertTrue(AgentAccess::rateIsSet());
+        $this->assertSame($before, AgentAccess::creditsPerMinute());
+
+        // Business switched on, with its Stripe prices: the plans alone would now call for more.
+        DB::table('plans')->where('slug', 'business')->update(['is_active' => true, 'stripe_price_monthly' => 'price_business_m', 'stripe_price_yearly' => 'price_business_y']);
+        Once::flush();
+        $this->assertGreaterThan($before, AgentCost::recommendedRate());
+        $this->assertSame($before, AgentAccess::creditsPerMinute());
+    }
+
+    /** A rate the admin fixed is left as it is, and a site with no paid plan yet saves none. */
+    public function test_a_fixed_rate_is_left_alone_and_a_site_without_paid_plans_saves_none(): void
+    {
+        SiteSetting::set('agents_credits_per_minute', '', 'agents');
+        DB::table('plans')->update(['is_active' => false]);
+        $this->keepTheCallRate();
+        $this->assertFalse(AgentAccess::rateIsSet());
+
+        $this->livePlans();
+        SiteSetting::set('agents_credits_per_minute', '3100', 'agents');
+        $this->keepTheCallRate();
+        $this->assertSame(3100, AgentAccess::creditsPerMinute());
     }
 
     /** Pro gets 700 minutes for the same price, only where it still has the 500 it was set with. */
