@@ -28,6 +28,24 @@ final class YearlyInvite
     public const CARD_METHODS = [Payment::METHOD_CARD, Payment::METHOD_APPLE_PAY, Payment::METHOD_GOOGLE_PAY, Payment::METHOD_LINK];
 
     /**
+     * Everyone the invitation is for, as it stands now: the newsletter's "Members paying
+     * monthly by card" audience, worked out when it is sent.
+     *
+     * @return list<int>
+     */
+    public static function memberIds(): array
+    {
+        $ids = BillingSubscription::query()->where('type', 'default')->where('stripe_status', 'active')
+            ->distinct()->pluck('user_id');
+
+        return User::query()->whereIn('id', $ids)->orderBy('id')->get()
+            ->filter(fn (User $user): bool => self::offer($user) !== null)
+            ->map(fn (User $user): int => (int) $user->id)
+            ->values()
+            ->all();
+    }
+
+    /**
      * @return array{plan: Plan, plan_name: string, percent: int, months: int, url: string}|null
      */
     public static function offer(User $user): ?array

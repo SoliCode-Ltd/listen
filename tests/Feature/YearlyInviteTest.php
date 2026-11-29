@@ -146,33 +146,43 @@ class YearlyInviteTest extends TestCase
         config(['services.stripe.key' => 'pk_test_fake', 'services.stripe.secret' => 'sk_test_fake']);
     }
 
-    public function test_the_email_goes_to_the_same_members_and_names_their_own_plan(): void
+    public function test_the_email_reaches_these_members_when_sent_and_reads_the_discount_set_then(): void
     {
         $invited = $this->member();
-        $paidOnce = $this->member(payments: 1);
-        $email = app(\App\Services\Newsletter\YearlyInviteEmail::class);
+        $this->member(payments: 1);
+        $this->member(subscription: ['ends_at' => now()->addDays(20)]);
 
-        $recipients = $email->recipients();
-        $this->assertSame([$invited->id], $recipients->pluck('id')->all());
-        $this->assertNotContains($paidOnce->id, $recipients->pluck('id')->all());
-
-        $content = $email->content($recipients, 'https://listenai.studio');
-        $this->assertSame(\App\Models\Newsletter::AUDIENCE_CUSTOM, $content['audience']);
-        $this->assertSame(strtolower($invited->email), $content['custom_emails']);
+        $content = app(\App\Services\Newsletter\YearlyInviteEmail::class)->content('https://listenai.studio');
+        $this->assertSame(\App\Models\Newsletter::AUDIENCE_MONTHLY_CARD, $content['audience']);
+        $this->assertNull($content['custom_emails'], 'No list fixed when the draft is saved.');
         $this->assertSame('https://listenai.studio/ar/billing?billing_cycle=yearly', $content['cta_url_ar']);
+        $newsletter = \App\Models\Newsletter::create($content);
 
-        $newsletter = new \App\Models\Newsletter($content);
+        // Who it reaches is worked out when it is sent.
+        $audience = app(\App\Services\Newsletter\NewsletterAudience::class);
+        $emails = [];
+        $audience->each($newsletter, function (array $recipient) use (&$emails): void {
+            $emails[] = $recipient['email'];
+        });
+        $this->assertSame([strtolower($invited->email)], $emails);
+        $later = $this->member();
+        $this->assertSame(2, $audience->count($newsletter->fresh()), 'A member who qualifies later is included.');
+
         $renderer = app(\App\Services\Newsletter\NewsletterRenderer::class);
         $recipient = ['email' => $invited->email, 'name' => 'Sara Ali', 'user_id' => $invited->id];
-        // The subject is sent as it is (never filled in per member): no placeholder in it.
-        $this->assertSame('Pay yearly and save 6 months', $renderer->subject($newsletter, 'en'));
-        $this->assertSame('ادفع سنوياً ووفّر 6 أشهر', $renderer->subject($newsletter, 'ar'));
-        $this->assertStringNotContainsString('{', $content['preheader_en'].$content['preheader_ar']);
+        $this->assertSame('Pay yearly and save 50%', $renderer->subject($newsletter, 'en'));
+        $this->assertSame('ادفع سنوياً ووفّر 50%', $renderer->subject($newsletter, 'ar'));
         $text = $renderer->text($newsletter, 'en', $recipient);
-        $this->assertStringContainsString('Save 6 months on Starter', $text);
-        $this->assertStringContainsString('a full year for the price of 6 months', $text);
-        $this->assertStringNotContainsString('{plan}', $text);
-        $this->assertStringContainsString('وفّر 6 أشهر على باقة', $renderer->text($newsletter, 'ar', $recipient));
+        $this->assertStringContainsString('Save 50% on Starter', $text);
+        $this->assertStringContainsString('50% less than paying every month', $text);
+        $this->assertStringNotContainsString('{', $text);
+        $this->assertStringContainsString('وفّر 50% على باقة', $renderer->text($newsletter, 'ar', $recipient));
+
+        // The yearly discount set in Billing when it is sent.
+        SiteSetting::set('billing_yearly_discount_percentage', '20', 'billing');
+        $this->assertSame('Pay yearly and save 20%', $renderer->subject($newsletter, 'en'));
+        $this->assertStringContainsString('Save 20% on Starter', $renderer->text($newsletter, 'en', $recipient));
+        $this->assertStringContainsString('The same plan, paid once a year, for 20% less.', $renderer->html($newsletter, 'en', $recipient));
     }
 
     public function test_a_yearly_link_with_no_plan_opens_the_members_own_plan_yearly(): void

@@ -26,6 +26,10 @@ class Newsletter extends Model
 
     public const AUDIENCE_CUSTOM = 'custom';
 
+    // Members who pay monthly by card and have paid at least twice (App\Support\YearlyInvite),
+    // worked out when the newsletter is sent.
+    public const AUDIENCE_MONTHLY_CARD = 'monthly_card';
+
     public const LANGUAGE_EN = 'en';
 
     public const LANGUAGE_AR = 'ar';

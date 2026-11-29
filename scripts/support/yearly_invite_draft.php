@@ -4,7 +4,8 @@
  * For the "Server deploy" workflow's yearly-invite-draft modes: the one-time email inviting
  * members who pay monthly by card (and have paid at least twice) to pay yearly instead
  * (App\Services\Newsletter\YearlyInviteEmail), saved in Admin → Newsletter as a draft for the
- * owner to read and send. It never sends anything: no example, no batch, no delivery row.
+ * owner to send when they want. Its audience and {yearly_discount} are worked out when it is
+ * sent. This never sends anything: no example, no batch, no delivery row.
  *
  * NL_APPLY=0 prints how many it would reach and the email as text, and changes nothing.
  * NL_APPLY=1 saves the draft: a new one, or the same draft again while nothing has been sent.
@@ -23,14 +24,13 @@ $app->make(Kernel::class)->bootstrap();
 
 $apply = getenv('NL_APPLY') === '1';
 
-$email = app(YearlyInviteEmail::class);
-$recipients = $email->recipients();
 $base = rtrim((string) config('app.url'), '/');
-$content = $email->content($recipients, $base);
+$content = app(YearlyInviteEmail::class)->content($base);
 $probe = new Newsletter($content);
 
-echo 'Members who pay monthly by card and have paid at least twice: '.$recipients->count()."\n";
-echo 'It reaches, after the skips (unsubscribed, blocked, admins, phone-only): '.app(NewsletterAudience::class)->count($probe)."\n";
+echo 'Audience: members paying monthly by card (worked out when it is sent).'."\n";
+echo 'Today it would reach, after the skips (unsubscribed, blocked, admins, phone-only): '.app(NewsletterAudience::class)->count($probe)."\n";
+echo 'Yearly discount in Billing now: '.\App\Models\SiteSetting::yearlyDiscountPercent()."% (read again when it is sent)\n";
 $renderer = app(NewsletterRenderer::class);
 foreach (['ar', 'en'] as $lang) {
     echo "\n--- {$lang} --- Subject: ".$renderer->subject($probe, $lang)."\n\n";
@@ -39,10 +39,6 @@ foreach (['ar', 'en'] as $lang) {
 
 if (! $apply) {
     echo "\nNOTHING SAVED (preview). Run yearly-invite-draft-save to save the draft.\n";
-    exit(0);
-}
-if ($recipients->isEmpty()) {
-    echo "\nNOTHING SAVED: nobody to send it to yet.\n";
     exit(0);
 }
 $draft = Newsletter::query()->where('name', YearlyInviteEmail::NAME)->latest('id')->first();

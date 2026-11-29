@@ -296,6 +296,8 @@ class NewsletterAudience
             } else {
                 $query->whereIn('id', $this->userIdsOnPlansQuery($planIds));
             }
+        } elseif ($audience === Newsletter::AUDIENCE_MONTHLY_CARD) {
+            $query->whereIn('id', \App\Support\YearlyInvite::memberIds());
         } elseif ($audience === Newsletter::AUDIENCE_ALL) {
             // Every registered account that passed the filters above.
         } elseif ($audience === Newsletter::AUDIENCE_CUSTOM) {

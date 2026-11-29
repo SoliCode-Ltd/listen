@@ -101,8 +101,9 @@ class NewsletterRenderer
     public function subject(Newsletter $newsletter, string $locale): string
     {
         $locale = $this->normalizeLocale($locale);
-        $english = trim((string) $newsletter->subject_en);
-        $arabic = trim((string) $newsletter->subject_ar);
+        // The subject is the same for everyone: only the site's own figures are filled in.
+        $english = trim(strtr((string) $newsletter->subject_en, self::siteFill()));
+        $arabic = trim(strtr((string) $newsletter->subject_ar, self::siteFill()));
 
         if ($locale === Newsletter::LANGUAGE_AR) {
             return $arabic !== '' ? $arabic : $english;
@@ -263,7 +264,18 @@ class NewsletterRenderer
             '{name}' => $name,
             '{plan}' => $plan ? ((string) ($plan->getLocalizedName($lang) ?: $plan->name)) : ($lang === 'ar' ? 'إسمع' : 'Listen'),
             '{stt_minutes}' => $plan ? number_format(TranscriptionAccess::monthlyMinutes($plan)) : '',
-        ];
+        ] + self::siteFill();
+    }
+
+    /**
+     * What the site's own figures become, the same for everyone: {yearly_discount} is the
+     * yearly discount set in Billing when the email is written out ("50%").
+     *
+     * @return array<string, string>
+     */
+    private static function siteFill(): array
+    {
+        return ['{yearly_discount}' => \App\Models\SiteSetting::yearlyDiscountPercent().'%'];
     }
 
     /**
