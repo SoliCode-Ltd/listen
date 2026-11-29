@@ -36,10 +36,6 @@ final class ListenBridgeViewController: CAPBridgeViewController {
         return configuration
     }
 
-    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
-        ListenWebView(frame: frame, configuration: configuration)
-    }
-
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(ListenShellPlugin())
 
@@ -71,30 +67,6 @@ final class ListenBridgeViewController: CAPBridgeViewController {
     func attach(_ shell: ShellViewController) {
         self.shell = shell
         delegates?.shell = shell
-    }
-}
-
-/// The app's web view. One thing is its own: a request for the app's first address says the
-/// phone's language.
-///
-/// The site picks the first page's language from the request's language header, when the
-/// member has not chosen one yet. A web view writes that header by itself, and what it
-/// wrote was seen to differ from the app's own language (on the build machine's simulators
-/// an English phone was given the Arabic sign-in page). So the app writes it.
-final class ListenWebView: WKWebView {
-    static let languageHeader = "Accept-Language"
-
-    @discardableResult
-    override func load(_ request: URLRequest) -> WKNavigation? {
-        super.load(ListenWebView.sayingLanguage(request, urls: AppConfig.urls, lang: AppConfig.phoneLang))
-    }
-
-    /// The same request, with the phone's language on it when it asks for the first address.
-    static func sayingLanguage(_ request: URLRequest, urls: AppUrls, lang: String) -> URLRequest {
-        guard urls.isStartUrl(request.url?.absoluteString) else { return request }
-        var request = request
-        request.setValue(lang, forHTTPHeaderField: languageHeader)
-        return request
     }
 }
 

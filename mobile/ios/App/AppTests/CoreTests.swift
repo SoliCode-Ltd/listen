@@ -97,15 +97,6 @@ final class AppUrlsTests: XCTestCase {
         XCTAssertNil(AppUrls(origin: ""))
     }
 
-    func testKnowsTheFirstAddress() {
-        XCTAssertTrue(urls.isStartUrl("https://listenai.studio/app/start"))
-        XCTAssertTrue(urls.isStartUrl("https://listenai.studio/app/start?to=voices"))
-        XCTAssertFalse(urls.isStartUrl("https://listenai.studio/app/start/more"))
-        XCTAssertFalse(urls.isStartUrl("https://listenai.studio/en/login"))
-        XCTAssertFalse(urls.isStartUrl("https://example.com/app/start"))
-        XCTAssertFalse(urls.isStartUrl(nil))
-    }
-
     func testKeepsTheSiteTheWayAWebViewReportsAddresses() {
         // The app compares whole addresses (the page that ends a sign-in), so a site typed
         // with capitals or ":443" must still give the address a web view would report.
