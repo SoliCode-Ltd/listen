@@ -45,12 +45,13 @@
   --page-title-size: clamp(2.1rem, 3.6vw, 3rem);
 }
 html[data-theme="light"] {
-  /* A white page; white cards on it are drawn by their hairline and small shadow. */
-  --bg: #FFFFFF;
+  /* A warm off-white page; white cards lift off it by their hairline and small shadow. The greys
+     are warmed with it, so the page never looks half warm, half cool. */
+  --bg: #FDFCFC;
   --surface: #FFFFFF;
-  --surface2: #F4F4F6;
-  --line: #E6E6EB;
-  --line-strong: #D0D0D9;
+  --surface2: #F5F4F4;
+  --line: #E8E6E6;
+  --line-strong: #D3D0D0;
   --card-shadow: 0 1px 2px rgba(16, 24, 40, .05);
   --text: #0F172A;
   /* Grey text stays readable on the light grey cards too. */
@@ -86,10 +87,11 @@ body {
   overflow-x: hidden;
 }
 
-/* One soft violet light at the top of every page, scrolling away with it; below it the
-   colour is left to the voice orbs. */
+/* The light theme's page is one flat warm off-white, from top to bottom: no light at the top,
+   so the white cards and the voice orbs carry the colour. The dark theme keeps one soft violet
+   light at the top of every page, scrolling away with it. */
 html[data-theme="light"] body {
-  background: var(--bg) radial-gradient(70% 640px at 50% -160px, rgba(118, 89, 250, .2), rgba(118, 89, 250, .06) 55%, transparent 80%) no-repeat;
+  background: var(--bg);
 }
 html:not([data-theme="light"]) body {
   background: var(--bg) radial-gradient(70% 640px at 50% -160px, rgba(118, 89, 250, .16), rgba(118, 89, 250, .04) 55%, transparent 80%) no-repeat;
