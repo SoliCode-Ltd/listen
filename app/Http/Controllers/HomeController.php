@@ -1776,6 +1776,8 @@ class HomeController extends Controller
                 'free_try_chars' => ! $plan->isPack() && (int) $plan->price_cents <= 0 ? $freeTryChars : null,
             ];
         })->values();
+        // What every plan shares (premium voices, full control) is said once, under "Also on every plan".
+        $mapped = collect(PlanPricingLines::withoutShared($mapped->all(), $locale));
 
         $featuredSlug = (string) ($mapped->firstWhere('is_featured', true)['slug'] ?? '');
         $popularSlug = $featuredSlug !== ''

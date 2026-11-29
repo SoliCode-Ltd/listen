@@ -30,6 +30,7 @@ class Orbs
         'creator' => ['#3A1C8C', '#8B5CF6', '#F0ABFC', '#FFF1FB'],
         'pro' => ['#46163C', '#C04E7C', '#F2B544', '#FFF1D6'],
         'studio_max' => ['#17144A', '#3A31B4', '#7E62FF', '#F2C46E'],
+        'business' => ['#0B2239', '#1D5C8C', '#7FB8E0', '#F2D49B'],
         // More minutes or a whole team: a pearl.
         'teams' => ['#5A5282', '#9C93CC', '#DFDAF5', '#FFFFFF'],
     ];

@@ -492,6 +492,11 @@
         .plan-tab { padding: 0 .5rem; font-size: .8rem; }
         .plan-tab .crown { width: 12px; height: 12px; }
       }
+      /* Six plans or more: tighter still, so every name fits without sliding the switch. */
+      .plan-tabs:has(.plan-tab:nth-child(6)) .plan-tab { padding: 0 .4rem; font-size: .79rem; }
+      @media (max-width: 380px) {
+        .plan-tabs:has(.plan-tab:nth-child(6)) .plan-tab { padding: 0 .3rem; font-size: .74rem; }
+      }
       .plan-tab.is-on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(15, 23, 42, .14), 0 0 0 1px rgba(15, 23, 42, .04); }
       html:not([data-theme="light"]) .plan-tab.is-on { background: #2E2E3A; box-shadow: none; }
       .plan-tab:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
@@ -1464,7 +1469,7 @@
         <h2 id="teamTitle">{{ __('ui.pricing.team_title') }}</h2>
         <p>{{ __('ui.pricing.team_body') }}</p>
       </div>
-      <a class="team-btn" href="{{ route('contact', ['topic' => 'billing']) }}">{{ __('ui.pricing.team_cta') }}</a>
+      <a class="team-btn" href="{{ route('developers') }}">{{ __('ui.pricing.team_cta') }}</a>
     </section>
 
     {{-- What every plan has, right after the plans; the full comparison follows for those who want it. --}}
