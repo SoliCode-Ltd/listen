@@ -14,7 +14,7 @@
         body {
             margin: 0;
             min-height: 100vh;
-            background: #F3F1FA;
+            background: #FDFCFC;
             color: #16161D;
             font-family: var(--site-font, sans-serif);
         }
