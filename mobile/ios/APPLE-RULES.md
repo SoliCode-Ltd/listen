@@ -9,6 +9,19 @@ Nobody can promise a first-time approval. The aim is that every known reason for
 rejection is found and closed before submitting, and that what stays uncertain is said
 plainly. Section 3 lists what stays uncertain.
 
+**Read again on 29 November 2026.** The guidelines page still said "Last Updated: October
+16, 2026": no rule in this file has changed. Three things around the rules have:
+
+- The age-rating questions gained two (shared location, dating), which every app must
+  answer by 12 January 2027. Both are "No" for Listen (`APP-STORE-LISTING.md`, section 4).
+- From April 2027, Apple accepts only apps built with its next tool (Xcode 27, the iOS 27
+  tools) and, from apps built with it, asks for pictures in one more size for a new
+  iPhone model. Nothing is needed before then (`START-HERE.md`, step 9).
+- Listen's own free plan changed after this file was written: it no longer gives credits
+  each month, so a new member in the iPhone app has one short free try and nothing after
+  it. That makes the uncertainty in 1.2 below larger than it was. The choices are in
+  `PRE-SUBMISSION-AUDIT.md`, table 4.
+
 ---
 
 ## 1. What needed a decision from the owner

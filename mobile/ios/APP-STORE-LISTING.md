@@ -112,6 +112,9 @@ Terms: https://listenai.studio/en/terms-of-service
 - Arabic: `تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي,معلق`
 
 (The words of the name and the subtitle are searched already, so they are not repeated.)
+The Arabic line is 91 characters. If the box says it is too long all the same (Apple has
+at times counted Arabic letters as two), delete whole words from the end until it is
+accepted: the least important are last.
 
 **Links and small boxes**
 
@@ -258,7 +261,7 @@ enrol. No bank or tax forms are needed, because nothing is sold in the app.
 - **Notes**: paste this as it is.
 
 ```
-Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio (also on Android).
+Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio.
 
 SIGNING IN
 The demo account above is an ordinary member account with every feature switched on. You can also create a new account in the app (email, Sign in with Apple, or Google).
