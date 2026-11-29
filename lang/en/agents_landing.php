@@ -138,12 +138,20 @@ return [
 
     // The homepage's section.
     'home_title' => 'Every call answered, in your customers\' dialect',
-    'home_text' => 'A voice agent for your business, on your website, a link or a QR code. It answers from your prices and hours, books visits and tells your team who to call back. Ready in two minutes.',
+    'home_text' => 'A voice agent that answers your customers and books their visits. Ready in two minutes.',
     'home_facts' => [
         'Answers in under a second, day and night',
         'Reads every phone number back before saving it',
         'Never asks for card numbers or passwords',
     ],
+    // The same three facts in a few words, as small tags under the homepage's line.
+    'home_chips' => [
+        'Answers instantly, day and night',
+        'Confirms every phone number',
+        'Never asks for card details',
+    ],
+    // Under the homepage's call, in one line: what is recorded and what is written.
+    'home_note' => 'Recorded live with a sample business. The caller\'s lines are written.',
     'home_cta' => 'Meet Agents',
     'home_talk' => 'Talk to our agent',
 
