@@ -33,7 +33,7 @@ class PlanEndReminderEmail extends Page implements HasForms
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-bell-alert';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Newsletter';
+    protected static string | \UnitEnum | null $navigationGroup = 'Emails';
 
     protected static ?string $navigationLabel = 'Reminder';
 

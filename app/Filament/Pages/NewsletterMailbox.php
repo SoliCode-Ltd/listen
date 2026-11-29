@@ -23,7 +23,7 @@ class NewsletterMailbox extends Page implements HasForms
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-inbox';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Newsletter';
+    protected static string | \UnitEnum | null $navigationGroup = 'Emails';
 
     protected static ?string $navigationLabel = 'Mailbox';
 

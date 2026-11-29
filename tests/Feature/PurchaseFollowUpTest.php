@@ -335,7 +335,7 @@ class PurchaseFollowUpTest extends TestCase
         $this->travel(4)->hours();
         $this->followUps()->run();
 
-        $this->assertSame('Newsletter', PurchaseFollowUpResource::getNavigationGroup());
+        $this->assertSame('Emails', PurchaseFollowUpResource::getNavigationGroup());
         Livewire::actingAs($admin)->test(ListPurchaseFollowUps::class)
             ->assertCanSeeTableRecords(PurchaseFollowUp::query()->get())
             ->assertSee('sara@example.com')

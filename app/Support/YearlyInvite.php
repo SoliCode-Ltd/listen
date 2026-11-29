@@ -3,42 +3,45 @@
 namespace App\Support;
 
 use App\Models\BillingSubscription;
-use App\Models\Payment;
+use App\Models\ManualPaymentRequest;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\Subscription;
 use App\Models\User;
-use App\Services\Billing\PlanChanges;
 use App\Services\Billing\StripePricePlans;
 
 /**
- * Who the one-time email inviting members to pay yearly goes to
- * (App\Services\Newsletter\YearlyInviteEmail): members who pay monthly by card and have
- * paid at least twice, for their own plan billed yearly at the yearly discount, through the
- * billing page's usual switch (what they haven't used of the month's credits comes off).
+ * Who the email inviting members to pay yearly goes to (App\Services\Newsletter\YearlyInviteEmail),
+ * the newsletter's "Members on a monthly plan" audience: every member on a paid plan who pays
+ * for it monthly, by card or by manual payment, for their own plan billed yearly.
  *
- * Never a member on a trial, whose plan is set to end, whose renewal is unpaid, or who has a
- * plan change waiting.
+ * Left out, because the email would not be true for them or its button would not work:
+ * - a member who already pays yearly;
+ * - a free trial (nothing paid yet), or a card renewal still unpaid;
+ * - a plan the team gave (nothing paid by the member);
+ * - a pack, a free plan, a plan no longer on sale or without a yearly price.
+ *
+ * A card member who has asked to cancel, or booked a lower plan for the renewal, is included:
+ * paying yearly calls the cancellation or the booking off (BillingController, tested).
  */
 final class YearlyInvite
 {
-    /** Paid months before the invitation: the member has shown they keep the plan. */
-    public const MIN_PAYMENTS = 2;
+    public const WAY_CARD = 'card';
 
-    /** Payments made by card (a Stripe charge), the way a monthly card plan is paid. */
-    public const CARD_METHODS = [Payment::METHOD_CARD, Payment::METHOD_APPLE_PAY, Payment::METHOD_GOOGLE_PAY, Payment::METHOD_LINK];
+    public const WAY_MANUAL = 'manual';
 
     /**
-     * Everyone the invitation is for, as it stands now: the newsletter's "Members paying
-     * monthly by card" audience, worked out when it is sent.
+     * Everyone the email is for, as it stands now: the audience, worked out when it is sent.
      *
      * @return list<int>
      */
     public static function memberIds(): array
     {
-        $ids = BillingSubscription::query()->where('type', 'default')->where('stripe_status', 'active')
-            ->distinct()->pluck('user_id');
+        $card = BillingSubscription::query()->where('type', 'default')->where('stripe_status', 'active')->pluck('user_id');
+        $manual = Subscription::query()->where('status', 'active')->where('billing_payment_state', 'manual_override')
+            ->where('current_period_end', '>', now())->pluck('user_id');
 
-        return User::query()->whereIn('id', $ids)->orderBy('id')->get()
+        return User::query()->whereIn('id', $card->merge($manual)->unique()->values())->orderBy('id')->get()
             ->filter(fn (User $user): bool => self::offer($user) !== null)
             ->map(fn (User $user): int => (int) $user->id)
             ->values()
@@ -46,7 +49,9 @@ final class YearlyInvite
     }
 
     /**
-     * @return array{plan: Plan, plan_name: string, percent: int, months: int, url: string}|null
+     * The member's own monthly plan and how they pay for it, or null when the email is not for them.
+     *
+     * @return array{plan: Plan, way: string, percent: int, url: string}|null
      */
     public static function offer(User $user): ?array
     {
@@ -55,36 +60,52 @@ final class YearlyInvite
             return null;
         }
 
-        $subscription = BillingSubscription::query()->where('user_id', $user->id)->where('type', 'default')->latest('id')->first();
-        if (! $subscription || ! $subscription->valid() || strtolower((string) $subscription->stripe_status) !== 'active'
-            || $subscription->onTrial() || $subscription->onGracePeriod()) {
+        $card = BillingSubscription::query()->where('user_id', $user->id)->where('type', 'default')->latest('id')->first();
+        if ($card && $card->valid()) {
+            // Paid by card: an active subscription (not a trial, not an unpaid renewal) on a monthly price.
+            if (strtolower((string) $card->stripe_status) !== 'active' || $card->onTrial()) {
+                return null;
+            }
+            $price = trim((string) $card->stripe_price) ?: trim((string) ($card->items()->latest('id')->value('stripe_price') ?? ''));
+            // Our own record of every price a plan has had: no call to Stripe.
+            $running = $price !== '' ? app(StripePricePlans::class)->planFor($price) : null;
+            if (($running['cycle'] ?? '') !== 'monthly') {
+                return null;
+            }
+
+            return self::result($running['plan'] ?? null, self::WAY_CARD, $percent);
+        }
+
+        // Paid by manual payment: the plan running now, set by an approved monthly payment.
+        $row = Subscription::query()->where('user_id', $user->id)->latest('id')->with('plan')->first();
+        if (! $row || $row->status !== 'active' || (string) $row->billing_payment_state !== 'manual_override'
+            || $row->current_period_end === null || $row->current_period_end->isPast()) {
+            return null;
+        }
+        $paid = ManualPaymentRequest::query()->where('user_id', $user->id)
+            ->where('status', ManualPaymentRequest::STATUS_APPROVED)
+            ->where('approved_subscription_id', $row->id)->where('plan_id', $row->plan_id)
+            ->latest('id')->first();
+        if (! $paid || strtolower((string) $paid->billing_cycle) !== 'monthly') {
+            // No payment behind it: given by the team. Or already yearly.
             return null;
         }
 
-        $price = trim((string) $subscription->stripe_price) ?: trim((string) ($subscription->items()->latest('id')->value('stripe_price') ?? ''));
-        // Our own record of every price a plan has had: no call to Stripe on a page load.
-        $running = $price !== '' ? app(StripePricePlans::class)->planFor($price) : null;
-        $plan = $running['plan'] ?? null;
-        if (! $plan instanceof Plan || ($running['cycle'] ?? '') !== 'monthly' || ! $plan->is_active
-            || (int) $plan->price_cents <= 0 || trim((string) $plan->stripe_price_yearly) === '') {
-            return null;
-        }
+        return self::result($row->plan, self::WAY_MANUAL, $percent);
+    }
 
-        if (app(PlanChanges::class)->scheduledFor($user) !== null) {
-            return null;
-        }
-
-        $paid = Payment::query()->where('user_id', $user->id)->whereIn('method', self::CARD_METHODS)
-            ->whereColumn('refunded_minor', '<', 'amount_minor')->count();
-        if ($paid < self::MIN_PAYMENTS) {
+    /** @return array{plan: Plan, way: string, percent: int, url: string}|null */
+    private static function result(?Plan $plan, string $way, int $percent): ?array
+    {
+        if (! $plan instanceof Plan || $plan->isPack() || ! $plan->is_active || (int) $plan->price_cents <= 0
+            || trim((string) $plan->stripe_price_yearly) === '') {
             return null;
         }
 
         return [
             'plan' => $plan,
-            'plan_name' => $plan->getLocalizedName() ?: (string) $plan->name,
+            'way' => $way,
             'percent' => $percent,
-            'months' => (int) round(12 * $percent / 100),
             'url' => route('billing.page', ['plan' => (string) $plan->slug, 'billing_cycle' => 'yearly']),
         ];
     }
