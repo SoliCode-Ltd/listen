@@ -1,59 +1,62 @@
 <?php
 
 /*
- * One-off, read-only: how many members the yearly invitation would reach today, by the same
- * rules as App\Support\YearlyInvite (monthly card plan running, active, not set to end, no plan
- * change waiting, at least two card payments not refunded), and how many pay by hand monthly.
- * Counts only.
+ * One-off, read-only, before the yearly invitation goes live: whether credits follow the
+ * plan's own dates here (what the card switch to yearly takes off depends on it), and how many
+ * members the "Members on a monthly plan" audience would reach today, by way of paying, with
+ * what is left out and why (the rules of App\Support\YearlyInvite on the branch). Counts only.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 use App\Models\BillingSubscription;
-use App\Models\Payment;
+use App\Models\ManualPaymentRequest;
+use App\Models\SiteSetting;
+use App\Models\Subscription;
 use App\Services\Billing\StripePricePlans;
+use App\Support\CreditPeriod;
 use Illuminate\Support\Facades\DB;
 
 if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
     DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
+echo 'credits follow the plan dates since: ', json_encode(CreditPeriod::switchedAt()?->toDateTimeString()), "\n";
+echo 'yearly discount now: ', SiteSetting::yearlyDiscountPercent(), "%\n";
 $prices = app(StripePricePlans::class);
-$counts = ['active card' => 0, 'monthly' => 0, 'not set to end' => 0, 'no change waiting' => 0, 'paid twice+' => 0];
-$byPlan = [];
-foreach (BillingSubscription::query()->where('type', 'default')->where('stripe_status', 'active')->get() as $s) {
-    if (! $s->valid() || $s->onTrial()) {
+$why = [];
+$card = 0;
+$cardIds = [];
+foreach (BillingSubscription::query()->where('type', 'default')->orderByDesc('id')->get()->unique('user_id') as $s) {
+    if (! $s->valid()) {
         continue;
     }
-    $counts['active card']++;
+    $cardIds[$s->user_id] = true;
+    if (strtolower((string) $s->stripe_status) !== 'active' || $s->onTrial()) {
+        $why['card: trial or unpaid renewal ('.$s->stripe_status.')'] = ($why['card: trial or unpaid renewal ('.$s->stripe_status.')'] ?? 0) + 1;
+        continue;
+    }
     $price = trim((string) $s->stripe_price) ?: trim((string) ($s->items()->latest('id')->value('stripe_price') ?? ''));
     $run = $price !== '' ? $prices->planFor($price) : null;
-    if (($run['cycle'] ?? '') !== 'monthly' || ! $run['plan']->stripe_price_yearly) {
-        continue;
-    }
-    $counts['monthly']++;
-    if ($s->onGracePeriod()) {
-        continue;
-    }
-    $counts['not set to end']++;
-    if (DB::table('plan_changes')->where('user_id', $s->user_id)->where('status', 'scheduled')->exists()) {
-        continue;
-    }
-    $counts['no change waiting']++;
-    $paid = Payment::query()->where('user_id', $s->user_id)->whereIn('method', ['card', 'apple_pay', 'google_pay', 'link'])
-        ->whereColumn('refunded_minor', '<', 'amount_minor')->count();
-    if ($paid < 2) {
-        continue;
-    }
-    $counts['paid twice+']++;
-    $byPlan[$run['plan']->slug] = ($byPlan[$run['plan']->slug] ?? 0) + 1;
+    if (! $run) { $why['card: price not known'] = ($why['card: price not known'] ?? 0) + 1; continue; }
+    if ($run['cycle'] !== 'monthly') { $why['card: already yearly'] = ($why['card: already yearly'] ?? 0) + 1; continue; }
+    $p = $run['plan'];
+    if ($p->isPack() || ! $p->is_active || $p->price_cents <= 0 || ! $p->stripe_price_yearly) { $why['card: plan not on sale or no yearly price ('.$p->slug.')'] = ($why['card: plan not on sale or no yearly price ('.$p->slug.')'] ?? 0) + 1; continue; }
+    $card++;
 }
-echo 'card subscriptions, step by step: ', json_encode($counts), "\n";
-echo 'would be invited, by plan: ', json_encode($byPlan), "\n";
-$manual = DB::table('subscriptions')->join('plans', 'plans.id', '=', 'subscriptions.plan_id')
-    ->where('subscriptions.status', 'active')->where('plans.price_cents', '>', 0)
-    ->where('subscriptions.billing_payment_state', 'manual_override')
-    ->where(fn ($q) => $q->whereNull('subscriptions.current_period_end')->orWhere('subscriptions.current_period_end', '>', now()))->count();
-echo "members on a plan paid by hand now: $manual\n";
-echo 'pay-by-hand payments approved, monthly / yearly: ', json_encode(DB::table('manual_payment_requests')->where('status', 'approved')
-    ->selectRaw('billing_cycle, count(*) n')->groupBy('billing_cycle')->pluck('n', 'billing_cycle')), "\n";
+$manual = 0;
+foreach (Subscription::query()->where('status', 'active')->where('billing_payment_state', 'manual_override')->where('current_period_end', '>', now())->with('plan')->get() as $row) {
+    if (isset($cardIds[$row->user_id])) {
+        continue;
+    }
+    if ((int) Subscription::query()->where('user_id', $row->user_id)->max('id') !== (int) $row->id) { continue; }
+    $paid = ManualPaymentRequest::query()->where('user_id', $row->user_id)->where('status', 'approved')
+        ->where('approved_subscription_id', $row->id)->where('plan_id', $row->plan_id)->latest('id')->first();
+    if (! $paid) { $why['manual: given by the team'] = ($why['manual: given by the team'] ?? 0) + 1; continue; }
+    if (strtolower((string) $paid->billing_cycle) !== 'monthly') { $why['manual: already yearly'] = ($why['manual: already yearly'] ?? 0) + 1; continue; }
+    $p = $row->plan;
+    if (! $p || $p->isPack() || ! $p->is_active || $p->price_cents <= 0 || ! $p->stripe_price_yearly) { $why['manual: pack or plan not on sale'] = ($why['manual: pack or plan not on sale'] ?? 0) + 1; continue; }
+    $manual++;
+}
+echo "would reach: by card $card, by manual payment $manual, in all ".($card + $manual)." (before the newsletter's own skips)\n";
+echo 'left out: ', json_encode($why), "\n";
