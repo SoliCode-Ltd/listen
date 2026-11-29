@@ -32,6 +32,7 @@ $add = function (array &$arr, $key, string $kind): void {
     $arr[$key] ??= ['new' => 0, 'repeat' => 0];
     $arr[$key][$kind]++;
 };
+$since = Carbon::parse('2026-10-01', $tz);
 $seen = [];
 $byDom = []; $byDow = []; $byDate = []; $byMonth = [];
 foreach ($rows as $r) {
@@ -40,12 +41,18 @@ foreach ($rows as $r) {
     if ($r->user_id) {
         $seen[$r->user_id] = true;
     }
+    // Earlier payments only decide who is new; the counts start where sales really began.
+    if ($t->lt($since)) {
+        continue;
+    }
     $add($byDom, $t->day, $kind);
     $add($byDow, $t->dayOfWeekIso, $kind);
     $add($byDate, $t->toDateString(), $kind);
     $add($byMonth, $t->format('Y-m'), $kind);
 }
 
+$first = $since->copy();
+echo 'counted from ', $first->toDateString(), " (before that there were only a few sales a month)\n";
 // How many times each day of the month (and weekday) occurred in the range, so a
 // day that came up fewer times (the 31st, a part month) is compared fairly.
 $occDom = []; $occDow = [];
