@@ -27,11 +27,16 @@ const SIZES = IOS ? [[390, 763], [440, 860]] : [[360, 800], [412, 915]];
 const only = process.argv[2] || '';
 
 const PAGES = IOS ? {
-  guest: ['login', 'register', 'voice-samples', 'contact-us'],
+  // A visitor: the pages the sign-in page's menu leads to, and every public address a link could bring into the app.
+  guest: ['login', 'register', 'forgot-password', 'voice-samples', 'contact-us', 'privacy-policy', 'terms-of-service', 'cookie-policy',
+    '', 'pricing', 'developers', 'voice-agents', 'text-to-speech', 'arabic-dialects', 'browsers-extension', 'free-trial', 'premium-pack'],
   // The free member has not answered the iPhone app's question yet: it comes first, then they agree.
-  free: ['app/consent', 'demo', 'dashboard', 'app/plan', 'agents', 'account/delete', 'contact-us?topic=delete'],
-  starter: ['dashboard', 'dashboard#planDefaultsSection', 'app/plan', 'app/consent', 'agents', 'pricing', 'billing', 'app/upgrade'],
-  max: ['dashboard', 'dashboard#voiceCloningSection', 'dashboard#generateVoiceSection', 'dub-my-video', 'agents', 'agents/' + AGENT, 'agents/' + AGENT + '/setup', 'app/plan', 'account/delete', 'privacy-policy'],
+  // On live a free member has no monthly credits: the demo is their studio, and every way to more is closed in the app.
+  free: ['app/consent', 'demo', 'dashboard', 'start', 'app/plan', 'agents', 'agents/new', 'dashboard/transcribe', 'dashboard/voice-cloning', 'dashboard/voice-design',
+    'dashboard?extra_credits=1', 'app/extra-credits', 'billing?extra_credits=1', 'billing/pack', 'manage-subscription', 'dashboard/api-keys',
+    'account/delete', 'contact-us?topic=delete'],
+  starter: ['dashboard', 'dashboard#planDefaultsSection', 'dashboard?extra_credits=1', 'app/plan', 'app/consent', 'agents', 'pricing', 'billing', 'manage-subscription', 'app/upgrade', 'app/extra-credits'],
+  max: ['dashboard', 'dashboard#voiceCloningSection', 'dashboard#generateVoiceSection', 'dashboard/transcribe', 'dub-my-video', 'agents', 'agents/' + AGENT, 'agents/' + AGENT + '/setup', 'app/plan', 'account/delete', 'privacy-policy', 'terms-of-service'],
 } : {
   guest: ['login', 'register', 'voice-samples', 'contact-us'],
   free: ['demo', 'dashboard', 'app/plan', 'agents', 'contact-us?topic=delete'],

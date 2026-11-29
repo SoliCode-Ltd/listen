@@ -24,10 +24,13 @@ struct AppUrls {
               parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty,
               parts.path.isEmpty, parts.query == nil, parts.fragment == nil,
-              parts.user == nil, parts.password == nil else {
+              parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443 else {
             return nil
         }
-        self.origin = trimmed
+        // Kept the way a web view reports addresses (small letters, no ":443"), because the
+        // app compares whole addresses with it.
+        self.origin = "https://" + host.lowercased()
         self.host = host.lowercased()
     }
 

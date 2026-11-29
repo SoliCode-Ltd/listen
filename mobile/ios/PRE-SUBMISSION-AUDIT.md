@@ -21,7 +21,17 @@ Checked means one of these, named in each line:
   Google" would never have finished, and page questions with English-only buttons); all
   are fixed, and each has a line in the tester's checklist.
 
-Nothing was checked on a real iPhone. Nothing was checked in Apple's own consoles.
+- **third reading** (29 November 2026, the whole app again against that day's site):
+  Apple's rules re-read for changes; the site's tests; the page check again with more
+  pages; the live site looked at as the iPhone app, signed out and signed in with the test
+  member; and the app's code read once more by a fresh reader, who found no fault that
+  would stop a review and six small ones that only a phone would show (a "Try again" that
+  could not recover after a failed sign-in on a poor network, a page question that could
+  go unanswered while a sheet was closing, and four lesser ones). All six are fixed.
+
+Nothing was checked on a real iPhone. Nothing was checked in Apple's own consoles. The
+live signed-in look covered every page in English; in Arabic the host's bot check stopped
+the automated browser part-way, so the Arabic pages rest on the local page check.
 
 ---
 
@@ -39,7 +49,10 @@ Nothing was checked on a real iPhone. Nothing was checked in Apple's own console
 | 2.5.1, 2.5.2 | Private APIs; code downloaded to change the app | Closed. None used; the app shows the site's pages in the system web view, which Apple allows. |
 | 2.5.4 | Background mode declared but unused | Closed in the build (only "audio", which the player uses). Its working is for the tester. |
 | 2.5.14 | Recording without a clear sign and consent | Closed. The microphone is asked only when the member presses record or starts a call, with a reason in both languages; no page gets the camera except through the phone's own picker. |
-| 3.1.1 | A sale message inside the app | Closed by #364, once it is live. The site's yearly offer bar ("50% off") showed to a visitor on the voices and contact pages inside the apps; it was seen in the simulator pictures taken against the live site. Now no page shown in an app carries it (tests), and the page check runs with the bar switched on and fails on any offer. |
+| 3.1.1 | A sale message inside the app | Closed, and live since 18 November. The site's yearly offer bar ("50% off") showed to a visitor on the voices and contact pages inside the apps. Now no page shown in an app carries it (tests; the page check runs with the bar switched on; seen again on live on 29 November while the bar was running on the website). |
+| 3.1.1 | A promise that hints at buying: "Credits renew on 1 December" shown to a free member whose plan gives no credits | Closed by the third reading: the account page names a renewal day only to a plan that has credits to renew (tests). Seen on live before the fix; gone once this change is deployed. |
+| 2.3.1 | Review notes that say something the reviewer finds untrue | Closed. The notes used to say a new account "can try the studio without paying"; today that is one short try. They now say exactly that, and say plainly that plans are sold on the website only. |
+| 5.1.1(v) | The privacy policy sends people to an email address to delete their data, while the app deletes at once | Closed by the third reading: the policy now links the deletion page and says where the app's agreement is taken back (tests). |
 | 3.1.1, 3.1.3 | A price, a plan to buy, an "Upgrade" button, or a link that leads to paying outside the app | Closed as far as it can be: tests and the page check prove none exists in the iPhone app, and every purchase page turns into the plain account page. What remains is in table 4. |
 | 4.0, 4.2 | Looks like a browser | Closed as far as it can be: no address bar, own opening and "no connection" screens, a bar of tabs, pages kept clear of the notch and the home bar. What remains is in table 4. |
 | 4.5.4 | Notifications used for advertising, or required to use the app | Closed. Asked in context, optional, only "your voice is ready". |
@@ -52,10 +65,12 @@ Nothing was checked on a real iPhone. Nothing was checked in Apple's own console
 | 5.1.2 | Tracking without permission | Closed. No tracking, no advertising, no analytics kit; inside the app the site leaves its own analytics and advertising pixel out. |
 | Privacy manifest | Missing file, or a "required reason" API without its reason | Closed. Mac build checks the file is in the app; it lists what is collected and the one reason code. |
 | Export compliance | Upload held for the encryption question | Closed. The build declares standard encryption only. |
-| Build tools | Built with an old Xcode | Closed. Xcode 26 on GitHub's `macos-26` machine. |
+| Build tools | Built with an old Xcode | Closed until April 2027: Xcode 26 on GitHub's `macos-26` machine, which Apple accepts until then. From April 2027 Apple asks for Xcode 27 and one more picture size (`START-HERE.md`, step 9). |
+| Build | The build fails because GitHub could not hand over the app's parts | Closed. It happened once (29 November); the download is now tried four times before the build gives up. |
 | Icon | Icon with transparency, or missing sizes (upload refused) | Closed. One 1024 px icon without transparency. |
 | Purpose strings | A permission asked without a reason, or with a vague one | Closed. Microphone and camera reasons, in Arabic and English. |
-| 1.2 | AI content without filtering, reporting and contact | Closed. The service refuses abusive wording and can block accounts; members see only their own work; "Help and contact" is on the account page. Said in the review notes. |
+| 1.2 | AI content without filtering, reporting and contact | Closed. Each text is checked before audio is made and abusive text is refused; a cloned voice needs the speaker's spoken consent, matched against the sample; accounts can be blocked; members see only their own work; "Help and contact" is on the account page. Said in the review notes. |
+| Age rating | New questions unanswered (shared location, dating: every app must answer by 12 January 2027) | Yours, in the listing file's section 4: both are "No". |
 | 5.2 | Using others' names or marks | Closed. Only Apple's and Google's own sign-in buttons, as their rules ask. |
 
 ## 2. For the tester (built; needs a real iPhone to be seen)
@@ -93,7 +108,7 @@ Each is a section of `TESTFLIGHT-CHECKLIST.md`. A "no" on any of them is fixed b
 
 | Rule | Why it remains | If it happens |
 |---|---|---|
-| 3.1.1 | Listen has paid plans on the web. The app sells nothing and says nothing about them, and new members can use it free, but a reviewer may still ask for Apple's in-app purchase. Apple's own exception for "companion apps to paid web tools" names only a few kinds of service, and voice tools are not on that list. | Answer once with the facts in the review notes. If Apple insists: add Apple's in-app purchase (large work, Apple keeps 15%), or keep the app for existing members. The owner decides then. |
+| 3.1.1 | **The largest risk, and larger than it was.** Listen has paid plans on the web. The app sells nothing and points nowhere, which is what Apple's exception for a free companion app to a paid web service (3.1.3(f)) asks; but that exception names only a few kinds of service, and voice tools are not on its list. And since the free plan stopped giving monthly credits, a new member in the iPhone app gets one short free try and is then told, truthfully, that it is used, with nothing more to do there. A reviewer who makes their own account sees an app that is of little use without a plan bought elsewhere, which is the case 3.1.1 is written for. | **Your choice, before submitting:** (A) submit as it is, with the honest notes: no cost, the risk as described. (B) Give free members a small monthly allowance, at least inside the iPhone app, so the app is useful by itself: a site setting and a small change, costs you some speech quota, and lowers this risk the most for the least work. (C) Sell the plans through Apple's in-app purchase: weeks of work, Apple keeps 15%, and it removes the risk. If you choose A and Apple objects, B or C is still open then; a rejection does not harm the account. |
 | 4.2 | The app shows the site. It adds real phone features, but "enough" is the reviewer's judgement. | Answer with the list in the review notes and a short video from the tester's phone. |
 | 5.1.2(i) | The page names the provider and asks for a yes; a reviewer may want different wording or timing. | A wording change is a site change: no new build. |
 | 2.1 | A fault on the day (the site slow, a reviewer on a poor network). | Fix, answer, resubmit. A rejection does not harm the account. |
@@ -102,9 +117,13 @@ Each is a section of `TESTFLIGHT-CHECKLIST.md`. A "no" on any of them is fixed b
 
 ## The last look, on the day
 
-- [ ] Every site pull request is merged, deployed to live, and the two migrations are run.
+- [x] Every site pull request of the first round is merged, deployed to live, and the two
+      migrations are run (18 November).
+- [ ] The third reading's fixes are merged and deployed to live (the account page's renewal
+      line, the privacy policy's deletion sentence), and the app is built again from them.
+- [ ] The choice of table 4 (A, B or C) is made.
 - [ ] On live, as the app and not signed in, the voices page shows no offer bar (I check
-      this, and every member page with the test member, once everything is deployed).
+      this, and every member page with the test member, again on the day).
 - [ ] `https://listenai.studio/.well-known/apple-app-site-association` shows the Team ID.
 - [ ] The tester's checklist is back with every line ticked, on the same build that is
       being submitted.

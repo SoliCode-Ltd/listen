@@ -227,7 +227,7 @@
                 @endif
                 @if($kind === 'plugin' && $i === 0)
                   <div class="ag-install-dl">
-                    <a class="ag-btn ag-btn-primary" href="{{ route('voice-agents.plugin', ['agent' => $agent, 'platform' => $key]) }}" download>
+                    <a class="ag-btn ag-btn-primary" href="{{ route('voice-agents.plugin', ['agent' => $agent, 'platform' => $key]) }}" download="{{ \App\Services\Agents\WordPressPlugin::SLUG }}.zip">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>{{ __('agents.install.download') }}
                     </a>
                     <small>{!! str_replace(\App\Services\Agents\WordPressPlugin::SLUG.'.zip', '<bdi dir="ltr">'.\App\Services\Agents\WordPressPlugin::SLUG.'.zip</bdi>', e(__('agents.install.download_note'))) !!}</small>

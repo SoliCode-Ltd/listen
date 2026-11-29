@@ -85,7 +85,7 @@
 
   <main class="container legal-page">
     @php
-      $effectiveDate = app()->getLocale() === 'ar' ? '21 نوفمبر 2026' : 'November 21, 2026';
+      $effectiveDate = app()->getLocale() === 'ar' ? '29 نوفمبر 2026' : 'November 29, 2026';
       $contactEmail = trim((string) \App\Models\SiteSetting::get('contact_email', '')) ?: 'help@listenai.studio';
       $supportEmailLink = '<a href="mailto:'.e($contactEmail).'">'.e($contactEmail).'</a>';
     @endphp
@@ -152,7 +152,8 @@
 
       <section class="legal-section">
         <h2>{{ __('ui.legal.privacy.s6_title') }}</h2>
-        <p>{!! __('ui.legal.privacy.s6_body', ['email' => $supportEmailLink]) !!}</p>
+        {{-- Deleting is done by the member, on its own page (Apple and Google both ask that the policy says how). --}}
+        <p>{!! __('ui.legal.privacy.s6_body', ['email' => $supportEmailLink, 'delete' => '<a href="'.e(route('account.delete')).'">'.e(__('app.plan.delete_account')).'</a>']) !!}</p>
       </section>
 
       <section class="legal-section">

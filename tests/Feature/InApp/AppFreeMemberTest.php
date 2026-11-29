@@ -38,6 +38,21 @@ class AppFreeMemberTest extends InAppTestCase
         $this->inApp($paid)->page('dashboard')->assertOk()->assertDontSee('id="inAppTryDemo"', false);
     }
 
+    public function test_the_account_page_promises_no_renewal_to_a_plan_that_gives_no_credits(): void
+    {
+        $this->seedPlansWithEverythingOpen();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        $free = $this->memberOn('free');
+        $paid = $this->memberOn('starter');
+
+        // Nothing comes back on any day for this member, so no day is named (both apps).
+        foreach ([self::APP_UA, self::IPHONE_APP_UA] as $userAgent) {
+            $this->as($free, 'en', $userAgent)->page('app.plan')->assertOk()->assertDontSee(__('app.plan.renews'));
+        }
+        // A plan with monthly credits still says when they renew.
+        $this->inApp($paid)->page('app.plan')->assertOk()->assertSee(__('app.plan.renews'));
+    }
+
     public function test_a_free_member_with_monthly_credits_keeps_the_studio(): void
     {
         $this->seedPlansWithEverythingOpen();

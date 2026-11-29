@@ -877,7 +877,7 @@ return [
             's5_clarity_microsoft' => 'How Microsoft uses this data: the Microsoft Privacy Statement',
             's5_clarity_off' => 'Turn recordings off for this browser',
             's6_title' => '6. Your Rights',
-            's6_body' => 'To access, update or delete your personal information, contact us at :email.',
+            's6_body' => 'You can delete your account, and everything in it, yourself at any time: :delete. Where the Listen phone app asked for your agreement before your first voice, you can take it back on your account page there. To access or update your personal information, or for anything else, contact us at :email.',
             's7_title' => '7. Changes to This Policy',
             's7_body' => 'If we make material changes, we will post the updated version here. For questions, contact :email.',
         ],

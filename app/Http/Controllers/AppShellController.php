@@ -87,7 +87,8 @@ class AppShellController extends Controller
             'plan' => $plan,
             'usage' => $usage,
             'studioUrl' => $this->memberHome($user, app()->getLocale()),
-            'renewsOn' => InApp::renewsOn((int) $user->id),
+            // A plan that gives no credits each month has none coming on any day: no "renew" line.
+            'renewsOn' => InApp::planGivesNoCredits((int) $user->id) ? null : InApp::renewsOn((int) $user->id),
         ]);
     }
 
