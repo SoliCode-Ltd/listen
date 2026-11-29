@@ -45,12 +45,13 @@
   --page-title-size: clamp(2.1rem, 3.6vw, 3rem);
 }
 html[data-theme="light"] {
-  /* A white page; white cards on it are drawn by their hairline and small shadow. */
-  --bg: #FFFFFF;
+  /* A warm off-white page; white cards lift off it by their hairline and small shadow. The greys
+     are warmed with it, so the page never looks half warm, half cool. */
+  --bg: #FDFCFC;
   --surface: #FFFFFF;
-  --surface2: #F4F4F6;
-  --line: #E6E6EB;
-  --line-strong: #D0D0D9;
+  --surface2: #F5F4F4;
+  --line: #E8E6E6;
+  --line-strong: #D3D0D0;
   --card-shadow: 0 1px 2px rgba(16, 24, 40, .05);
   --text: #0F172A;
   /* Grey text stays readable on the light grey cards too. */
