@@ -522,7 +522,10 @@ return [
         'billing_cycle' => 'Billing Cycle',
         'monthly' => 'Monthly',
         'yearly' => 'Yearly',
-        'yearly_save_20' => 'Yearly (save 20%)',
+        'yearly_save' => 'Yearly (save :percent%)',
+        // Paying by hand monthly: the same plan once a year instead (billing page).
+        'manual_yearly_nudge' => 'Instead of sending :monthly every month, pay once a year: :yearly, which is :per_month a month.',
+        'manual_yearly_nudge_button' => 'Choose yearly',
         'cycle_with_discount' => ':cycle (save :percent%)',
         'credit_or_debit_card' => 'Credit or Debit Card',
         'card_number' => 'Card number',
@@ -1608,6 +1611,14 @@ return [
     ],
 
     // ===== EMAIL CONFIRMATION (accounts made with an email and a password, before the free demo) =====
+    // The studio's invitation to pay yearly (App\Support\YearlyInvite).
+    'yearly_invite' => [
+        'title_months' => 'Save :months months by paying yearly',
+        'title_percent' => 'Save :percent% by paying yearly',
+        'body' => "You pay for :plan every month. Switch to yearly billing and pay :percent% less. Whatever you haven't used of this month's credits comes off the price.",
+        'switch' => 'Switch to yearly',
+        'dismiss' => 'No thanks',
+    ],
     'verify_email' => [
         'mail_subject' => 'Confirm your email for Listen',
         'mail_preheader' => 'One click confirms your email and finishes setting up your account.',

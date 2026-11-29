@@ -523,7 +523,10 @@ return [
         'billing_cycle' => 'دورة الفوترة',
         'monthly' => 'شهري',
         'yearly' => 'سنوي',
-        'yearly_save_20' => 'سنوي (توفير 20%)',
+        'yearly_save' => 'سنوي (توفير :percent%)',
+        // الدفع اليدوي الشهري: الباقة نفسها مرة واحدة في السنة (صفحة الدفع).
+        'manual_yearly_nudge' => 'بدل أن تحوّل :monthly كل شهر، ادفع مرة واحدة في السنة: :yearly، أي :per_month في الشهر.',
+        'manual_yearly_nudge_button' => 'اختر الدفع السنوي',
         'cycle_with_discount' => ':cycle (توفير %:percent)',
         'credit_or_debit_card' => 'بطاقة ائتمان أو خصم',
         'card_number' => 'رقم البطاقة',
@@ -1610,6 +1613,14 @@ return [
     ],
 
     // ===== EMAIL CONFIRMATION (accounts made with an email and a password, before the free demo) =====
+    // دعوة الاستوديو إلى الدفع السنوي (App\Support\YearlyInvite).
+    'yearly_invite' => [
+        'title_months' => 'وفّر :months أشهر مع الدفع السنوي',
+        'title_percent' => 'وفّر :percent% مع الدفع السنوي',
+        'body' => 'تدفع باقة :plan كل شهر. حوّلها إلى الدفع السنوي وادفع أقل بـ:percent%، ويُخصم من السعر ما لم تستخدمه من رصيد هذا الشهر.',
+        'switch' => 'التحويل إلى سنوي',
+        'dismiss' => 'لا، شكراً',
+    ],
     'verify_email' => [
         'mail_subject' => 'أكّد بريدك الإلكتروني في إسمع',
         'mail_preheader' => 'نقرة واحدة تؤكد بريدك الإلكتروني وتُكمل إعداد حسابك.',

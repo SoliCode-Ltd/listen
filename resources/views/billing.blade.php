@@ -137,6 +137,25 @@
       display: flex;
       gap: .5rem;
     }
+    /* Paying by hand monthly: the yearly alternative, quiet, under the methods. */
+    .manual-yearly-nudge {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin-top: .6rem;
+      padding: .75rem .9rem;
+      border-radius: var(--radius);
+      border: 1px solid color-mix(in oklab, var(--a) 35%, var(--line));
+      background: color-mix(in oklab, var(--a) 7%, var(--surface));
+    }
+    .manual-yearly-nudge[hidden] { display: none; }
+    .manual-yearly-nudge p { margin: 0; flex: 1 1 auto; font-size: .92rem; line-height: 1.55; }
+    .manual-yearly-nudge .btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid color-mix(in oklab, var(--a) 60%, var(--line)); color: var(--accent-text, var(--a)); }
+    .manual-yearly-nudge .btn:hover { background: color-mix(in oklab, var(--a) 14%, var(--surface)); }
+    @media (max-width: 640px) {
+      .manual-yearly-nudge { flex-direction: column; align-items: stretch; }
+      .manual-yearly-nudge .btn { width: 100%; justify-content: center; }
+    }
     .payment-method-card {
       position: relative;
       flex: 1;
@@ -1044,6 +1063,11 @@
     $upgradePlanSlugs = collect($upgradePlansForUi)->pluck('slug')->all();
     $showEgyptManualMethods = (bool) ($countryContext['is_egypt'] ?? false);
     $selectedPlanValue = old('plan', $selectedPlan);
+    // "Pay yearly" with no plan named (the yearly invitation email): the member's own plan, yearly.
+    if (request()->query('billing_cycle') === 'yearly' && ! request()->filled('plan') && ! old('plan')
+        && $currentCycle === 'monthly' && in_array((string) ($currentPlanSlug ?? ''), $upgradePlanSlugs, true)) {
+      $selectedPlanValue = (string) $currentPlanSlug;
+    }
     if (!in_array((string) $selectedPlanValue, $upgradePlanSlugs, true)) {
       // The next plan up from the member's own (plans come cheapest first), else the first other one.
       $currentIndex = array_search((string) ($currentPlanSlug ?? ''), $upgradePlanSlugs, true);
@@ -1218,6 +1242,11 @@
                     </div>
                   </label>
                 @endif
+              </div>
+              {{-- Paying by hand monthly: the same plan once a year instead, with one button (renderYearlyNudge). --}}
+              <div class="manual-yearly-nudge" id="manualYearlyNudge" hidden>
+                <p id="manualYearlyNudgeText"></p>
+                <button type="button" class="btn btn-ghost" id="manualYearlyNudgeBtn">{{ __('ui.billing.manual_yearly_nudge_button') }}</button>
               </div>
             </div>
           </div>
@@ -1440,6 +1469,7 @@
       'manual_exact_amount' => __('ui.billing.manual_exact_amount'),
       'amount_to_be_charged' => __('ui.billing.amount_to_be_charged'),
       'manual_submit' => __('ui.billing.i_completed_manual_payment'),
+      'manual_yearly_nudge' => __('ui.billing.manual_yearly_nudge'),
       'manual_request_received' => __('ui.billing.manual_request_received'),
       'no_upgrade_plans_available' => __('ui.billing.no_upgrade_plans_available'),
       'proof_image_required' => __('ui.billing.proof_image_required'),
@@ -1984,7 +2014,40 @@
         }
       }
       renderWallet();
+      renderYearlyNudge();
     }
+
+    // Paying by hand monthly (InstaPay, Vodafone Cash): the same plan once a year instead, in
+    // the amounts this page shows, with one button that picks yearly.
+    function renderYearlyNudge() {
+      // Looked up here, not above: renderMode can run before this part of the script.
+      const yearlyNudge = document.getElementById('manualYearlyNudge');
+      const yearlyNudgeText = document.getElementById('manualYearlyNudgeText');
+      if (!yearlyNudge || !yearlyNudgeText) return;
+      const plan = currentPlan();
+      const method = selectedMethod();
+      const cycle = String(cycleSelect?.value || 'monthly');
+      const methodMeta = plan?.payment_methods?.[method] || null;
+      const monthly = methodMeta?.monthly || null;
+      const yearly = methodMeta?.yearly || null;
+      const yearlyOption = cycleSelect?.querySelector('option[value="yearly"]');
+      const show = method !== 'stripe' && cycle === 'monthly' && methodMeta?.available === true
+        && Boolean(monthly?.amount_formatted && yearly?.amount_formatted && yearly?.equivalent_monthly_formatted)
+        && Number(yearly?.amount_minor || 0) < Number(monthly?.amount_minor || 0) * 12
+        && Boolean(yearlyOption) && !yearlyOption.disabled;
+      if (show) {
+        yearlyNudgeText.textContent = String(i18n.manual_yearly_nudge || '')
+          .replace(':monthly', String(monthly.amount_formatted))
+          .replace(':yearly', String(yearly.amount_formatted))
+          .replace(':per_month', String(yearly.equivalent_monthly_formatted));
+      }
+      yearlyNudge.hidden = !show;
+    }
+    document.getElementById('manualYearlyNudgeBtn')?.addEventListener('click', function() {
+      if (!cycleSelect) return;
+      cycleSelect.value = 'yearly';
+      cycleSelect.dispatchEvent(new Event('change'));
+    });
 
     // What the phone wallet does for this choice, or null when it stays out: it pays what
     // is due today by card (a new plan's first payment, or a higher plan's difference from
