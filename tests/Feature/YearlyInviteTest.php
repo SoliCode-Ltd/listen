@@ -241,12 +241,10 @@ class YearlyInviteTest extends TestCase
             $ar = $renderer->text($newsletter, 'ar', $recipient);
             $this->assertStringContainsString('Save 50% on Starter', $en);
             $this->assertStringContainsString('Thank you for being a Listen member. You pay for your Starter plan every month', $en);
-            $this->assertStringContainsString('Paying by card:', $en);
-            $this->assertStringContainsString('Paying by manual payment:', $en);
-            $this->assertStringContainsString('so you lose no day', $en);
             $this->assertStringNotContainsString('{', $en.$ar);
+            $this->assertStringNotContainsString('manual payment', $en, 'No talk of ways of paying.');
+            $this->assertStringNotContainsString('بالبطاقة', $ar);
             $this->assertStringContainsString('شكراً لأنك من أعضاء إسمع', $ar);
-            $this->assertStringContainsString('بالدفع اليدوي', $ar);
             $this->assertSame(1, substr_count($en, 'Sara'), 'The greeting once.');
         }
         $this->assertSame('Pay yearly and save 50%', $renderer->subject($newsletter, 'en'));
