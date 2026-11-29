@@ -44,6 +44,13 @@ enum AppConfig {
         return NSLocalizedString(key, comment: "")
     }
 
+    /// The phone's first language as the site reads it: Arabic, or English for any other.
+    /// The app says it on its first request (ListenWebView), so the first page comes in
+    /// it; after that the site keeps the language the member chooses.
+    static var phoneLang: String {
+        AppUrls.normalizeLocale(Locale.preferredLanguages.first)
+    }
+
     /// The phone's language as the site knows languages: Arabic or English.
     static var deviceLang: String {
         AppUrls.normalizeLocale(Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first)

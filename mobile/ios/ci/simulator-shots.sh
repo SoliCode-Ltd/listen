@@ -69,6 +69,11 @@ for index in "${!UDIDS[@]}"; do
         FAILED=1
         echo "::error::$name ($lang, $look): the first page did not come within a minute."
         xcrun simctl spawn "$device" log show --last 90s --style compact --predicate 'process == "App"' 2>/dev/null | tail -60 || true
+      elif ! app_log "$device" | grep -q "^[0-9.]* finished [^ ]*/$lang/"; then
+        # A first opening must come in the phone's language: an English phone that is shown
+        # an Arabic page (or the other way round) fails the build.
+        FAILED=1
+        echo "::error::$name ($lang, $look): the first page came in the wrong language."
       fi
       # A page with something on it, as a visitor sees it: the voices, opened directly (debug
       # builds can be started on a named page). It shows the app's own bar of tabs and how a

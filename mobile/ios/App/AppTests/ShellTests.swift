@@ -114,6 +114,20 @@ final class AppSettingsTests: XCTestCase {
 final class NativeRulesTests: XCTestCase {
     private let urls = AppUrls(origin: "https://listenai.studio")!
 
+    func testTheFirstRequestSaysThePhonesLanguage() {
+        let header = ListenWebView.languageHeader
+        let first = ListenWebView.sayingLanguage(URLRequest(url: URL(string: "https://listenai.studio/app/start")!), urls: urls, lang: "en")
+        XCTAssertEqual("en", first.value(forHTTPHeaderField: header))
+        let shortcut = ListenWebView.sayingLanguage(URLRequest(url: URL(string: "https://listenai.studio/app/start?to=voices")!), urls: urls, lang: "ar")
+        XCTAssertEqual("ar", shortcut.value(forHTTPHeaderField: header))
+        // Every other page keeps the language of its own address.
+        let page = ListenWebView.sayingLanguage(URLRequest(url: URL(string: "https://listenai.studio/ar/dashboard")!), urls: urls, lang: "en")
+        XCTAssertNil(page.value(forHTTPHeaderField: header))
+        let elsewhere = ListenWebView.sayingLanguage(URLRequest(url: URL(string: "https://example.com/app/start")!), urls: urls, lang: "en")
+        XCTAssertNil(elsewhere.value(forHTTPHeaderField: header))
+        XCTAssertTrue(["ar", "en"].contains(AppConfig.phoneLang))
+    }
+
     func testTheSignInCodeIsTakenOnlyFromTheAppsOwnReturnLink() {
         let code = String(repeating: "aB3", count: 21) + "x" // 64 characters
         XCTAssertEqual(code, SignIn.code(from: URL(string: "studio.listenai.app://signin?code=\(code)")!))

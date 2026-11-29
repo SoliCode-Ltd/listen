@@ -36,6 +36,12 @@ struct AppUrls {
 
     var startUrl: String { origin + AppUrls.startPath }
 
+    /// True for the app's first address on the site, with or without a place to open.
+    func isStartUrl(_ url: String?) -> Bool {
+        guard isAppUrl(url), let parts = AppUrls.parse(url) else { return false }
+        return parts.percentEncodedPath == AppUrls.startPath
+    }
+
     /// True only for https URLs on exactly the configured host (default port, no user info).
     func isAppUrl(_ url: String?) -> Bool {
         guard let parts = AppUrls.parse(url) else { return false }
