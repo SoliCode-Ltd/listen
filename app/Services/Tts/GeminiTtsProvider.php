@@ -1395,6 +1395,21 @@ class GeminiTtsProvider implements TtsProviderInterface
     }
 
     /**
+     * Whether the request failed before a connection to the engine was open: the name not
+     * found, the connection refused or timed out, or the secure handshake not finished
+     * (cURL 6, 7, 35, and 28 while still connecting). Nothing was sent, so sending again can
+     * never make or charge a second audio. A request that was sent and then timed out waiting
+     * for its reply ("Operation timed out") is not one of these.
+     */
+    private static function neverConnected(\Throwable $e): bool
+    {
+        $message = $e->getMessage();
+
+        return preg_match('/cURL error (?:6|7|35)\b/', $message) === 1
+            || preg_match('/cURL error 28: (?:SSL connection timeout|Connection time(?:d )?out|Resolving timed out)/i', $message) === 1;
+    }
+
+    /**
      * Call the Gemini API with automatic API-key rotation on 429 errors.
      */
     private function callGeminiApi(string $endpoint, array $payload): array
@@ -1436,6 +1451,11 @@ class GeminiTtsProvider implements TtsProviderInterface
                     'endpoint' => $endpoint,
                     'key' => $keyInfo['name'],
                 ]);
+                // The connection never opened, so nothing reached the engine: sent again like
+                // any other passing failure (requestAudio), within the same retry budget.
+                if (self::neverConnected($e)) {
+                    throw new TransientGeminiException('Gemini TTS API call failed: ' . $e->getMessage(), 0, $e);
+                }
                 throw new \RuntimeException('Gemini TTS API call failed: ' . $e->getMessage(), 0, $e);
             }
 
