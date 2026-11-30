@@ -8,9 +8,9 @@ import Capacitor
 /// Android app's; keep this file in step with it and with `ListenShellPlugin.java`.
 ///
 /// What differs on an iPhone, by design:
-/// - The lock-screen player is the system's own for a web page's audio (the page tells it
-///   the title and position through the Media Session API in listen-app.js), so
-///   `mediaUpdate` and `mediaStop` have nothing to draw and `mediaAction` is not sent.
+/// - The lock-screen player is drawn by the phone from what the app tells it (NowPlaying.swift):
+///   `mediaUpdate` and `mediaStop` set it, and its buttons come back as `mediaAction`, as on
+///   Android; there is no notification to manage.
 /// - There is no back button: `setBackHandler` and `minimize` do nothing.
 /// - "Save" lets the person choose where the file goes.
 @objc(ListenShellPlugin)
@@ -71,13 +71,33 @@ public class ListenShellPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - 2. The lock-screen player
 
+    /// The lock screen's and Control Centre's player for the page's long sound (NowPlaying.swift).
+    /// The page sends this on play, pause, seek and about once a second while it plays.
     @objc func mediaUpdate(_ call: CAPPluginCall) {
-        // The system shows the player for the page's own audio; nothing to draw here.
-        call.resolve(["active": true])
+        let track = NowPlaying.Track(
+            playing: call.getBool("playing") ?? false,
+            title: call.getString("title") ?? "",
+            subtitle: call.getString("subtitle") ?? "",
+            position: call.getDouble("position") ?? 0,
+            duration: call.getDouble("duration") ?? 0
+        )
+        DispatchQueue.main.async {
+            // The player's buttons go to the page, which does the work and sends mediaUpdate again.
+            NowPlaying.shared.send = { [weak self] action, position in
+                var data: [String: Any] = ["action": action]
+                if let position = position { data["position"] = position }
+                self?.notifyListeners("mediaAction", data: data)
+            }
+            NowPlaying.shared.update(track)
+            call.resolve(["active": true])
+        }
     }
 
     @objc func mediaStop(_ call: CAPPluginCall) {
-        call.resolve()
+        DispatchQueue.main.async {
+            NowPlaying.shared.stop()
+            call.resolve()
+        }
     }
 
     // MARK: - 3. saveAudio, 4. shareAudio
