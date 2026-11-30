@@ -208,9 +208,29 @@ Its email and password go in App Review Information (`APP-STORE-LISTING.md`, sec
 
 ## 8. Fill in the listing
 
-App Store Connect → the app. Everything is in `APP-STORE-LISTING.md`, page by page: the
-words in both languages, the pictures (`mobile/ios/store/`), the age rating, App Privacy,
-price and countries, the review notes.
+**Most of it I fill from GitHub**, with the "GitHub build" key: Actions → **App Store
+page** → Run workflow, first with `check` (it lists what it would change and changes
+nothing), then with `fill`. It types every value of `APP-STORE-LISTING.md`, exactly:
+
+- the name, subtitle, description, keywords, promotional text and links, in English and
+  in Arabic
+- pictures 1 to 7 in the large size Apple requires, in both languages
+- the version number (`1.0.0`), copyright and manual release
+- the categories, content rights and age rating
+- the notes for Apple's reviewer
+- a free price, and every country except China mainland
+
+Then it reads everything back from Apple and checks it matches. It never submits.
+
+**What Apple does not let a key do, so it stays on the website** (Claude in Chrome can
+do the clicking; the file it reads says which parts):
+
+- **App Privacy**: the answers of section 5 of `APP-STORE-LISTING.md`, then **Publish**
+  (you read them and press it).
+- **Pricing and Availability**: untick **Make this app available** for Apple Silicon Mac
+  and for Apple Vision Pro.
+- **App Review Information** on the version page: the reviewer's user name and password
+  (step 7), and your name, phone and email for Apple to reach you.
 
 ## 9. Send it to Apple
 

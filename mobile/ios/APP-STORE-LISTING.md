@@ -143,13 +143,14 @@ order. Picture 8 stays out for now (the reason is below the table).
 
 | Where in App Store Connect | Files |
 |---|---|
-| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…7.jpg` |
-| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…7.jpg` |
+| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9"). This is the one Apple requires. | `iphone-en-1320x2868-1…7.jpg` |
+| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). Optional: without it Apple shrinks the large ones. | `iphone-en-1206x2622-1…7.jpg` |
 | Arabic page → the same two sizes | `iphone-ar-1320x2868-1…7.jpg`, `iphone-ar-1206x2622-1…7.jpg` |
 
-- If the page offers only one iPhone size, drag one set in: it accepts a set only if its
-  size fits, so try the 1206×2622 set first, then the 1320×2868 one. Apple makes the
-  other sizes from it. Up to ten pictures are allowed for each size; seven are used.
+- If the page offers only one iPhone size, it is the large one: drag the 1320×2868 set in.
+  Apple makes the other sizes from it. (Apple's table of sizes, read again on 30 November
+  2026: the large Dynamic Island display is the required one; the medium one is optional.)
+  Up to ten pictures are allowed for each size; seven are used.
 - No iPad pictures: the app is for iPhone.
 - The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4 and 6 are
   light. Keep them in number order so the mix shows in the store.
