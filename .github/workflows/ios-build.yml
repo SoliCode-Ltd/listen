@@ -15,7 +15,8 @@ name: iOS build
 #   APPLE_TEAM_ID                 the ten-character team id of the Apple developer account
 #   APPSTORE_API_KEY_ID           the App Store Connect API key's id (a team key with the Admin role)
 #   APPSTORE_API_ISSUER_ID        its issuer id
-#   APPSTORE_API_KEY_P8_BASE64    the key file (.p8), base64-encoded
+#   APPSTORE_API_KEY_P8_BASE64    the key file (.p8): pasted as it is (open it in Notepad,
+#                                 select all, copy), or base64-encoded on one line
 
 on:
   pull_request:
@@ -254,8 +255,18 @@ jobs:
       - name: Put the App Store Connect key in place
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          echo "$APPSTORE_API_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
-          chmod 600 "$RUNNER_TEMP/keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
+          key="$RUNNER_TEMP/keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
+          umask 077
+          # The file's text as pasted, or the same text as base64 on one line: both work.
+          if printf '%s' "$APPSTORE_API_KEY_P8_BASE64" | grep -q 'BEGIN PRIVATE KEY'; then
+            printf '%s\n' "$APPSTORE_API_KEY_P8_BASE64" | tr -d '\r' > "$key"
+          else
+            printf '%s' "$APPSTORE_API_KEY_P8_BASE64" | tr -d '[:space:]' | base64 --decode > "$key" 2>/dev/null || true
+          fi
+          if ! grep -q 'BEGIN PRIVATE KEY' "$key"; then
+            echo "::error::APPSTORE_API_KEY_P8_BASE64 is not the key file. Open the AuthKey_....p8 file of the \"GitHub build\" key in Notepad, select all, copy, and paste it as the secret's value."
+            exit 1
+          fi
 
       # No signing certificate is stored anywhere. The archive is made with a local signature
       # only (which needs no certificate, no profile and no registered iPhone); the next step

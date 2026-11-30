@@ -96,18 +96,17 @@ GitHub → the `listen` repository → Settings → Secrets and variables → Ac
 | `APPLE_TEAM_ID` | the Team ID from step 1 |
 | `APPSTORE_API_KEY_ID` | the Key ID of the `GitHub build` key (step 3) |
 | `APPSTORE_API_ISSUER_ID` | the Issuer ID (step 3) |
-| `APPSTORE_API_KEY_P8_BASE64` | the `GitHub build` key file, turned into one line of text (below) |
+| `APPSTORE_API_KEY_P8_BASE64` | the `GitHub build` key file as it is: open it in Notepad, select all, copy, paste |
 | `APPLE_SERVER_KEY_ID` | the Key ID of the `Listen server` key (step 2) |
 | `APPLE_SERVER_KEY_P8` | the `Listen server` key file as it is: open it in Notepad, select all, copy, paste |
 
 The last two are how the website gets its key (step 5): you never touch the server.
 
-To turn the file into one line on Windows: open **PowerShell**, paste this with the real
-file name, press Enter. The line is then on your clipboard; paste it as the secret's value.
-
-```
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\AuthKey_XXXXXXXXXX.p8")) | Set-Clipboard
-```
+To open a key file in Notepad: right-click the `AuthKey_....p8` file → **Open with** →
+**Notepad**. It is five short lines starting with `-----BEGIN PRIVATE KEY-----`: select all
+(Ctrl+A), copy (Ctrl+C), paste into the secret's value box, **Add secret**. Then close
+Notepad without saving anything. Mind which file is which: the Key ID is in each file's
+name (`AuthKey_` followed by the Key ID).
 
 ## 5. The site: done on 18 November 2026; the server settings wait for the key
 
