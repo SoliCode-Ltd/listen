@@ -93,6 +93,9 @@ final class ShellViewController: UIViewController {
         } else {
             setPullToRefresh(false)
         }
+        // The lock screen's player too: a new page has no sound yet (if the old one plays on,
+        // its next update brings the player back within a second).
+        NowPlaying.shared.stop()
         ShellViewController.note("started \(webView?.url?.absoluteString ?? "-")")
     }
 
