@@ -31,6 +31,19 @@ final class AppSettingsTests: XCTestCase {
         }
     }
 
+    /// The phone names the app by its short name in some of its own questions ("Listen wants to
+    /// use listenai.studio to sign in", before Google's sign-in): the app's name, never the
+    /// project's ("App", seen in the simulator's phone check).
+    func testThePhoneCallsTheAppByItsNameInItsOwnQuestions() {
+        XCTAssertEqual("Listen", info["CFBundleName"] as? String)
+        XCTAssertEqual("Listen", info["CFBundleDisplayName"] as? String)
+        for lang in ["en", "ar"] {
+            let strings = AppSettingsTests.strings("InfoPlist", lang)
+            XCTAssertNotNil(strings["CFBundleName"], lang)
+            XCTAssertEqual(strings["CFBundleName"], strings["CFBundleDisplayName"], lang)
+        }
+    }
+
     func testTheAppsOwnWordsExistInBothLanguages() {
         let english = AppSettingsTests.strings("Localizable", "en")
         let arabic = AppSettingsTests.strings("Localizable", "ar")
