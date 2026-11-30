@@ -204,7 +204,9 @@ class NewsletterRenderer
     /**
      * One paragraph of the opening or body, as written in the admin: a line starting "## " is
      * a subheading (the lines after it a paragraph), lines that all start "- " a list, any
-     * other a paragraph. **Words** between two pairs of stars are bold.
+     * other a paragraph. **Words** between two pairs of stars are bold, and [words](https://...)
+     * a link: only a full http(s) address becomes one; anything else stays as written. In the
+     * plain-text version a link reads "words (https://...)".
      *
      * @return list<array{type: string, html: string, items: list<string>, text: string}>
      */
@@ -214,8 +216,22 @@ class NewsletterRenderer
             return [];
         }
         $lines = preg_split("/\r\n|\n|\r/", $paragraph) ?: [];
-        $bold = fn (string $text): string => preg_replace('/\*\*(.+?)\*\*/u', '<strong style="font-weight:600;color:#16161D;">$1</strong>', e($text)) ?? e($text);
-        $plain = fn (string $text): string => preg_replace('/\*\*(.+?)\*\*/u', '$1', $text) ?? $text;
+        $link = '/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)/u';
+        $bold = function (string $text) use ($link): string {
+            $html = preg_replace('/\*\*(.+?)\*\*/u', '<strong style="font-weight:600;color:#16161D;">$1</strong>', e($text)) ?? e($text);
+
+            return preg_replace_callback($link, function (array $m): string {
+                $url = $this->safeUrl(html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+                return $url === '' ? $m[0]
+                    : '<a href="'.e($url).'" style="color:#5B3FE0;font-weight:600;text-decoration:underline;">'.$m[1].'</a>';
+            }, $html) ?? $html;
+        };
+        $plain = function (string $text) use ($link): string {
+            $text = preg_replace('/\*\*(.+?)\*\*/u', '$1', $text) ?? $text;
+
+            return preg_replace_callback($link, fn (array $m): string => $this->safeUrl($m[2]) === '' ? $m[0] : $m[1].' ('.$m[2].')', $text) ?? $text;
+        };
 
         if (str_starts_with($lines[0] ?? '', '## ')) {
             $heading = trim(substr((string) array_shift($lines), 3));

@@ -274,6 +274,11 @@ name: Server deploy
 #            rebuilds the config cache, then checks the key is read, the links file
 #            names the Team ID and the server reaches Apple over HTTP/2. The key is
 #            never printed. Staging first, then live.
+#   saudi-draft: read-only. The two emails to Saudi companies (a first email
+#            with links to the site's Saudi voice samples, and one follow-up),
+#            with the site's own figures, as text
+#            (scripts/support/newsletter_draft_saudi.php). saudi-draft-save saves
+#            them in Admin -> Newsletter as drafts. Neither sends anything.
 # New migrations and composer.lock changes are reported, not run (see migrate and composer).
 # The "Run over SSH" script must stay under GitHub's 21,000-character limit for one
 # step (tests/Feature/ServerDeployWorkflowTest.php): longer remote work goes in
@@ -288,7 +293,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -900,6 +905,12 @@ jobs:
             if [ "$MODE" = plan-price-apply ] && [ "$TARGET" != live ]; then echo "plan-price-apply runs on live only (the site that makes Stripe prices)"; exit 1; fi
             failed=0
             tool plan_price.php | $S "$FIND; PLAN_PRICE='$PLAN_PRICE' APPLY=$([ "$MODE" = plan-price-apply ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = saudi-draft ] || [ "$MODE" = saudi-draft-save ]; then
+            failed=0
+            tool newsletter_draft_saudi.php | $S "$FIND; NL_APPLY=$([ "$MODE" = saudi-draft-save ] && echo 1 || echo 0) php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
