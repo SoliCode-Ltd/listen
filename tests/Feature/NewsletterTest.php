@@ -200,6 +200,36 @@ class NewsletterTest extends TestCase
         $this->assertStringContainsString('Hi there,', app(NewsletterRenderer::class)->html($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com']));
     }
 
+    public function test_words_in_square_brackets_link_to_a_web_address_and_nothing_else(): void
+    {
+        $newsletter = new Newsletter(array_merge(Newsletter::defaultAttributes(), [
+            'language' => Newsletter::LANGUAGE_EN,
+            'intro_en' => 'Hear [a **Najdi** ad](https://listenai.studio/storage/samples/najdi.mp3?v=1&x=2) first.',
+            'body_en' => implode("\n", [
+                '- [Hejazi](https://listenai.studio/ar/arabic-dialects/saudi#hejazi): a welcome message',
+                '- [Run this](javascript:alert(1)) and [this](ftp://example.com/a) and [this](/relative) stay text',
+                '- [Quoted"onmouseover="x](https://example.com/a)',
+            ]),
+            'highlights_en' => [],
+        ]));
+
+        $html = app(NewsletterRenderer::class)->html($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com']);
+        $this->assertStringContainsString('<a href="https://listenai.studio/storage/samples/najdi.mp3?v=1&amp;x=2" style="color:#5B3FE0;font-weight:600;text-decoration:underline;">a <strong style="font-weight:600;color:#16161D;">Najdi</strong> ad</a> first.', $html);
+        $this->assertStringContainsString('<a href="https://listenai.studio/ar/arabic-dialects/saudi#hejazi"', $html);
+        $this->assertStringNotContainsString('href="javascript', $html);
+        $this->assertStringNotContainsString('href="ftp', $html);
+        $this->assertStringNotContainsString('href="/relative', $html);
+        $this->assertStringContainsString('[Run this](javascript:alert(1))', html_entity_decode($html));
+        // Words cannot break out of the link: they stay escaped inside it.
+        $this->assertStringContainsString('>Quoted&quot;onmouseover=&quot;x</a>', $html);
+        $this->assertStringNotContainsString('" onmouseover', $html);
+
+        $text = app(NewsletterRenderer::class)->text($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com'], true);
+        $this->assertStringContainsString('Hear a Najdi ad (https://listenai.studio/storage/samples/najdi.mp3?v=1&x=2) first.', $text);
+        $this->assertStringContainsString('- Hejazi (https://listenai.studio/ar/arabic-dialects/saudi#hejazi): a welcome message', $text);
+        $this->assertStringContainsString('[Run this](javascript:alert(1))', $text);
+    }
+
     public function test_example_send_goes_only_to_the_typed_address(): void
     {
         Mail::fake();
