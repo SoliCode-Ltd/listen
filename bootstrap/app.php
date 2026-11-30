@@ -41,6 +41,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
@@ -98,6 +99,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [CachePublicPages::class]);
 
         $middleware->web(append: [
+            // A session ends on its next page once the account's password has changed (a reset
+            // from "Forgot your password?"), on every browser and device, whatever keeps sessions.
+            AuthenticateSession::class,
             EnsureUserIsNotBlocked::class,
             CaptureAdClickId::class,
             // The Listen app: nothing is sold inside it (App\Support\InApp\InApp).
