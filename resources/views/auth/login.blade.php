@@ -77,8 +77,9 @@
       transition: all .2s ease;
     }
     /* "Sign in with Apple" (the iPhone app's and the website's): Apple's own white button picture,
-       unchanged, in a frame the height of the Google button beside it: white with a thin outline
-       on a light page and plain white on a dark one, two of the three styles Apple allows. */
+       unchanged, in a frame the height of the Google button beside it and with the corners of the
+       fields below: white with a thin outline on a light page and plain white on a dark one, two of
+       the three styles Apple allows. */
     .apple-btn {
       box-sizing: border-box;
       width: 100%;
@@ -86,30 +87,31 @@
       justify-content: center;
       align-items: center;
       min-height: 44px;
-      margin-top: .6rem;
+      margin-top: 12px;
       padding: 0;
-      border-radius: var(--radius);
+      border-radius: var(--au-radius, 12px);
       border: 1px solid #747775;
       background: #fff;
       overflow: hidden;
       cursor: pointer;
       text-decoration: none;
+      transition: border-color .15s ease, box-shadow .15s ease, opacity .15s ease, transform .1s ease;
     }
     .apple-btn img { display: block; height: 42px; width: auto; max-width: 100%; }
-    html:not([data-theme="light"]) .apple-btn { border-color: #fff; }
+    html:not([data-theme="light"]) .apple-btn { border-color: transparent; }
     .apple-btn[disabled] { opacity: .6; }
     /* Beside Apple's button the Google button is its twin: the same height, corners, white and
        outline, and its words in Apple's lettering, black, at the size and weight of Apple's picture
        (drawn on a Mac in Safari and Chrome and measured against the picture at 42px high: 18px at
-       weight 550, between medium and semibold), its mark the size of Apple's logo and as far from
-       the words. */
+       weight 550, between medium and semibold), its mark as big to the eye as Apple's logo and as
+       far from the words. */
     html body .google-btn.google-btn--beside-apple.google-btn--beside-apple {
       box-sizing: border-box;
       min-height: 44px;
       margin: 0;
       padding: 0 16px;
       gap: 7.5px;
-      border-radius: var(--radius, .5rem);
+      border-radius: var(--au-radius, 12px);
       border: 1px solid #747775;
       background: #fff;
       color: #000;
@@ -123,11 +125,22 @@
       letter-spacing: 0;
       transform: none;
       box-shadow: none;
+      transition: border-color .15s ease, box-shadow .15s ease, opacity .15s ease, transform .1s ease;
     }
-    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #fff; transform: none; box-shadow: none; }
-    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple { border-color: #fff; }
+    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple { border-color: transparent; }
     /* auth.css sizes the mark at 18px with a rule as strong as a single class here, so the class is doubled. */
-    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple svg { width: 13.5px; height: 13.5px; flex: none; }
+    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple svg { width: 16px; height: 16px; flex: none; }
+    /* The two answer alike. Under the pointer: on a light page the outline darkens with a soft
+       shadow, on a dark page the button dims a touch (the white never changes, so no box shows
+       around Apple's picture). Pressed, it sinks a little; reached with the keyboard, a purple ring. */
+    html[data-theme="light"] body .apple-btn:not([disabled]):hover,
+    html[data-theme="light"] body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #fff; border-color: #1f1f1f; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+    html:not([data-theme="light"]) body .apple-btn:not([disabled]):hover,
+    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #fff; opacity: .92; box-shadow: none; }
+    html body .apple-btn:not([disabled]):active,
+    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:active { transform: scale(.99); }
+    html body .apple-btn:focus-visible,
+    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:focus-visible { outline: 2px solid var(--au-accent, #7659FA); outline-offset: 2px; }
     .google-btn:hover {
       transform: translateY(-1px);
       border-color: color-mix(in oklab, var(--b) 35%, var(--line));
