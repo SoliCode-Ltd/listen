@@ -14,7 +14,10 @@ What it fills, in English (U.S.) and Arabic: the name, subtitle and privacy poli
 the description, keywords, promotional text, support and marketing links; pictures 1 to 7
 in the large iPhone size Apple requires; the version number, copyright and manual release;
 the categories, content rights and age rating; the notes for Apple's reviewer; a free
-price; every country except China mainland.
+price; every country except China mainland. It also reads the newest build of the version:
+Apple's state for it and what Apple signed into it (notifications, Sign in with Apple, links
+into the app); once Apple has processed it and it carries all three, it is chosen for the
+version.
 
 What Apple's API cannot do, so the owner does it on the website (START-HERE.md): create
 the app's record, answer the App Privacy questions, turn off Mac and Vision Pro, type the
@@ -56,6 +59,12 @@ AGE_RATING = {
     'violenceRealisticProlongedGraphicOrSadistic': 'NONE', 'violenceRealistic': 'NONE',
 }
 CATEGORIES = {'primaryCategory': 'PRODUCTIVITY', 'secondaryCategory': 'UTILITIES'}
+# What the signed app must carry (mobile/ios/App/App/App.entitlements, as Apple signs it for the store).
+BUILD_ENTITLEMENTS = {
+    'aps-environment': 'production',                                       # notifications
+    'com.apple.developer.applesignin': 'Default',                          # Sign in with Apple
+    'com.apple.developer.associated-domains': 'applinks:listenai.studio',  # links open in the app
+}
 
 
 # ---------------------------------------------------------------- the guide
@@ -233,6 +242,7 @@ class Page:
     def __init__(self, apple, page, write):
         self.apple, self.page, self.write = apple, page, write
         self.changes = []
+        self.problems = []
 
     def note(self, what, before, after):
         if before == after:
@@ -263,6 +273,7 @@ class Page:
 
         self.app_info(app)
         version = self.version(app)
+        self.build(app, version)
         self.review(version)
         self.price(app)
         self.availability(app)
@@ -364,6 +375,52 @@ class Page:
                 return
             time.sleep(6)
         raise SystemExit(f'{locale}: Apple had not finished checking the pictures after four minutes. Run the job again later with "check".')
+
+    def build(self, app, version):
+        """The newest build of this version: its state and what Apple signed into it; once Apple
+        has processed it and it carries everything, it is chosen for the version."""
+        a = self.apple
+        print('The build:')
+        found = a.get(f'/v1/builds?filter[app]={app["id"]}&filter[preReleaseVersion.version]={self.page["version"]}'
+                      '&filter[expired]=false&sort=-uploadedDate&limit=5&include=buildBundles&limit[buildBundles]=10')
+        builds = found.get('data', [])
+        if not builds:
+            print(f'  none uploaded yet for version {self.page["version"]}')
+            return
+        newest = builds[0]
+        attrs = newest['attributes']
+        state = attrs.get('processingState')
+        print(f'  build {attrs.get("version")}: {state}, uploaded {attrs.get("uploadedDate")}, minimum iOS {attrs.get("minOsVersion")}, '
+              f'declares non-exempt encryption: {attrs.get("usesNonExemptEncryption")}')
+        mine = {r['id'] for r in ((newest.get('relationships') or {}).get('buildBundles') or {}).get('data') or []}
+        bundles = [i for i in found.get('included', []) if i['type'] == 'buildBundles' and (not mine or i['id'] in mine)]
+        app_bundles = [b for b in bundles if (b.get('attributes') or {}).get('bundleType') in (None, 'APP')] or bundles
+        signed = {}
+        for bundle in app_bundles:
+            for values in ((bundle.get('attributes') or {}).get('entitlements') or {}).values():
+                if isinstance(values, dict):
+                    signed.update(values)
+        missing = []
+        if not signed:
+            print('  Apple has not listed what it signed into the build yet' + (' (still processing)' if state == 'PROCESSING' else ''))
+        for key, wanted in BUILD_ENTITLEMENTS.items():
+            if not signed:
+                break
+            value = str(signed.get(key, ''))
+            ok = wanted in value
+            print(f'  {"ok      " if ok else "MISSING "} {key}: {value or "(not in the build)"}')
+            if not ok:
+                missing.append(key)
+        if missing:
+            self.problems.append('the build lacks ' + ', '.join(missing))
+        if state != 'VALID' or missing or not signed:
+            if state == 'PROCESSING':
+                print('  Apple is still processing it: run the job again in a few minutes to choose it for the version.')
+            return
+        chosen = (a.get(f'/v1/appStoreVersions/{version["id"]}/build') or {}).get('data') or {}
+        if self.note('build chosen for the version', chosen.get('id') and f'build {(chosen.get("attributes") or {}).get("version")}',
+                     f'build {attrs.get("version")}') and self.write:
+            a.call('PATCH', f'/v1/appStoreVersions/{version["id"]}/relationships/build', {'data': {'type': 'builds', 'id': newest['id']}})
 
     def review(self, version):
         a = self.apple
@@ -481,6 +538,8 @@ def main(argv):
                   os.environ.get('APP_STORE_CONNECT_API', 'https://api.appstoreconnect.apple.com'))
     work = Page(apple, page, write=(mode == 'fill'))
     work.run()
+    if work.problems:
+        raise SystemExit('Problems found: ' + '; '.join(work.problems))
     if mode == 'check':
         print(f'\n{len(work.changes)} change(s) to make. Nothing was sent: run with "fill" to make them.')
         return
