@@ -30,16 +30,14 @@ jobs:
           const SEL = 'html body .google-btn.google-btn--beside-apple.google-btn--beside-apple';
           const variants = [
             ['asis', ''],
-            ['w500', `${SEL}{font-weight:500 !important}`],
-            ['w650', `${SEL}{font-weight:650 !important}`],
-            ['w700', `${SEL}{font-weight:700 !important}`],
-            ['s17', `${SEL}{font-size:17px !important}`],
-            ['s18', `${SEL}{font-size:18px !important}`],
-            ['s185', `${SEL}{font-size:18.5px !important}`],
+            ['w525', `${SEL}{font-weight:525 !important}`],
+            ['w575', `${SEL}{font-weight:575 !important}`],
+            ['s1775', `${SEL}{font-size:17.75px !important}`],
+            ['s1825', `${SEL}{font-size:18.25px !important}`],
           ];
           for (let i = 0; i < 40; i++) {
             const t = await (await fetch(`${BASE}/en/login`, { headers: { 'user-agent': CHROME_UA } })).text();
-            if (t.includes('font-size-adjust: none')) { console.log('the new CSS is on staging'); break; }
+            if (t.includes('font-weight: 550')) { console.log('the new CSS is on staging'); break; }
             console.log('waiting for the staging deploy...'); await new Promise(r => setTimeout(r, 15000));
           }
           const facts = [];
