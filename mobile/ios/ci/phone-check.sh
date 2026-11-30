@@ -2,8 +2,9 @@
 # What a phone does with the app, tried in an iPhone simulator with the real app and the live
 # site (AppUITests/PhoneCheckTests.swift): a long voice keeps playing when the app is left and
 # the phone is locked, and shows on the lock screen; a notification opens the page it names;
-# Save and Share open the phone's own sheets. As a visitor: nothing is signed in, no voice is
-# made, nothing is paid. Keeps a video of the whole run and a picture of every step.
+# Save and Share open the phone's own sheets; the Google and Apple sign-in buttons start the
+# phone's own sign-in (closed again before anything is typed). As a visitor: nothing is signed
+# in, no voice is made, nothing is paid. Keeps a video of the whole run and a picture of every step.
 #   phone-check.sh <folder for the results>
 # Run from mobile/ios/App, after the Xcode project is made and its packages fetched.
 set -uo pipefail
@@ -76,6 +77,12 @@ if [ "$(result test3_SaveOpens)" = yes ]; then echo "  ok   Save opened the phon
 else echo "::error::Save did not open the phone's sheet."; FAILED=1; fi
 if [ "$(result test4_ShareOpens)" = yes ]; then echo "  ok   Share opened the phone's share sheet with the file"
 else echo "::error::Share did not open the phone's sheet."; FAILED=1; fi
+
+# 6 and 7. The sign-in buttons start the phone's own sign-in, and the app stays up.
+if [ "$(result test5_GoogleSignIn)" = yes ]; then echo "  ok   Continue with Google opened the phone's sign-in sheet on Google's page"
+else echo "::error::Continue with Google did not open the sign-in sheet."; FAILED=1; fi
+if [ "$(result test6_AppleSignIn)" = yes ]; then echo "  ok   Continue with Apple started Apple's sign-in, and the app stayed up (this simulator has no Apple ID to finish it)"
+else echo "::error::Continue with Apple left the app unusable."; FAILED=1; fi
 
 xcrun simctl shutdown "$DEVICE" >/dev/null 2>&1 || true
 [ "$TESTS" = 0 ] || echo "::warning::xcodebuild test ended with $TESTS (each result is above)."

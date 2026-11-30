@@ -4,8 +4,10 @@ import XCTest
 /// app and the live site, as a visitor (nothing signed in, nothing made, nothing paid):
 /// a long voice keeps playing when the app is left and the phone is locked, and shows on the
 /// lock screen; a notification opens the page it names; Save and Share open the phone's own
-/// sheets with the file. Every step leaves a picture in the test report (ci/phone-check.sh
-/// takes them out, with a video of the whole run).
+/// sheets with the file; "Continue with Google" opens Google's page in the phone's sign-in
+/// sheet, and "Continue with Apple" starts Apple's sign-in without taking the app down. Every
+/// step leaves a picture in the test report (ci/phone-check.sh takes them out, with a video of
+/// the whole run).
 ///
 /// Debug builds only take the launch arguments used here (App/PhoneCheck.swift).
 final class PhoneCheckTests: XCTestCase {
@@ -33,8 +35,21 @@ final class PhoneCheckTests: XCTestCase {
         add(attachment)
     }
 
+    /// What was on the screen, as text (every label the phone could read), for when a step fails.
+    private func screenText(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func anything(_ app: XCUIApplication, saying text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    /// A button of the page by its label (the page's buttons are buttons to the phone too).
+    private func button(_ app: XCUIApplication, saying text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
     }
 
     private func lock() {
@@ -63,7 +78,9 @@ final class PhoneCheckTests: XCTestCase {
         sleep(4)
         picture("3-lock-screen")
         let player = anything(springboard, saying: "Clockmaker")
-        XCTAssertTrue(player.waitForExistence(timeout: 10), "The lock screen does not show Listen's player with the voice's title.")
+        let shown = player.waitForExistence(timeout: 10)
+        screenText(springboard, "3-lock-screen-text")
+        XCTAssertTrue(shown, "The lock screen does not show Listen's player with the voice's title.")
         picture("4-lock-screen-player")
         sleep(4)
 
@@ -123,5 +140,58 @@ final class PhoneCheckTests: XCTestCase {
         XCTAssertTrue(opened, "The share sheet did not open.")
         sleep(2)
         picture("11-share-sheet")
+    }
+
+    /// "Continue with Google" opens Google's sign-in in the phone's own sign-in sheet (the
+    /// phone asks first). Nothing is typed there: the sheet is closed again.
+    func test5_GoogleSignInOpensItsSheet() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ListenOpenPath", "/en/login", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let google = button(app, saying: "Continue with Google")
+        XCTAssertTrue(google.waitForExistence(timeout: 150), "The sign-in page did not show Continue with Google.")
+        sleep(2)
+        picture("12-sign-in-page")
+        google.tap()
+        // The phone asks first ("Listen wants to use listenai.studio to sign in"): a system alert.
+        var proceed = springboard.buttons["Continue"]
+        if !proceed.waitForExistence(timeout: 20) { proceed = app.buttons["Continue"] }
+        let asked = proceed.waitForExistence(timeout: 5)
+        picture("13-phone-asks-before-signing-in")
+        if !asked { screenText(springboard, "13-phone-asks-text") }
+        XCTAssertTrue(asked, "The phone did not ask to open the sign-in sheet.")
+        if asked { proceed.tap() }
+        sleep(12)
+        picture("14-google-sign-in-sheet")
+        screenText(app, "14-google-sign-in-sheet-text")
+        let cancel = app.buttons["Cancel"]
+        if cancel.waitForExistence(timeout: 5) { cancel.tap() }
+        sleep(3)
+        XCTAssertEqual(app.state, .runningForeground, "The app is not on the screen after the sign-in sheet closed.")
+        picture("15-after-the-sheet-closed")
+    }
+
+    /// "Continue with Apple" opens Apple's own sign-in. This simulator has no Apple ID, so Apple
+    /// cannot finish; the app must stay up and usable.
+    func test6_AppleSignInStartsAndTheAppStaysUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ListenOpenPath", "/en/login", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let apple = button(app, saying: "Continue with Apple")
+        XCTAssertTrue(apple.waitForExistence(timeout: 150), "The sign-in page did not show Continue with Apple.")
+        apple.tap()
+        sleep(8)
+        picture("16-apple-sign-in")
+        screenText(springboard, "16-apple-sign-in-text")
+        for label in ["Cancel", "Close", "Not Now", "OK"] {
+            let button = springboard.buttons[label]
+            if button.exists { button.tap(); break }
+            let own = app.buttons[label]
+            if own.exists { own.tap(); break }
+        }
+        sleep(3)
+        XCTAssertEqual(app.state, .runningForeground, "The app did not stay up after Sign in with Apple.")
+        XCTAssertTrue(button(app, saying: "Continue with Google").waitForExistence(timeout: 20), "The sign-in page is not usable after Sign in with Apple.")
+        picture("17-after-apple-sign-in")
     }
 }
