@@ -81,7 +81,31 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TARGETED_DEVICE_FAMILY: "1"
 
+  # What a phone does with the app, tried in the simulator (ci/phone-check.sh). Debug builds only.
+  AppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AppUITests
+    dependencies:
+      - target: App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studio.listenai.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: App
+
 schemes:
+  PhoneCheck:
+    build:
+      targets:
+        App: all
+        AppUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - AppUITests
   App:
     build:
       targets:
