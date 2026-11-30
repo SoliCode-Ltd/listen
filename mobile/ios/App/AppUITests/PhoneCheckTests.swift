@@ -4,7 +4,7 @@ import XCTest
 /// app and the live site, as a visitor (nothing signed in, nothing made, nothing paid):
 /// a long voice keeps playing when the app is left and the phone is locked, and shows on the
 /// lock screen, whose Pause and Play reach it; a notification opens the page it names; Save
-/// and Share open the phone's own sheets with the file; "Continue with Google" opens Google's
+/// opens the phone's own sheet and saves the file, and Share opens the share sheet with it; "Continue with Google" opens Google's
 /// page in the phone's sign-in sheet after the phone asks (naming the app "Listen"), and
 /// "Continue with Apple" starts Apple's sign-in without taking the app down. Every step leaves
 /// a picture in the test report (ci/phone-check.sh takes them out, with a video of the whole run).
@@ -134,22 +134,24 @@ final class PhoneCheckTests: XCTestCase {
         picture("8-notification-opened-its-page")
     }
 
-    /// Save: the phone's own "save to" sheet opens with the file, and Cancel closes it quietly.
+    /// Save: the phone's own "save to" sheet opens with the file (a place, the file's name and
+    /// Save), and Save writes it there and closes the sheet (the app writes down what it saved).
     func test3_SaveOpensThePhonesSheet() {
         let app = app(step: "save")
         app.launch()
         XCTAssertTrue(app.otherElements["listen-check-script-ran"].waitForExistence(timeout: 120), "The page did not ask the app to save.")
-        let cancel = app.buttons["Cancel"]
-        let opened = cancel.waitForExistence(timeout: 60)
+        let save = app.buttons["Save"]
+        let opened = save.waitForExistence(timeout: 60)
         sleep(2)
         picture("9-save-sheet")
-        screenText(app, "9-save-sheet-text")
+        if !opened { screenText(app, "9-save-sheet-text") }
         XCTAssertTrue(opened, "The save sheet did not open.")
         if opened {
-            cancel.tap()
-            sleep(2)
-            XCTAssertEqual(app.state, .runningForeground, "The app is not on the screen after the save sheet closed.")
-            picture("10-after-save-cancelled")
+            save.tap()
+            sleep(4)
+            XCTAssertFalse(save.exists, "The save sheet did not close after Save.")
+            XCTAssertEqual(app.state, .runningForeground, "The app is not on the screen after saving.")
+            picture("10-after-save")
         }
     }
 

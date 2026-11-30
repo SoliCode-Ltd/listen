@@ -2,10 +2,10 @@
 # What a phone does with the app, tried in an iPhone simulator with the real app and the live
 # site (AppUITests/PhoneCheckTests.swift): a long voice keeps playing when the app is left and
 # the phone is locked, shows on the lock screen, and the lock screen's Pause and Play reach it;
-# a notification opens the page it names; Save and Share open the phone's own sheets; the Google
-# and Apple sign-in buttons start the phone's own sign-in (closed again before anything is
-# typed). As a visitor: nothing is signed in, no voice is made, nothing is paid. Keeps a video
-# of the whole run and a picture of every step.
+# a notification opens the page it names; Save saves through the phone's own sheet and Share
+# opens the share sheet; the Google and Apple sign-in buttons start the phone's own sign-in
+# (closed again before anything is typed). As a visitor: nothing is signed in, no voice is made,
+# nothing is paid. Keeps a video of the whole run and a picture of every step.
 #   phone-check.sh <folder for the results>
 # Run from mobile/ios/App, after the Xcode project is made and its packages fetched.
 set -uo pipefail
@@ -82,8 +82,9 @@ if [ "$(result test2_NotificationOpens)" = yes ] && printf '%s\n' "$LOG" | grep 
   echo "  ok   a tapped notification opened the page it named"
 else echo "::error::A tapped notification did not open its page."; FAILED=1; fi
 # 5 and 6. Save and Share opened the phone's own sheets.
-if [ "$(result test3_SaveOpens)" = yes ]; then echo "  ok   Save opened the phone's save sheet with the file"
-else echo "::error::Save did not open the phone's sheet."; FAILED=1; fi
+SAVED="$(printf '%s\n' "$LOG" | grep -F 'check save ' | tail -1 | sed 's/^[0-9.]* check save //')"
+if [ "$(result test3_SaveOpens)" = yes ] && printf '%s\n' "$SAVED" | grep -q '^saved '; then echo "  ok   Save opened the phone's save sheet and saved the file there (${SAVED})"
+else echo "::error::Save did not open the phone's sheet and save the file (${SAVED:-the app wrote nothing})."; FAILED=1; fi
 if [ "$(result test4_ShareOpens)" = yes ]; then echo "  ok   Share opened the phone's share sheet with the file"
 else echo "::error::Share did not open the phone's sheet."; FAILED=1; fi
 
