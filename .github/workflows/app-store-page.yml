@@ -1,0 +1,56 @@
+name: App Store page
+
+# Fills the iPhone app's App Store page from mobile/ios/APP-STORE-LISTING.md and the
+# pictures in mobile/ios/store/, through Apple's App Store Connect API, with the same
+# "GitHub build" key the iPhone build uses (mobile/ios/START-HERE.md, steps 3 and 4).
+#   check: reads what App Store Connect holds and lists what would change. Writes nothing.
+#   fill:  makes those changes, then reads everything back and compares.
+# It never submits the app for review. What the API cannot do (the app's record, App
+# Privacy, Mac and Vision Pro, the reviewer's sign-in and the contact details) stays on
+# the website: mobile/ios/store/app_store_page.py says so at the top.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, fill]
+        default: check
+  pull_request:
+    paths:
+      - 'mobile/ios/APP-STORE-LISTING.md'
+      - 'mobile/ios/store/**'
+      - '.github/workflows/app-store-page.yml'
+
+concurrency:
+  group: app-store-page
+  cancel-in-progress: false
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the signing library
+        run: pip install --quiet 'cryptography>=42'
+
+      # On a pull request: only the guide and the pictures are checked (no Apple account needed).
+      - name: Check the guide and the pictures
+        if: github.event_name == 'pull_request'
+        run: python mobile/ios/store/app_store_page.py check --offline
+
+      - name: ${{ inputs.mode == 'fill' && 'Fill the App Store page' || 'Compare the App Store page with the guide' }}
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+        run: python mobile/ios/store/app_store_page.py "${{ inputs.mode }}"

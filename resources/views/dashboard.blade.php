@@ -1914,6 +1914,7 @@
         'creator' => __('ui.pricing.plan_name_creator'),
         'pro' => __('ui.pricing.plan_name_pro'),
         'studio_max' => __('ui.pricing.plan_name_studio_max'),
+        'business' => __('ui.pricing.plan_name_business'),
         default => (string) ($fallback ?: '-'),
       };
     };

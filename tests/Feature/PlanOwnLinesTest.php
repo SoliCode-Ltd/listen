@@ -20,21 +20,22 @@ class PlanOwnLinesTest extends TestCase
 
     public function test_hand_written_lines_show_on_every_card_even_when_the_plans_share_them(): void
     {
-        // The Arabic is the same on both plans, the English is not.
-        $this->plan('starter', 900, [['label' => 'Voice quality', 'value' => 'HD', 'icon' => 'mic']], [['label' => 'جودة الصوت', 'value' => 'متميزة', 'icon' => 'mic']]);
-        $this->plan('creator', 2200, [['label' => 'Voice quality', 'value' => 'HD+', 'icon' => 'mic']], [['label' => 'جودة الصوت', 'value' => 'متميزة', 'icon' => 'mic']]);
+        // The Arabic is the same on both plans, the English is not. (Not "Voice quality" or
+        // "Emotion, style & accent": those two are said once under the cards when every plan shares them.)
+        $this->plan('starter', 900, [['label' => 'Commercial use', 'value' => 'Allowed', 'icon' => 'lock']], [['label' => 'الاستخدام التجاري', 'value' => 'مسموح', 'icon' => 'lock']]);
+        $this->plan('creator', 2200, [['label' => 'Commercial use', 'value' => 'Allowed for teams', 'icon' => 'lock']], [['label' => 'الاستخدام التجاري', 'value' => 'مسموح', 'icon' => 'lock']]);
 
         app()->setLocale('ar');
         $page = $this->getLocalizedRoute('pricing')->assertOk()->getContent();
         foreach (['starter', 'creator'] as $slug) {
-            $this->assertStringContainsString('جودة الصوت', $this->cardLines($page, $slug));
-            $this->assertStringContainsString('متميزة', $this->cardLines($page, $slug));
+            $this->assertStringContainsString('الاستخدام التجاري', $this->cardLines($page, $slug));
+            $this->assertStringContainsString('مسموح', $this->cardLines($page, $slug));
         }
 
         app()->setLocale('en');
         $page = $this->getLocalizedRoute('pricing')->assertOk()->getContent();
-        $this->assertStringContainsString('HD', $this->cardLines($page, 'starter'));
-        $this->assertStringContainsString('HD+', $this->cardLines($page, 'creator'));
+        $this->assertStringContainsString('Allowed', $this->cardLines($page, 'starter'));
+        $this->assertStringContainsString('Allowed for teams', $this->cardLines($page, 'creator'));
     }
 
     public function test_automatic_lines_every_plan_shares_are_still_listed_once_under_the_cards(): void

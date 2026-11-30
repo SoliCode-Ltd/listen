@@ -1031,6 +1031,7 @@
         'creator' => __('ui.pricing.plan_name_creator'),
         'pro' => __('ui.pricing.plan_name_pro'),
         'studio_max' => __('ui.pricing.plan_name_studio_max', ['default' => 'Studio Max']),
+        'business' => __('ui.pricing.plan_name_business', ['default' => 'Business']),
       ];
       return $knownSlugs[(string) $slug] ?? (string) ($fallback ?: ucfirst((string) $slug) ?: '-');
     };

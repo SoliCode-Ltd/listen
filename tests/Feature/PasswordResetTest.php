@@ -13,8 +13,10 @@ use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Symfony\Component\Mailer\Exception\TransportException;
@@ -311,6 +313,40 @@ class PasswordResetTest extends TestCase
         $this->openLink($link)->assertRedirect(route('password.request'))->assertSessionHasErrors('email');
         $this->withSession(['errors' => (new \Illuminate\Support\ViewErrorBag)->put('default', new \Illuminate\Support\MessageBag(['email' => [__('ui.reset_password.link_invalid')]]))])
             ->getLocalizedRoute('password.request')->assertOk()->assertSee('This link no longer works');
+    }
+
+    /**
+     * A browser signed in with the old password is signed out on its next page once the password
+     * changes, wherever sessions are kept, and goes to sign in.
+     */
+    public function test_a_browser_signed_in_with_the_old_password_is_signed_out_on_its_next_page(): void
+    {
+        $this->actingAs($this->member)->getLocalizedRoute('dashboard')->assertOk();
+
+        // The password changes elsewhere, as "Forgot your password?" changes it.
+        $this->member->forceFill(['password' => 'new-password-1', 'remember_token' => Str::random(60)])->save();
+
+        $this->getLocalizedRoute('dashboard')->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    /** The new password ends the account's saved sessions on every browser at once, and no one else's. */
+    public function test_a_new_password_ends_the_account_s_saved_sessions_everywhere(): void
+    {
+        $other = User::factory()->create(['email' => 'omar@example.com']);
+        $session = fn (string $id, ?int $userId) => ['id' => $id, 'user_id' => $userId, 'ip_address' => '203.0.113.7',
+            'user_agent' => 'Browser', 'payload' => base64_encode('a:0:{}'), 'last_activity' => now()->timestamp];
+        DB::table('sessions')->insert([
+            $session('laptop', $this->member->id),
+            $session('phone', $this->member->id),
+            $session('omar', $other->id),
+            $session('visitor', null),
+        ]);
+
+        $this->ask('sara@example.com');
+        $this->choose($this->linkIn($this->onlyEmail()), 'new-password-1')->assertRedirect(route('login'));
+
+        $this->assertSame(['omar', 'visitor'], DB::table('sessions')->whereIn('id', ['laptop', 'phone', 'omar', 'visitor'])->orderBy('id')->pluck('id')->all());
     }
 
     public function test_it_is_closed_while_email_sign_in_is_turned_off(): void

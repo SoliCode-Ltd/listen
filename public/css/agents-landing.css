@@ -721,21 +721,60 @@ html:has(.agl) { scroll-behavior: smooth; }
   .agl-real-play[disabled]::after { animation: none; }
 }
 
-/* ---------- The Agents page's real call: wide, the voice on one side and the words on the other. ---------- */
+/* ---------- The homepage's real call (size "wide"): light, with room around each part. The calls as
+   small pills with their country's flag, centred; the voice with who answers under it; the words and
+   the saved result beside them; one short line under all of it. ---------- */
 .agl-real-wrap .agl-real { max-width: 1132px; margin: 0 auto; }
+.agl-real.is-wide .agl-real-switch { justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; border-radius: 999px; }
+.agl-real.is-wide .agl-real-switch button { display: inline-flex; align-items: center; gap: .45rem; min-height: 38px; padding: .3rem 1rem; padding-inline: .45rem 1.05rem; border-radius: 999px; }
+.agl-real.is-wide .agl-real-switch img { flex: none; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .22); }
+.agl-real.is-wide .agl-real-switch button[aria-checked="true"] img { box-shadow: 0 0 0 1.5px rgba(23, 20, 74, .14); }
+/* Who answers, under the voice: the photo and the name side by side, the dialect under them. */
+.agl-real.is-wide .agl-real-top { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: .7rem; padding: 0; }
+.agl-real.is-wide .agl-real-dialect { grid-column: 1 / -1; justify-self: center; }
+/* The saved result, smaller: its details on one row. */
+.agl-real.is-wide .agl-real-result { gap: .6rem; padding: .8rem 1rem .85rem; }
+.agl-real.is-wide .agl-real-result-rows { display: flex; flex-wrap: wrap; gap: .45rem 1.3rem; padding-top: .6rem; }
+.agl-real.is-wide .agl-real-result-row dt { width: 26px; height: 26px; border-radius: 8px; }
+.agl-real.is-wide .agl-real-result-row dt svg { width: 14px; height: 14px; }
+.agl-real.is-wide .agl-real-result-row dd { font-size: .88rem; }
+.agl-real.is-wide .agl-real-note { text-align: center; }
+/* One column (phones, tablets): the voice first, who answers under it, then the words. */
+.agl-real.is-wide .agl-real-stage { order: 1; }
+.agl-real.is-wide .agl-real-top { order: 2; }
+.agl-real.is-wide .agl-real-lines { order: 3; height: 15.5rem; }
+.agl-real.is-wide .agl-real-result { order: 4; }
+.agl-real.is-wide .agl-real-note { order: 5; }
+@media (max-width: 899.98px) {
+  /* The voice and who answers side by side, so the words come sooner. */
+  .agl-real.is-wide { grid-template-columns: auto minmax(0, 1fr); column-gap: 1.1rem; }
+  .agl-real.is-wide .agl-real-switch, .agl-real.is-wide .agl-real-lines, .agl-real.is-wide .agl-real-result, .agl-real.is-wide .agl-real-note { grid-column: 1 / -1; }
+  .agl-real.is-wide .agl-real-stage { grid-column: 1; padding: 0; }
+  .agl-real.is-wide .agl-real-top { grid-column: 2; align-self: center; justify-content: start; }
+  .agl-real.is-wide .agl-real-dialect { justify-self: start; }
+  .agl-real.is-wide .agl-real-orb { --orb-size: 112px; }
+  .agl-real.is-wide .agl-real-lines { height: 13.5rem; }
+}
+@media (max-width: 559.98px) {
+  /* Four calls side by side on a phone: equal tabs, no flags, as on the Agents page. */
+  .agl-real.is-wide .agl-real-switch { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); justify-self: stretch; border-radius: 16px; }
+  .agl-real.is-wide .agl-real-switch button { justify-content: center; padding: .35rem .5rem; border-radius: 12px; }
+  .agl-real.is-wide .agl-real-switch img { display: none; }
+  .agl-real.is-wide .agl-real-line p { font-size: .93rem; line-height: 1.65; }
+  .agl-real.is-wide .agl-real-lines { height: 16rem; }
+}
 @media (min-width: 900px) {
-  /* The dialects, then who is speaking, across the top; the voice on one side, the words, the
-     saved result and the note on the other. */
-  .agl-real.is-wide { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto auto; column-gap: clamp(1.5rem, 3vw, 2.6rem); padding: clamp(1.4rem, 2.6vw, 2rem); }
-  .agl-real.is-wide .agl-real-switch, .agl-real.is-wide .agl-real-top { grid-column: 1 / -1; }
-  .agl-real.is-wide .agl-real-stage { grid-column: 1; grid-row: 3 / span 3; align-content: center; padding: 1.2rem 0; border-inline-end: 1px solid rgba(255, 255, 255, .08); }
-  .agl-real.is-wide .agl-real-orb { --orb-size: 200px; }
-  .agl-real.is-wide .agl-real-play { --agl-btn: 66px; }
+  /* Two columns: the voice and who answers on one side, the words and the saved result on the other. */
+  .agl-real.is-wide { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto auto; column-gap: clamp(2rem, 4.5vw, 4rem); row-gap: 1.2rem; padding: clamp(1.6rem, 3vw, 2.5rem); }
+  .agl-real.is-wide .agl-real-switch { grid-column: 1 / -1; grid-row: 1; margin-bottom: .5rem; }
+  .agl-real.is-wide .agl-real-stage { grid-column: 1; grid-row: 2 / span 2; align-content: center; padding: 0; }
+  .agl-real.is-wide .agl-real-top { grid-column: 1; grid-row: 4; align-self: start; }
+  .agl-real.is-wide .agl-real-orb { --orb-size: 190px; }
+  .agl-real.is-wide .agl-real-play { --agl-btn: 64px; }
   .agl-real.is-wide .agl-real-play[data-state="pause"] { --agl-btn: 52px; }
-  .agl-real.is-wide .agl-real-lines { grid-column: 2; grid-row: 3; height: 21rem; }
-  .agl-real.is-wide .agl-real-result { grid-column: 2; grid-row: 4; }
-  .agl-real.is-wide .agl-real-note { grid-column: 2; grid-row: 5; }
-  .agl-real.is-wide .agl-real-note { text-align: start; }
+  .agl-real.is-wide .agl-real-lines { grid-column: 2; grid-row: 2 / span 2; height: 15rem; }
+  .agl-real.is-wide .agl-real-result { grid-column: 2; grid-row: 4; align-self: start; }
+  .agl-real.is-wide .agl-real-note { grid-column: 1 / -1; grid-row: 5; margin-top: .4rem; }
 }
 
 /* The face visual (a page whose one orb is elsewhere): the agent's photo, with rings that follow her voice. */
@@ -765,19 +804,19 @@ html:has(.agl) { scroll-behavior: smooth; }
 @media (min-width: 1200px) { .hero + .agl-home.section { padding-top: 1.25rem; } }
 @media (min-width: 981px) and (max-width: 1199.98px) { .hero + .agl-home.section { padding-top: calc(var(--landing-section-space, 3.5rem) * 2 + .25rem); } }
 @media (max-width: 980px) { .hero + .agl-home.section { padding-top: calc(var(--landing-section-space-mobile, 2.25rem) * 2 + .25rem); } }
-.agl-home-head { display: grid; justify-items: center; gap: 1.2rem; margin-bottom: clamp(1.8rem, 3.6vw, 2.6rem); text-align: center; }
-.agl-home-head > div:first-child { max-width: 720px; }
-.agl-home-head h2 { margin: 0 0 .65rem; }
-.agl-home-head .section-lead { margin: 0 auto; }
-.agl-home-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem 1.6rem; }
-.agl-home-facts li { display: inline-flex; align-items: center; gap: .55rem; font-size: .96rem; line-height: 1.5; color: var(--text); text-wrap: pretty; }
-.agl-home-facts svg { flex: 0 0 auto; width: 22px; height: 22px; padding: 3px; border-radius: 8px; background: var(--agl-soft-2); color: var(--accent-text); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.agl-home .agl-home-cta { margin-top: clamp(1.6rem, 3.2vw, 2.25rem); justify-content: center; }
-@media (max-width: 640px) {
-  .agl-home-facts { display: grid; justify-content: start; justify-items: start; text-align: start; max-width: 26rem; }
-  .agl-home-facts li { align-items: flex-start; }
-  .agl-home-facts svg { margin-top: .1rem; }
+.agl-home-head { display: grid; justify-items: center; gap: 1.15rem; margin-bottom: clamp(2rem, 4vw, 2.9rem); text-align: center; }
+.agl-home-head > div:first-child { max-width: 680px; }
+.agl-home-head h2 { margin: 0 0 .6rem; }
+.agl-home-head .section-lead { margin: 0 auto; text-wrap: balance; }
+/* What the agent promises, as three small tags: a few words each, on one row (two on a phone). */
+.agl-home-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.agl-home-chips li {
+  display: inline-flex; align-items: center; gap: .45rem; padding: .32rem 1rem .32rem .55rem; padding-inline: .55rem 1rem;
+  border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--text);
+  font-size: .86rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
 }
+.agl-home-chips svg { flex: 0 0 auto; width: 18px; height: 18px; color: var(--accent-text); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.agl-home .agl-home-cta { margin-top: clamp(1.6rem, 3.2vw, 2.25rem); justify-content: center; }
 
 @keyframes agl-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @keyframes agl-rise { to { opacity: 1; transform: none; } }
