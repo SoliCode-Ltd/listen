@@ -34,42 +34,53 @@ stays the same everywhere.
 | Box (limit) | English (U.S.) | Arabic |
 |---|---|---|
 | Name (30) | `Listen \| إسمع` | `Listen \| إسمع` (the same on both pages, as on Google Play) |
-| Subtitle (30) | `Text to speech in your dialect` | `حوّل النص إلى صوت بلهجتك` |
+| Subtitle (30) | `AI Voices, Transcripts, Agents` | `أصوات وتفريغ نصي ووكلاء صوتيون` |
 
 **Promotional text (170). English**
 
 ```
-Write your text, pick a dialect and a voice, and hear a natural voice-over in seconds. Keep listening with the screen locked, then save or share the file.
+One AI voice studio for the world: voice-overs in 140+ Arabic dialects and 60+ English accents, speech to text in any language, voice cloning and voice agents.
 ```
 
 **Promotional text. Arabic**
 
 ```
-اكتب نصك، اختر اللهجة والصوت، واسمع تعليقاً صوتياً طبيعياً في ثوانٍ. تابع الاستماع والشاشة مقفلة، ثم احفظ الملف أو شاركه.
+استوديو صوت واحد بالذكاء الاصطناعي: تعليق صوتي بأكثر من 140 لهجة عربية و60 لكنة إنجليزية، وتحويل الكلام إلى نص بأي لغة، واستنساخ الأصوات، ووكلاء صوتيون.
 ```
 
 **Description. English**
 
 ```
-Listen is the Arabic AI voice studio. Write your text, choose the dialect, the voice and the emotion, and get a natural voice-over in seconds.
+Listen is an AI voice studio for creators and businesses around the world. Turn text into natural speech, turn recordings into text, clone and design voices, and give your business a voice agent that answers your customers day and night.
 
-WHAT YOU CAN DO
-• Turn text into speech in Modern Standard Arabic and the Arabic dialects, and in English with its accents
-• Direct the performance: emotion, style, pace and pauses
-• Write dialogues with more than one voice
-• Clone your own voice from a short recording (where your account includes it)
-• Design any voice by describing it in a sentence (where your account includes it)
-• Set up voice agents that answer your customers in their dialect
+TEXT TO SPEECH
+• 140+ Arabic dialects, from Modern Standard Arabic to Egyptian, Saudi, Gulf, Levantine and Moroccan
+• 60+ English accents from around the world: American, British, Australian, Indian and many more
+• Direct the performance: emotion, style, pace, pauses and sound environments
+• Dialogues with more than one voice
+• Long texts for audiobooks, courses and podcasts
+
+SPEECH TO TEXT
+• Upload or record audio or video and get every word written out, in any language
+• See who said what, correct the text and export subtitles
+• Translate the transcript
+
+VOICES
+• Clone your own voice from a short recording, with your spoken consent
+• Design any voice by describing it in a sentence
+
+VOICE AGENTS
+• An AI voice agent that answers your customers on your website or through a link, in their own dialect, at any hour
 
 IN THE APP
 • Keep listening with the screen locked, with play and pause on the lock screen
 • Get a notification when a long voice is ready
 • Save the audio to your phone or share it straight to another app
-• Record your voice with the microphone
+• Record with the microphone
 • Press and hold the app's icon to jump to a new voice-over, the voices or your voice agents
 • Arabic and English, light and dark
 
-Sign in with your Listen account, or create one in the app.
+Some features depend on your account. Sign in with your Listen account, or create one in the app.
 
 Your audio is made by AI. Before your first voice, the app tells you what is sent, who processes it and why, and asks for your agreement.
 
@@ -80,25 +91,36 @@ Terms: https://listenai.studio/en/terms-of-service
 **Description. Arabic**
 
 ```
-إسمع هو استوديو الصوت العربي بالذكاء الاصطناعي. اكتب نصك، اختر اللهجة والصوت والمشاعر، واحصل على تعليق صوتي طبيعي في ثوانٍ.
+إسمع استوديو صوت بالذكاء الاصطناعي لصنّاع المحتوى والشركات حول العالم. حوّل النص إلى صوت طبيعي، وحوّل التسجيلات إلى نص، واستنسخ الأصوات وصمّمها، وامنح شركتك وكيلاً صوتياً يردّ على عملائك ليلاً ونهاراً.
 
-ماذا يمكنك أن تفعل
-• تحويل النص إلى صوت بالعربية الفصحى واللهجات العربية، وبالإنجليزية بلكناتها
-• التحكم في الأداء: المشاعر، الأسلوب، السرعة، والوقفات
-• كتابة حوارات بأكثر من صوت
-• استنساخ صوتك من تسجيل قصير (إذا كان حسابك يشمله)
-• تصميم أي صوت بوصفه في جملة (إذا كان حسابك يشمله)
-• إعداد وكلاء صوتيين يردّون على عملائك بلهجتهم
+تحويل النص إلى صوت
+• أكثر من 140 لهجة عربية، من الفصحى إلى المصرية والسعودية والخليجية والشامية والمغربية
+• أكثر من 60 لكنة إنجليزية من حول العالم: أمريكية وبريطانية وأسترالية وهندية وغيرها
+• تحكّم في الأداء: المشاعر والأسلوب والسرعة والوقفات والأجواء الصوتية
+• حوارات بأكثر من صوت
+• نصوص طويلة للكتب الصوتية والدورات والبودكاست
+
+تحويل الكلام إلى نص
+• ارفع تسجيلاً صوتياً أو فيديو أو سجّل، واحصل على كل كلمة مكتوبة بأي لغة
+• اعرف من قال ماذا، وصحّح النص، وصدّر الترجمة المرئية
+• ترجم النص المفرّغ
+
+الأصوات
+• استنسخ صوتك من تسجيل قصير، بموافقتك المسجّلة بصوتك
+• صمّم أي صوت بوصفه في جملة
+
+الوكلاء الصوتيون
+• وكيل صوتي بالذكاء الاصطناعي يردّ على عملائك في موقعك أو عبر رابط، بلهجتهم، في أي ساعة
 
 في التطبيق
 • تابع الاستماع والشاشة مقفلة، مع التشغيل والإيقاف من شاشة القفل
 • إشعار عندما يجهز صوتك الطويل
 • احفظ الملف على هاتفك أو شاركه مباشرة مع تطبيق آخر
-• سجّل صوتك بالميكروفون
+• سجّل بالميكروفون
 • اضغط مطوّلاً على أيقونة التطبيق للانتقال إلى تعليق صوتي جديد أو الأصوات أو وكلائك الصوتيين
 • عربي وإنجليزي، وضع فاتح وداكن
 
-سجّل الدخول بحسابك في إسمع، أو أنشئ حساباً من التطبيق.
+بعض المزايا حسب حسابك. سجّل الدخول بحسابك في إسمع، أو أنشئ حساباً من التطبيق.
 
 صوتك يُنشأ بالذكاء الاصطناعي. قبل أول صوت، يخبرك التطبيق بما يُرسَل ومن يعالجه ولماذا، ويطلب موافقتك.
 
@@ -108,12 +130,14 @@ Terms: https://listenai.studio/en/terms-of-service
 
 **Keywords (100, commas, no spaces after them)**
 
-- English: `arabic,voice,ai,studio,tts,voiceover,narration,clone,accent,egyptian,saudi,gulf,podcast,audiobook`
-- Arabic: `عربي,استوديو,تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي`
+- English: `text,speech,tts,transcription,subtitles,captions,voiceover,clone,accent,dialect,arabic,podcast`
+- Arabic: `تحويل النص إلى صوت,الكلام إلى نص,ترجمة,تعليق صوتي,استنساخ,لهجات,لكنات,بودكاست,كتاب صوتي,ذكاء اصطناعي`
 
 (The words of the name and the subtitle are searched already, so they are not repeated.
-The name is short, so the words people search for, Arabic, voice, AI, studio, are here.)
-The Arabic line is 99 characters. If the box says it is too long all the same (Apple has
+The name is short and the subtitle says voices, transcripts and agents, so the words
+people search for besides those are here: text to speech, speech to text, subtitles,
+voice-over, cloning, accents, dialects.)
+The Arabic line is 100 characters. If the box says it is too long all the same (Apple has
 at times counted Arabic letters as two), delete whole words from the end until it is
 accepted: the least important are last.
 
@@ -267,7 +291,7 @@ enrol. No bank or tax forms are needed, because nothing is sold in the app.
 - **Notes**: paste this as it is.
 
 ```
-Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio.
+Listen is an AI voice studio. Members turn text into speech (Arabic in its dialects, English in its accents), turn recordings into text in any language, clone their own voice, design a voice from a description, and set up voice agents for their business. This is the iPhone app of the service at https://listenai.studio.
 
 SIGNING IN
 The demo account above is an ordinary member account with every feature switched on. You can also create a new account in the app (email, Sign in with Apple, or Google).
@@ -280,8 +304,9 @@ WHAT TO TRY
 2. On the result: Save (the system sheet) and Share.
 3. Studio > Voice Cloning: the microphone is asked for only when you press record.
 4. Agents tab: open the agent and press "Talk to...": a live voice conversation with an AI agent.
-5. Voices tab: samples of the voices.
-6. Account tab: help, privacy, how your text and voice are processed, delete account.
+5. Studio > Speech to text: upload or record a short clip and get it written out, with who said what.
+6. Voices tab: samples of the voices.
+7. Account tab: help, privacy, how your text and voice are processed, delete account.
 
 ACCOUNT DELETION (5.1.1(v))
 Account tab > "Delete my account". It is done inside the app, immediately, after a confirmation. Accounts made with Sign in with Apple have their Apple tokens revoked. If you want to complete a deletion, please do it with a new account that you create, so the demo account stays available to you.
