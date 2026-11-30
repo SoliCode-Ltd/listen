@@ -37,7 +37,14 @@ These are the owner's standing instructions. Follow them in every session.
   with Google", because Apple requires its own sign-in wherever another
   company's is offered. Apple's own button pictures, unchanged
   (`public/images/partners/apple-*.png`), the same size as the Google button,
-  and nowhere else on the site or in the Android app.
+  and nowhere else on the site or in the Android app. Extended at the owner's
+  request (30 November 2026) to the website's own sign-in and sign-up pages in
+  browsers, beside "Continue with Google", with the same pictures
+  (`App\Services\Auth\AppleSignIn::offersOnWeb`); never in the Android app.
+  Beside Apple's button the Google button takes the same form: the same height
+  and corners, white with a thin outline (Apple's white pictures only), and the
+  lettering of Apple's picture (Apple's own fonts on Apple's devices; elsewhere
+  the free look-alikes kept in `public/fonts/sign-in/`).
   A fifth exception the owner asked for (20 November 2026): the Apple Pay and
   Google Pay buttons in the extra-credits dialog in the studio, the same wallet
   button as the checkout (`<x-wallet-button>`, drawn by Stripe). The buttons

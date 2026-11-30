@@ -142,11 +142,11 @@ class InAppIphoneTest extends InAppModeTest
                 $page = $this->inApp(null, $locale)->page($route)->assertOk();
                 $page->assertSee('data-app-signin', false)
                     ->assertSee('data-app-signin-apple', false)
-                    // Apple's own button picture, in the page's language, for a light and a dark page.
-                    ->assertSee('images/partners/apple-'.$kind.'-'.$locale.'-black.png', false)
+                    // Apple's own white button picture, in the page's language: outlined on a light
+                    // page, plain on a dark one (two of the styles Apple allows).
                     ->assertSee('images/partners/apple-'.$kind.'-'.$locale.'-white.png', false)
+                    ->assertDontSee('images/partners/apple-'.$kind.'-'.$locale.'-black.png', false)
                     ->assertSee('name="email"', false);
-                $this->assertFileExists(public_path('images/partners/apple-'.$kind.'-'.$locale.'-black.png'));
                 $this->assertFileExists(public_path('images/partners/apple-'.$kind.'-'.$locale.'-white.png'));
             }
         }
@@ -163,11 +163,14 @@ class InAppIphoneTest extends InAppModeTest
             $this->assertStringNotContainsStringIgnoringCase('google', $this->visibleText($page->getContent()), $route);
         }
 
-        // Apple's button is the iPhone app's alone: never in the Android app, a browser, or the sign-in sheet.
+        // The phone's own Apple sign-in is the iPhone app's alone. Browsers have the website's own
+        // (WebsiteAppleSignInTest); the Android app has neither.
         config(['services.ios_app.social_sign_in' => true]);
         foreach ([self::APP_UA, self::BROWSER_UA, self::IPHONE_BROWSER_UA] as $userAgent) {
-            $this->as(null, 'en', $userAgent)->page('login')->assertOk()->assertDontSee('data-app-signin-apple', false)->assertDontSee('apple-continue', false);
+            $this->as(null, 'en', $userAgent)->page('login')->assertOk()->assertDontSee('data-app-signin-apple', false);
         }
+        $this->as(null, 'en', self::APP_UA)->page('login')->assertOk()->assertDontSee('apple-continue', false);
+        $this->as(null, 'en', self::BROWSER_UA)->page('login')->assertOk()->assertSee(route('auth.apple.web'), false);
         $this->as(null, 'en', self::APP_UA)->page('login')->assertOk()->assertSee('data-app-signin', false);
     }
 
