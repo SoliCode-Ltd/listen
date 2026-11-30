@@ -21,7 +21,9 @@
   /* ---------- The top of the page ---------- */
   .studio-hero h1 { font-size: 1.4rem; line-height: 1.3; }
   .studio-hero p { font-size: .9rem; line-height: 1.6; }
-  .studio-hero .studio-badge { font-size: .8rem; }
+  /* The four badges as two pairs, never one alone on a line. */
+  .studio-hero .studio-badge-row { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); justify-content: center; align-items: stretch; gap: .4rem; }
+  .studio-hero .studio-badge { justify-content: center; gap: .3rem; padding: .3rem .5rem; font-size: .7rem; text-align: center; }
 
   /* The tabs above (css/studio-modes.css) size themselves on a phone. */
 
