@@ -89,12 +89,15 @@ return [
         'social_sign_in' => (bool) env('IOS_APP_SOCIAL_SIGN_IN', true),
     ],
 
-    // "Sign in with Apple" in the iPhone app (App\Services\Auth\AppleSignIn). Checking a
+    // "Sign in with Apple" in the iPhone app and on the website (App\Services\Auth\AppleSignIn). Checking a
     // sign-in needs only the app's id. The key (from the Apple developer account, with "Sign
     // in with Apple" ticked: the notifications key can be the same one) lets the site tell
     // Apple to forget a member's link when they delete their account.
     'apple_sign_in' => [
         'client_id' => env('IOS_APP_BUNDLE_ID', 'studio.listenai.app'),
+        // The website's own: the Services ID in the Apple developer account, with this site's
+        // domains and return addresses (/auth/apple/callback). Empty switches it off.
+        'web_client_id' => env('APPLE_SIGNIN_WEB_CLIENT_ID', 'studio.listenai.web'),
         'team_id' => env('APPLE_SIGNIN_TEAM_ID', env('APNS_TEAM_ID', '')),
         'key_id' => env('APPLE_SIGNIN_KEY_ID', env('APNS_KEY_ID', '')),
         'private_key' => env('APPLE_SIGNIN_PRIVATE_KEY', env('APNS_PRIVATE_KEY', '')),

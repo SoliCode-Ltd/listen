@@ -30,6 +30,14 @@ class AuthController extends Controller
 {
     private const DEVICE_COOKIE = 'listen_demo_device';
 
+    /** "Sign in with Apple" on the website: the one-time value, kept in the visitor's session. */
+    private const APPLE_WEB_NONCE = 'apple_web.nonce';
+
+    /** ...and what waits in the cache between Apple's page and this site: the question, then the answer. */
+    private const APPLE_WEB_STATE = 'listen:apple_web_state:';
+
+    private const APPLE_WEB_TICKET = 'listen:apple_web_ticket:';
+
     public function __construct(
         private readonly PlanAccessService $planAccessService,
         private readonly BlockedUserService $blockedUserService,
@@ -552,6 +560,169 @@ class AuthController extends Controller
             'ok' => true,
             'redirect' => $this->landingAfterSignIn($request, $user),
         ]));
+    }
+
+    /**
+     * "Sign in with Apple" on the website, in browsers (the iPhone app has its own, above): off to
+     * Apple's page with a one-time value kept in this browser's session. Apple answers with a
+     * form post from its own site (appleWebCallback), which brings no session cookie; the answer
+     * waits there under a ticket, and appleWebFinish, back in this browser's session, signs the
+     * member in. The same person is the same Apple id here and in the app: the same account.
+     */
+    public function appleWebRedirect(Request $request)
+    {
+        if (! AppleSignIn::offersOnWeb($request)) {
+            return redirect()->route('login');
+        }
+
+        $nonce = Str::random(40);
+        $state = Str::random(40);
+        $request->session()->put(self::APPLE_WEB_NONCE, $nonce);
+        Cache::put(self::APPLE_WEB_STATE.hash('sha256', $state), [
+            'nonce' => $nonce,
+            'locale' => app()->getLocale() === 'ar' ? 'ar' : 'en',
+        ], now()->addMinutes(15));
+
+        return redirect()->away(AppleSignIn::ISSUER.'/auth/authorize?'.http_build_query([
+            'client_id' => AppleSignIn::webClientId(),
+            'redirect_uri' => AppleSignIn::webReturnUrl($request),
+            'response_type' => 'code id_token',
+            'response_mode' => 'form_post',
+            'scope' => 'name email',
+            'state' => $state,
+            'nonce' => $nonce,
+        ], '', '&', PHP_QUERY_RFC3986));
+    }
+
+    /**
+     * Apple's answer, posted from Apple's page (no session, no form token: see the route). The
+     * token is checked here; the account is found or made in appleWebFinish.
+     */
+    public function appleWebCallback(Request $request, AppleSignIn $apple)
+    {
+        $state = (string) $request->input('state', '');
+        $asked = $state !== '' ? Cache::pull(self::APPLE_WEB_STATE.hash('sha256', $state)) : null;
+        if (! is_array($asked) || ! is_string($asked['nonce'] ?? null)) {
+            return $this->appleWebTicket('en', ['outcome' => 'expired', 'nonce' => '']);
+        }
+        $locale = ($asked['locale'] ?? 'en') === 'ar' ? 'ar' : 'en';
+
+        // Closing Apple's page is not a failure: back to the sign-in page, saying nothing.
+        if ($request->filled('error')) {
+            return $this->appleWebTicket($locale, ['outcome' => 'cancelled', 'nonce' => $asked['nonce']]);
+        }
+
+        try {
+            $claims = $apple->verify((string) $request->input('id_token', ''), $asked['nonce'], AppleSignIn::webClientId());
+        } catch (\Throwable $exception) {
+            Log::warning('Sign in with Apple on the website failed.', ['message' => $exception->getMessage(), 'ip' => $request->ip()]);
+
+            return $this->appleWebTicket($locale, ['outcome' => 'failed', 'nonce' => $asked['nonce']]);
+        }
+
+        // Apple gives the name once, on the first sign-in.
+        $person = json_decode((string) $request->input('user', ''), true);
+        $name = is_array($person)
+            ? Str::limit(trim(trim((string) ($person['name']['firstName'] ?? '')).' '.trim((string) ($person['name']['lastName'] ?? ''))), 160, '')
+            : '';
+
+        return $this->appleWebTicket($locale, [
+            'outcome' => 'signed',
+            'nonce' => $asked['nonce'],
+            'claims' => $claims,
+            'name' => $name,
+            // Kept so that deleting the account can tell Apple to forget the link (MemberAccountDeletion).
+            'refresh' => $apple->refreshTokenFor((string) $request->input('code', ''), AppleSignIn::webClientId()),
+        ]);
+    }
+
+    /** The answer waits two minutes under a one-time ticket; the browser carries the ticket to appleWebFinish. */
+    private function appleWebTicket(string $locale, array $answer)
+    {
+        $ticket = Str::random(48);
+        Cache::put(self::APPLE_WEB_TICKET.hash('sha256', $ticket), $answer, now()->addMinutes(2));
+
+        return redirect()->to(url('/'.$locale.'/auth/apple/finish').'?ticket='.$ticket, 303);
+    }
+
+    /** Back in the browser's session: the account Apple's answer names, found or made, signed in. */
+    public function appleWebFinish(Request $request)
+    {
+        $ticket = (string) $request->query('ticket', '');
+        $answer = $ticket !== '' ? Cache::pull(self::APPLE_WEB_TICKET.hash('sha256', $ticket)) : null;
+        $nonce = (string) $request->session()->pull(self::APPLE_WEB_NONCE, '');
+
+        // Only the browser that went to Apple finishes its sign-in.
+        if (! is_array($answer) || $nonce === '' || ! hash_equals($nonce, (string) ($answer['nonce'] ?? ''))) {
+            return redirect()->route('login')->withErrors(['email' => __('ui.backend.auth_social_session_expired')]);
+        }
+        if (($answer['outcome'] ?? '') === 'cancelled') {
+            return redirect()->route('login');
+        }
+        if (($answer['outcome'] ?? '') !== 'signed' || ! is_array($answer['claims'] ?? null)) {
+            return redirect()->route('login')->withErrors(['email' => __('app.signin.apple_failed')]);
+        }
+
+        /** @var array{sub:string,email:?string,email_verified:bool} $claims */
+        $claims = $answer['claims'];
+        $deviceId = $this->deviceIdFromRequest($request);
+        $user = User::query()->where('apple_id', $claims['sub'])->first();
+
+        // Joining this Apple identity to an account that already has the address needs Apple
+        // to say it verified the address (it does, for its own and its relay addresses).
+        if (! $user && $claims['email'] !== null && $claims['email_verified']) {
+            $user = User::query()->where('email', $claims['email'])->first();
+        }
+
+        if (! $user) {
+            if ($claims['email'] === null || ! $claims['email_verified'] || User::query()->where('email', $claims['email'])->exists()) {
+                return redirect()->route('login')->withErrors(['email' => __('ui.backend.auth_social_no_email')]);
+            }
+            $user = User::create([
+                'name' => ($answer['name'] ?? '') !== '' ? $answer['name'] : __('ui.backend.auth_social_default_name'),
+                'email' => $claims['email'],
+                'password' => Hash::make(Str::password(32)),
+                'email_verified_at' => now(),
+                'registration_ip' => $request->ip(),
+                'registration_device_id' => $deviceId,
+                'last_seen_device_id' => $deviceId,
+            ]);
+            $justCreated = true;
+        } else {
+            $justCreated = false;
+        }
+
+        $user->forceFill([
+            'apple_id' => $user->apple_id ?: $claims['sub'],
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ])->save();
+
+        $this->attachFreePlanIfMissing($user);
+        if ($justCreated) {
+            $this->bindReferralFromRequest($request, $user);
+        }
+
+        if ($this->blockedUserService->isBlocked($user)) {
+            return $this->attachDeviceCookie($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
+        }
+
+        $this->stampLoginIp($user, $request);
+
+        $user->refresh();
+        $this->multiAccountEnforcement->enforceAfterAuth($user);
+
+        if ($user->isBlocked()) {
+            return $this->attachDeviceCookie($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
+        }
+
+        if (is_string($answer['refresh'] ?? null) && $answer['refresh'] !== '') {
+            $user->forceFill(['apple_refresh_token' => AppleSignIn::WEB_TOKEN_PREFIX.$answer['refresh']])->save();
+        }
+
+        Auth::login($user, true);
+        $request->session()->regenerate();
+
+        return $this->attachDeviceCookie($request, redirect()->to($this->landingAfterSignIn($request, $user)));
     }
 
     public function phoneAuthenticate(PhoneAuthBridgeRequest $request)

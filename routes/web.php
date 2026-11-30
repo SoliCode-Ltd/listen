@@ -63,6 +63,24 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
+// "Sign in with Apple" on the website: Apple posts its answer here from its own page (the return
+// address set in the Apple developer account), with no session cookie and no form token, so none
+// is asked for and none is started (a new session would push the visitor's own aside). The answer
+// waits under a ticket for /{locale}/auth/apple/finish, back in the visitor's session
+// (AuthController::appleWebCallback).
+Route::post('/auth/apple/callback', [AuthController::class, 'appleWebCallback'])
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+        ValidateCsrfToken::class,
+        EnsureUserIsNotBlocked::class,
+        CaptureAdClickId::class,
+        InAppMode::class,
+    ])
+    ->middleware('throttle:30,1')
+    ->name('auth.apple.callback');
+
 // A page opened from outside the site says where the visitor came from (App\Services\Acquisition\VisitSources).
 // No session, no form token: a visitor who only reads the public pages is given no session by it, so
 // Cloudflare can keep answering their pages. Only the visitor's own source cookie is read and set.
@@ -410,6 +428,13 @@ Route::group([
         Route::get('/auth/social/redirect', [AuthController::class, 'redirectToGoogle'])
             ->middleware('auth.method:google')
             ->name('auth.social.redirect');
+        // "Sign in with Apple" on the website (browsers): off to Apple's page, and back.
+        Route::get('/auth/apple/redirect', [AuthController::class, 'appleWebRedirect'])
+            ->middleware('throttle:30,1')
+            ->name('auth.apple.web');
+        Route::get('/auth/apple/finish', [AuthController::class, 'appleWebFinish'])
+            ->middleware('throttle:30,1')
+            ->name('auth.apple.finish');
         Route::get('/auth/social/callback', [AuthController::class, 'handleGoogleCallback'])
             ->middleware('auth.method:google')
             ->name('auth.social.callback');

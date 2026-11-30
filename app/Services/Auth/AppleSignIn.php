@@ -12,7 +12,9 @@ use InvalidArgumentException;
 /**
  * "Sign in with Apple" for the iPhone app. Apple asks an app that offers
  * another company's sign-in (Google) to offer this one beside it (App Review
- * guideline 4.8).
+ * guideline 4.8). The website offers it too, in browsers, as its own client
+ * (a Services ID): the same person is the same Apple id in both, so the same
+ * Listen account.
  *
  * The phone does the signing in and gives the page a token signed by Apple
  * that says who the person is. This class checks that token (Apple's public
@@ -39,6 +41,27 @@ class AppleSignIn
 
     private const KEYS_CACHE = 'listen:apple_signin_keys';
 
+    /** A kept link token that belongs to the website's client, not the app's. */
+    public const WEB_TOKEN_PREFIX = 'web|';
+
+    /** The website's client (a Services ID), or '' when the website does not offer it. */
+    public static function webClientId(): string
+    {
+        return trim((string) config('services.apple_sign_in.web_client_id', ''));
+    }
+
+    /** Offered on the website: in browsers only (the iPhone app has its own; the Android app has none). */
+    public static function offersOnWeb(?Request $request = null): bool
+    {
+        return self::webClientId() !== '' && ! \App\Support\InApp\InApp::active($request);
+    }
+
+    /** Where Apple sends the website's visitor back: set in the Apple developer account, exactly. */
+    public static function webReturnUrl(Request $request): string
+    {
+        return 'https://'.$request->getHost().'/auth/apple/callback';
+    }
+
     /** The one-time value for this visitor's sign-in, made on first ask. */
     public static function nonce(Request $request): string
     {
@@ -57,7 +80,7 @@ class AppleSignIn
      *
      * @return array{sub:string,email:?string,email_verified:bool}
      */
-    public function verify(string $identityToken, string $nonce): array
+    public function verify(string $identityToken, string $nonce, ?string $clientId = null): array
     {
         $parts = explode('.', $identityToken);
         if (count($parts) !== 3) {
@@ -79,7 +102,7 @@ class AppleSignIn
             throw new InvalidArgumentException('The token does not come from Apple.');
         }
         $audience = (array) ($claims['aud'] ?? []);
-        if (! in_array($this->clientId(), $audience, true)) {
+        if (! in_array($clientId ?? $this->clientId(), $audience, true)) {
             throw new InvalidArgumentException('The token was made for another app.');
         }
         if ((int) ($claims['exp'] ?? 0) < time() - 60) {
@@ -115,7 +138,7 @@ class AppleSignIn
      * The token that lets the site end the link later, from the one-time code the
      * phone got. Null when it could not be had: signing in goes on without it.
      */
-    public function refreshTokenFor(string $authorizationCode): ?string
+    public function refreshTokenFor(string $authorizationCode, ?string $clientId = null): ?string
     {
         if ($authorizationCode === '' || ! $this->canTalkToApple()) {
             return null;
@@ -123,8 +146,8 @@ class AppleSignIn
 
         try {
             $response = Http::asForm()->timeout(8)->connectTimeout(4)->post(self::TOKEN_URL, [
-                'client_id' => $this->clientId(),
-                'client_secret' => $this->clientSecret(),
+                'client_id' => $clientId ?? $this->clientId(),
+                'client_secret' => $this->clientSecret($clientId),
                 'code' => $authorizationCode,
                 'grant_type' => 'authorization_code',
             ]);
@@ -141,14 +164,20 @@ class AppleSignIn
     /** Tells Apple to forget this member's link to Listen (their account is being deleted). */
     public function revoke(string $refreshToken): bool
     {
+        // A link made on the website belongs to the website's client.
+        $clientId = null;
+        if (str_starts_with($refreshToken, self::WEB_TOKEN_PREFIX)) {
+            $refreshToken = substr($refreshToken, strlen(self::WEB_TOKEN_PREFIX));
+            $clientId = self::webClientId() !== '' ? self::webClientId() : null;
+        }
         if ($refreshToken === '' || ! $this->canTalkToApple()) {
             return false;
         }
 
         try {
             return Http::asForm()->timeout(8)->connectTimeout(4)->post(self::REVOKE_URL, [
-                'client_id' => $this->clientId(),
-                'client_secret' => $this->clientSecret(),
+                'client_id' => $clientId ?? $this->clientId(),
+                'client_secret' => $this->clientSecret($clientId),
                 'token' => $refreshToken,
                 'token_type_hint' => 'refresh_token',
             ])->successful();
@@ -221,7 +250,7 @@ class AppleSignIn
     }
 
     /** How the site proves to Apple that it is Listen: a short-lived token signed with the account's key (ES256). */
-    private function clientSecret(): string
+    private function clientSecret(?string $clientId = null): string
     {
         $now = time();
         $unsigned = $this->base64Url(json_encode(['alg' => 'ES256', 'kid' => (string) config('services.apple_sign_in.key_id')], JSON_THROW_ON_ERROR))
@@ -230,7 +259,7 @@ class AppleSignIn
                 'iat' => $now,
                 'exp' => $now + 300,
                 'aud' => self::ISSUER,
-                'sub' => $this->clientId(),
+                'sub' => $clientId ?? $this->clientId(),
             ], JSON_THROW_ON_ERROR));
 
         $der = '';
