@@ -3,8 +3,8 @@
 # site (AppUITests/PhoneCheckTests.swift): a long voice, started as the studio starts a made
 # voice (by itself, seconds after a tap), keeps playing when the app is left and the phone is
 # locked; the lock screen and Control Centre show Listen's player, whose Pause and Play reach the
-# voice, also after a long pause (and, for comparison, a voice started with no tap and one
-# started by a tap); a notification opens the page it names; Save saves through the phone's own
+# voice, also after a long pause (and, for comparison, Safari's first sound after the phone
+# started); a notification opens the page it names; Save saves through the phone's own
 # sheet and Share opens the share sheet; the Google and Apple sign-in buttons start the phone's
 # own sign-in (closed again before anything is typed). As a visitor: nothing is signed in, no voice is made, nothing
 # is paid. Keeps a video of the whole run and a picture of every step.
@@ -72,7 +72,8 @@ else
 fi
 # 2 and 3. The lock screen's player and its buttons, from what the test saw ("PHONECHECK <variant>
 # <stage>: <what>" lines in the test log). "studio" starts the voice as the studio starts a made
-# voice (by itself, seconds after a tap); "no-tap" and "tap" are for comparison (information only).
+# voice (by itself, seconds after a tap); "safari" is Safari's first sound after the phone started,
+# for comparison (information only).
 # The lines are in the test log and, as attachments, among the exported files.
 SAW="$( { cat "$OUT/xcodebuild.log"; for f in "$OUT"/pictures/*.txt; do [ -f "$f" ] && { cat "$f"; echo; }; done; } 2>/dev/null | grep -oE "PHONECHECK [a-z-]+ [^:]+: .*" | awk '!dup[$0]++')"
 seen() { printf '%s\n' "$SAW" | grep -F "PHONECHECK $1 $2: $3" >/dev/null; }

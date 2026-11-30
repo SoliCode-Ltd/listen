@@ -5,8 +5,8 @@ import XCTest
 /// - a long voice, started as the studio starts a made voice (by itself, a few seconds after a
 ///   tap), keeps playing when the app is left and the phone is locked;
 /// - the lock screen and Control Centre show Listen's player, whose Pause and Play reach the
-///   voice, also after a long pause (and, for comparison, what the phone shows for a voice started
-///   with no tap, and for one started by a tap);
+///   voice, also after a long pause (and, for comparison, what the phone shows for Safari's first
+///   sound after the phone started);
 /// - a notification opens the page it names;
 /// - Save opens the phone's own sheet and saves the file; Share opens the share sheet with it;
 /// - "Continue with Google" opens Google's page in the phone's sign-in sheet after the phone
@@ -156,6 +156,37 @@ final class PhoneCheckTests: XCTestCase {
         return seen
     }
 
+    /// For comparison, first in the run: the first sound since the phone started, in Safari (the same
+    /// long voice, opened by its address). Does the lock screen show a player for it? This tells a
+    /// first-sound-after-start-up quirk of the simulator from something about the app's first voice.
+    /// Nothing is asserted; ci/phone-check.sh reports what was seen.
+    func test0_SafarisFirstSoundOnTheLockScreen() {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let address = URL(string: site + "/audio/long-form/long-en-clockmaker.mp3")!
+        if #available(iOS 16.4, *) { XCUIDevice.shared.system.open(address) } else { return }
+        sleep(8)
+        let play = button(safari, named: "Play")
+        if play.waitForExistence(timeout: 20) { play.tap() }
+        sleep(6)
+        picture("safari-0-playing")
+        saw("safari", "sound", safari.state == .runningForeground ? "opened in Safari" : "Safari did not open")
+        XCUIDevice.shared.press(.home)
+        sleep(6)
+        lock()
+        sleep(4)
+        let shown = anything(springboard, saying: "clockmaker").waitForExistence(timeout: 10)
+            || springboard.otherElements["UIA.MediaControls.LockscreenView"].exists
+        picture("safari-1-lock-screen")
+        if !shown { screenText(springboard, "safari-1-lock-screen-text") }
+        saw("safari", "lock screen", shown ? "a player" : "no player")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        springboard.swipeUp()
+        sleep(2)
+        safari.terminate()
+        sleep(3)
+    }
+
     /// As in the studio: a tap ("Make the check voice", like "Generate Voice Now"), and the voice
     /// starts by itself a few seconds later. It goes on when the app is left and the phone is locked;
     /// the lock screen and Control Centre show Listen's player with the voice's title (the page tells
@@ -293,23 +324,5 @@ final class PhoneCheckTests: XCTestCase {
         XCTAssertTrue(seen.shown, "Second voice: the lock screen does not show the player.")
         XCTAssertTrue(seen.pauseShowsPlay, "Second voice: after 45 seconds paused, the player went away.")
         XCTAssertTrue(seen.playShowsPause, "Second voice: Play after a long pause did not start the voice again.")
-    }
-
-    /// For comparison: a voice started with no tap on the page at all. Nothing is asserted;
-    /// ci/phone-check.sh reports what the phone showed.
-    func test8_VoiceStartedWithNoTap() {
-        let app = app(step: "now")
-        app.launch()
-        saw("no-tap", "voice", startVoice(app, button: nil) ? "playing" : "did not start")
-        _ = lockScreen(app, "no-tap", pauseFor: 3, controlCentre: false)
-    }
-
-    /// For comparison: a voice started at once by a tap on the page (as when a person presses Play
-    /// on a voice). Nothing is asserted.
-    func test9_VoiceStartedByATap() {
-        let app = app(step: "play")
-        app.launch()
-        saw("tap", "voice", startVoice(app, button: "Start the check voice") ? "playing" : "did not start")
-        _ = lockScreen(app, "tap", pauseFor: 3, controlCentre: false)
     }
 }
