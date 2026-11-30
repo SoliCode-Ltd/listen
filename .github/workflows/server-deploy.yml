@@ -274,6 +274,12 @@ name: Server deploy
 #            rebuilds the config cache, then checks the key is read, the links file
 #            names the Team ID and the server reaches Apple over HTTP/2. The key is
 #            never printed. Staging first, then live.
+#   apple-check: read-only. Asks Apple whether the site's Apple key really works, without a
+#            phone: a notification to a made-up phone must be refused only for the phone
+#            ("BadDeviceToken", so the key, the team and the app are accepted). Also reads
+#            the links file from Apple's own server. (Sign in with Apple cannot be asked
+#            this way: Apple answers a made-up code the same whether the key is right or
+#            wrong.) Sends nothing to anyone; changes nothing.
 # New migrations and composer.lock changes are reported, not run (see migrate and composer).
 # The "Run over SSH" script must stay under GitHub's 21,000-character limit for one
 # step (tests/Feature/ServerDeployWorkflowTest.php): longer remote work goes in
@@ -288,7 +294,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, apple-check]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -541,6 +547,39 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
+          if [ "$MODE" = apple-check ]; then
+            $S "$FIND; php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          use Illuminate\Support\Facades\Http;
+          $private = fn (object $o, string $m) => (new ReflectionMethod($o, $m))->invoke($o);
+          $bundle = (string) config('services.apns.bundle_id');
+          echo "== Notifications: Apple's answer to a made-up phone ==\n";
+          $apns = app(App\Services\Push\ApnsSender::class);
+          if (! $apns->configured()) {
+              echo "  NOT SET: the key is not on this server (run apple-keys)\n";
+          } else {
+              $r = Http::withToken($private($apns, 'providerToken'))
+                  ->withHeaders(['apns-topic' => $bundle, 'apns-push-type' => 'alert', 'apns-priority' => '10'])
+                  ->withOptions(['version' => 2.0])->timeout(15)->acceptJson()
+                  ->post('https://api.push.apple.com/3/device/'.str_repeat('0', 64), ['aps' => ['alert' => ['title' => 'Listen', 'body' => 'check']]]);
+              $reason = (string) $r->json('reason', '');
+              $ok = $r->status() === 400 && $reason === 'BadDeviceToken';
+              echo '  '.($ok ? 'ok  ' : 'NO  ')." Apple answered {$r->status()} {$reason}"
+                  .($ok ? ': the key, the team and the app are accepted; only the made-up phone is refused.' : ' (expected 400 BadDeviceToken)')."\n";
+          }
+          // Sign in with Apple is not asked here: Apple answers a made-up code or token the same way
+          // whether the key is right or wrong (tried on 30 November 2026), so no such answer proves
+          // anything. Only a real sign-in on a phone does.
+          REMOTE
+            rm -f ~/.ssh/id_deploy
+            echo "== Links: the file Apple's own server hands to iPhones =="
+            cdn="$(curl -s --max-time 30 https://app-site-association.cdn-apple.com/a/v1/listenai.studio || true)"
+            if printf '%s' "$cdn" | grep -q '\.studio\.listenai\.app"'; then echo "  ok   Apple's server names the app: links to listenai.studio open in it."; else echo "  NO   Apple's server does not name the app yet: $(printf '%s' "$cdn" | head -c 200)"; fi
+            exit 0
+          fi
           if [ "$MODE" = apple-keys ]; then
             # Checked here first, so nothing on the server changes for a wrong or missing value.
             team="$(printf '%s' "$APPLE_TEAM" | tr -d '[:space:]')"; kid="$(printf '%s' "$APPLE_KEY_ID" | tr -d '[:space:]')"
@@ -583,8 +622,9 @@ jobs:
           if grep -q '^APNS_SANDBOX=' .env; then sed -i '/^APNS_SANDBOX=/d' .env; echo "APNS_SANDBOX: removed"; fi
           chmod 640 .env 2>/dev/null || true
           if [ -f bootstrap/cache/config.php ]; then php artisan config:cache | tail -1; else php artisan config:clear | tail -1; fi
-          echo "== Apple's notification service from this server (must start with HTTP/2) =="
-          curl --http2 -sI --max-time 20 https://api.push.apple.com | head -1 || echo "  no answer"
+          echo "== Apple's notification service from this server, with the curl command =="
+          curl --version | head -1
+          curl --http2 -sS -o /dev/null -w '  answer %{http_code} over HTTP/%{http_version}\n' --max-time 20 -X POST -d '{}' https://api.push.apple.com/3/device/0 2>&1 | head -2 || true
           REMOTE
             $S "$FIND; php" <<'REMOTE'
           <?php
@@ -597,6 +637,16 @@ jobs:
           $links = (string) app(App\Http\Controllers\AppShellController::class)->appleAppSiteAssociation()->getContent();
           $app_id = config('services.apns.team_id').'.'.config('services.apns.bundle_id');
           echo '  Links to the site open in the app ('.$app_id.'): '.(str_contains($links, '"'.$app_id.'"') ? 'yes' : 'NO')."\n";
+          // As the site sends notifications: PHP's curl, HTTP/2. Without a token Apple answers 403, which proves the way is open.
+          $curl = curl_version();
+          echo '  PHP curl '.$curl['version'].' speaks HTTP/2: '.(($curl['features'] & CURL_VERSION_HTTP2) ? 'yes' : 'NO')."\n";
+          $c = curl_init('https://api.push.apple.com/3/device/0');
+          curl_setopt_array($c, [CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2_0, CURLOPT_POST => true, CURLOPT_POSTFIELDS => '{}',
+              CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['apns-topic: '.config('services.apns.bundle_id')]]);
+          $body = (string) curl_exec($c);
+          $over2 = curl_getinfo($c, CURLINFO_HTTP_VERSION) === CURL_HTTP_VERSION_2_0;
+          $error = curl_error($c);
+          echo '  Reaches Apple\'s notification service over HTTP/2: '.($over2 ? 'yes' : 'NO').' (answer '.curl_getinfo($c, CURLINFO_RESPONSE_CODE).' '.substr($body, 0, 80).($error !== '' ? ', '.$error : '').")\n";
           REMOTE
             rm -f ~/.ssh/id_deploy
             if [ "$TARGET" = live ]; then
