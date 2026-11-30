@@ -86,10 +86,10 @@ https://appstoreconnect.apple.com
 **The app's record.** Apps → **+** → New App: the values are in `APP-STORE-LISTING.md`,
 section 1.
 
-## 4. Four secrets in GitHub (5 minutes)
+## 4. Six secrets in GitHub (5 minutes)
 
 GitHub → the `listen` repository → Settings → Secrets and variables → Actions →
-**New repository secret**, four times:
+**New repository secret**, six times:
 
 | Name | Value |
 |---|---|
@@ -97,6 +97,10 @@ GitHub → the `listen` repository → Settings → Secrets and variables → Ac
 | `APPSTORE_API_KEY_ID` | the Key ID of the `GitHub build` key (step 3) |
 | `APPSTORE_API_ISSUER_ID` | the Issuer ID (step 3) |
 | `APPSTORE_API_KEY_P8_BASE64` | the `GitHub build` key file, turned into one line of text (below) |
+| `APPLE_SERVER_KEY_ID` | the Key ID of the `Listen server` key (step 2) |
+| `APPLE_SERVER_KEY_P8` | the `Listen server` key file as it is: open it in Notepad, select all, copy, paste |
+
+The last two are how the website gets its key (step 5): you never touch the server.
 
 To turn the file into one line on Windows: open **PowerShell**, paste this with the real
 file name, press Enter. The line is then on your clipboard; paste it as the secret's value.
@@ -128,28 +132,25 @@ file answers (with empty `details` until the Team ID is set, below).
 
 What is left on the servers is only this, once you have the key from step 2.
 
-**Server settings** (the `.env` file on staging and on live). The key file must never
-be sent in chat or email: when you have it, tell me and I will walk you through putting
-it there yourself.
+**Server settings: I do this, from the two secrets of step 4.** Tell me they are in
+GitHub. I run **Server deploy** with the mode `apple-keys`, on staging and then on live.
+It checks the key is a real Apple key before changing anything, writes `APNS_TEAM_ID`,
+`APNS_KEY_ID`, `APNS_PRIVATE_KEY` (the key as one line) and
+`IOS_APP_BUNDLE_ID=studio.listenai.app` into each server's `.env` (the old `.env` is
+kept), removes `APNS_SANDBOX` if it is there (TestFlight and App Store builds use Apple's
+real notification service), and rebuilds the settings. The key is never printed, and
+never passes through chat or email. The same key serves notifications and Sign in with
+Apple.
 
-```
-APNS_TEAM_ID=          the Team ID (step 1)
-APNS_KEY_ID=           the Key ID of the "Listen server" key (step 2)
-APNS_PRIVATE_KEY=      the "Listen server" key file as one line (the PowerShell line of step 4, with this file's name)
-IOS_APP_BUNDLE_ID=studio.listenai.app
-```
+The job then checks, and I read its answers:
 
-Then `php artisan config:clear`. The same key serves notifications and Sign in with Apple.
-Do not add `APNS_SANDBOX`: builds from TestFlight and the App Store use Apple's real
-notification service, which is what the site uses when that line is absent.
-
-Then three checks (I run the first two for you):
-
-- `https://listenai.studio/.well-known/apple-app-site-association` shows the Team ID
-  followed by `.studio.listenai.app`. (Empty `details` means the Team ID is not set.)
-- On the server: `curl --http2 -sI https://api.push.apple.com | head -1` prints a line
-  starting with `HTTP/2`. Notifications to iPhones need it.
-- The Android app still looks and works as before.
+- The site reads the key: notifications to iPhones and Sign in with Apple are ready.
+- The links file (`/.well-known/apple-app-site-association`) names the Team ID followed
+  by `.studio.listenai.app`, so links to the site open in the app. The public copy can
+  take up to an hour to change: it is cached.
+- The server reaches Apple's notification service over HTTP/2, which notifications to
+  iPhones need.
+- Then I check that the Android app still looks and works as before.
 
 Account deletion needs one more thing on **live only**, which is already there:
 `LISTEN_STRIPE_TRIAL_ACTIONS=true`. With it, deleting an account cancels a running card

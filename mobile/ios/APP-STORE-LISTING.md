@@ -18,14 +18,14 @@ App Store Connect → **Apps** → **+** → **New App**.
 | Box | Value |
 |---|---|
 | Platforms | **iOS** only |
-| Name | `Listen: Arabic AI Voice Studio` |
+| Name | `Listen \| إسمع` (the same as the Android app on Google Play) |
 | Primary language | **English (U.S.)** |
 | Bundle ID | choose `studio.listenai.app` from the list (it appears after step 2 of `START-HERE.md`) |
 | SKU | `listen-ios-1` (only you ever see it) |
 | User access | **Full Access** |
 
-If Apple says the name is taken, use `Listen: Arabic Voice Studio AI` and tell me, so the
-texts stay the same everywhere.
+If Apple says the name is taken, stop and tell me before choosing another, so the name
+stays the same everywhere.
 
 ---
 
@@ -33,7 +33,7 @@ texts stay the same everywhere.
 
 | Box (limit) | English (U.S.) | Arabic |
 |---|---|---|
-| Name (30) | `Listen: Arabic AI Voice Studio` | `إسمع: استوديو الصوت العربي` |
+| Name (30) | `Listen \| إسمع` | `Listen \| إسمع` (the same on both pages, as on Google Play) |
 | Subtitle (30) | `Text to speech in your dialect` | `حوّل النص إلى صوت بلهجتك` |
 
 **Promotional text (170). English**
@@ -108,11 +108,12 @@ Terms: https://listenai.studio/en/terms-of-service
 
 **Keywords (100, commas, no spaces after them)**
 
-- English: `tts,voiceover,narration,read aloud,clone,cloning,accent,egyptian,saudi,gulf,podcast,audiobook`
-- Arabic: `تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي,معلق`
+- English: `arabic,voice,ai,studio,tts,voiceover,narration,clone,accent,egyptian,saudi,gulf,podcast,audiobook`
+- Arabic: `عربي,استوديو,تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي`
 
-(The words of the name and the subtitle are searched already, so they are not repeated.)
-The Arabic line is 91 characters. If the box says it is too long all the same (Apple has
+(The words of the name and the subtitle are searched already, so they are not repeated.
+The name is short, so the words people search for, Arabic, voice, AI, studio, are here.)
+The Arabic line is 99 characters. If the box says it is too long all the same (Apple has
 at times counted Arabic letters as two), delete whole words from the end until it is
 accepted: the least important are last.
 
