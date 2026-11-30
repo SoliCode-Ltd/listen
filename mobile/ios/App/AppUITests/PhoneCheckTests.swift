@@ -2,12 +2,16 @@ import XCTest
 
 /// What a phone does with the app, tried in the simulator on the build machine with the real
 /// app and the live site, as a visitor (nothing signed in, nothing made, nothing paid):
-/// a long voice keeps playing when the app is left and the phone is locked, and shows on the
-/// lock screen, whose Pause and Play reach it; a notification opens the page it names; Save
-/// opens the phone's own sheet and saves the file, and Share opens the share sheet with it; "Continue with Google" opens Google's
-/// page in the phone's sign-in sheet after the phone asks (naming the app "Listen"), and
-/// "Continue with Apple" starts Apple's sign-in without taking the app down. Every step leaves
-/// a picture in the test report (ci/phone-check.sh takes them out, with a video of the whole run).
+/// - a long voice keeps playing when the app is left and the phone is locked;
+/// - the lock screen and Control Centre show Listen's player, whose Pause and Play reach the
+///   voice, also after a long pause;
+/// - a notification opens the page it names;
+/// - Save opens the phone's own sheet and saves the file; Share opens the share sheet with it;
+/// - "Continue with Google" opens Google's page in the phone's sign-in sheet after the phone
+///   asks (naming the app "Listen"); "Continue with Apple" starts Apple's sign-in without taking
+///   the app down.
+/// Every step leaves a picture in the test report (ci/phone-check.sh takes them out, with a
+/// video of the whole run).
 ///
 /// Debug builds only take the launch arguments used here (App/PhoneCheck.swift).
 final class PhoneCheckTests: XCTestCase {
@@ -223,5 +227,47 @@ final class PhoneCheckTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "The app did not stay up after Sign in with Apple.")
         XCTAssertTrue(button(app, saying: "Continue with Google").waitForExistence(timeout: 20), "The sign-in page is not usable after Sign in with Apple.")
         picture("17-after-apple-sign-in")
+    }
+
+    /// Later, from the lock screen: Play still works after the voice has been paused a while (the
+    /// phone may put the app to sleep meanwhile), and Control Centre shows the same player.
+    func test7_PlayAfterALongPauseAndControlCentre() {
+        let app = app(step: "play")
+        app.launch()
+        XCTAssertTrue(app.otherElements["listen-check-playing"].waitForExistence(timeout: 150), "The second voice did not start.")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        lock()
+        sleep(3)
+        let pause = button(springboard, named: "Pause")
+        let hasPause = pause.waitForExistence(timeout: 10)
+        XCTAssertTrue(hasPause, "No Pause on the lock screen the second time.")
+        guard hasPause else { return }
+        pause.tap()
+        let resume = button(springboard, named: "Play")
+        let paused = resume.waitForExistence(timeout: 5)
+        XCTAssertTrue(paused, "The second Pause on the lock screen had no effect.")
+        guard paused else { return }
+        sleep(45)
+        picture("18-lock-screen-after-a-long-pause")
+        resume.tap()
+        sleep(4)
+        picture("19-lock-screen-playing-after-a-long-pause")
+        XCTAssertTrue(pause.waitForExistence(timeout: 8), "Play after a long pause left the voice paused.")
+
+        // Control Centre, with the phone unlocked: the same player.
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        springboard.swipeUp()
+        sleep(2)
+        let corner = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.005))
+        corner.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.7)))
+        sleep(3)
+        picture("20-control-centre")
+        let shown = anything(springboard, saying: "Clockmaker").waitForExistence(timeout: 8)
+        if !shown { screenText(springboard, "20-control-centre-text") }
+        XCTAssertTrue(shown, "Control Centre does not show Listen's player.")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
     }
 }
