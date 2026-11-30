@@ -1,10 +1,11 @@
 #!/bin/bash
 # What a phone does with the app, tried in an iPhone simulator with the real app and the live
 # site (AppUITests/PhoneCheckTests.swift): a long voice keeps playing when the app is left and
-# the phone is locked, and shows on the lock screen; a notification opens the page it names;
-# Save and Share open the phone's own sheets; the Google and Apple sign-in buttons start the
-# phone's own sign-in (closed again before anything is typed). As a visitor: nothing is signed
-# in, no voice is made, nothing is paid. Keeps a video of the whole run and a picture of every step.
+# the phone is locked, shows on the lock screen, and the lock screen's Pause and Play reach it;
+# a notification opens the page it names; Save and Share open the phone's own sheets; the Google
+# and Apple sign-in buttons start the phone's own sign-in (closed again before anything is
+# typed). As a visitor: nothing is signed in, no voice is made, nothing is paid. Keeps a video
+# of the whole run and a picture of every step.
 #   phone-check.sh <folder for the results>
 # Run from mobile/ios/App, after the Xcode project is made and its packages fetched.
 set -uo pipefail
@@ -51,6 +52,8 @@ printf '%s\n' "$LOG" | grep -E "check |load |finished " | sed 's/^/  /' | tail -
 
 FAILED=0
 result() { grep -E "Test [Cc]ase .*$1.* (passed|failed)" "$OUT/xcodebuild.log" | tail -1 | grep -qE ' passed' && echo yes || echo no; }
+ran() { grep -qE "Test [Cc]ase .*$1.* (passed|failed)" "$OUT/xcodebuild.log" && echo yes || echo no; }
+said() { grep -qF "$1" "$OUT/xcodebuild.log"; }
 
 echo "== Results =="
 # 1. The voice went on while the app was away: how far it got between leaving and coming back.
@@ -66,23 +69,30 @@ else
   FAILED=1
 fi
 # 2. The lock screen showed Listen's player with the voice's title.
-if [ "$(result test1_VoiceKeepsPlaying)" = yes ]; then echo "  ok   the lock screen showed Listen's player with the voice's title"
+if [ "$(ran test1_VoiceKeepsPlaying)" = yes ] && ! said "did not start playing in the app" && ! said "does not show Listen"; then
+  echo "  ok   the lock screen showed Listen's player with the voice's title"
 else echo "::error::The lock screen did not show Listen's player (see the pictures)."; FAILED=1; fi
-# 3. A tapped notification opened the page it named.
+# 3. The lock screen's Pause and Play reached the voice (what the page told the app is shown too).
+PAGE="$(printf '%s\n' "$LOG" | grep -F 'check page says playing:' | sed 's/^[0-9.]* check page says //' | tr '\n' ';' | sed 's/;$//')"
+if [ "$(ran test1_VoiceKeepsPlaying)" = yes ] && ! said "does not show Listen" && ! said "has no Pause button" && ! said "did not pause the voice" && ! said "did not start the voice again"; then
+  echo "  ok   Pause and Play on the lock screen paused the voice and started it again (the page said: ${PAGE:-nothing})"
+else echo "::error::The lock screen's Pause and Play did not both work (the page said: ${PAGE:-nothing}; see the pictures)."; FAILED=1; fi
+# 4. A tapped notification opened the page it named.
 if [ "$(result test2_NotificationOpens)" = yes ] && printf '%s\n' "$LOG" | grep -qE "(load|finished) https://[^ ]+/en/privacy-policy"; then
   echo "  ok   a tapped notification opened the page it named"
 else echo "::error::A tapped notification did not open its page."; FAILED=1; fi
-# 4 and 5. Save and Share opened the phone's own sheets.
+# 5 and 6. Save and Share opened the phone's own sheets.
 if [ "$(result test3_SaveOpens)" = yes ]; then echo "  ok   Save opened the phone's save sheet with the file"
 else echo "::error::Save did not open the phone's sheet."; FAILED=1; fi
 if [ "$(result test4_ShareOpens)" = yes ]; then echo "  ok   Share opened the phone's share sheet with the file"
 else echo "::error::Share did not open the phone's sheet."; FAILED=1; fi
 
-# 6 and 7. The sign-in buttons start the phone's own sign-in, and the app stays up.
-if [ "$(result test5_GoogleSignIn)" = yes ]; then echo "  ok   Continue with Google opened the phone's sign-in sheet on Google's page"
-else echo "::error::Continue with Google did not open the sign-in sheet."; FAILED=1; fi
-if [ "$(result test6_AppleSignIn)" = yes ]; then echo "  ok   Continue with Apple started Apple's sign-in, and the app stayed up (this simulator has no Apple ID to finish it)"
-else echo "::error::Continue with Apple left the app unusable."; FAILED=1; fi
+# 7 and 8. The sign-in buttons start the phone's own sign-in, and the app stays up.
+if [ "$(result test5_GoogleSignIn)" = yes ]; then echo "  ok   Continue with Google: the phone asked, naming the app Listen, then showed Google's page in its sign-in sheet"
+else echo "::error::Continue with Google did not go as it should (see the pictures)."; FAILED=1; fi
+APPLE="$(printf '%s\n' "$LOG" | grep -F 'check apple sign-in' | tail -1 | sed 's/^[0-9.]* check //')"
+if [ "$(result test6_AppleSignIn)" = yes ]; then echo "  ok   Continue with Apple started Apple's sign-in, and the app stayed up (${APPLE:-the app wrote nothing}; this simulator has no Apple ID to finish it)"
+else echo "::error::Continue with Apple left the app unusable (${APPLE:-the app wrote nothing})."; FAILED=1; fi
 
 xcrun simctl shutdown "$DEVICE" >/dev/null 2>&1 || true
 [ "$TESTS" = 0 ] || echo "::warning::xcodebuild test ended with $TESTS (each result is above)."

@@ -3,27 +3,26 @@ import XCTest
 /// What a phone does with the app, tried in the simulator on the build machine with the real
 /// app and the live site, as a visitor (nothing signed in, nothing made, nothing paid):
 /// a long voice keeps playing when the app is left and the phone is locked, and shows on the
-/// lock screen; a notification opens the page it names; Save and Share open the phone's own
-/// sheets with the file; "Continue with Google" opens Google's page in the phone's sign-in
-/// sheet, and "Continue with Apple" starts Apple's sign-in without taking the app down. Every
-/// step leaves a picture in the test report (ci/phone-check.sh takes them out, with a video of
-/// the whole run).
+/// lock screen, whose Pause and Play reach it; a notification opens the page it names; Save
+/// and Share open the phone's own sheets with the file; "Continue with Google" opens Google's
+/// page in the phone's sign-in sheet after the phone asks (naming the app "Listen"), and
+/// "Continue with Apple" starts Apple's sign-in without taking the app down. Every step leaves
+/// a picture in the test report (ci/phone-check.sh takes them out, with a video of the whole run).
 ///
 /// Debug builds only take the launch arguments used here (App/PhoneCheck.swift).
 final class PhoneCheckTests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let site = "https://listenai.studio"
-    /// A long voice of the voices page (6.8 MB, several minutes), so it is still playing after the steps.
-    private let longVoice = "/audio/long-form/long-en-clockmaker.mp3"
 
     override func setUp() {
         continueAfterFailure = true
     }
 
-    private func app(script: String? = nil, notification: String? = nil) -> XCUIApplication {
+    /// The app, opening `path`; `step` names one of App/PhoneCheck.swift's steps (play, save, share).
+    private func app(path: String = "/en/voice-samples", step: String? = nil, notification: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ListenOpenPath", "/en/voice-samples", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        if let script = script { app.launchArguments += ["-ListenCheckScript", script] }
+        app.launchArguments = ["-ListenOpenPath", path, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let step = step { app.launchArguments += ["-ListenCheck", step] }
         if let notification = notification { app.launchArguments += ["-ListenCheckNotification", notification] }
         return app
     }
@@ -47,21 +46,25 @@ final class PhoneCheckTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
     }
 
-    /// A button of the page by its label (the page's buttons are buttons to the phone too).
+    /// A button by its label (the page's buttons are buttons to the phone too).
     private func button(_ app: XCUIApplication, saying text: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    /// A button whose whole label is `text` (the lock screen's Play and Pause).
+    private func button(_ app: XCUIApplication, named text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label ==[c] %@", text)).firstMatch
     }
 
     private func lock() {
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
     }
 
-    /// The voice goes on when the app is left and when the phone is locked, and the lock screen
-    /// shows Listen's player with the voice's title (the page tells the phone through Media Session).
+    /// The voice goes on when the app is left and when the phone is locked; the lock screen shows
+    /// Listen's player with the voice's title (the page tells the phone through Media Session),
+    /// and its Pause and Play reach the voice (the review notes promise both).
     func test1_VoiceKeepsPlayingAndShowsOnTheLockScreen() {
-        let play = "(function(){var a=document.createElement('audio');a.src='\(longVoice)';a.setAttribute('data-check','1');"
-            + "a.setAttribute('title','The Clockmaker');document.body.appendChild(a);a.play();})()"
-        let app = app(script: play)
+        let app = app(step: "play")
         app.launch()
         // The app says when the voice is really playing (App/PhoneCheck.swift); the first page of a
         // new simulator can take a minute.
@@ -82,6 +85,26 @@ final class PhoneCheckTests: XCTestCase {
         screenText(springboard, "3-lock-screen-text")
         XCTAssertTrue(shown, "The lock screen does not show Listen's player with the voice's title.")
         picture("4-lock-screen-player")
+
+        // The player's own buttons: Pause stops the voice, Play starts it again.
+        let pause = button(springboard, named: "Pause")
+        let hasPause = shown && pause.waitForExistence(timeout: 5)
+        XCTAssertTrue(hasPause, "The lock screen's player has no Pause button.")
+        if hasPause {
+            pause.tap()
+            sleep(3)
+            picture("4b-lock-screen-paused")
+            let resume = button(springboard, named: "Play")
+            let paused = resume.waitForExistence(timeout: 5)
+            if !paused { screenText(springboard, "4b-lock-screen-paused-text") }
+            XCTAssertTrue(paused, "Pause on the lock screen did not pause the voice.")
+            if paused {
+                resume.tap()
+                sleep(3)
+                picture("4c-lock-screen-playing-again")
+                XCTAssertTrue(pause.waitForExistence(timeout: 5), "Play on the lock screen did not start the voice again.")
+            }
+        }
         sleep(4)
 
         // Back to the app: ci/phone-check.sh reads how far the voice got while the app was away.
@@ -113,54 +136,60 @@ final class PhoneCheckTests: XCTestCase {
 
     /// Save: the phone's own "save to" sheet opens with the file, and Cancel closes it quietly.
     func test3_SaveOpensThePhonesSheet() {
-        let save = "(function(){var c=window.Capacitor;var args={url:'/audio/long-form/long-ar-stars.mp3',fileName:'listen-check.mp3',mimeType:'audio/mpeg'};"
-            + "(c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.saveAudio(args):c.nativePromise('ListenShell','saveAudio',args));})()"
-        let app = app(script: save)
+        let app = app(step: "save")
         app.launch()
         XCTAssertTrue(app.otherElements["listen-check-script-ran"].waitForExistence(timeout: 120), "The page did not ask the app to save.")
         let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 60), "The save sheet did not open.")
+        let opened = cancel.waitForExistence(timeout: 60)
         sleep(2)
         picture("9-save-sheet")
-        cancel.tap()
-        sleep(2)
-        picture("10-after-save-cancelled")
+        screenText(app, "9-save-sheet-text")
+        XCTAssertTrue(opened, "The save sheet did not open.")
+        if opened {
+            cancel.tap()
+            sleep(2)
+            XCTAssertEqual(app.state, .runningForeground, "The app is not on the screen after the save sheet closed.")
+            picture("10-after-save-cancelled")
+        }
     }
 
     /// Share: the phone's share sheet opens with the file.
     func test4_ShareOpensThePhonesSheet() {
-        let share = "(function(){var c=window.Capacitor;var args={url:'/audio/long-form/long-ar-stars.mp3',fileName:'listen-check.mp3',mimeType:'audio/mpeg',title:'Listen check'};"
-            + "(c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.shareAudio(args):c.nativePromise('ListenShell','shareAudio',args));})()"
-        let app = app(script: share)
+        let app = app(step: "share")
         app.launch()
         XCTAssertTrue(app.otherElements["listen-check-script-ran"].waitForExistence(timeout: 120), "The page did not ask the app to share.")
         let sheet = app.otherElements["ActivityListView"]
-        let files = anything(app, saying: "Save to Files")
-        let opened = sheet.waitForExistence(timeout: 60) || files.waitForExistence(timeout: 5) || anything(app, saying: "Copy").waitForExistence(timeout: 5)
-        XCTAssertTrue(opened, "The share sheet did not open.")
+        let opened = sheet.waitForExistence(timeout: 60) || anything(app, saying: "Save to Files").waitForExistence(timeout: 5)
+            || anything(app, saying: "Copy").waitForExistence(timeout: 5)
         sleep(2)
         picture("11-share-sheet")
+        screenText(app, "11-share-sheet-text")
+        XCTAssertTrue(opened, "The share sheet did not open.")
     }
 
-    /// "Continue with Google" opens Google's sign-in in the phone's own sign-in sheet (the
-    /// phone asks first). Nothing is typed there: the sheet is closed again.
+    /// "Continue with Google" opens Google's sign-in in the phone's own sign-in sheet. The phone
+    /// asks first, naming the app ("Listen" wants to use listenai.studio to sign in). Nothing is
+    /// typed there: the sheet is closed again.
     func test5_GoogleSignInOpensItsSheet() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ListenOpenPath", "/en/login", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = app(path: "/en/login")
         app.launch()
         let google = button(app, saying: "Continue with Google")
         XCTAssertTrue(google.waitForExistence(timeout: 150), "The sign-in page did not show Continue with Google.")
         sleep(2)
         picture("12-sign-in-page")
         google.tap()
-        // The phone asks first ("Listen wants to use listenai.studio to sign in"): a system alert.
         var proceed = springboard.buttons["Continue"]
         if !proceed.waitForExistence(timeout: 20) { proceed = app.buttons["Continue"] }
         let asked = proceed.waitForExistence(timeout: 5)
         picture("13-phone-asks-before-signing-in")
-        if !asked { screenText(springboard, "13-phone-asks-text") }
+        screenText(springboard, "13-phone-asks-text")
         XCTAssertTrue(asked, "The phone did not ask to open the sign-in sheet.")
-        if asked { proceed.tap() }
+        if asked {
+            let question = [anything(springboard, saying: "to Sign In"), anything(app, saying: "to Sign In")].first { $0.exists }
+            let words = question?.label ?? ""
+            XCTAssertTrue(words.contains("Listen"), "The phone's question does not name the app Listen: \(words)")
+            proceed.tap()
+        }
         sleep(12)
         picture("14-google-sign-in-sheet")
         screenText(app, "14-google-sign-in-sheet-text")
@@ -172,10 +201,9 @@ final class PhoneCheckTests: XCTestCase {
     }
 
     /// "Continue with Apple" opens Apple's own sign-in. This simulator has no Apple ID, so Apple
-    /// cannot finish; the app must stay up and usable.
+    /// cannot finish (the app writes how it ended); the app must stay up and usable.
     func test6_AppleSignInStartsAndTheAppStaysUp() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ListenOpenPath", "/en/login", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = app(path: "/en/login")
         app.launch()
         let apple = button(app, saying: "Continue with Apple")
         XCTAssertTrue(apple.waitForExistence(timeout: 150), "The sign-in page did not show Continue with Apple.")
