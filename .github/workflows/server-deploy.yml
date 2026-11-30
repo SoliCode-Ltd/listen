@@ -583,8 +583,9 @@ jobs:
           if grep -q '^APNS_SANDBOX=' .env; then sed -i '/^APNS_SANDBOX=/d' .env; echo "APNS_SANDBOX: removed"; fi
           chmod 640 .env 2>/dev/null || true
           if [ -f bootstrap/cache/config.php ]; then php artisan config:cache | tail -1; else php artisan config:clear | tail -1; fi
-          echo "== Apple's notification service from this server (must start with HTTP/2) =="
-          curl --http2 -sI --max-time 20 https://api.push.apple.com | head -1 || echo "  no answer"
+          echo "== Apple's notification service from this server, with the curl command =="
+          curl --version | head -1
+          curl --http2 -sS -o /dev/null -w '  answer %{http_code} over HTTP/%{http_version}\n' --max-time 20 -X POST -d '{}' https://api.push.apple.com/3/device/0 2>&1 | head -2 || true
           REMOTE
             $S "$FIND; php" <<'REMOTE'
           <?php
@@ -597,6 +598,16 @@ jobs:
           $links = (string) app(App\Http\Controllers\AppShellController::class)->appleAppSiteAssociation()->getContent();
           $app_id = config('services.apns.team_id').'.'.config('services.apns.bundle_id');
           echo '  Links to the site open in the app ('.$app_id.'): '.(str_contains($links, '"'.$app_id.'"') ? 'yes' : 'NO')."\n";
+          // As the site sends notifications: PHP's curl, HTTP/2. Without a token Apple answers 403, which proves the way is open.
+          $curl = curl_version();
+          echo '  PHP curl '.$curl['version'].' speaks HTTP/2: '.(($curl['features'] & CURL_VERSION_HTTP2) ? 'yes' : 'NO')."\n";
+          $c = curl_init('https://api.push.apple.com/3/device/0');
+          curl_setopt_array($c, [CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2_0, CURLOPT_POST => true, CURLOPT_POSTFIELDS => '{}',
+              CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['apns-topic: '.config('services.apns.bundle_id')]]);
+          $body = (string) curl_exec($c);
+          $over2 = curl_getinfo($c, CURLINFO_HTTP_VERSION) === CURL_HTTP_VERSION_2_0;
+          $error = curl_error($c);
+          echo '  Reaches Apple\'s notification service over HTTP/2: '.($over2 ? 'yes' : 'NO').' (answer '.curl_getinfo($c, CURLINFO_RESPONSE_CODE).' '.substr($body, 0, 80).($error !== '' ? ', '.$error : '').")\n";
           REMOTE
             rm -f ~/.ssh/id_deploy
             if [ "$TARGET" = live ]; then
