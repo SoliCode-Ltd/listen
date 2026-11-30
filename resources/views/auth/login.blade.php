@@ -100,8 +100,9 @@
     .apple-btn[disabled] { opacity: .6; }
     /* Beside Apple's button the Google button is its twin: the same height, corners, white and
        outline, and its words in Apple's lettering, black, at the size and weight of Apple's picture
-       (measured: 20px semibold at 48px high, so 17.5px at 42), its mark the size of Apple's logo
-       and as far from the words. */
+       (drawn on a Mac in Safari and Chrome and measured against the picture at 42px high: 18px at
+       weight 550, between medium and semibold), its mark the size of Apple's logo and as far from
+       the words. */
     html body .google-btn.google-btn--beside-apple.google-btn--beside-apple {
       box-sizing: border-box;
       min-height: 44px;
@@ -114,11 +115,11 @@
       color: #000;
       /* Apple's lettering (the site's font is set on everything with !important, so this must say so too). */
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Arabic", "Segoe UI", Roboto, sans-serif !important;
-      font-size: 17.5px;
+      font-size: 18px;
       /* The pages scale every font to the site's own (font-size-adjust on the page), which drew
          these words a fifth smaller and thinner than Apple's on a Mac: not here. */
       font-size-adjust: none;
-      font-weight: 600;
+      font-weight: 550;
       letter-spacing: 0;
       transform: none;
       box-shadow: none;
