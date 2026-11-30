@@ -28,7 +28,7 @@
     unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
   }
   html.listen-no-apple-lettering body .google-btn.google-btn--beside-apple.google-btn--beside-apple {
-    font-family: "Listen Twin", sans-serif !important;
+    font-family: "Listen Twin", "Segoe UI", Roboto, sans-serif !important;
     font-synthesis: none;
   }
 </style>
