@@ -77,6 +77,18 @@ class InAppIphoneTest extends InAppModeTest
         $this->assertStringNotContainsString('data-app-open-web', $account);
     }
 
+    /**
+     * In the iPhone app a page does not zoom in when a text box is tapped (an iPhone zooms into any
+     * box whose lettering is under 16px, and the page then slides sideways). Browsers and the
+     * Android app keep the usual viewport.
+     */
+    public function test_iphone_app_pages_do_not_zoom_into_a_tapped_text_box(): void
+    {
+        $this->inApp()->page('login')->assertOk()->assertSee('content="width=device-width, initial-scale=1, maximum-scale=1"', false);
+        $this->as(null, 'en', self::APP_UA)->page('login')->assertOk()->assertSee('content="width=device-width, initial-scale=1"', false)->assertDontSee('maximum-scale', false);
+        $this->inBrowser()->page('login')->assertOk()->assertDontSee('maximum-scale', false);
+    }
+
     /** On Android this button opens billing in the browser; on iPhone it does not exist. */
     public function test_upgrade_on_the_account_page_opens_billing_in_the_browser_signed_in(): void
     {
