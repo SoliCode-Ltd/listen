@@ -142,11 +142,11 @@ class InAppIphoneTest extends InAppModeTest
                 $page = $this->inApp(null, $locale)->page($route)->assertOk();
                 $page->assertSee('data-app-signin', false)
                     ->assertSee('data-app-signin-apple', false)
-                    // Apple's own button picture, in the page's language, for a light and a dark page.
-                    ->assertSee('images/partners/apple-'.$kind.'-'.$locale.'-black.png', false)
+                    // Apple's own white button picture, in the page's language: outlined on a light
+                    // page, plain on a dark one (two of the styles Apple allows).
                     ->assertSee('images/partners/apple-'.$kind.'-'.$locale.'-white.png', false)
+                    ->assertDontSee('images/partners/apple-'.$kind.'-'.$locale.'-black.png', false)
                     ->assertSee('name="email"', false);
-                $this->assertFileExists(public_path('images/partners/apple-'.$kind.'-'.$locale.'-black.png'));
                 $this->assertFileExists(public_path('images/partners/apple-'.$kind.'-'.$locale.'-white.png'));
             }
         }

@@ -92,7 +92,7 @@ class WebsiteAppleSignInTest extends InAppTestCase
         foreach (['login', 'register'] as $page) {
             $browser = (string) $this->inBrowser()->page($page)->assertOk()->getContent();
             $this->assertStringContainsString('href="'.route('auth.apple.web').'"', $browser, $page);
-            $this->assertStringContainsString('apple-continue-en-black.png', $browser, $page);
+            $this->assertStringContainsString($page === 'register' ? 'apple-sign-up-en-white.png' : 'apple-continue-en-white.png', $browser, $page);
 
             // The apps: Android has no Apple sign-in; the iPhone app has its own, through the phone.
             $android = (string) $this->as(null, 'en', self::APP_UA)->page($page)->assertOk()->getContent();

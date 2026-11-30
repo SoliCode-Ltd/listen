@@ -76,51 +76,53 @@
       font-size: .95rem;
       transition: all .2s ease;
     }
-    /* "Sign in with Apple" (the iPhone app's and the website's): Apple's own button picture, in a frame the size
-       of the button above it. Black on a light page, white on a dark one, as Apple asks. */
+    /* "Sign in with Apple" (the iPhone app's and the website's): Apple's own white button picture,
+       unchanged, in a frame the height of the Google button beside it: white with a thin outline
+       on a light page and plain white on a dark one, two of the three styles Apple allows. */
     .apple-btn {
+      box-sizing: border-box;
       width: 100%;
       display: flex;
       justify-content: center;
       align-items: center;
-      min-height: 48px;
+      min-height: 44px;
       margin-top: .6rem;
       padding: 0;
       border-radius: var(--radius);
-      border: 1px solid #000;
-      background: #000;
+      border: 1px solid #747775;
+      background: #fff;
       overflow: hidden;
       cursor: pointer;
       text-decoration: none;
     }
-    .apple-btn img { display: block; height: 48px; width: auto; max-width: 100%; }
-    .apple-btn .apple-on-dark { display: none; }
-    html:not([data-theme="light"]) .apple-btn { background: #fff; border-color: #fff; }
-    html:not([data-theme="light"]) .apple-btn .apple-on-light { display: none; }
-    html:not([data-theme="light"]) .apple-btn .apple-on-dark { display: block; }
+    .apple-btn img { display: block; height: 42px; width: auto; max-width: 100%; }
+    html:not([data-theme="light"]) .apple-btn { border-color: #fff; }
     .apple-btn[disabled] { opacity: .6; }
-    /* Beside Apple's button, the Google button takes the same form: the same height, corners and
-       size of lettering, black on a light page and white on a dark one, as Apple's is. */
+    /* Beside Apple's button the Google button is its twin: the same height, corners, white and
+       outline, and its words in Apple's lettering at the size and weight of Apple's picture
+       (measured: 20px semibold at 48px high, so 17.5px at 42), its mark the size of Apple's logo
+       and as far from the words. */
     html body .google-btn.google-btn--beside-apple.google-btn--beside-apple {
-      min-height: 50px;
+      box-sizing: border-box;
+      min-height: 44px;
       margin: 0;
       padding: 0 16px;
-      gap: 8px;
+      gap: 7.5px;
       border-radius: var(--radius, .5rem);
-      border: 1px solid #000;
-      background: #000;
-      color: #fff;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-      font-size: 19px;
-      font-weight: 500;
+      border: 1px solid #747775;
+      background: #fff;
+      color: #1f1f1f;
+      /* Apple's lettering (the site's font is set on everything with !important, so this must say so too). */
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Arabic", "Segoe UI", Roboto, sans-serif !important;
+      font-size: 17.5px;
+      font-weight: 600;
       letter-spacing: 0;
       transform: none;
       box-shadow: none;
     }
-    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #1c1c1e; transform: none; box-shadow: none; }
-    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple { background: #fff; border-color: #fff; color: #1f1f1f; }
-    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #f2f2f2; }
-    html body .google-btn.google-btn--beside-apple svg { width: 20px; height: 20px; }
+    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #fff; transform: none; box-shadow: none; }
+    html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple { border-color: #fff; }
+    html body .google-btn.google-btn--beside-apple svg { width: 13.5px; height: 13.5px; }
     .google-btn:hover {
       transform: translateY(-1px);
       border-color: color-mix(in oklab, var(--b) 35%, var(--line));
@@ -590,8 +592,7 @@
       {{-- Apple asks for its own sign-in beside any other company's (iPhone app only: InApp::offersAppleSignIn). --}}
       @if($appleSignIn)
         <button type="button" class="apple-btn" data-app-signin-apple aria-label="{{ __('app.signin.apple_sign_up') }}">
-          <img class="apple-on-light" src="{{ \App\Support\VersionedAsset::url('images/partners/apple-sign-up-'.$appleLang.'-black.png') }}" alt="" width="280" height="48">
-          <img class="apple-on-dark" src="{{ \App\Support\VersionedAsset::url('images/partners/apple-sign-up-'.$appleLang.'-white.png') }}" alt="" width="280" height="48">
+          <img src="{{ \App\Support\VersionedAsset::url('images/partners/apple-sign-up-'.$appleLang.'-white.png') }}" alt="" width="280" height="48">
         </button>
       @endif
 
@@ -604,9 +605,8 @@
 
       {{-- The website's own "Sign in with Apple", beside Google's (browsers only: the apps never show it). --}}
       @if($appleWebSignIn)
-        <a class="apple-btn" href="{{ route('auth.apple.web') }}" aria-label="{{ __('app.signin.apple_continue') }}">
-          <img class="apple-on-light" src="{{ \App\Support\VersionedAsset::url('images/partners/apple-continue-'.$appleLang.'-black.png') }}" alt="" width="280" height="48">
-          <img class="apple-on-dark" src="{{ \App\Support\VersionedAsset::url('images/partners/apple-continue-'.$appleLang.'-white.png') }}" alt="" width="280" height="48">
+        <a class="apple-btn" href="{{ route('auth.apple.web') }}" aria-label="{{ __('app.signin.apple_sign_up') }}">
+          <img src="{{ \App\Support\VersionedAsset::url('images/partners/apple-sign-up-'.$appleLang.'-white.png') }}" alt="" width="280" height="48">
         </a>
       @endif
 
