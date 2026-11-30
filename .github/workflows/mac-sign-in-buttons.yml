@@ -1,0 +1,92 @@
+# Temporary: draws staging's sign-in buttons on a Mac (Safari's engine and Chrome, with the
+# Mac's own fonts) so the Google button's words can be compared with Apple's picture.
+# Lives only on this branch; the branch is deleted once the check is done.
+name: Sign-in buttons drawn on a Mac (temporary)
+on:
+  push:
+    branches: [tmp/mac-sign-in-buttons]
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Draw the buttons
+        run: |
+          mkdir -p work out
+          cd work
+          npm init -y >/dev/null
+          npm i playwright@1.52.0 >/dev/null
+          npx playwright install webkit
+          cat > draw.mjs <<'JS'
+          import { webkit, chromium } from 'playwright';
+          import fs from 'node:fs';
+          const BASE = 'https://phplaravel-1516130-6707450.cloudwaysapps.com';
+          const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const SEL = 'html body .google-btn.google-btn--beside-apple.google-btn--beside-apple';
+          const variants = [
+            ['asis', ''],
+            ['w500', `${SEL}{font-weight:500 !important}`],
+            ['w650', `${SEL}{font-weight:650 !important}`],
+            ['w700', `${SEL}{font-weight:700 !important}`],
+            ['s17', `${SEL}{font-size:17px !important}`],
+            ['s18', `${SEL}{font-size:18px !important}`],
+            ['s185', `${SEL}{font-size:18.5px !important}`],
+          ];
+          for (let i = 0; i < 40; i++) {
+            const t = await (await fetch(`${BASE}/en/login`, { headers: { 'user-agent': CHROME_UA } })).text();
+            if (t.includes('font-size-adjust: none')) { console.log('the new CSS is on staging'); break; }
+            console.log('waiting for the staging deploy...'); await new Promise(r => setTimeout(r, 15000));
+          }
+          const facts = [];
+          for (const [bname, type, launch, ua] of [['webkit', webkit, {}, undefined], ['chrome', chromium, { channel: 'chrome' }, CHROME_UA]]) {
+            const browser = await type.launch(launch);
+            for (const dpr of [1, 2]) {
+              const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr, colorScheme: 'light', userAgent: ua });
+              const page = await ctx.newPage();
+              for (const lang of ['ar', 'en']) {
+                for (const pg of ['login', 'register']) {
+                  await page.goto(`${BASE}/${lang}/${pg}`, { waitUntil: 'load', timeout: 90000 });
+                  await page.evaluate(() => document.fonts.ready);
+                  await page.waitForTimeout(1500);
+                  for (const [vname, css] of (pg === 'login' ? variants : variants.slice(0, 1))) {
+                    await page.evaluate((css) => { let s = document.getElementById('variant'); if (!s) { s = document.createElement('style'); s.id = 'variant'; document.head.appendChild(s); } s.textContent = css; }, css);
+                    await page.waitForTimeout(200);
+                    const info = await page.evaluate(() => {
+                      const vis = (el) => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+                      const g = [...document.querySelectorAll('.google-btn--beside-apple')].find(vis);
+                      const a = [...document.querySelectorAll('.apple-btn')].find(vis);
+                      if (!g || !a) return null;
+                      const cs = getComputedStyle(g);
+                      const tn = [...g.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+                      const range = document.createRange(); range.selectNodeContents(tn);
+                      const box = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+                      return { g: box(g.getBoundingClientRect()), a: box(a.getBoundingClientRect()), text: box(range.getBoundingClientRect()),
+                        svg: box(g.querySelector('svg').getBoundingClientRect()), img: box(a.querySelector('img').getBoundingClientRect()),
+                        fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily, fontSizeAdjust: cs.fontSizeAdjust, color: cs.color };
+                    });
+                    if (!info) { console.log('no buttons on', bname, dpr, lang, pg); continue; }
+                    const x = Math.min(info.g.x, info.a.x) - 8, y = Math.min(info.g.y, info.a.y) - 8;
+                    const w = Math.max(info.g.x + info.g.w, info.a.x + info.a.w) - x + 8, h = Math.max(info.g.y + info.g.h, info.a.y + info.a.h) - y + 8;
+                    const name = `${bname}-${dpr}x-${lang}-${pg}-${vname}`;
+                    await page.screenshot({ path: `../out/${name}.png`, clip: { x, y, width: w, height: h } });
+                    facts.push({ name, browser: bname, dpr, lang, page: pg, variant: vname, clip: { x, y, w, h }, ...info });
+                    console.log(name, info.fontSize, info.fontWeight, info.fontSizeAdjust, JSON.stringify(info.text), JSON.stringify(info.svg));
+                  }
+                }
+              }
+              await ctx.close();
+            }
+            await browser.close();
+          }
+          fs.writeFileSync('../out/facts.json', JSON.stringify(facts, null, 1));
+          JS
+          node draw.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buttons
+          path: out
