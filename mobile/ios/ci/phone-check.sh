@@ -1,12 +1,13 @@
 #!/bin/bash
 # What a phone does with the app, tried in an iPhone simulator with the real app and the live
-# site (AppUITests/PhoneCheckTests.swift): a long voice keeps playing when the app is left and
-# the phone is locked; the lock screen and Control Centre show Listen's player, whose Pause and
-# Play reach the voice, also after a long pause; a notification opens the page it names; Save
-# saves through the phone's own sheet and Share opens the share sheet; the Google and Apple
-# sign-in buttons start the phone's own sign-in (closed again before anything is typed). As a
-# visitor: nothing is signed in, no voice is made, nothing is paid. Keeps a video of the whole
-# run and a picture of every step.
+# site (AppUITests/PhoneCheckTests.swift): a long voice, started with a tap on the page as in
+# the studio, keeps playing when the app is left and the phone is locked; the lock screen and
+# Control Centre show Listen's player, whose Pause and Play reach the voice, also after a long
+# pause (and, for comparison, what the phone shows without the app's own player); a
+# notification opens the page it names; Save saves through the phone's own sheet and Share opens
+# the share sheet; the Google and Apple sign-in buttons start the phone's own sign-in (closed
+# again before anything is typed). As a visitor: nothing is signed in, no voice is made, nothing
+# is paid. Keeps a video of the whole run and a picture of every step.
 #   phone-check.sh <folder for the results>
 # Run from mobile/ios/App, after the Xcode project is made and its packages fetched.
 set -uo pipefail
@@ -69,22 +70,27 @@ else
   echo "::error::The voice did not keep playing while the app was away (at ${LEAVING:-?}s when leaving, ${BACK:-?}s when back)."
   FAILED=1
 fi
-# 2. The lock screen showed Listen's player with the voice's title.
-if [ "$(ran test1_VoiceKeepsPlaying)" = yes ] && ! said "did not start playing in the app" && ! said "does not show Listen"; then
+# 2 and 3. The lock screen's player and its buttons, from what the test saw ("PHONECHECK <variant>
+# <stage>: <what>" lines in the test log). "app-player" is the app's own player; "phone-alone" is
+# the same with it switched off, for comparison (information only).
+# The lines are in the test log and, as attachments, among the exported files.
+SAW="$(cat "$OUT/xcodebuild.log" "$OUT"/pictures/*.txt 2>/dev/null | grep -oE "PHONECHECK [a-z-]+ [^:]+: .*" | awk '!dup[$0]++')"
+seen() { printf '%s\n' "$SAW" | grep -F "PHONECHECK $1 $2: $3" >/dev/null; }
+if seen app-player "lock screen" "the player, with the voice's title"; then
   echo "  ok   the lock screen showed Listen's player with the voice's title"
 else echo "::error::The lock screen did not show Listen's player (see the pictures)."; FAILED=1; fi
-# 3. The lock screen's Pause and Play reached the voice (what the page told the app is shown too).
-PAGE="$(printf '%s\n' "$LOG" | grep -F 'check page says playing:' | sed 's/^[0-9.]* check page says //' | tr '\n' ';' | sed 's/;$//')"
-if [ "$(ran test1_VoiceKeepsPlaying)" = yes ] && ! said "does not show Listen" && ! said "has no Pause button" && ! said "did not pause the voice" && ! said "did not start the voice again"; then
-  echo "  ok   Pause and Play on the lock screen paused the voice and started it again (the page said: ${PAGE:-nothing})"
-else echo "::error::The lock screen's Pause and Play did not both work (the page said: ${PAGE:-nothing}; see the pictures)."; FAILED=1; fi
-# 3b. Later: Play from the lock screen after a long pause, and Control Centre's player.
-if [ "$(ran test7_PlayAfterALongPause)" = yes ] && ! said "The second voice did not start" && ! said "No Pause on the lock screen the second time" && ! said "The second Pause on the lock screen had no effect" && ! said "Play after a long pause left the voice paused"; then
-  echo "  ok   after 45 seconds paused, Play on the lock screen started the voice again"
-else echo "::error::Play on the lock screen after a long pause did not start the voice again (see the pictures)."; FAILED=1; fi
-if [ "$(ran test7_PlayAfterALongPause)" = yes ] && ! said "Control Centre does not show"; then
+if seen app-player "after Pause and 3 s" "the player shows Play" && seen app-player "after Play" "the player shows Pause"; then
+  echo "  ok   Pause on the lock screen paused the voice and kept the player; Play started it again "
+else echo "::error::Pause then Play on the lock screen did not both work (see the pictures)."; FAILED=1; fi
+if seen app-player-later "after Pause and 45 s" "the player shows Play" && seen app-player-later "after Play" "the player shows Pause"; then
+  echo "  ok   after 45 seconds paused, the player was still there and Play started the voice again"
+else echo "::error::After 45 seconds paused, the lock screen's Play did not start the voice again (see the pictures)."; FAILED=1; fi
+if seen app-player-later "Control Centre" "the player, with the voice's title"; then
   echo "  ok   Control Centre showed Listen's player with the voice's title"
 else echo "::error::Control Centre did not show Listen's player (see the pictures)."; FAILED=1; fi
+echo "  (what the test saw at each step:)"
+printf '%s\n' "$SAW" | sed 's/^PHONECHECK /       /'
+echo "  (what the page told the app about its sound: $(printf '%s\n' "$LOG" | grep -F 'check page says playing:' | sed 's/^[0-9.]* check page says //' | tr '\n' ';' | sed 's/;$//'))"
 # 4. A tapped notification opened the page it named.
 if [ "$(result test2_NotificationOpens)" = yes ] && printf '%s\n' "$LOG" | grep -qE "(load|finished) https://[^ ]+/en/privacy-policy"; then
   echo "  ok   a tapped notification opened the page it named"

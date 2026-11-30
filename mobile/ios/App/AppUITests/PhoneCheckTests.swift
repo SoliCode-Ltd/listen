@@ -2,9 +2,11 @@ import XCTest
 
 /// What a phone does with the app, tried in the simulator on the build machine with the real
 /// app and the live site, as a visitor (nothing signed in, nothing made, nothing paid):
-/// - a long voice keeps playing when the app is left and the phone is locked;
+/// - a long voice, started with a tap on the page as in the studio, keeps playing when the app
+///   is left and the phone is locked;
 /// - the lock screen and Control Centre show Listen's player, whose Pause and Play reach the
-///   voice, also after a long pause;
+///   voice, also after a long pause (and, for comparison, what the phone shows without the
+///   app's own player);
 /// - a notification opens the page it names;
 /// - Save opens the phone's own sheet and saves the file; Share opens the share sheet with it;
 /// - "Continue with Google" opens Google's page in the phone's sign-in sheet after the phone
@@ -23,9 +25,10 @@ final class PhoneCheckTests: XCTestCase {
     }
 
     /// The app, opening `path`; `step` names one of App/PhoneCheck.swift's steps (play, save, share).
-    private func app(path: String = "/en/voice-samples", step: String? = nil, notification: String? = nil) -> XCUIApplication {
+    private func app(path: String = "/en/voice-samples", step: String? = nil, notification: String? = nil, ownPlayer: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ListenOpenPath", path, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if !ownPlayer { app.launchArguments += ["-ListenNativePlayerOff"] }
         if let step = step { app.launchArguments += ["-ListenCheck", step] }
         if let notification = notification { app.launchArguments += ["-ListenCheckNotification", notification] }
         return app
@@ -64,61 +67,107 @@ final class PhoneCheckTests: XCTestCase {
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
     }
 
-    /// The voice goes on when the app is left and when the phone is locked; the lock screen shows
-    /// Listen's player with the voice's title (the page tells the phone through Media Session),
-    /// and its Pause and Play reach the voice (the review notes promise both).
-    func test1_VoiceKeepsPlayingAndShowsOnTheLockScreen() {
-        let app = app(step: "play")
-        app.launch()
-        // The app says when the voice is really playing (App/PhoneCheck.swift); the first page of a
-        // new simulator can take a minute.
-        let playing = app.otherElements["listen-check-playing"]
-        XCTAssertTrue(playing.waitForExistence(timeout: 150), "The voice did not start playing in the app.")
-        sleep(3)
-        picture("1-voice-playing-in-the-app")
+    /// Starts the check's voice as a person does, with a tap on the page (App/PhoneCheck.swift puts
+    /// a "Start the check voice" button there): the phone treats sound a person started differently.
+    private func startVoice(_ app: XCUIApplication) -> Bool {
+        let start = app.buttons["Start the check voice"]
+        guard start.waitForExistence(timeout: 150) else { return false }
+        start.tap()
+        // The app says when the voice is really playing (App/PhoneCheck.swift).
+        return app.otherElements["listen-check-playing"].waitForExistence(timeout: 60)
+    }
 
+    /// Written to the test log as "PHONECHECK <variant> <stage>: <what was seen>" (ci/phone-check.sh
+    /// reads these lines), and kept with the pictures.
+    private func saw(_ variant: String, _ stage: String, _ what: String) {
+        let line = "PHONECHECK \(variant) \(stage): \(what)"
+        print(line)
+        let attachment = XCTAttachment(string: line)
+        attachment.name = "PHONECHECK \(variant) \(stage)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private struct Seen {
+        var shown = false
+        var pauseShowsPlay = false
+        var playShowsPause = false
+        var controlCentre = false
+    }
+
+    /// The voice plays; the app is left and the phone locked. Looks for the player on the lock
+    /// screen, presses Pause, waits, presses Play; then unlocks, opens Control Centre if asked, and
+    /// goes back to the app (ci/phone-check.sh reads how far the voice got while the app was away).
+    private func lockScreen(_ app: XCUIApplication, _ variant: String, pauseFor seconds: UInt32, controlCentre: Bool) -> Seen {
+        var seen = Seen()
         XCUIDevice.shared.press(.home)
         sleep(6)
-        picture("2-app-left-voice-should-go-on")
-
+        picture("\(variant)-1-app-left")
         lock()
         sleep(4)
-        picture("3-lock-screen")
-        let player = anything(springboard, saying: "Clockmaker")
-        let shown = player.waitForExistence(timeout: 10)
-        screenText(springboard, "3-lock-screen-text")
-        XCTAssertTrue(shown, "The lock screen does not show Listen's player with the voice's title.")
-        picture("4-lock-screen-player")
+        seen.shown = anything(springboard, saying: "Clockmaker").waitForExistence(timeout: 10)
+        let somePlayer = springboard.otherElements["UIA.MediaControls.LockscreenView"].exists
+        picture("\(variant)-2-lock-screen")
+        screenText(springboard, "\(variant)-2-lock-screen-text")
+        saw(variant, "lock screen", seen.shown ? "the player, with the voice's title" : (somePlayer ? "a player without the voice's title" : "no player"))
 
-        // The player's own buttons: Pause stops the voice, Play starts it again.
         let pause = button(springboard, named: "Pause")
-        let hasPause = shown && pause.waitForExistence(timeout: 5)
-        XCTAssertTrue(hasPause, "The lock screen's player has no Pause button.")
-        if hasPause {
+        if pause.waitForExistence(timeout: 5) {
             pause.tap()
-            sleep(3)
-            picture("4b-lock-screen-paused")
-            let resume = button(springboard, named: "Play")
-            let paused = resume.waitForExistence(timeout: 5)
-            if !paused { screenText(springboard, "4b-lock-screen-paused-text") }
-            XCTAssertTrue(paused, "Pause on the lock screen did not pause the voice.")
-            if paused {
-                resume.tap()
-                sleep(3)
-                picture("4c-lock-screen-playing-again")
-                XCTAssertTrue(pause.waitForExistence(timeout: 5), "Play on the lock screen did not start the voice again.")
+            sleep(seconds)
+            // A long wait can turn the screen dark: a tap on the clock wakes it.
+            if seconds > 10 { springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap(); sleep(2) }
+            let play = button(springboard, named: "Play")
+            seen.pauseShowsPlay = play.waitForExistence(timeout: 5)
+            picture("\(variant)-3-after-pause")
+            if !seen.pauseShowsPlay { screenText(springboard, "\(variant)-3-after-pause-text") }
+            saw(variant, "after Pause and \(seconds) s", seen.pauseShowsPlay ? "the player shows Play" : "no Play button (the player went away)")
+            if seen.pauseShowsPlay {
+                play.tap()
+                sleep(4)
+                seen.playShowsPause = pause.waitForExistence(timeout: 8)
+                picture("\(variant)-4-after-play")
+                saw(variant, "after Play", seen.playShowsPause ? "the player shows Pause" : "no Pause button")
             }
+        } else {
+            saw(variant, "Pause", "no Pause button on the lock screen")
         }
-        sleep(4)
 
-        // Back to the app: ci/phone-check.sh reads how far the voice got while the app was away.
         XCUIDevice.shared.press(.home)
         sleep(2)
         springboard.swipeUp()
         sleep(2)
+        if controlCentre {
+            let corner = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.005))
+            corner.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.7)))
+            sleep(3)
+            seen.controlCentre = anything(springboard, saying: "Clockmaker").waitForExistence(timeout: 8)
+            picture("\(variant)-5-control-centre")
+            if !seen.controlCentre { screenText(springboard, "\(variant)-5-control-centre-text") }
+            saw(variant, "Control Centre", seen.controlCentre ? "the player, with the voice's title" : "no player")
+            XCUIDevice.shared.press(.home)
+            sleep(2)
+        }
         app.activate()
         sleep(4)
-        picture("5-back-in-the-app")
+        picture("\(variant)-6-back-in-the-app")
+        return seen
+    }
+
+    /// The voice goes on when the app is left and when the phone is locked; the lock screen shows
+    /// Listen's player (the app's own, NowPlaying.swift) with the voice's title, and its Pause and
+    /// Play reach the voice (the review notes promise both).
+    func test1_VoiceKeepsPlayingAndShowsOnTheLockScreen() {
+        let app = app(step: "play")
+        app.launch()
+        let started = startVoice(app)
+        XCTAssertTrue(started, "The voice did not start playing in the app.")
+        sleep(3)
+        picture("app-player-0-voice-playing-in-the-app")
+        let seen = lockScreen(app, "app-player", pauseFor: 3, controlCentre: false)
+        XCTAssertTrue(seen.shown, "The lock screen does not show Listen's player with the voice's title.")
+        XCTAssertTrue(seen.pauseShowsPlay, "After Pause, the lock screen's player went away (no Play button).")
+        XCTAssertTrue(seen.playShowsPause, "Play on the lock screen did not start the voice again.")
     }
 
     /// A notification opens the page it names (the site's "your voice is ready" opens the voice).
@@ -229,45 +278,33 @@ final class PhoneCheckTests: XCTestCase {
         picture("17-after-apple-sign-in")
     }
 
-    /// Later, from the lock screen: Play still works after the voice has been paused a while (the
-    /// phone may put the app to sleep meanwhile), and Control Centre shows the same player.
+    /// Later, from the lock screen: Play still works after the voice has been paused 45 seconds
+    /// (the phone may put the app to sleep meanwhile), and Control Centre shows the same player.
     func test7_PlayAfterALongPauseAndControlCentre() {
         let app = app(step: "play")
         app.launch()
-        XCTAssertTrue(app.otherElements["listen-check-playing"].waitForExistence(timeout: 150), "The second voice did not start.")
-        XCUIDevice.shared.press(.home)
-        sleep(3)
-        lock()
-        sleep(3)
-        let pause = button(springboard, named: "Pause")
-        let hasPause = pause.waitForExistence(timeout: 10)
-        XCTAssertTrue(hasPause, "No Pause on the lock screen the second time.")
-        guard hasPause else { return }
-        pause.tap()
-        let resume = button(springboard, named: "Play")
-        let paused = resume.waitForExistence(timeout: 5)
-        XCTAssertTrue(paused, "The second Pause on the lock screen had no effect.")
-        guard paused else { return }
-        sleep(45)
-        picture("18-lock-screen-after-a-long-pause")
-        resume.tap()
-        sleep(4)
-        picture("19-lock-screen-playing-after-a-long-pause")
-        XCTAssertTrue(pause.waitForExistence(timeout: 8), "Play after a long pause left the voice paused.")
+        XCTAssertTrue(startVoice(app), "Second voice: it did not start playing in the app.")
+        let seen = lockScreen(app, "app-player-later", pauseFor: 45, controlCentre: true)
+        XCTAssertTrue(seen.shown, "Second voice: the lock screen does not show the player.")
+        XCTAssertTrue(seen.pauseShowsPlay, "Second voice: after 45 seconds paused, the player went away.")
+        XCTAssertTrue(seen.playShowsPause, "Second voice: Play after a long pause did not start the voice again.")
+        XCTAssertTrue(seen.controlCentre, "Second voice: Control Centre does not show the player.")
+    }
 
-        // Control Centre, with the phone unlocked: the same player.
-        XCUIDevice.shared.press(.home)
-        sleep(2)
-        springboard.swipeUp()
-        sleep(2)
-        let corner = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.005))
-        corner.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.7)))
-        sleep(3)
-        picture("20-control-centre")
-        let shown = anything(springboard, saying: "Clockmaker").waitForExistence(timeout: 8)
-        if !shown { screenText(springboard, "20-control-centre-text") }
-        XCTAssertTrue(shown, "Control Centre does not show Listen's player.")
-        XCUIDevice.shared.press(.home)
-        sleep(2)
+    /// For comparison, with the app's own player switched off: what the phone shows by itself for
+    /// a voice a person started on the page. Nothing is asserted; ci/phone-check.sh reports it.
+    func test8_WithoutTheAppsPlayerOnTheLockScreen() {
+        let app = app(step: "play", ownPlayer: false)
+        app.launch()
+        saw("phone-alone", "voice", startVoice(app) ? "playing" : "did not start")
+        _ = lockScreen(app, "phone-alone", pauseFor: 3, controlCentre: true)
+    }
+
+    /// The same after a 45-second pause, with the app's own player switched off.
+    func test9_WithoutTheAppsPlayerAfterALongPause() {
+        let app = app(step: "play", ownPlayer: false)
+        app.launch()
+        saw("phone-alone-later", "voice", startVoice(app) ? "playing" : "did not start")
+        _ = lockScreen(app, "phone-alone-later", pauseFor: 45, controlCentre: false)
     }
 }

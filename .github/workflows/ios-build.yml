@@ -176,7 +176,7 @@ jobs:
             grep -q "$key" "$RUNNER_TEMP/entitlements.plist" || { echo "::error::$key is not in the archive."; exit 1; }
           done
           # What debug builds have for the simulator run (a record, a way to start on a named page) is not in the form people get.
-          if strings "$APP/App" | grep -qE "listen-debug.log|ListenOpenPath|ListenCheck|check page says|check save"; then echo "::error::Debug-only code is in the release build."; exit 1; fi
+          if strings "$APP/App" | grep -qE "listen-debug.log|ListenOpenPath|ListenCheck|ListenNativePlayer|Start the check voice|check page says|check save"; then echo "::error::Debug-only code is in the release build."; exit 1; fi
 
       - name: Run the app in simulators
         # Also when the archive above failed, so one run shows everything that is wrong.

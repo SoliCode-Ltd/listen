@@ -21,12 +21,16 @@ enum PhoneCheck {
     private static var started = false
     private static var observers: [NSObjectProtocol] = []
 
-    /// "play": a long voice of the voices page, played the way the studio plays a made voice (an
-    /// audio element in the page, with a title). "save" and "share": the app is asked to save or
-    /// share a voice, as the page's own buttons ask it.
+    /// "play": a long voice of the voices page in an audio element in the page, with a title, as the
+    /// studio has a made voice; a "Start the check voice" button on the page plays it, so a person's
+    /// tap starts it, as in the studio (the phone treats sound a person started differently).
+    /// "save" and "share": the app is asked to save or share a voice, as the page's own buttons ask it.
     private static let play: String = "var a=document.createElement('audio');a.src='/audio/long-form/long-en-clockmaker.mp3';"
-        + "a.setAttribute('data-check','1');a.setAttribute('title','The Clockmaker');document.body.appendChild(a);"
-        + "var p=a.play();if(p&&p.catch){p.catch(function(e){a.setAttribute('data-check-error',String(e));});}"
+        + "a.setAttribute('data-check','1');a.setAttribute('title','The Clockmaker');a.preload='auto';document.body.appendChild(a);"
+        + "var b=document.createElement('button');b.type='button';b.textContent='Start the check voice';b.setAttribute('aria-label','Start the check voice');"
+        + "b.style.cssText='position:fixed;left:16px;right:16px;top:140px;height:64px;z-index:2147483647;font-size:20px;background:#5b3df5;color:#fff;border:0;border-radius:12px';"
+        + "b.addEventListener('click',function(){var p=a.play();if(p&&p.catch){p.catch(function(e){a.setAttribute('data-check-error',String(e));});}b.remove();});"
+        + "document.body.appendChild(b);"
     private static let save: String = "var c=window.Capacitor,args={url:'/audio/long-form/long-ar-stars.mp3',fileName:'listen-check.mp3',mimeType:'audio/mpeg'};"
         + "var p=c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.saveAudio(args):c.nativePromise('ListenShell','saveAudio',args);"
         + "if(p&&p.catch){p.catch(function(){});}"

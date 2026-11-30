@@ -37,8 +37,17 @@ final class NowPlaying {
         return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }()
 
+    #if DEBUG
+    /// The phone check switches this player off (-ListenNativePlayerOff) to see what the phone
+    /// shows by itself for the page's sound.
+    private let switchedOff = ProcessInfo.processInfo.arguments.contains("-ListenNativePlayerOff")
+    #endif
+
     /// What the page plays now, and whether it plays.
     func update(_ track: Track) {
+        #if DEBUG
+        if switchedOff { return }
+        #endif
         self.track = track
         wire()
         let knownLength = track.duration.isFinite && track.duration > 0
