@@ -7,8 +7,9 @@ import UserNotifications
 /// AppUITests), given as launch arguments. A released app has none of this: the archive step
 /// of the build fails if any of it is found in the release build.
 ///
-///   -ListenCheck play|save|share     runs that step once on the first page that finishes (the
-///                                    page named by -ListenOpenPath, when there is one)
+///   -ListenCheck <step>              runs that step once on the first page that finishes (the page
+///                                    named by -ListenOpenPath, when there is one): play, studio,
+///                                    now, save or share (see `steps`)
 ///   -ListenCheckNotification <url>   asks to send notifications, then sends one with that address
 ///
 /// Steps are named, not given as scripts: on the second run of the check, every script given as
@@ -31,13 +32,28 @@ enum PhoneCheck {
         + "b.style.cssText='position:fixed;left:16px;right:16px;top:140px;height:64px;z-index:2147483647;font-size:20px;background:#5b3df5;color:#fff;border:0;border-radius:12px';"
         + "b.addEventListener('click',function(){var p=a.play();if(p&&p.catch){p.catch(function(e){a.setAttribute('data-check-error',String(e));});}b.remove();});"
         + "document.body.appendChild(b);"
+    /// "studio": as the studio does with a made voice: a tap on a button ("Make the check voice",
+    /// like "Generate Voice Now"), and the voice starts by itself a few seconds later, once it can
+    /// play through, with no tap of its own.
+    private static let studio: String = "var a=document.createElement('audio');a.setAttribute('data-check','1');a.setAttribute('title','The Clockmaker');"
+        + "a.preload='none';document.body.appendChild(a);"
+        + "var b=document.createElement('button');b.type='button';b.textContent='Make the check voice';b.setAttribute('aria-label','Make the check voice');"
+        + "b.style.cssText='position:fixed;left:16px;right:16px;top:140px;height:64px;z-index:2147483647;font-size:20px;background:#5b3df5;color:#fff;border:0;border-radius:12px';"
+        + "b.addEventListener('click',function(){b.remove();setTimeout(function(){a.src='/audio/long-form/long-en-clockmaker.mp3';a.load();"
+        + "a.addEventListener('canplaythrough',function h(){a.removeEventListener('canplaythrough',h);var p=a.play();"
+        + "if(p&&p.catch){p.catch(function(e){a.setAttribute('data-check-error',String(e));});}});},4000);});"
+        + "document.body.appendChild(b);"
+    /// "now": the voice starts with no tap on the page at all (for comparison).
+    private static let now: String = "var a=document.createElement('audio');a.src='/audio/long-form/long-en-clockmaker.mp3';"
+        + "a.setAttribute('data-check','1');a.setAttribute('title','The Clockmaker');document.body.appendChild(a);"
+        + "var p=a.play();if(p&&p.catch){p.catch(function(e){a.setAttribute('data-check-error',String(e));});}"
     private static let save: String = "var c=window.Capacitor,args={url:'/audio/long-form/long-ar-stars.mp3',fileName:'listen-check.mp3',mimeType:'audio/mpeg'};"
         + "var p=c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.saveAudio(args):c.nativePromise('ListenShell','saveAudio',args);"
         + "if(p&&p.catch){p.catch(function(){});}"
     private static let share: String = "var c=window.Capacitor,args={url:'/audio/long-form/long-ar-stars.mp3',fileName:'listen-check.mp3',mimeType:'audio/mpeg',title:'Listen check'};"
         + "var p=c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.shareAudio(args):c.nativePromise('ListenShell','shareAudio',args);"
         + "if(p&&p.catch){p.catch(function(){});}"
-    private static let steps: [String: String] = ["play": play, "save": save, "share": share]
+    private static let steps: [String: String] = ["play": play, "studio": studio, "now": now, "save": save, "share": share]
 
     /// A launch argument's value as given. Not through UserDefaults: it reads a value that starts
     /// with "(" as a list (seen on the first run of the check).
@@ -100,7 +116,7 @@ enum PhoneCheck {
             ShellViewController.note("check \(step) \(answer)")
             guard let shell = shell, answer == "ran" else { return }
             shell.view.accessibilityIdentifier = "listen-check-script-ran"
-            if step == "play" { watchAudio(shell, tries: 0) }
+            if ["play", "studio", "now"].contains(step) { watchAudio(shell, tries: 0) }
         }
     }
 

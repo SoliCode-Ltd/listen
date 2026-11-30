@@ -1,7 +1,6 @@
 #if canImport(UIKit)
 import XCTest
 import AuthenticationServices
-import MediaPlayer
 @testable import App
 
 /// What the app promises Apple and the site, checked on every build: the settings a
@@ -227,39 +226,6 @@ final class NativeRulesTests: XCTestCase {
         XCTAssertEqual(0x0B / 255.0, red, accuracy: 0.002)
         XCTAssertEqual(0x0B / 255.0, green, accuracy: 0.002)
         XCTAssertEqual(0x0F / 255.0, blue, accuracy: 0.002)
-    }
-
-    /// The lock screen's player shows what the page says (title, place, playing or paused), has
-    /// play, pause and the 10-second buttons but no previous or next, and goes away when the
-    /// page stops.
-    func testTheLockScreenPlayerShowsWhatThePageSaysAndGoesAway() {
-        let player = NowPlaying.shared
-        let commands = MPRemoteCommandCenter.shared()
-        player.update(NowPlaying.Track(playing: true, title: "The Clockmaker", subtitle: "Listen", position: 12, duration: 572))
-        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        XCTAssertEqual("The Clockmaker", info?[MPMediaItemPropertyTitle] as? String)
-        XCTAssertEqual("Listen", info?[MPMediaItemPropertyArtist] as? String)
-        XCTAssertEqual(12, info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double)
-        XCTAssertEqual(572, info?[MPMediaItemPropertyPlaybackDuration] as? Double)
-        XCTAssertEqual(1, info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double)
-        XCTAssertNotNil(info?[MPMediaItemPropertyArtwork], "Listen's logo")
-        XCTAssertTrue(commands.playCommand.isEnabled)
-        XCTAssertTrue(commands.pauseCommand.isEnabled)
-        XCTAssertTrue(commands.skipForwardCommand.isEnabled)
-        XCTAssertTrue(commands.changePlaybackPositionCommand.isEnabled)
-        XCTAssertFalse(commands.nextTrackCommand.isEnabled)
-        XCTAssertFalse(commands.previousTrackCommand.isEnabled)
-
-        player.update(NowPlaying.Track(playing: false, title: "The Clockmaker", subtitle: "Listen", position: 13, duration: 0))
-        info = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        XCTAssertEqual(0, info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double)
-        XCTAssertNil(info?[MPMediaItemPropertyPlaybackDuration], "no length known: no seek bar")
-        XCTAssertFalse(commands.changePlaybackPositionCommand.isEnabled)
-
-        player.stop()
-        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
-        XCTAssertNil(player.track)
-        XCTAssertFalse(commands.pauseCommand.isEnabled)
     }
 }
 #endif
