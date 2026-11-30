@@ -18,14 +18,14 @@ App Store Connect → **Apps** → **+** → **New App**.
 | Box | Value |
 |---|---|
 | Platforms | **iOS** only |
-| Name | `Listen: Arabic AI Voice Studio` |
+| Name | `Listen \| إسمع` (the same as the Android app on Google Play) |
 | Primary language | **English (U.S.)** |
 | Bundle ID | choose `studio.listenai.app` from the list (it appears after step 2 of `START-HERE.md`) |
 | SKU | `listen-ios-1` (only you ever see it) |
 | User access | **Full Access** |
 
-If Apple says the name is taken, use `Listen: Arabic Voice Studio AI` and tell me, so the
-texts stay the same everywhere.
+If Apple says the name is taken, stop and tell me before choosing another, so the name
+stays the same everywhere.
 
 ---
 
@@ -33,7 +33,7 @@ texts stay the same everywhere.
 
 | Box (limit) | English (U.S.) | Arabic |
 |---|---|---|
-| Name (30) | `Listen: Arabic AI Voice Studio` | `إسمع: استوديو الصوت العربي` |
+| Name (30) | `Listen \| إسمع` | `Listen \| إسمع` (the same on both pages, as on Google Play) |
 | Subtitle (30) | `Text to speech in your dialect` | `حوّل النص إلى صوت بلهجتك` |
 
 **Promotional text (170). English**
@@ -108,11 +108,12 @@ Terms: https://listenai.studio/en/terms-of-service
 
 **Keywords (100, commas, no spaces after them)**
 
-- English: `tts,voiceover,narration,read aloud,clone,cloning,accent,egyptian,saudi,gulf,podcast,audiobook`
-- Arabic: `تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي,معلق`
+- English: `arabic,voice,ai,studio,tts,voiceover,narration,clone,accent,egyptian,saudi,gulf,podcast,audiobook`
+- Arabic: `عربي,استوديو,تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي`
 
-(The words of the name and the subtitle are searched already, so they are not repeated.)
-The Arabic line is 91 characters. If the box says it is too long all the same (Apple has
+(The words of the name and the subtitle are searched already, so they are not repeated.
+The name is short, so the words people search for, Arabic, voice, AI, studio, are here.)
+The Arabic line is 99 characters. If the box says it is too long all the same (Apple has
 at times counted Arabic letters as two), delete whole words from the end until it is
 accepted: the least important are last.
 
@@ -142,13 +143,14 @@ order. Picture 8 stays out for now (the reason is below the table).
 
 | Where in App Store Connect | Files |
 |---|---|
-| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…7.jpg` |
-| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…7.jpg` |
+| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9"). This is the one Apple requires. | `iphone-en-1320x2868-1…7.jpg` |
+| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). Optional: without it Apple shrinks the large ones. | `iphone-en-1206x2622-1…7.jpg` |
 | Arabic page → the same two sizes | `iphone-ar-1320x2868-1…7.jpg`, `iphone-ar-1206x2622-1…7.jpg` |
 
-- If the page offers only one iPhone size, drag one set in: it accepts a set only if its
-  size fits, so try the 1206×2622 set first, then the 1320×2868 one. Apple makes the
-  other sizes from it. Up to ten pictures are allowed for each size; seven are used.
+- If the page offers only one iPhone size, it is the large one: drag the 1320×2868 set in.
+  Apple makes the other sizes from it. (Apple's table of sizes, read again on 30 November
+  2026: the large Dynamic Island display is the required one; the medium one is optional.)
+  Up to ten pictures are allowed for each size; seven are used.
 - No iPad pictures: the app is for iPhone.
 - The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4 and 6 are
   light. Keep them in number order so the mix shows in the store.

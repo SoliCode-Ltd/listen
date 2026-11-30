@@ -265,6 +265,15 @@ name: Server deploy
 #            would reach as a count, and the whole email as text
 #            (scripts/support/yearly_invite_draft.php). yearly-invite-draft-save
 #            saves it in Admin -> Newsletter as a draft. Neither sends anything.
+#   apple-keys: puts the iPhone app's Apple key ("Listen server": notifications and
+#            Sign in with Apple) into .env from three repository secrets:
+#            APPLE_TEAM_ID, APPLE_SERVER_KEY_ID and APPLE_SERVER_KEY_P8 (the .p8 file
+#            pasted as it is, or as base64 on one line). Writes APNS_TEAM_ID,
+#            APNS_KEY_ID, APNS_PRIVATE_KEY (base64, one line) and IOS_APP_BUNDLE_ID,
+#            removes APNS_SANDBOX, keeps the old .env in storage/app/listen-deploy,
+#            rebuilds the config cache, then checks the key is read, the links file
+#            names the Team ID and the server reaches Apple over HTTP/2. The key is
+#            never printed. Staging first, then live.
 # New migrations and composer.lock changes are reported, not run (see migrate and composer).
 # The "Run over SSH" script must stay under GitHub's 21,000-character limit for one
 # step (tests/Feature/ServerDeployWorkflowTest.php): longer remote work goes in
@@ -279,7 +288,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -365,6 +374,9 @@ jobs:
           STAGING_USER: ${{ secrets.STAGING_SSH_USER }}
           STAGING_KEY: ${{ secrets.STAGING_SSH_KEY }}
           STAGING_PATH: ${{ secrets.STAGING_APP_PATH }}
+          APPLE_TEAM: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_KEY_ID: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_SERVER_KEY_ID || '' }}
+          APPLE_KEY_P8: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_SERVER_KEY_P8 || '' }}
         run: |
           set -euo pipefail
           if [ "$TARGET" = live ]; then H="$LIVE_HOST"; U="$LIVE_USER"; K="$LIVE_KEY"; P="$LIVE_PATH"; else H="$STAGING_HOST"; U="$STAGING_USER"; K="$STAGING_KEY"; P="$STAGING_PATH"; fi
@@ -527,6 +539,71 @@ jobs:
           php artisan config:show queue.connections.database 2>/dev/null | grep -iE 'retry_after' || echo "  (could not read the config)"
           REMOTE
             rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = apple-keys ]; then
+            # Checked here first, so nothing on the server changes for a wrong or missing value.
+            team="$(printf '%s' "$APPLE_TEAM" | tr -d '[:space:]')"; kid="$(printf '%s' "$APPLE_KEY_ID" | tr -d '[:space:]')"
+            missing=""
+            [ -n "$team" ] || missing="$missing APPLE_TEAM_ID"
+            [ -n "$kid" ] || missing="$missing APPLE_SERVER_KEY_ID"
+            [ -n "$APPLE_KEY_P8" ] || missing="$missing APPLE_SERVER_KEY_P8"
+            [ -z "$missing" ] || { echo "::error::Missing repository secret(s):$missing (mobile/ios/START-HERE.md, step 4)."; exit 1; }
+            printf '%s' "$team" | grep -qE '^[A-Z0-9]{10}$' || { echo "::error::APPLE_TEAM_ID is not ten capital letters and digits."; exit 1; }
+            printf '%s' "$kid" | grep -qE '^[A-Z0-9]{10}$' || { echo "::error::APPLE_SERVER_KEY_ID is not ten capital letters and digits."; exit 1; }
+            # The key as pasted (the file's text) or as base64 on one line: both become the file's text here.
+            umask 077
+            if printf '%s' "$APPLE_KEY_P8" | grep -q 'BEGIN PRIVATE KEY'; then
+              printf '%s\n' "$APPLE_KEY_P8" | tr -d '\r' > "$RUNNER_TEMP/apple.p8"
+            else
+              printf '%s' "$APPLE_KEY_P8" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/apple.p8" 2>/dev/null || true
+            fi
+            if ! openssl pkey -in "$RUNNER_TEMP/apple.p8" -noout 2>/dev/null || ! openssl pkey -in "$RUNNER_TEMP/apple.p8" -text_pub -noout 2>/dev/null | grep -q 'prime256v1\|P-256'; then
+              rm -f "$RUNNER_TEMP/apple.p8"
+              echo "::error::APPLE_SERVER_KEY_P8 is not an Apple key file. Open the AuthKey_....p8 file of the \"Listen server\" key in Notepad, select all, copy, and paste it as the secret's value."
+              exit 1
+            fi
+            one_line="$(base64 -w0 < "$RUNNER_TEMP/apple.p8")"; rm -f "$RUNNER_TEMP/apple.p8"
+            echo "::add-mask::$one_line"
+            echo "Team ID $team, key $kid: the key file is a valid Apple key."
+            # Handed over on its own, into a file only this account can read; the script below takes it and removes it.
+            printf '%s\n' "$one_line" | $S "$FIND; umask 077; cat > storage/app/listen-deploy/apple-key.tmp"
+            $S "$FIND; TEAM='$team' KEYID='$kid' bash -s" <<'REMOTE'
+          set -euo pipefail
+          k="$(tr -d '[:space:]' < storage/app/listen-deploy/apple-key.tmp)"; rm -f storage/app/listen-deploy/apple-key.tmp
+          [ -n "$k" ] || { echo "::error::The key did not reach the server."; exit 1; }
+          b="storage/app/listen-deploy/env.backup-$(date -u +%Y%m%d%H%M%S)"
+          cp .env "$b" && chmod 600 "$b" && echo "Old .env kept as $b"
+          set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '\n%s=%s\n' "$1" "$2" >> .env; fi; }
+          set_env APNS_TEAM_ID "$TEAM"; echo "APNS_TEAM_ID: set"
+          set_env APNS_KEY_ID "$KEYID"; echo "APNS_KEY_ID: set"
+          set_env APNS_PRIVATE_KEY "$k"; echo "APNS_PRIVATE_KEY: set (one line)"
+          set_env IOS_APP_BUNDLE_ID studio.listenai.app; echo "IOS_APP_BUNDLE_ID: studio.listenai.app"
+          # TestFlight and App Store builds use Apple's real notification service, which is the default.
+          if grep -q '^APNS_SANDBOX=' .env; then sed -i '/^APNS_SANDBOX=/d' .env; echo "APNS_SANDBOX: removed"; fi
+          chmod 640 .env 2>/dev/null || true
+          if [ -f bootstrap/cache/config.php ]; then php artisan config:cache | tail -1; else php artisan config:clear | tail -1; fi
+          echo "== Apple's notification service from this server (must start with HTTP/2) =="
+          curl --http2 -sI --max-time 20 https://api.push.apple.com | head -1 || echo "  no answer"
+          REMOTE
+            $S "$FIND; php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          echo "== The site reads it ==\n";
+          echo '  Notifications to iPhones ready: '.(app(App\Services\Push\ApnsSender::class)->configured() ? 'yes' : 'NO')."\n";
+          echo '  Sign in with Apple can talk to Apple: '.(app(App\Services\Auth\AppleSignIn::class)->canTalkToApple() ? 'yes' : 'NO')."\n";
+          $links = (string) app(App\Http\Controllers\AppShellController::class)->appleAppSiteAssociation()->getContent();
+          $app_id = config('services.apns.team_id').'.'.config('services.apns.bundle_id');
+          echo '  Links to the site open in the app ('.$app_id.'): '.(str_contains($links, '"'.$app_id.'"') ? 'yes' : 'NO')."\n";
+          REMOTE
+            rm -f ~/.ssh/id_deploy
+            if [ "$TARGET" = live ]; then
+              # The public copy is kept for up to an hour by the site's cache and Apple's, so this is for information.
+              aasa="$(curl -s --max-time 30 https://listenai.studio/.well-known/apple-app-site-association || true)"
+              printf '%s' "$aasa" | grep -q "$team.studio.listenai.app" && echo "Public links file: names the app" || echo "Public links file: not yet (cached for up to an hour; it changes by itself)"
+            fi
             exit 0
           fi
           if [ "$MODE" = settings ]; then
