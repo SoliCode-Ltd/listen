@@ -107,6 +107,30 @@ class WebsiteAppleSignInTest extends InAppTestCase
         $this->inBrowser()->get($this->localizedRoute('auth.apple.web'))->assertRedirect($this->localizedRoute('login'));
     }
 
+    public function test_where_apples_fonts_are_missing_the_google_button_takes_the_look_alikes_kept_on_the_site(): void
+    {
+        foreach (['login', 'register'] as $page) {
+            // Browsers (the page itself tells Apple's devices from the rest) and the iPhone app: both show Apple's button.
+            foreach ([null, self::IPHONE_APP_UA] as $ua) {
+                $html = (string) ($ua ? $this->as(null, 'en', $ua) : $this->inBrowser())->page($page)->assertOk()->getContent();
+                $this->assertStringContainsString('listen-no-apple-lettering', $html, $page);
+                $this->assertStringContainsString('fonts/sign-in/latin.woff2', $html, $page);
+                $this->assertStringContainsString('fonts/sign-in/arabic.woff2', $html, $page);
+            }
+            // The Android app has no Apple button, so nothing to match.
+            $android = (string) $this->as(null, 'en', self::APP_UA)->page($page)->assertOk()->getContent();
+            $this->assertStringNotContainsString('fonts/sign-in/', $android, $page);
+        }
+
+        // The files are on the site, small, and their licence beside them.
+        foreach (['latin.woff2', 'arabic.woff2'] as $file) {
+            $this->assertFileExists(public_path('fonts/sign-in/'.$file));
+            $this->assertLessThan(60_000, filesize(public_path('fonts/sign-in/'.$file)), $file);
+        }
+        $this->assertFileExists(public_path('fonts/sign-in/OFL-Inter.txt'));
+        $this->assertFileExists(public_path('fonts/sign-in/OFL-NotoKufiArabic.txt'));
+    }
+
     public function test_apple_is_asked_for_this_website_with_its_return_address_and_a_one_time_value(): void
     {
         $query = $this->goToApple();

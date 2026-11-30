@@ -549,6 +549,9 @@
   <link rel="stylesheet" href="{{ asset('css/auth.css') }}?v={{ is_file($authCssFile) ? filemtime($authCssFile) : '1' }}">
   @php($voiceShowcaseCss = public_path('css/voice-showcase.css'))
   <link rel="stylesheet" href="{{ asset('css/voice-showcase.css') }}?v={{ is_file($voiceShowcaseCss) ? filemtime($voiceShowcaseCss) : '1' }}">
+  @if($appleSignIn || $appleWebSignIn)
+    @include('auth.partials.google-twin-lettering')
+  @endif
 </head>
 <body class="auth-split-body">
   <script>
