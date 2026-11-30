@@ -99,7 +99,7 @@
     html:not([data-theme="light"]) .apple-btn { border-color: #fff; }
     .apple-btn[disabled] { opacity: .6; }
     /* Beside Apple's button the Google button is its twin: the same height, corners, white and
-       outline, and its words in Apple's lettering at the size and weight of Apple's picture
+       outline, and its words in Apple's lettering, black, at the size and weight of Apple's picture
        (measured: 20px semibold at 48px high, so 17.5px at 42), its mark the size of Apple's logo
        and as far from the words. */
     html body .google-btn.google-btn--beside-apple.google-btn--beside-apple {
@@ -111,10 +111,13 @@
       border-radius: var(--radius, .5rem);
       border: 1px solid #747775;
       background: #fff;
-      color: #1f1f1f;
+      color: #000;
       /* Apple's lettering (the site's font is set on everything with !important, so this must say so too). */
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Arabic", "Segoe UI", Roboto, sans-serif !important;
       font-size: 17.5px;
+      /* The pages scale every font to the site's own (font-size-adjust on the page), which drew
+         these words a fifth smaller and thinner than Apple's on a Mac: not here. */
+      font-size-adjust: none;
       font-weight: 600;
       letter-spacing: 0;
       transform: none;
@@ -122,7 +125,8 @@
     }
     html body .google-btn.google-btn--beside-apple.google-btn--beside-apple:hover { background: #fff; transform: none; box-shadow: none; }
     html:not([data-theme="light"]) body .google-btn.google-btn--beside-apple.google-btn--beside-apple { border-color: #fff; }
-    html body .google-btn.google-btn--beside-apple svg { width: 13.5px; height: 13.5px; }
+    /* auth.css sizes the mark at 18px with a rule as strong as a single class here, so the class is doubled. */
+    html body .google-btn.google-btn--beside-apple.google-btn--beside-apple svg { width: 13.5px; height: 13.5px; flex: none; }
     .google-btn:hover {
       transform: translateY(-1px);
       border-color: color-mix(in oklab, var(--b) 35%, var(--line));
