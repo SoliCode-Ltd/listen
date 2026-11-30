@@ -48,7 +48,11 @@ final class PhoneCheckTests: XCTestCase {
             + "a.setAttribute('title','The Clockmaker');document.body.appendChild(a);a.play();})()"
         let app = app(script: play)
         app.launch()
-        sleep(14)
+        // The app says when the voice is really playing (App/PhoneCheck.swift); the first page of a
+        // new simulator can take a minute.
+        let playing = app.otherElements["listen-check-playing"]
+        XCTAssertTrue(playing.waitForExistence(timeout: 150), "The voice did not start playing in the app.")
+        sleep(3)
         picture("1-voice-playing-in-the-app")
 
         XCUIDevice.shared.press(.home)
@@ -96,6 +100,7 @@ final class PhoneCheckTests: XCTestCase {
             + "(c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.saveAudio(args):c.nativePromise('ListenShell','saveAudio',args));})()"
         let app = app(script: save)
         app.launch()
+        XCTAssertTrue(app.otherElements["listen-check-script-ran"].waitForExistence(timeout: 120), "The page did not ask the app to save.")
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 60), "The save sheet did not open.")
         sleep(2)
@@ -111,9 +116,10 @@ final class PhoneCheckTests: XCTestCase {
             + "(c.Plugins&&c.Plugins.ListenShell?c.Plugins.ListenShell.shareAudio(args):c.nativePromise('ListenShell','shareAudio',args));})()"
         let app = app(script: share)
         app.launch()
+        XCTAssertTrue(app.otherElements["listen-check-script-ran"].waitForExistence(timeout: 120), "The page did not ask the app to share.")
         let sheet = app.otherElements["ActivityListView"]
         let files = anything(app, saying: "Save to Files")
-        let opened = sheet.waitForExistence(timeout: 60) || files.waitForExistence(timeout: 5)
+        let opened = sheet.waitForExistence(timeout: 60) || files.waitForExistence(timeout: 5) || anything(app, saying: "Copy").waitForExistence(timeout: 5)
         XCTAssertTrue(opened, "The share sheet did not open.")
         sleep(2)
         picture("11-share-sheet")

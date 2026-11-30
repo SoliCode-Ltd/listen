@@ -53,9 +53,11 @@ result() { grep -E "Test [Cc]ase .*$1.* (passed|failed)" "$OUT/xcodebuild.log" |
 
 echo "== Results =="
 # 1. The voice went on while the app was away: how far it got between leaving and coming back.
-LEAVING="$(printf '%s\n' "$LOG" | grep -F 'check audio leaving' | head -1 | grep -oE '"t":[0-9.]+' | cut -d: -f2)"
-BACK="$(printf '%s\n' "$LOG" | grep -F 'check audio back' | tail -1 | grep -oE '"t":[0-9.]+' | cut -d: -f2)"
-PAUSED_BACK="$(printf '%s\n' "$LOG" | grep -F 'check audio back' | tail -1 | grep -oE '"paused":(true|false)' | cut -d: -f2)"
+# Only the first test plays the check's sound, so its lines are the first ones that carry a time.
+LEAVING="$(printf '%s\n' "$LOG" | grep -F 'check audio leaving {' | head -1 | grep -oE '"t":[0-9.]+' | cut -d: -f2)"
+BACK_LINE="$(printf '%s\n' "$LOG" | grep -F 'check audio back {' | head -1)"
+BACK="$(printf '%s\n' "$BACK_LINE" | grep -oE '"t":[0-9.]+' | cut -d: -f2)"
+PAUSED_BACK="$(printf '%s\n' "$BACK_LINE" | grep -oE '"paused":(true|false)' | cut -d: -f2)"
 if [ -n "$LEAVING" ] && [ -n "$BACK" ] && awk "BEGIN{exit !($BACK - $LEAVING >= 12)}"; then
   echo "  ok   the voice kept playing while the app was left and the phone locked (${LEAVING}s -> ${BACK}s, playing: $([ "$PAUSED_BACK" = false ] && echo yes || echo no))"
 else

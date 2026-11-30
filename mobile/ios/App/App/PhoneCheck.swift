@@ -17,6 +17,14 @@ enum PhoneCheck {
     private static var started = false
     private static var observers: [NSObjectProtocol] = []
 
+    /// A launch argument's value as given. Not through UserDefaults: it reads a value that starts
+    /// with "(" as a list, so a script would never arrive (seen on the first run of the check).
+    private static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-" + name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
     static func pageFinished(_ shell: ShellViewController) {
         guard !started, let webView = shell.webView else { return }
         let defaults = UserDefaults.standard
@@ -31,12 +39,15 @@ enum PhoneCheck {
             if let shell = shell { report(shell, "back") }
         })
 
-        if let script = defaults.string(forKey: "ListenCheckScript") {
-            webView.evaluateJavaScript(script) { _, error in
+        if let script = argument("ListenCheckScript") {
+            webView.evaluateJavaScript(script) { [weak shell] _, error in
                 ShellViewController.note("check script " + (error.map { "failed: \($0.localizedDescription)" } ?? "ran"))
+                guard let shell = shell else { return }
+                if error == nil { shell.view.accessibilityIdentifier = "listen-check-script-ran" }
+                if script.contains("data-check") { watchAudio(shell, tries: 0) }
             }
         }
-        if let address = defaults.string(forKey: "ListenCheckNotification") {
+        if let address = argument("ListenCheckNotification") {
             let notifications = UNUserNotificationCenter.current()
             notifications.requestAuthorization(options: [.alert, .sound]) { granted, _ in
                 ShellViewController.note("check notifications allowed: \(granted)")
@@ -49,6 +60,25 @@ enum PhoneCheck {
                 notifications.add(UNNotificationRequest(identifier: "listen-check", content: content, trigger: trigger)) { error in
                     ShellViewController.note("check notification " + (error.map { "failed: \($0.localizedDescription)" } ?? "in 6 s"))
                 }
+            }
+        }
+    }
+
+    /// Waits until the check's sound really plays (more than two seconds in), then says so where
+    /// the UI test can see it (the screen's accessibility identifier) and in the record.
+    private static func watchAudio(_ shell: ShellViewController, tries: Int) {
+        guard tries < 150 else {
+            ShellViewController.note("check audio never played")
+            return
+        }
+        let script = "(function(){var a=document.querySelector('audio[data-check]');return !!(a&&a.currentTime>2&&!a.paused);})()"
+        shell.webView?.evaluateJavaScript(script) { [weak shell] result, _ in
+            guard let shell = shell else { return }
+            if (result as? Bool) == true {
+                ShellViewController.note("check audio playing")
+                shell.view.accessibilityIdentifier = "listen-check-playing"
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { watchAudio(shell, tries: tries + 1) }
             }
         }
     }
