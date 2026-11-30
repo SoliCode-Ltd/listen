@@ -28,16 +28,10 @@ jobs:
           const BASE = 'https://phplaravel-1516130-6707450.cloudwaysapps.com';
           const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
           const SEL = 'html body .google-btn.google-btn--beside-apple.google-btn--beside-apple';
-          const variants = [
-            ['asis', ''],
-            ['w525', `${SEL}{font-weight:525 !important}`],
-            ['w575', `${SEL}{font-weight:575 !important}`],
-            ['s1775', `${SEL}{font-size:17.75px !important}`],
-            ['s1825', `${SEL}{font-size:18.25px !important}`],
-          ];
+          const variants = [['asis', '']];
           for (let i = 0; i < 40; i++) {
             const t = await (await fetch(`${BASE}/en/login`, { headers: { 'user-agent': CHROME_UA } })).text();
-            if (t.includes('font-weight: 550')) { console.log('the new CSS is on staging'); break; }
+            if (t.includes('listen-no-apple-lettering')) { console.log('the new CSS is on staging'); break; }
             console.log('waiting for the staging deploy...'); await new Promise(r => setTimeout(r, 15000));
           }
           const facts = [];
@@ -65,7 +59,7 @@ jobs:
                       const box = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
                       return { g: box(g.getBoundingClientRect()), a: box(a.getBoundingClientRect()), text: box(range.getBoundingClientRect()),
                         svg: box(g.querySelector('svg').getBoundingClientRect()), img: box(a.querySelector('img').getBoundingClientRect()),
-                        fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily, fontSizeAdjust: cs.fontSizeAdjust, color: cs.color };
+                        fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily, fontSizeAdjust: cs.fontSizeAdjust, color: cs.color, noApple: document.documentElement.classList.contains('listen-no-apple-lettering') };
                     });
                     if (!info) { console.log('no buttons on', bname, dpr, lang, pg); continue; }
                     const x = Math.min(info.g.x, info.a.x) - 8, y = Math.min(info.g.y, info.a.y) - 8;
@@ -73,7 +67,7 @@ jobs:
                     const name = `${bname}-${dpr}x-${lang}-${pg}-${vname}`;
                     await page.screenshot({ path: `../out/${name}.png`, clip: { x, y, width: w, height: h } });
                     facts.push({ name, browser: bname, dpr, lang, page: pg, variant: vname, clip: { x, y, w, h }, ...info });
-                    console.log(name, info.fontSize, info.fontWeight, info.fontSizeAdjust, JSON.stringify(info.text), JSON.stringify(info.svg));
+                    console.log(name, 'no-apple-class=' + info.noApple, info.fontSize, info.fontWeight, info.fontSizeAdjust, JSON.stringify(info.text), JSON.stringify(info.svg));
                   }
                 }
               }
