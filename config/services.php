@@ -87,6 +87,8 @@ return [
         // own sign-in beside any other company's, so the two are offered together or not at
         // all; off, the iPhone app signs in with email (mobile/ios/APPLE-RULES.md, 1.1).
         'social_sign_in' => (bool) env('IOS_APP_SOCIAL_SIGN_IN', true),
+        // The app's page on the App Store, where the footer's badge leads.
+        'store_url' => env('IOS_APP_STORE_URL', 'https://apps.apple.com/app/id6840875093'),
     ],
 
     // "Sign in with Apple" in the iPhone app and on the website (App\Services\Auth\AppleSignIn). Checking a

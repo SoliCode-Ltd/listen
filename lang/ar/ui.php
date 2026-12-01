@@ -93,6 +93,7 @@ return [
         'tagline' => 'تحويل نص إلى كلام مدعوم بالذكاء الاصطناعي بمستوى متميز. أصوات طبيعية لكل مشروع.',
         'inception_badge' => 'NVIDIA Inception Program',
         'play_badge' => 'احصل عليه من Google Play',
+        'app_store_badge' => 'تنزيل من App Store',
         'product' => 'المنتج',
         'solutions' => 'الحلول',
         'demo' => 'جرّب الآن',
