@@ -279,15 +279,11 @@
     .cx-title:focus { outline: none; }
     /* The offer: the plan's orb with the share as a small tag, then staying next to cancelling. */
     /* The offer to stay: the price, then what staying keeps, in the dialog's own plain style. */
-    .cx-offer .cx-title { font-size: 1.55rem; font-weight: 800; line-height: 1.3; text-align: center; text-wrap: balance; }
-    .cx-offer .cx-title span { display: block; color: var(--accent-text, var(--brand-accent, #7659FA)); }
-    .cx-offer .cx-title .cx-now { position: relative; display: inline-block; color: inherit; }
-    .cx-offer .cx-title s {
-      position: absolute; inset-block-start: 100%; inset-inline-end: 0; margin-top: -3px; font-size: .56em; font-weight: 600; line-height: 1.3;
-      white-space: nowrap; color: var(--muted); text-decoration: line-through 2px var(--danger);
-    }
-    .cx-offer .cx-title + .cx-lead { margin-top: 24px; }
-    .cx-offer .cx-lead { text-align: center; text-wrap: balance; }
+    .cx-offer .cx-title { font-size: 1.3rem; font-weight: 750; line-height: 1.35; text-align: center; text-wrap: balance; }
+    .cx-price { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 8px; margin: 8px 0 0; }
+    .cx-price s { font-size: 1.15rem; font-weight: 600; color: var(--muted); text-decoration: line-through 2px var(--danger); font-variant-numeric: tabular-nums; }
+    .cx-price strong { font-size: 2.4rem; font-weight: 800; line-height: 1.1; color: var(--accent-text, var(--brand-accent, #7659FA)); font-variant-numeric: tabular-nums; }
+    .cx-offer .cx-lead { margin-top: 6px; text-align: center; text-wrap: balance; }
     .cx-offer { padding-top: 28px; }
     /* Three columns: what it is, staying (in one frame from top to bottom), cancelling (quiet). */
     .cx-compare { width: 100%; margin-top: 16px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: .88rem; line-height: 1.5; }
@@ -332,7 +328,8 @@
       }
       .cx-compare tbody .is-stay { grid-column: 1; grid-row: 2; padding-top: 1px; }
       .cx-compare tbody .is-leave { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: flex-end; padding-inline-end: 0; }
-      .cx-offer .cx-title { font-size: 1.36rem; }
+      .cx-offer .cx-title { font-size: 1.2rem; }
+      .cx-price strong { font-size: 2.1rem; }
     }
     /* Taken: a tick, and what the next renewal costs. */
     .cx-done-mark {
@@ -891,11 +888,9 @@
      <div class="cx-steps" id="cancelSteps">
       @if($cancelOffer)
         <section class="cx-body cx-step cx-offer" data-cx-step="offer">
-          {{-- The title is the offer: the plan, and what its next month costs. The price it
-               replaces sits small under the end of the new one, struck through in red. --}}
-          @php $cxPay = '<span class="cx-now"><bdi>'.e($cancelOffer['pay']).'</bdi><s><bdi>'.e($cancelOffer['price']).'</bdi></s></span>'; @endphp
-          <h2 class="cx-title" id="cancelOfferTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_offer_title_keep', ['plan' => $activePlanName]) }}
-            <span>{!! __('ui.manage_subscription.cancel_offer_title_price', ['pay' => $cxPay]) !!}</span></h2>
+          <h2 class="cx-title" id="cancelOfferTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_offer_title', ['plan' => $activePlanName]) }}</h2>
+          {{-- The price, under the title: what the month cost, struck through in red, then what it costs now. --}}
+          <p class="cx-price"><s><bdi>{{ $cancelOffer['price'] }}</bdi></s><strong><bdi>{{ $cancelOffer['pay'] }}</bdi></strong></p>
           <p class="cx-lead">{{ __('ui.manage_subscription.cancel_offer_lead', ['percent' => $cancelOffer['percent']]) }}</p>
           {{-- Staying, next to cancelling: only what this plan has and the free plan has not, so a
                member is never told they would lose what their plan never had. A tick for what

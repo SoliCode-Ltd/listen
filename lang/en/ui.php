@@ -748,9 +748,8 @@ return [
         'cancel_confirm' => 'Cancel subscription',
         'cancel_keep' => 'Keep my plan',
         // The dialog's first step, for a member it is for: one offer to stay (App\Services\Billing\CancelOffers).
-        'cancel_offer_title_keep' => 'Keep :plan',
-        'cancel_offer_title_price' => 'for :pay next month',
-        'cancel_offer_lead' => ':percent% off your next renewal. Nothing is charged today.',
+        'cancel_offer_title' => 'Keep your :plan plan',
+        'cancel_offer_lead' => ':percent% off your next month. Nothing is charged today.',
         'cancel_offer_done_title' => 'Your discount is on',
         'cancel_offer_done_btn' => 'Done',
         // The comparison under it: staying, next to the free plan the account moves to.

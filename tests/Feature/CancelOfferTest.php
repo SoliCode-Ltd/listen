@@ -101,9 +101,9 @@ class CancelOfferTest extends TestCase
         $member = $this->member();
 
         $page = $this->page($member)->assertOk();
-        // The title is the offer: the plan, and what its next month costs beside the price it replaces.
-        $page->assertSeeInOrder(['Keep Creator', 'for <span class="cx-now"><bdi>$15.40</bdi><s><bdi>$22.00</bdi></s></span> next month'], false)
-            ->assertSee('30% off your next renewal. Nothing is charged today.')
+        // The plan, then the price: what the month cost (struck through), what it costs now.
+        $page->assertSeeInOrder(['Keep your Creator plan', '<s><bdi>$22.00</bdi></s><strong><bdi>$15.40</bdi></strong>'], false)
+            ->assertSee('30% off your next month. Nothing is charged today.')
             // Staying on the plan, next to cancelling.
             ->assertSeeInOrder(['Creator', 'If you cancel', 'Voice minutes', '300 min'])
             ->assertSee('Keep my plan with 30% off')
@@ -168,8 +168,8 @@ class CancelOfferTest extends TestCase
         app()->setLocale('ar');
 
         $this->page($this->member())->assertOk()
-            ->assertSeeInOrder(['احتفظ بخطة مُبدع', 'بـ <span class="cx-now"><bdi>$15.40</bdi><s><bdi>$22.00</bdi></s></span> للشهر القادم'], false)
-            ->assertSee('خصم 30% على تجديدك القادم. لن يُخصم منك أي مبلغ اليوم.')
+            ->assertSeeInOrder(['احتفظ بخطة مُبدع', '<s><bdi>$22.00</bdi></s><strong><bdi>$15.40</bdi></strong>'], false)
+            ->assertSee('خصم 30% على شهرك القادم. لن يُخصم منك أي مبلغ اليوم.')
             ->assertSee('إذا ألغيت')
             ->assertSee('أبقِ اشتراكي بخصم 30%')
             ->assertSee('إلغاء على أي حال');
