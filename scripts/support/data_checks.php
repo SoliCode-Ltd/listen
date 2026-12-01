@@ -1,41 +1,43 @@
 <?php
 
 /*
- * One-off, read-only: the voice samples the site plays for Saudi Arabic (single voices whose
- * dialect is ar-SA*, and dialogues with a Saudi speaker), with their public audio links, for the
- * Saudi companies email. No member data. Writes nothing.
+ * One-off, read-only: approved InstaPay / Vodafone Cash payments by month (of approval), method,
+ * billing cycle and currency, with totals, and the price snapshot's keys (to find a USD value).
+ * Counts and sums only: no member data. Writes nothing.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-use App\Models\VoiceSample;
+use App\Models\ManualPaymentRequest;
 use Illuminate\Support\Facades\DB;
 
 if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
     DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
-$base = rtrim((string) config('app.url'), '/');
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-$rows = VoiceSample::query()->active()->orderByDesc('is_featured')->ordered()->get();
-echo 'active samples: ', $rows->count(), "\n== Saudi ==\n";
-foreach ($rows as $s) {
-    $speakers = (array) data_get($s->metadata, 'speakers', []);
-    $saudiSpeaker = collect($speakers)->contains(fn ($sp) => str_starts_with(strtoupper((string) ($sp['dialect'] ?? '')), 'AR-SA'));
-    if (! str_starts_with(strtoupper((string) $s->dialect), 'AR-SA') && ! $saudiSpeaker) {
-        continue;
+$rows = ManualPaymentRequest::query()->where('status', ManualPaymentRequest::STATUS_APPROVED)->orderBy('reviewed_at')->get();
+echo 'approved: ', $rows->count(), "\n== by month (approved), method, cycle, currency ==\n";
+$g = [];
+$usd = [];
+foreach ($rows as $r) {
+    $m = optional($r->reviewed_at ?? $r->submitted_at ?? $r->created_at)->format('Y-m');
+    $k = "{$m} | {$r->payment_method} | {$r->billing_cycle} | {$r->currency}";
+    $g[$k]['n'] = ($g[$k]['n'] ?? 0) + 1;
+    $g[$k]['minor'] = ($g[$k]['minor'] ?? 0) + (int) $r->expected_amount_minor;
+    $snap = (array) $r->price_snapshot;
+    $u = $snap['usd_cents'] ?? $snap['price_cents'] ?? $snap['usd_minor'] ?? $snap['base_price_cents'] ?? null;
+    if ($u !== null) {
+        $usd[$m] = ($usd[$m] ?? 0) + (int) $u;
     }
-    $url = (string) $s->audio_url;
-    $abs = str_starts_with($url, 'http') ? $url : $base.$url;
-    $file = $s->audio_path ? (Illuminate\Support\Facades\Storage::disk('public')->exists($s->audio_path) ? 'file ok' : 'FILE MISSING') : 'no path';
-    echo json_encode([
-        'id' => $s->id, 'cat' => $s->category, 'dialect' => $s->dialect, 'lang' => $s->language, 'provider' => $s->provider,
-        'emotion' => $s->emotion, 'gender' => $s->gender, 'voice' => $s->voice_name, 'featured' => $s->is_featured,
-        'hero' => $s->show_in_hero, 'showcase' => $s->show_in_showcase, 'secs' => $s->duration_seconds,
-        'title' => $s->title, 'title_ar' => $s->title_ar, 'desc_ar' => mb_substr((string) $s->description_ar, 0, 80),
-        'text_ar' => mb_substr((string) ($s->sample_text_ar ?: $s->sample_text), 0, 110),
-        'speakers' => array_map(fn ($sp) => ($sp['dialect'] ?? '').'/'.($sp['gender'] ?? ''), $speakers),
-        'url' => $abs, 'file' => $file,
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 }
-echo "== categories ==\n", json_encode($rows->countBy('category')), "\n";
+foreach ($g as $k => $v) {
+    echo "  {$k}: {$v['n']} payments, ".number_format($v['minor'] / 100, 2)."\n";
+}
+echo "== USD value from the price snapshot, by month (where present) ==\n";
+foreach ($usd as $m => $c) {
+    echo "  {$m}: $".number_format($c / 100, 2)."\n";
+}
+echo "== price snapshot keys (first approved) ==\n  ", json_encode(array_keys((array) optional($rows->last())->price_snapshot)), "\n";
+$s = (array) optional($rows->last())->price_snapshot;
+echo '  sample values (no member data): ', json_encode(array_map(fn ($v) => is_scalar($v) ? $v : '[...]', $s), JSON_UNESCAPED_UNICODE), "\n";
