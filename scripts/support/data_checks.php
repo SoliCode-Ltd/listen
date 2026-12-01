@@ -1,43 +1,37 @@
 <?php
 
 /*
- * One-off, read-only: approved InstaPay / Vodafone Cash payments by month (of approval), method,
- * billing cycle and currency, with totals, and the price snapshot's keys (to find a USD value).
- * Counts and sums only: no member data. Writes nothing.
+ * One-off, read-only: the payment ledger (Billing → Payments) by month of paid_at, method and
+ * currency, with and without admins' own payments, to compare with Stripe and the approved
+ * InstaPay / Vodafone Cash requests. Counts and sums only. Writes nothing.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-use App\Models\ManualPaymentRequest;
+use App\Models\Payment;
 use Illuminate\Support\Facades\DB;
 
 if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
     DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-$rows = ManualPaymentRequest::query()->where('status', ManualPaymentRequest::STATUS_APPROVED)->orderBy('reviewed_at')->get();
-echo 'approved: ', $rows->count(), "\n== by month (approved), method, cycle, currency ==\n";
+echo 'ledger rows: ', Payment::query()->count(), ', first paid: ', Payment::query()->min('paid_at'), "\n";
+$admins = DB::table('users')->where('is_admin', true)->pluck('id')->all();
+$rows = Payment::query()->get(['user_id', 'method', 'currency', 'amount_minor', 'refunded_minor', 'paid_at']);
 $g = [];
-$usd = [];
-foreach ($rows as $r) {
-    $m = optional($r->reviewed_at ?? $r->submitted_at ?? $r->created_at)->format('Y-m');
-    $k = "{$m} | {$r->payment_method} | {$r->billing_cycle} | {$r->currency}";
-    $g[$k]['n'] = ($g[$k]['n'] ?? 0) + 1;
-    $g[$k]['minor'] = ($g[$k]['minor'] ?? 0) + (int) $r->expected_amount_minor;
-    $snap = (array) $r->price_snapshot;
-    $u = $snap['usd_cents'] ?? $snap['price_cents'] ?? $snap['usd_minor'] ?? $snap['base_price_cents'] ?? null;
-    if ($u !== null) {
-        $usd[$m] = ($usd[$m] ?? 0) + (int) $u;
+foreach ($rows as $p) {
+    $m = optional($p->paid_at)->format('Y-m') ?? 'none';
+    $k = $m.' | '.$p->method.' | '.strtoupper((string) $p->currency);
+    $admin = in_array($p->user_id, $admins, true) ? 'admin' : 'member';
+    $g[$k][$admin]['n'] = ($g[$k][$admin]['n'] ?? 0) + 1;
+    $g[$k][$admin]['gross'] = ($g[$k][$admin]['gross'] ?? 0) + $p->amount_minor;
+    $g[$k][$admin]['ref'] = ($g[$k][$admin]['ref'] ?? 0) + $p->refunded_minor;
+}
+ksort($g);
+foreach ($g as $k => $who) {
+    foreach ($who as $w => $v) {
+        echo "  {$k} | {$w}: {$v['n']} payments, gross ".number_format($v['gross'] / 100, 2).', refunded '.number_format($v['ref'] / 100, 2)."\n";
     }
 }
-foreach ($g as $k => $v) {
-    echo "  {$k}: {$v['n']} payments, ".number_format($v['minor'] / 100, 2)."\n";
-}
-echo "== USD value from the price snapshot, by month (where present) ==\n";
-foreach ($usd as $m => $c) {
-    echo "  {$m}: $".number_format($c / 100, 2)."\n";
-}
-echo "== price snapshot keys (first approved) ==\n  ", json_encode(array_keys((array) optional($rows->last())->price_snapshot)), "\n";
-$s = (array) optional($rows->last())->price_snapshot;
-echo '  sample values (no member data): ', json_encode(array_map(fn ($v) => is_scalar($v) ? $v : '[...]', $s), JSON_UNESCAPED_UNICODE), "\n";
+echo 'distinct currencies: ', json_encode($rows->pluck('currency')->map(fn ($c) => strtoupper((string) $c))->unique()->values()), "\n";
