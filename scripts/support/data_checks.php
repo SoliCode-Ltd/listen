@@ -1,30 +1,33 @@
 <?php
 
 /*
- * One-off, read-only: the exact grouped query the faster "Money by month" uses, run on live's
- * MySQL before it is deployed, to prove it works there and gives the same sums. Totals only.
+ * One-off, after Billing → Income went live: fills its kept Stripe fees once (what the first page
+ * open, or the ten-minute background job, does: Stripe is only read), then times the page's
+ * figures twice and prints them per month, to compare with Stripe. Totals only: no member data.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-use App\Models\Payment;
-use Illuminate\Support\Facades\DB;
+use App\Support\Billing\MonthlyIncome;
+use App\Support\Billing\StripeFeesByMonth;
 
-DB::statement('SET SESSION TRANSACTION READ ONLY');
-echo 'Now (UTC): ', now()->utc()->toDateTimeString(), ' driver: ', DB::connection()->getDriverName(), ' sql_mode: ', DB::selectOne('select @@sql_mode as m')->m, "\n";
+echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
 $t = microtime(true);
-$month = 'substr(paid_at, 1, 7)';
-$sums = Payment::query()
-    ->whereNotNull('paid_at')
-    ->where(fn ($q) => $q->whereNull('user_id')->orWhereDoesntHave('user', fn ($u) => $u->where('is_admin', true)))
-    ->selectRaw("{$month} as ym, method, upper(currency) as currency, count(*) as n,"
-        .' sum(case when amount_minor > refunded_minor then amount_minor - refunded_minor else 0 end) as net_minor,'
-        .' sum(case when refunded_minor > 0 then refunded_minor else 0 end) as refunded_minor')
-    ->groupByRaw("{$month}, method, upper(currency)")
-    ->orderBy('ym')
-    ->get();
-echo 'query in ', round((microtime(true) - $t) * 1000, 1), " ms, rows: ", $sums->count(), "\n";
-foreach ($sums as $r) {
-    echo "  {$r->ym} | {$r->method} | {$r->currency}: {$r->n}, net ".number_format($r->net_minor / 100, 2).', refunded '.number_format($r->refunded_minor / 100, 2)."\n";
+$fees = StripeFeesByMonth::refresh();
+echo 'first read of Stripe fees: ', round(microtime(true) - $t, 2), ' s; months kept for good: ', implode(',', array_keys(array_filter($fees['settled'] ?? []))), '; error: ', $fees['error'] ?? 'none', "\n";
+foreach ([1, 2] as $run) {
+    $t = microtime(true);
+    $sheet = MonthlyIncome::sheet();
+    echo "page figures, run {$run}: ", round((microtime(true) - $t) * 1000), " ms\n";
 }
+$t = microtime(true);
+StripeFeesByMonth::refresh();
+echo 'background refresh (running month only): ', round(microtime(true) - $t, 2), " s\n";
+$year = MonthlyIncome::year($sheet, 2026);
+foreach ($year['months'] as $r) {
+    echo '  ', $r['month'], ': card ', MonthlyIncome::money($r['card']), ' | by hand ', MonthlyIncome::money($r['by_hand']),
+        ' | card fees ', MonthlyIncome::money($r['card_fees']), ' | own ', MonthlyIncome::money($r['stripe_fees']),
+        ' | net $', number_format($r['net_usd_minor'] / 100, 2), ($r['fees_known'] ? '' : ' (fees unknown)'), "\n";
+}
+echo '  2026: paid $', number_format($year['totals']['total_usd_minor'] / 100, 2), ' | fees $', number_format($year['totals']['fees_usd_minor'] / 100, 2), ' | net $', number_format($year['totals']['net_usd_minor'] / 100, 2), "\n";
