@@ -1,26 +1,30 @@
 <?php
 
 /*
- * One-off, read-only, after "Money by month" went live: what the sheet shows per month (paid,
- * Stripe card fees, Stripe's own fees, net), to compare with Stripe's own balance figures. Totals
- * only: no member data. Writes nothing (Stripe is only read; the fee cache is the app's own).
+ * One-off, read-only: the exact grouped query the faster "Money by month" uses, run on live's
+ * MySQL before it is deployed, to prove it works there and gives the same sums. Totals only.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-use App\Support\Billing\MonthlyIncome;
+use App\Models\Payment;
 use Illuminate\Support\Facades\DB;
 
-echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
+DB::statement('SET SESSION TRANSACTION READ ONLY');
+echo 'Now (UTC): ', now()->utc()->toDateTimeString(), ' driver: ', DB::connection()->getDriverName(), ' sql_mode: ', DB::selectOne('select @@sql_mode as m')->m, "\n";
 $t = microtime(true);
-$sheet = MonthlyIncome::sheet();
-echo 'read in ', round(microtime(true) - $t, 2), " s; fees known: ", $sheet['fees_known'] ? 'yes' : 'NO', '; rates: ', json_encode($sheet['rates']), "\n";
-foreach ($sheet['months'] as $r) {
-    echo '  ', $r['month'], ($r['current'] ? ' (so far)' : ''), ': ', $r['payments'], ' payments | card ', MonthlyIncome::money($r['card']),
-        ' | by hand ', MonthlyIncome::money($r['by_hand']), ' | refunded ', MonthlyIncome::money($r['refunded']),
-        ' | card fees ', MonthlyIncome::money($r['card_fees']), ' | Stripe own ', MonthlyIncome::money($r['stripe_fees']),
-        ' | paid $', number_format($r['total_usd_minor'] / 100, 2), ' | net $', number_format($r['net_usd_minor'] / 100, 2),
-        ' | change ', $r['change'] === null ? '-' : round($r['change'] * 100).'%', "\n";
+$month = 'substr(paid_at, 1, 7)';
+$sums = Payment::query()
+    ->whereNotNull('paid_at')
+    ->where(fn ($q) => $q->whereNull('user_id')->orWhereDoesntHave('user', fn ($u) => $u->where('is_admin', true)))
+    ->selectRaw("{$month} as ym, method, upper(currency) as currency, count(*) as n,"
+        .' sum(case when amount_minor > refunded_minor then amount_minor - refunded_minor else 0 end) as net_minor,'
+        .' sum(case when refunded_minor > 0 then refunded_minor else 0 end) as refunded_minor')
+    ->groupByRaw("{$month}, method, upper(currency)")
+    ->orderBy('ym')
+    ->get();
+echo 'query in ', round((microtime(true) - $t) * 1000, 1), " ms, rows: ", $sums->count(), "\n";
+foreach ($sums as $r) {
+    echo "  {$r->ym} | {$r->method} | {$r->currency}: {$r->n}, net ".number_format($r->net_minor / 100, 2).', refunded '.number_format($r->refunded_minor / 100, 2)."\n";
 }
-echo '  TOTAL: paid $', number_format($sheet['totals']['total_usd_minor'] / 100, 2), ' | fees $', number_format($sheet['totals']['fees_usd_minor'] / 100, 2), ' | net $', number_format($sheet['totals']['net_usd_minor'] / 100, 2), "\n";
