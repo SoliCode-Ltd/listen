@@ -281,6 +281,8 @@ class InAppIphoneTest extends InAppModeTest
                     // Not in a picture's words or a link either (the website's footer badge, say).
                     $this->assertStringNotContainsString('play.google.com', $html, "$route ($locale)");
                     $this->assertStringNotContainsString('google-play-badge', $html, "$route ($locale)");
+                    // Nor the website's App Store badge: the footer stays out of the apps.
+                    $this->assertStringNotContainsString('app-store-badge', $html, "$route ($locale)");
                 }
             }
         }

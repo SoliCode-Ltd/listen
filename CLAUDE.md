@@ -67,6 +67,13 @@ These are the owner's standing instructions. Follow them in every session.
   (`resources/views/oauth/authorize.blade.php`), the same size as Listen's own
   mark beside it, only when the app asking really is Claude
   (`App\Mcp\SignInWithListen::isClaude`). Nowhere else on the site.
+  An eighth exception the owner approved (1 December 2026), once the iPhone app
+  was on the App Store: the "Download on the App Store" badge in the footer,
+  first beside the Google Play badge (Apple's rule), leading to the app's page
+  on the store (`services.ios_app.store_url`). Apple's own black badge files,
+  unchanged, in the page's language (`public/images/partners/app-store-badge-*.svg`),
+  the same height to the eye as Google's. The badge only: no trademark sentence
+  beside it, and nowhere else on the site; never inside the apps.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

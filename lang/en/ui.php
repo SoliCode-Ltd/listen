@@ -93,6 +93,7 @@ return [
         'tagline' => 'Premium AI-powered text-to-speech. Natural voices for every project.',
         'inception_badge' => 'NVIDIA Inception Program',
         'play_badge' => 'Get it on Google Play',
+        'app_store_badge' => 'Download on the App Store',
         'product' => 'Product',
         'solutions' => 'Solutions',
         'demo' => 'Try Demo',
