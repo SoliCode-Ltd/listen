@@ -82,6 +82,10 @@ class SubscriptionCancellationResource extends Resource
                 TextColumn::make('resumed_at')->label('Kept their plan')->date('j M Y')->placeholder('—')->toggleable(),
                 IconColumn::make('ended_now')->label('Ended at once')->boolean()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('locale')->label('Language')->badge()->toggleable(isToggledHiddenByDefault: true),
+                // Saw the offer to stay first, and cancelled all the same (Billing → Cancel offers).
+                IconColumn::make('saw_offer')->label('Saw the offer')->boolean()
+                    ->getStateUsing(fn (SubscriptionCancellation $record): bool => $record->offer()->exists())
+                    ->toggleable(),
                 IconColumn::make('email_sent_at')->label('Email sent')->boolean()
                     ->getStateUsing(fn (SubscriptionCancellation $record): bool => $record->email_sent_at !== null)
                     ->toggleable(),

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A member cancelling their subscription (Billing → Cancellations), wherever it was made:
@@ -81,6 +82,12 @@ class SubscriptionCancellation extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** The offer to stay this member saw first, and passed on (App\Services\Billing\CancelOffers). */
+    public function offer(): HasOne
+    {
+        return $this->hasOne(CancelOffer::class);
     }
 
     /** What the member saw in the dialog, in English, for the admin. */
