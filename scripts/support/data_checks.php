@@ -1,37 +1,26 @@
 <?php
 
 /*
- * One-off, read-only: the payment ledger (Billing → Payments) by month of paid_at, method and
- * currency, with and without admins' own payments, to compare with Stripe and the approved
- * InstaPay / Vodafone Cash requests. Counts and sums only. Writes nothing.
+ * One-off, read-only, after "Money by month" went live: what the sheet shows per month (paid,
+ * Stripe card fees, Stripe's own fees, net), to compare with Stripe's own balance figures. Totals
+ * only: no member data. Writes nothing (Stripe is only read; the fee cache is the app's own).
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-use App\Models\Payment;
+use App\Support\Billing\MonthlyIncome;
 use Illuminate\Support\Facades\DB;
 
-if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-    DB::statement('SET SESSION TRANSACTION READ ONLY');
-}
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-echo 'ledger rows: ', Payment::query()->count(), ', first paid: ', Payment::query()->min('paid_at'), "\n";
-$admins = DB::table('users')->where('is_admin', true)->pluck('id')->all();
-$rows = Payment::query()->get(['user_id', 'method', 'currency', 'amount_minor', 'refunded_minor', 'paid_at']);
-$g = [];
-foreach ($rows as $p) {
-    $m = optional($p->paid_at)->format('Y-m') ?? 'none';
-    $k = $m.' | '.$p->method.' | '.strtoupper((string) $p->currency);
-    $admin = in_array($p->user_id, $admins, true) ? 'admin' : 'member';
-    $g[$k][$admin]['n'] = ($g[$k][$admin]['n'] ?? 0) + 1;
-    $g[$k][$admin]['gross'] = ($g[$k][$admin]['gross'] ?? 0) + $p->amount_minor;
-    $g[$k][$admin]['ref'] = ($g[$k][$admin]['ref'] ?? 0) + $p->refunded_minor;
+$t = microtime(true);
+$sheet = MonthlyIncome::sheet();
+echo 'read in ', round(microtime(true) - $t, 2), " s; fees known: ", $sheet['fees_known'] ? 'yes' : 'NO', '; rates: ', json_encode($sheet['rates']), "\n";
+foreach ($sheet['months'] as $r) {
+    echo '  ', $r['month'], ($r['current'] ? ' (so far)' : ''), ': ', $r['payments'], ' payments | card ', MonthlyIncome::money($r['card']),
+        ' | by hand ', MonthlyIncome::money($r['by_hand']), ' | refunded ', MonthlyIncome::money($r['refunded']),
+        ' | card fees ', MonthlyIncome::money($r['card_fees']), ' | Stripe own ', MonthlyIncome::money($r['stripe_fees']),
+        ' | paid $', number_format($r['total_usd_minor'] / 100, 2), ' | net $', number_format($r['net_usd_minor'] / 100, 2),
+        ' | change ', $r['change'] === null ? '-' : round($r['change'] * 100).'%', "\n";
 }
-ksort($g);
-foreach ($g as $k => $who) {
-    foreach ($who as $w => $v) {
-        echo "  {$k} | {$w}: {$v['n']} payments, gross ".number_format($v['gross'] / 100, 2).', refunded '.number_format($v['ref'] / 100, 2)."\n";
-    }
-}
-echo 'distinct currencies: ', json_encode($rows->pluck('currency')->map(fn ($c) => strtoupper((string) $c))->unique()->values()), "\n";
+echo '  TOTAL: paid $', number_format($sheet['totals']['total_usd_minor'] / 100, 2), ' | fees $', number_format($sheet['totals']['fees_usd_minor'] / 100, 2), ' | net $', number_format($sheet['totals']['net_usd_minor'] / 100, 2), "\n";
