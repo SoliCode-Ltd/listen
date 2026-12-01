@@ -752,6 +752,16 @@ class LocalizedPricingService
         return $this->convertUsdMinorToCurrency($usdMinor, self::CURRENCY_EGP);
     }
 
+    /**
+     * How many units of a currency make one US dollar, as the site uses for its prices: the
+     * rate set in Billing settings for that currency, else today's rate, else the offline one.
+     * 0 when there is none.
+     */
+    public function unitsPerUsd(string $currency): float
+    {
+        return $this->exchangeRateForCurrency($currency);
+    }
+
     private function exchangeRateForCurrency(string $currency): float
     {
         $currency = strtoupper(trim($currency));
