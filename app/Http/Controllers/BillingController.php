@@ -11,6 +11,7 @@ use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\SubscriptionCancellation;
 use App\Models\User;
+use App\Services\Billing\CancelOffers;
 use App\Services\Billing\CardDecline;
 use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\PlanChanges;
@@ -158,7 +159,7 @@ class BillingController extends Controller
         return __('ui.billing.pay_overdue_first', ['date' => $this->formatCarbonDate($plan->billing_grace_ends_at)]);
     }
 
-    public function manage(Request $request)
+    public function manage(Request $request, CancelOffers $cancelOffers)
     {
         $user = $request->user();
         $userId = (int) $user->id;
@@ -234,6 +235,13 @@ class BillingController extends Controller
             'billing' => $this->billingSummary($user, $subscription, $stripeValid, $manual, $stripeInvoices['last_paid'], $upcomingCharge, $locale),
             'hasCancelableSubscription' => ($stripeValid && ! $onGracePeriod) || $cancelEndsNow,
             'cancelEndsNow' => $cancelEndsNow,
+            // The one offer shown before the reason, to a member it is for (CancelOffers). If it
+            // cannot be worked out (its table not there yet, on the day it is deployed), the page
+            // opens all the same, with the dialog as it always was.
+            'cancelOffer' => $stripeReady && $stripeValid && ! $onGracePeriod && ! $cancelEndsNow
+                ? rescue(fn () => $this->cancelOfferForPage($cancelOffers->termsFor($user), $countryContext, $locale,
+                    $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale)))
+                : null,
             'isCancellationScheduled' => $onGracePeriod,
             'billingProfileRemoved' => $billingProfileRemoved,
             'subscriptionStatus' => $manual['status'] ?? $this->subscriptionStatusLabel($subscription, $hasStripeCustomer),
@@ -916,7 +924,7 @@ class BillingController extends Controller
         return response()->json(['ok' => true, 'message' => $message]);
     }
 
-    public function cancel(Request $request, BillingLifecycleService $billingLifecycle)
+    public function cancel(Request $request, BillingLifecycleService $billingLifecycle, CancelOffers $cancelOffers)
     {
         $user = $request->user();
         // Why they are leaving, from the cancel dialog: a reason is required, the note is not.
@@ -983,6 +991,8 @@ class BillingController extends Controller
             $this->billingSyncService->syncIfStale($user, true);
             $subscription->refresh();
             $record->update(['cancelled_at' => now(), 'ends_at' => $subscription->ends_at]);
+            // The offer they saw first, if any, is marked as declined with this cancellation.
+            rescue(fn () => $cancelOffers->declined($user, (string) $subscription->stripe_id, $record));
             $this->stripeWebhookEmailService->sendCancellationScheduledForUser($user, $subscription);
         } catch (\Throwable $exception) {
             // Not cancelled: nothing to keep (a cancelled one is marked before the email).
@@ -1005,6 +1015,74 @@ class BillingController extends Controller
             'ok' => true,
             'message' => __('ui.backend.billing_cancellation_scheduled'),
         ]);
+    }
+
+    /** The cancel dialog opened on its offer: noted, so the admin sees how many took it. */
+    public function cancelOfferShown(Request $request, CancelOffers $cancelOffers)
+    {
+        rescue(fn () => $cancelOffers->shown($request->user()));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * "Keep my plan with 30% off" in the cancel dialog: the next renewal is lowered, nothing
+     * is charged today and nothing is cancelled.
+     */
+    public function acceptCancelOffer(Request $request, CancelOffers $cancelOffers)
+    {
+        $user = $request->user();
+        try {
+            $offer = $cancelOffers->accept($user);
+        } catch (\DomainException) {
+            return response()->json(['ok' => false, 'gone' => true, 'message' => __('ui.backend.billing_cancel_offer_gone')], 409);
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to put the cancel offer on the subscription.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['ok' => false, 'message' => __('ui.backend.billing_cancel_offer_failed')], 422);
+        }
+
+        $locale = (string) app()->getLocale();
+        $countryContext = $this->localizedPricingService->resolveCountryContext($request);
+        $currency = strtoupper((string) $offer->currency);
+
+        return response()->json([
+            'ok' => true,
+            'message' => __('ui.backend.billing_cancel_offer_done', [
+                'date' => $offer->applies_at ? $this->formatCarbonDate($offer->applies_at) : '',
+                // Each amount kept in its own order inside an Arabic sentence.
+                'pay' => "\u{2066}".$this->formatLocalizedInvoiceAmount($offer->price_cents - $offer->off_cents, $currency, $countryContext, $locale)."\u{2069}",
+                'price' => "\u{2066}".$this->formatLocalizedInvoiceAmount($offer->price_cents, $currency, $countryContext, $locale)."\u{2069}",
+            ]),
+        ]);
+    }
+
+    /**
+     * The cancel offer as the dialog words it: the share, the renewal's date, and the price
+     * before and after, in the money the page shows everything else in.
+     *
+     * @param  array<string, mixed>|null  $terms
+     * @param  list<array{label:string, stay:string, leave:?string}>  $keeps  what staying keeps (CancelOffers::keeps)
+     * @return array{percent:int, date:string, price:string, pay:string, keeps:array}|null
+     */
+    private function cancelOfferForPage(?array $terms, array $countryContext, string $locale, array $keeps = []): ?array
+    {
+        if (! $terms) {
+            return null;
+        }
+        $currency = strtoupper((string) $terms['currency']);
+
+        return [
+            'percent' => (int) $terms['percent'],
+            // The renewal's day, without the year: it sits in the comparison's narrow column.
+            'day' => Carbon::parse($terms['renews_at'])->setTimezone('UTC')->locale($locale)->translatedFormat('j M'),
+            'pay' => $this->formatLocalizedInvoiceAmount((int) $terms['pay_cents'], $currency, $countryContext, $locale),
+            'price' => $this->formatLocalizedInvoiceAmount((int) $terms['price_cents'], $currency, $countryContext, $locale),
+            'keeps' => $keeps,
+        ];
     }
 
     public function resume(Request $request)

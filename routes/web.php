@@ -612,6 +612,9 @@ Route::group([
         Route::post('/billing/payment-method/intent', [BillingController::class, 'paymentMethodIntent'])->name('billing.payment-method.intent');
         Route::post('/billing/payment-method', [BillingController::class, 'updatePaymentMethod'])->name('billing.payment-method');
         Route::post('/billing/cancel', [BillingController::class, 'cancel'])->name('billing.cancel');
+        // The offer shown before the reason, when a member presses "Cancel subscription" (CancelOffers).
+        Route::post('/billing/cancel-offer/shown', [BillingController::class, 'cancelOfferShown'])->middleware('throttle:20,1')->name('billing.cancel-offer.shown');
+        Route::post('/billing/cancel-offer/accept', [BillingController::class, 'acceptCancelOffer'])->middleware('throttle:10,1')->name('billing.cancel-offer.accept');
         Route::post('/billing/resume', [BillingController::class, 'resume'])->name('billing.resume');
         // "Keep my plan": the lower plan waiting for the renewal is called off.
         Route::post('/billing/plan-change/keep', [BillingController::class, 'keepPlan'])->middleware('throttle:10,1')->name('billing.plan-change.keep');
