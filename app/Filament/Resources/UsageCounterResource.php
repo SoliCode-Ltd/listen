@@ -47,7 +47,7 @@ class UsageCounterResource extends Resource
 
     protected static string | \UnitEnum | null $navigationGroup = 'Billing';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 6;
 
     protected static ?string $navigationLabel = 'Monthly usage';
 

@@ -33,7 +33,7 @@ class CharPackPurchaseResource extends Resource
 
     protected static ?string $modelLabel = 'One-time purchase';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 9;
 
     // Filament 4 checks this (pages, buttons and canCreate() alike): never allowed here.
     public static function getCreateAuthorizationResponse(): AccessResponse

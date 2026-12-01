@@ -7,7 +7,7 @@ use App\Services\LocalizedPricingService;
 use Illuminate\Support\Carbon;
 
 /**
- * Money members paid, month by month (Billing → Payments → "Money by month"), from the payment
+ * Money members paid, month by month (Billing → Income), from the payment
  * ledger (App\Services\Billing\PaymentLedger): card, Apple Pay, Google Pay and Link in one group,
  * InstaPay and Vodafone Cash in another, each after refunds and in its own currency. Stripe's fees
  * come from Stripe (App\Support\Billing\StripeFeesByMonth): the fee on each of our card payments,
@@ -15,6 +15,8 @@ use Illuminate\Support\Carbon;
  * those fees, in US dollars, other currencies converted at the rate the site uses for its prices
  * today (so a past month's pounds are counted at today's rate); InstaPay and Vodafone Cash carry no
  * Stripe fee. Admins' own payments are left out.
+ * The ledger is added up by the database; Stripe's fees are the ones kept (StripeFeesByMonth), so
+ * opening the page does not wait for Stripe.
  * Every month from the first payment to this one is listed, newest first, empty ones included;
  * this month, not over yet, is not compared with the month before.
  */
@@ -37,22 +39,28 @@ final class MonthlyIncome
     public static function sheet(?Carbon $now = null): array
     {
         $now ??= now();
-        $payments = Payment::query()
+        // Added up by the database: one row per month, method and currency, however many payments.
+        $month = 'substr(paid_at, 1, 7)';
+        $sums = Payment::query()
             ->whereNotNull('paid_at')
             ->where(fn ($q) => $q->whereNull('user_id')->orWhereDoesntHave('user', fn ($u) => $u->where('is_admin', true)))
-            ->orderBy('paid_at')
-            ->get(['method', 'amount_minor', 'refunded_minor', 'currency', 'paid_at']);
+            ->selectRaw("{$month} as ym, method, upper(currency) as currency, count(*) as n,"
+                .' sum(case when amount_minor > refunded_minor then amount_minor - refunded_minor else 0 end) as net_minor,'
+                .' sum(case when refunded_minor > 0 then refunded_minor else 0 end) as refunded_minor')
+            ->groupByRaw("{$month}, method, upper(currency)")
+            ->orderBy('ym')
+            ->get();
 
         $empty = fn (string $month): array => [
             'month' => $month, 'current' => $month === $now->format('Y-m'),
             'payments' => 0, 'card_count' => 0, 'by_hand_count' => 0,
-            'card' => [], 'by_hand' => [], 'refunded' => [], 'card_fees' => [], 'stripe_fees' => [],
+            'card' => [], 'by_hand' => [], 'refunded' => [], 'card_fees' => [], 'stripe_fees' => [], 'fees_known' => false,
             'total_usd_minor' => 0, 'fees_usd_minor' => 0, 'net_usd_minor' => 0, 'change' => null,
         ];
         $fees = StripeFeesByMonth::get();
         $months = [];
-        if ($payments->isNotEmpty()) {
-            $cursor = $payments->first()->paid_at->copy()->startOfMonth();
+        if ($sums->isNotEmpty()) {
+            $cursor = Carbon::createFromFormat('Y-m-d', $sums->first()->ym.'-01')->startOfMonth();
             $last = $now->copy()->startOfMonth();
             while ($cursor->lessThanOrEqualTo($last)) {
                 $months[$cursor->format('Y-m')] = $empty($cursor->format('Y-m'));
@@ -60,23 +68,26 @@ final class MonthlyIncome
             }
         }
 
-        foreach ($payments as $payment) {
-            $month = $payment->paid_at->format('Y-m');
-            $months[$month] ??= $empty($month);
-            $currency = strtoupper((string) $payment->currency) ?: 'USD';
-            $net = max(0, (int) $payment->amount_minor - (int) $payment->refunded_minor);
-            $group = in_array($payment->method, self::BY_HAND, true) ? 'by_hand' : 'card';
-            $months[$month]['payments']++;
-            $months[$month][$group.'_count']++;
-            $months[$month][$group][$currency] = ($months[$month][$group][$currency] ?? 0) + $net;
-            if ((int) $payment->refunded_minor > 0) {
-                $months[$month]['refunded'][$currency] = ($months[$month]['refunded'][$currency] ?? 0) + (int) $payment->refunded_minor;
+        foreach ($sums as $sum) {
+            $key = (string) $sum->ym;
+            $months[$key] ??= $empty($key);
+            $currency = (string) $sum->currency ?: 'USD';
+            $group = in_array($sum->method, self::BY_HAND, true) ? 'by_hand' : 'card';
+            $months[$key]['payments'] += (int) $sum->n;
+            $months[$key][$group.'_count'] += (int) $sum->n;
+            $months[$key][$group][$currency] = ($months[$key][$group][$currency] ?? 0) + (int) $sum->net_minor;
+            if ((int) $sum->refunded_minor > 0) {
+                $months[$key]['refunded'][$currency] = ($months[$key]['refunded'][$currency] ?? 0) + (int) $sum->refunded_minor;
             }
         }
+        ksort($months);
 
-        foreach ($months as $month => $row) {
-            $months[$month]['card_fees'] = $fees['months'][$month]['card'] ?? [];
-            $months[$month]['stripe_fees'] = $fees['months'][$month]['stripe'] ?? [];
+        foreach ($months as $key => $row) {
+            $read = $fees['months'][$key] ?? null;
+            // Known when Stripe's figures for the month were read in full, or nothing was paid by card.
+            $months[$key]['fees_known'] = $fees !== null && (($read['complete'] ?? false) || $row['card'] === []);
+            $months[$key]['card_fees'] = $read !== null && $read['complete'] ? $read['card'] : [];
+            $months[$key]['stripe_fees'] = $read !== null && $read['complete'] ? $read['stripe'] : [];
         }
 
         // One rate per currency, read once.
@@ -107,21 +118,21 @@ final class MonthlyIncome
         $totals = ['payments' => 0, 'card_count' => 0, 'by_hand_count' => 0, 'card' => [], 'by_hand' => [], 'refunded' => [],
             'card_fees' => [], 'stripe_fees' => [], 'total_usd_minor' => 0, 'fees_usd_minor' => 0, 'net_usd_minor' => 0];
         $previous = null;
-        foreach ($months as $month => $row) {
+        foreach ($months as $key => $row) {
             $row['total_usd_minor'] = $toUsd($row['card']) + $toUsd($row['by_hand']);
             $row['fees_usd_minor'] = $toUsd($row['card_fees']) + $toUsd($row['stripe_fees']);
             $row['net_usd_minor'] = $row['total_usd_minor'] - $row['fees_usd_minor'];
             // Net month on month; this month is not over, so it is not compared with a whole month.
             $row['change'] = ! $row['current'] && $previous !== null && $previous > 0 ? (float) $row['net_usd_minor'] / $previous - 1 : null;
             $previous = $row['net_usd_minor'];
-            $months[$month] = $row;
+            $months[$key] = $row;
 
-            foreach (['payments', 'card_count', 'by_hand_count', 'total_usd_minor', 'fees_usd_minor', 'net_usd_minor'] as $key) {
-                $totals[$key] += $row[$key];
+            foreach (['payments', 'card_count', 'by_hand_count', 'total_usd_minor', 'fees_usd_minor', 'net_usd_minor'] as $field) {
+                $totals[$field] += $row[$field];
             }
-            foreach (['card', 'by_hand', 'refunded', 'card_fees', 'stripe_fees'] as $key) {
-                foreach ($row[$key] as $currency => $minor) {
-                    $totals[$key][$currency] = ($totals[$key][$currency] ?? 0) + $minor;
+            foreach (['card', 'by_hand', 'refunded', 'card_fees', 'stripe_fees'] as $field) {
+                foreach ($row[$field] as $currency => $minor) {
+                    $totals[$field][$currency] = ($totals[$field][$currency] ?? 0) + $minor;
                 }
             }
         }
@@ -131,8 +142,54 @@ final class MonthlyIncome
             'totals' => $totals,
             'rates' => array_filter($rates, fn (float $rate, string $currency): bool => $currency !== 'USD' && $rate > 0, ARRAY_FILTER_USE_BOTH),
             'unconverted' => array_values($unconverted),
-            'fees_known' => $fees !== null,
+            'fees_known' => $fees !== null && collect($months)->every(fn (array $row): bool => $row['fees_known']),
             'fees_read_at' => $fees['read_at'] ?? null,
+            'fees_error' => $fees['error'] ?? null,
+        ];
+    }
+
+    /**
+     * The years with payments, newest first (this year always included).
+     *
+     * @return list<int>
+     */
+    public static function years(array $sheet, ?Carbon $now = null): array
+    {
+        $years = [(int) ($now ?? now())->format('Y')];
+        foreach ($sheet['months'] as $row) {
+            $years[] = (int) substr($row['month'], 0, 4);
+        }
+        $years = array_values(array_unique($years));
+        rsort($years);
+
+        return $years;
+    }
+
+    /**
+     * One year of the sheet: its months, January first, and their total.
+     *
+     * @return array{months: list<array<string, mixed>>, totals: array<string, mixed>, fees_known: bool}
+     */
+    public static function year(array $sheet, int $year): array
+    {
+        $months = array_values(array_reverse(array_filter($sheet['months'], fn (array $row): bool => str_starts_with($row['month'], $year.'-'))));
+        $totals = ['payments' => 0, 'card_count' => 0, 'by_hand_count' => 0, 'card' => [], 'by_hand' => [], 'refunded' => [],
+            'card_fees' => [], 'stripe_fees' => [], 'total_usd_minor' => 0, 'fees_usd_minor' => 0, 'net_usd_minor' => 0];
+        foreach ($months as $row) {
+            foreach (['payments', 'card_count', 'by_hand_count', 'total_usd_minor', 'fees_usd_minor', 'net_usd_minor'] as $field) {
+                $totals[$field] += $row[$field];
+            }
+            foreach (['card', 'by_hand', 'refunded', 'card_fees', 'stripe_fees'] as $field) {
+                foreach ($row[$field] as $currency => $minor) {
+                    $totals[$field][$currency] = ($totals[$field][$currency] ?? 0) + $minor;
+                }
+            }
+        }
+
+        return [
+            'months' => $months,
+            'totals' => $totals,
+            'fees_known' => collect($months)->every(fn (array $row): bool => $row['fees_known']),
         ];
     }
 
@@ -153,9 +210,14 @@ final class MonthlyIncome
     }
 
     /** The sheet as CSV, one row per month and a total, in the same columns as the page. */
-    public static function csv(?Carbon $now = null): string
+    public static function csv(?int $year = null, ?Carbon $now = null): string
     {
         $sheet = self::sheet($now);
+        if ($year !== null) {
+            $chosen = self::year($sheet, $year);
+            $sheet['months'] = array_values(array_reverse($chosen['months']));
+            $sheet['totals'] = $chosen['totals'];
+        }
         $currencies = [];
         foreach ($sheet['months'] as $row) {
             $currencies += array_flip(array_keys($row['card'] + $row['by_hand'] + $row['refunded'] + $row['card_fees'] + $row['stripe_fees']));
@@ -190,7 +252,7 @@ final class MonthlyIncome
         foreach ($sheet['months'] as $row) {
             $line(Carbon::createFromFormat('Y-m-d', $row['month'].'-01')->format('F Y').($row['current'] ? ' (so far)' : ''), $row, $row['change']);
         }
-        $line('Total', $sheet['totals'], null);
+        $line($year !== null ? 'Total '.$year : 'Total', $sheet['totals'], null);
         if (! $sheet['fees_known']) {
             fputcsv($out, ['Stripe could not be read, so its fees are not taken off: the net here is before Stripe fees.']);
         }

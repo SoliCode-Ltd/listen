@@ -38,7 +38,7 @@ class PaymentResource extends Resource
 
     protected static string | \UnitEnum | null $navigationGroup = 'Billing';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
     // Filament 4 checks this (pages, buttons and canCreate() alike): never allowed here.
     public static function getCreateAuthorizationResponse(): AccessResponse
