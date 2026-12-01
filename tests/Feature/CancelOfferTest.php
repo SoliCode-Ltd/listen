@@ -20,6 +20,7 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
@@ -232,6 +233,18 @@ class CancelOfferTest extends TestCase
         $this->assertSame([], $this->stripe->writes());
         $this->assertFalse($this->stripe->sent('get', '/v1/subscriptions/sub_co'), 'A server that is not the live site asks Stripe nothing about it.');
         $this->assertSame(0, CancelOffer::query()->count());
+    }
+
+    public function test_the_page_opens_as_it_always_did_while_the_offers_table_is_not_there_yet(): void
+    {
+        // The day it is deployed: the code is on the server before its migration has run.
+        $member = $this->member();
+        Schema::drop('cancel_offers');
+
+        $this->page($member)->assertOk()
+            ->assertDontSee('id="cancelOfferTitle"', false)
+            ->assertSee('id="cancelForm" data-cx-step="reason">', false);
+        $this->assertSame([], $this->stripe->writes());
     }
 
     public function test_stripe_not_answering_leaves_the_dialog_as_it_was(): void

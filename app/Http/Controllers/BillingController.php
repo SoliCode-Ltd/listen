@@ -235,10 +235,12 @@ class BillingController extends Controller
             'billing' => $this->billingSummary($user, $subscription, $stripeValid, $manual, $stripeInvoices['last_paid'], $upcomingCharge, $locale),
             'hasCancelableSubscription' => ($stripeValid && ! $onGracePeriod) || $cancelEndsNow,
             'cancelEndsNow' => $cancelEndsNow,
-            // The one offer shown before the reason, to a member it is for (CancelOffers).
+            // The one offer shown before the reason, to a member it is for (CancelOffers). If it
+            // cannot be worked out (its table not there yet, on the day it is deployed), the page
+            // opens all the same, with the dialog as it always was.
             'cancelOffer' => $stripeReady && $stripeValid && ! $onGracePeriod && ! $cancelEndsNow
-                ? $this->cancelOfferForPage($cancelOffers->termsFor($user), $countryContext, $locale,
-                    $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale))
+                ? rescue(fn () => $this->cancelOfferForPage($cancelOffers->termsFor($user), $countryContext, $locale,
+                    $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale)))
                 : null,
             'isCancellationScheduled' => $onGracePeriod,
             'billingProfileRemoved' => $billingProfileRemoved,
