@@ -979,7 +979,8 @@ html[data-theme="light"] .app-footer {
    other). Google's file carries its own clear space (a quarter of the badge's height on every
    side), so its picture is 66px tall and is pulled to the start edge by that space; that space
    also keeps the quarter Apple asks for between the two. Apple's picture shows its badge a little
-   inside its edges, so it is set 45.9px tall to look 45px, measured on the drawn page. Never
+   inside its edges, so it is set 45.9px tall to look 45px, and half a pixel lower so the two line
+   up, measured on the drawn page. Never
    recoloured or cropped. On a narrow screen the second badge goes under the first. */
 .footer-stores {
   display: flex;
@@ -998,7 +999,7 @@ html[data-theme="light"] .app-footer {
   width: auto;
 }
 .footer-store--apple {
-  margin-block: 10px;
+  margin-block: 11px 10px;
   margin-inline-start: 1px;
 }
 .footer-store--apple img {
