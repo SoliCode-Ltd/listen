@@ -13,10 +13,19 @@ class MoneyByMonth extends Widget
 
     protected int|string|array $columnSpan = 'full';
 
+    /** Months shown before "Show all months". */
+    public const RECENT = 6;
+
+    public bool $showAll = false;
+
     protected function getViewData(): array
     {
+        $sheet = MonthlyIncome::sheet();
+
         return [
-            'sheet' => MonthlyIncome::sheet(),
+            'sheet' => $sheet,
+            'shown' => $this->showAll ? $sheet['months'] : array_slice($sheet['months'], 0, self::RECENT),
+            'hidden' => max(0, count($sheet['months']) - self::RECENT),
             'money' => fn (array $amounts): string => MonthlyIncome::money($amounts),
             'usd' => fn (int $minor): string => '$'.number_format($minor / 100, 2),
             'monthLabel' => fn (string $ym): string => Carbon::createFromFormat('Y-m-d', $ym.'-01')->format('F Y'),

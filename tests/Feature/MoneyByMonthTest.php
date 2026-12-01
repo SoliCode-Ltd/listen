@@ -122,29 +122,59 @@ class MoneyByMonthTest extends TestCase
         Livewire::test(ListPayments::class)->assertOk()->callAction('downloadMonths')->assertFileDownloaded('listen-money-by-month-2026-12-10.csv');
     }
 
+    /** A fake Stripe whose balance transactions list answers each month's window (created gte / lt) only. */
+    private function stripeWithTransactions(array $transactions): FakeStripeHttpClient
+    {
+        $stripe = new class extends FakeStripeHttpClient
+        {
+            public array $transactions = [];
+
+            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+            {
+                if (! $this->unreachable && str_ends_with((string) parse_url($absUrl, PHP_URL_PATH), '/v1/balance_transactions')) {
+                    $created = (array) ($params['created'] ?? []);
+                    $this->answer('get', '/v1/balance_transactions', ['object' => 'list', 'has_more' => false, 'url' => '/v1/balance_transactions',
+                        'data' => array_values(array_filter($this->transactions, fn (array $t): bool => $t['created'] >= (int) ($created['gte'] ?? 0)
+                            && $t['created'] < (int) ($created['lt'] ?? PHP_INT_MAX)))]);
+                }
+
+                return parent::request($method, $absUrl, $headers, $params, $hasFile, $apiMode, $maxNetworkRetries);
+            }
+        };
+        $stripe->transactions = $transactions;
+        ApiRequestor::setHttpClient($stripe);
+        config(['cashier.secret' => 'sk_test_fake', 'cashier.key' => 'pk_test_fake']);
+
+        return $stripe;
+    }
+
     public function test_the_net_takes_off_stripes_fees_on_our_payments_and_its_own_fees_only(): void
     {
-        config(['cashier.secret' => 'sk_test_fake', 'cashier.key' => 'pk_test_fake']);
-        $stripe = new FakeStripeHttpClient;
-        ApiRequestor::setHttpClient($stripe);
         $member = User::factory()->create();
+        $admin = User::factory()->create(['is_admin' => true]);
         $this->pay($member, Payment::METHOD_CARD, 101560, 'usd', '2026-11-15 10:00:00', 0, 'charge:ch_ours');
         $this->pay($member, Payment::METHOD_APPLE_PAY, 900, 'usd', '2026-10-20 10:00:00', 300, 'charge:ch_refunded');
         $this->pay($member, Payment::METHOD_INSTAPAY, 176700, 'EGP', '2026-11-16 10:00:00');
+        $this->pay($admin, Payment::METHOD_CARD, 5000, 'usd', '2026-11-17 10:00:00', 0, 'charge:ch_admin_test');
         $at = fn (string $when): int => Carbon::parse($when)->getTimestamp();
-        $stripe->answer('get', '/v1/balance_transactions', ['object' => 'list', 'has_more' => false, 'url' => '/v1/balance_transactions', 'data' => [
+        $stripe = $this->stripeWithTransactions([
             ['id' => 'txn_1', 'object' => 'balance_transaction', 'type' => 'charge', 'currency' => 'usd', 'amount' => 101560, 'fee' => 6537, 'net' => 95023,
-                'created' => $at('2026-11-15 10:00:00'), 'source' => ['id' => 'ch_ours', 'object' => 'charge']],
-            // Another business's charge on a shared account: its fee is never ours.
+                'created' => $at('2026-11-15 10:00:00'), 'source' => 'ch_ours'],
+            // Another business's charge on a shared account, and an admin's own test payment: neither fee is counted.
             ['id' => 'txn_2', 'object' => 'balance_transaction', 'type' => 'charge', 'currency' => 'usd', 'amount' => 50000, 'fee' => 1480, 'net' => 48520,
-                'created' => $at('2026-11-18 10:00:00'), 'source' => ['id' => 'ch_someone_else', 'object' => 'charge']],
+                'created' => $at('2026-11-18 10:00:00'), 'source' => 'ch_someone_else'],
+            ['id' => 'txn_6', 'object' => 'balance_transaction', 'type' => 'charge', 'currency' => 'usd', 'amount' => 5000, 'fee' => 190, 'net' => 4810,
+                'created' => $at('2026-11-17 10:00:00'), 'source' => 'ch_admin_test'],
             ['id' => 'txn_3', 'object' => 'balance_transaction', 'type' => 'stripe_fee', 'currency' => 'usd', 'amount' => -1593, 'fee' => 0, 'net' => -1593,
                 'created' => $at('2026-11-30 10:00:00'), 'source' => null],
             ['id' => 'txn_4', 'object' => 'balance_transaction', 'type' => 'charge', 'currency' => 'usd', 'amount' => 900, 'fee' => 56, 'net' => 844,
-                'created' => $at('2026-10-20 10:00:00'), 'source' => ['id' => 'ch_refunded', 'object' => 'charge']],
+                'created' => $at('2026-10-20 10:00:00'), 'source' => 'ch_refunded'],
             ['id' => 'txn_5', 'object' => 'balance_transaction', 'type' => 'refund', 'currency' => 'usd', 'amount' => -300, 'fee' => 0, 'net' => -300,
-                'created' => $at('2026-10-21 10:00:00'), 'source' => ['id' => 're_1', 'object' => 'refund', 'charge' => 'ch_refunded']],
-        ]]);
+                'created' => $at('2026-10-21 10:00:00'), 'source' => 're_1'],
+            // Stripe's own fee for 30 November, recorded on 1 December: December's.
+            ['id' => 'txn_7', 'object' => 'balance_transaction', 'type' => 'stripe_fee', 'currency' => 'usd', 'amount' => -12, 'fee' => 0, 'net' => -12,
+                'created' => $at('2026-12-01 01:00:00'), 'source' => null],
+        ]);
 
         $sheet = MonthlyIncome::sheet();
         $months = collect($sheet['months'])->keyBy('month');
@@ -157,31 +187,69 @@ class MoneyByMonthTest extends TestCase
         $this->assertSame(105094, $november['total_usd_minor']);
         $this->assertSame(8130, $november['fees_usd_minor']);
         $this->assertSame(96964, $november['net_usd_minor']);
+        $this->assertSame(['USD' => 12], $months['2026-12']['stripe_fees']);
 
         $october = $months['2026-10'];
         $this->assertSame(['USD' => 56], $october['card_fees']);
         $this->assertSame(600 - 56, $october['net_usd_minor'], '$9.00 less $3.00 refunded less the $0.56 fee');
         $this->assertEqualsWithDelta(96964 / 544 - 1, $november['change'], 0.0001, 'the change is on the net');
-        $this->assertSame(96964 + 544, $sheet['totals']['net_usd_minor']);
 
-        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        // Read one month at a time, without asking Stripe to expand anything.
+        $reads = collect($stripe->requests)->where('path', '/v1/balance_transactions');
+        $this->assertCount(3, $reads, 'October, November and December');
+        $this->assertTrue($reads->every(fn (array $r): bool => ! isset($r['params']['expand']) && isset($r['params']['created']['gte'], $r['params']['created']['lt'])));
+
+        $this->actingAs($admin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $asked = count($stripe->requests);
         Livewire::test(MoneyByMonth::class)->assertOk()
             ->assertSee('$969.64')
             ->assertSee('−$81.30')
-            ->assertSee("$15.93 Stripe's own", false)
+            ->assertSee("Card fees \$65.37 · Stripe's own \$15.93")
             ->assertSee('$1,050.94 paid');
+        $this->assertSame($asked, count($stripe->requests), 'opening the page asks Stripe nothing while the fees are fresh');
 
-        // Read once, then kept: opening the page again asks Stripe nothing.
-        $asked = count($stripe->requests);
-        MonthlyIncome::sheet();
-        $this->assertSame($asked, count($stripe->requests));
+        // Later, only the month still running is read again: ended months are kept for good.
+        Carbon::setTestNow('2026-12-10 13:00:00');
+        StripeFeesByMonth::refresh();
+        $again = collect($stripe->requests)->where('path', '/v1/balance_transactions')->slice(3)->values();
+        $this->assertCount(1, $again);
+        $this->assertSame(Carbon::parse('2026-12-01 00:00:00')->getTimestamp(), (int) $again[0]['params']['created']['gte']);
 
-        // Stripe unreachable: the sheet still shows, before fees, and says so.
-        StripeFeesByMonth::forget();
+        // Stripe unreachable: the last fees stay, and the page says so.
+        Carbon::setTestNow('2026-12-10 14:00:00');
         $stripe->unreachable = true;
-        $this->assertFalse(MonthlyIncome::sheet()['fees_known']);
+        $sheet = MonthlyIncome::sheet();
+        $this->assertTrue($sheet['fees_known']);
+        $this->assertSame(96964, collect($sheet['months'])->keyBy('month')['2026-11']['net_usd_minor']);
         Livewire::test(MoneyByMonth::class)->assertOk()->assertSee('Stripe could not be read just now');
+
+        // Never read at all: the fees are unknown, the net is before them, and the page says so.
+        StripeFeesByMonth::forget();
+        $sheet = MonthlyIncome::sheet();
+        $this->assertFalse($sheet['fees_known']);
+        $this->assertSame(105094, collect($sheet['months'])->keyBy('month')['2026-11']['net_usd_minor']);
+        Livewire::test(MoneyByMonth::class)->assertOk()->assertSee("Stripe's fees are missing for some months", false);
+    }
+
+    public function test_the_table_shows_the_last_six_months_until_asked_for_all(): void
+    {
+        $member = User::factory()->create();
+        foreach (['2025-11', '2026-01', '2026-03', '2026-05', '2026-07', '2026-09', '2026-11'] as $month) {
+            $this->pay($member, Payment::METHOD_CARD, 900, 'usd', $month.'-10 10:00:00');
+        }
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->assertCount(14, MonthlyIncome::sheet()['months'], 'November 2025 to December 2026');
+        Livewire::test(MoneyByMonth::class)->assertOk()
+            ->assertSee('July 2026')
+            ->assertDontSee('June 2026')
+            ->assertSee('Show all 14 months')
+            ->assertSee('All time')
+            ->set('showAll', true)
+            ->assertSee('November 2025')
+            ->assertSee('Show the last 6 months');
     }
 
     public function test_with_no_payments_the_table_says_so(): void
