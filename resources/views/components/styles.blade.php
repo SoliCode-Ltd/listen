@@ -999,11 +999,12 @@ html[data-theme="light"] .app-footer {
   width: auto;
 }
 .footer-store--apple {
-  margin-block: 11px 10px;
+  margin-block: 10px;
   margin-inline-start: 1px;
 }
 .footer-store--apple img {
   height: 45.9px;
+  transform: translateY(.5px);
 }
 
 .footer-links {
