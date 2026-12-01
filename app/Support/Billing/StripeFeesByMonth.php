@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
 use Laravel\Cashier\Cashier;
 
 /**
- * Stripe's fees by month, for "Money by month" (App\Support\Billing\MonthlyIncome), read from the
+ * Stripe's fees by month, for Billing → Income (App\Support\Billing\MonthlyIncome), read from the
  * account's balance transactions one month at a time:
  * - card fees: the fee on each charge of one of our members' payments in the payment ledger
  *   (admins' own left out, as on the paid side). Charges of other businesses on a shared account
@@ -95,7 +95,7 @@ final class StripeFeesByMonth
             $stored['read_at'] = $now->toIso8601String();
             $stored['error'] = null;
         } catch (\Throwable $exception) {
-            Log::warning('Money by month: Stripe fees could not be read.', ['error' => $exception->getMessage()]);
+            Log::warning('Billing → Income: Stripe fees could not be read.', ['error' => $exception->getMessage()]);
             $stored['error'] = mb_substr($exception->getMessage(), 0, 200);
             if ($stored['read_at'] === null) {
                 // Nothing was ever read: nothing to show, and nothing kept, so the next visit tries again.

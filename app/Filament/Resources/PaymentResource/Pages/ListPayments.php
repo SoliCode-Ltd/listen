@@ -4,8 +4,6 @@ namespace App\Filament\Resources\PaymentResource\Pages;
 
 use Throwable;
 use App\Filament\Resources\PaymentResource;
-use App\Filament\Resources\PaymentResource\Widgets\MoneyByMonth;
-use App\Support\Billing\MonthlyIncome;
 use App\Services\Billing\PaymentLedger;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -18,16 +16,6 @@ class ListPayments extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('downloadMonths')
-                ->label('Download money by month')
-                ->icon('heroicon-o-arrow-down-tray')
-                ->color('gray')
-                ->tooltip('The "Money by month" table as a CSV file, to open in Excel or Google Sheets.')
-                ->action(fn () => response()->streamDownload(
-                    fn () => print(MonthlyIncome::csv()),
-                    'listen-money-by-month-'.now()->format('Y-m-d').'.csv',
-                    ['Content-Type' => 'text/csv']
-                )),
             Action::make('importPayments')
                 ->label('Fetch past payments')
                 ->icon('heroicon-o-arrow-path')
@@ -47,13 +35,6 @@ class ListPayments extends ListRecords
                         ->success()
                         ->send();
                 }),
-        ];
-    }
-
-    protected function getHeaderWidgets(): array
-    {
-        return [
-            MoneyByMonth::class,
         ];
     }
 }

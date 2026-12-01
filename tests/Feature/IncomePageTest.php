@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Income;
 use App\Filament\Resources\PaymentResource\Pages\ListPayments;
-use App\Filament\Resources\PaymentResource\Widgets\MoneyByMonth;
 use App\Models\Payment;
 use App\Models\SiteSetting;
 use App\Models\User;
@@ -18,8 +18,8 @@ use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
 use Tests\TestCase;
 
-/** Billing → Payments → "Money by month": what members paid each month, after refunds. */
-class MoneyByMonthTest extends TestCase
+/** Billing → Income: what members paid each month of a year, after refunds and Stripe's fees. */
+class IncomePageTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -89,7 +89,7 @@ class MoneyByMonthTest extends TestCase
         $this->assertSame('—', MonthlyIncome::money([]));
     }
 
-    public function test_the_payments_page_shows_the_table_and_downloads_it(): void
+    public function test_the_income_page_shows_the_year_and_downloads_it(): void
     {
         $member = User::factory()->create();
         $this->pay($member, Payment::METHOD_CARD, 101560, 'usd', '2026-11-15 10:00:00');
@@ -97,16 +97,23 @@ class MoneyByMonthTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        Livewire::test(MoneyByMonth::class)->assertOk()
-            ->assertSee('Money by month')
-            ->assertSee('November 2026')
+        $this->get('/admin/income')->assertOk()->assertSee('Income');
+        Livewire::test(Income::class)->assertOk()
+            ->assertSet('year', 2026)
+            ->assertSee('2026 by month')
+            ->assertSee('November')
             ->assertSee('$1,015.60')
             ->assertSee('EGP 1,767.00')
             // $1,015.60 + 1,767 / 50 = $35.34
             ->assertSee('$1,050.94')
             ->assertSee('EGP at 50 per dollar')
-            ->assertSee('December 2026')
-            ->assertSee('so far');
+            ->assertSee('December')
+            ->assertSee('so far')
+            ->assertSee('Total 2026')
+            ->assertSee('Best month: November');
+
+        // The Payments page no longer carries the table or its download.
+        Livewire::test(ListPayments::class)->assertOk()->assertDontSee('2026 by month')->assertActionDoesNotExist('downloadMonths');
 
         $csv = MonthlyIncome::csv();
         $lines = array_map('str_getcsv', array_filter(explode("\n", trim($csv))));
@@ -118,8 +125,10 @@ class MoneyByMonthTest extends TestCase
         $this->assertSame(['November 2026', '2', '1', '1', '0.00', '1767.00', '0.00', '0.00', '0.00', '1015.60', '0.00', '0.00', '0.00', '0.00', '1050.94', '0.00', '1050.94', ''], $lines[2]);
         $this->assertSame('December 2026 (so far)', $lines[1][0]);
         $this->assertSame('Total', $lines[3][0]);
+        $this->assertSame('Total 2026', array_map('str_getcsv', explode("\n", trim(MonthlyIncome::csv(2026))))[3][0]);
 
-        Livewire::test(ListPayments::class)->assertOk()->callAction('downloadMonths')->assertFileDownloaded('listen-money-by-month-2026-12-10.csv');
+        Livewire::test(Income::class)->callAction('downloadYear')->assertFileDownloaded('listen-income-2026.csv');
+        Livewire::test(Income::class)->callAction('downloadAll')->assertFileDownloaded('listen-income-all-2026-12-10.csv');
     }
 
     /** A fake Stripe whose balance transactions list answers each month's window (created gte / lt) only. */
@@ -202,7 +211,7 @@ class MoneyByMonthTest extends TestCase
         $this->actingAs($admin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $asked = count($stripe->requests);
-        Livewire::test(MoneyByMonth::class)->assertOk()
+        Livewire::test(Income::class)->assertOk()
             ->assertSee('$969.64')
             ->assertSee('−$81.30')
             ->assertSee("Card fees \$65.37 · Stripe's own \$15.93")
@@ -222,34 +231,47 @@ class MoneyByMonthTest extends TestCase
         $sheet = MonthlyIncome::sheet();
         $this->assertTrue($sheet['fees_known']);
         $this->assertSame(96964, collect($sheet['months'])->keyBy('month')['2026-11']['net_usd_minor']);
-        Livewire::test(MoneyByMonth::class)->assertOk()->assertSee('Stripe could not be read just now');
+        Livewire::test(Income::class)->assertOk()->assertSee('Stripe could not be read just now');
 
         // Never read at all: the fees are unknown, the net is before them, and the page says so.
         StripeFeesByMonth::forget();
         $sheet = MonthlyIncome::sheet();
         $this->assertFalse($sheet['fees_known']);
         $this->assertSame(105094, collect($sheet['months'])->keyBy('month')['2026-11']['net_usd_minor']);
-        Livewire::test(MoneyByMonth::class)->assertOk()->assertSee("Stripe's fees are missing for some months", false);
+        Livewire::test(Income::class)->assertOk()->assertSee("Stripe's fees are missing for some months", false);
     }
 
-    public function test_the_table_shows_the_last_six_months_until_asked_for_all(): void
+    public function test_each_year_has_its_own_months_and_totals(): void
     {
         $member = User::factory()->create();
-        foreach (['2025-11', '2026-01', '2026-03', '2026-05', '2026-07', '2026-09', '2026-11'] as $month) {
+        foreach (['2025-11', '2025-12', '2026-01', '2026-03', '2026-11'] as $month) {
             $this->pay($member, Payment::METHOD_CARD, 900, 'usd', $month.'-10 10:00:00');
         }
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->assertCount(14, MonthlyIncome::sheet()['months'], 'November 2025 to December 2026');
-        Livewire::test(MoneyByMonth::class)->assertOk()
-            ->assertSee('July 2026')
-            ->assertDontSee('June 2026')
-            ->assertSee('Show all 14 months')
-            ->assertSee('All time')
-            ->set('showAll', true)
-            ->assertSee('November 2025')
-            ->assertSee('Show the last 6 months');
+        $sheet = MonthlyIncome::sheet();
+        $this->assertSame([2026, 2025], MonthlyIncome::years($sheet));
+        $year = MonthlyIncome::year($sheet, 2025);
+        $this->assertSame(['2025-11', '2025-12'], array_column($year['months'], 'month'), 'January first, only that year');
+        $this->assertSame(1800, $year['totals']['net_usd_minor']);
+        $this->assertCount(12, MonthlyIncome::year($sheet, 2026)['months'], 'January to December 2026 (so far)');
+        // January compares with December of the year before.
+        $this->assertSame(0.0, MonthlyIncome::year($sheet, 2026)['months'][0]['change']);
+
+        Livewire::test(Income::class)->assertOk()
+            ->assertSet('year', 2026)
+            ->assertSee('Total 2026')
+            ->assertDontSee('Total 2025')
+            ->assertSee('$27.00')
+            ->set('year', 2025)
+            ->assertSee('2025 by month')
+            ->assertSee('Total 2025')
+            ->assertSee('$18.00')
+            ->assertDontSee('so far')
+            // A year with no payments falls back to the newest one.
+            ->set('year', 2019)
+            ->assertSet('year', 2026);
     }
 
     public function test_with_no_payments_the_table_says_so(): void
@@ -258,6 +280,6 @@ class MoneyByMonthTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $this->assertSame([], MonthlyIncome::sheet()['months']);
-        Livewire::test(MoneyByMonth::class)->assertOk()->assertSee('No payments yet.');
+        Livewire::test(Income::class)->assertOk()->assertSee('No payments in 2026.');
     }
 }

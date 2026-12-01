@@ -80,7 +80,7 @@ class PaymentLedger
 
         $stripe = $this->importStripe();
         if ($stripe > 0) {
-            // Older card payments now count: Money by month reads Stripe's fees afresh.
+            // Older card payments now count: Billing → Income reads Stripe's fees afresh.
             \App\Support\Billing\StripeFeesByMonth::forget();
         }
 

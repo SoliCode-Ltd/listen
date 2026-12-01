@@ -7,7 +7,7 @@ use App\Services\LocalizedPricingService;
 use Illuminate\Support\Carbon;
 
 /**
- * Money members paid, month by month (Billing → Payments → "Money by month"), from the payment
+ * Money members paid, month by month (Billing → Income), from the payment
  * ledger (App\Services\Billing\PaymentLedger): card, Apple Pay, Google Pay and Link in one group,
  * InstaPay and Vodafone Cash in another, each after refunds and in its own currency. Stripe's fees
  * come from Stripe (App\Support\Billing\StripeFeesByMonth): the fee on each of our card payments,
@@ -148,6 +148,51 @@ final class MonthlyIncome
         ];
     }
 
+    /**
+     * The years with payments, newest first (this year always included).
+     *
+     * @return list<int>
+     */
+    public static function years(array $sheet, ?Carbon $now = null): array
+    {
+        $years = [(int) ($now ?? now())->format('Y')];
+        foreach ($sheet['months'] as $row) {
+            $years[] = (int) substr($row['month'], 0, 4);
+        }
+        $years = array_values(array_unique($years));
+        rsort($years);
+
+        return $years;
+    }
+
+    /**
+     * One year of the sheet: its months, January first, and their total.
+     *
+     * @return array{months: list<array<string, mixed>>, totals: array<string, mixed>, fees_known: bool}
+     */
+    public static function year(array $sheet, int $year): array
+    {
+        $months = array_values(array_reverse(array_filter($sheet['months'], fn (array $row): bool => str_starts_with($row['month'], $year.'-'))));
+        $totals = ['payments' => 0, 'card_count' => 0, 'by_hand_count' => 0, 'card' => [], 'by_hand' => [], 'refunded' => [],
+            'card_fees' => [], 'stripe_fees' => [], 'total_usd_minor' => 0, 'fees_usd_minor' => 0, 'net_usd_minor' => 0];
+        foreach ($months as $row) {
+            foreach (['payments', 'card_count', 'by_hand_count', 'total_usd_minor', 'fees_usd_minor', 'net_usd_minor'] as $field) {
+                $totals[$field] += $row[$field];
+            }
+            foreach (['card', 'by_hand', 'refunded', 'card_fees', 'stripe_fees'] as $field) {
+                foreach ($row[$field] as $currency => $minor) {
+                    $totals[$field][$currency] = ($totals[$field][$currency] ?? 0) + $minor;
+                }
+            }
+        }
+
+        return [
+            'months' => $months,
+            'totals' => $totals,
+            'fees_known' => collect($months)->every(fn (array $row): bool => $row['fees_known']),
+        ];
+    }
+
     /** "$1,015.60", "EGP 1,767.00", several joined with " + ", or "—" for none. */
     public static function money(array $amounts): string
     {
@@ -165,9 +210,14 @@ final class MonthlyIncome
     }
 
     /** The sheet as CSV, one row per month and a total, in the same columns as the page. */
-    public static function csv(?Carbon $now = null): string
+    public static function csv(?int $year = null, ?Carbon $now = null): string
     {
         $sheet = self::sheet($now);
+        if ($year !== null) {
+            $chosen = self::year($sheet, $year);
+            $sheet['months'] = array_values(array_reverse($chosen['months']));
+            $sheet['totals'] = $chosen['totals'];
+        }
         $currencies = [];
         foreach ($sheet['months'] as $row) {
             $currencies += array_flip(array_keys($row['card'] + $row['by_hand'] + $row['refunded'] + $row['card_fees'] + $row['stripe_fees']));
@@ -202,7 +252,7 @@ final class MonthlyIncome
         foreach ($sheet['months'] as $row) {
             $line(Carbon::createFromFormat('Y-m-d', $row['month'].'-01')->format('F Y').($row['current'] ? ' (so far)' : ''), $row, $row['change']);
         }
-        $line('Total', $sheet['totals'], null);
+        $line($year !== null ? 'Total '.$year : 'Total', $sheet['totals'], null);
         if (! $sheet['fees_known']) {
             fputcsv($out, ['Stripe could not be read, so its fees are not taken off: the net here is before Stripe fees.']);
         }
