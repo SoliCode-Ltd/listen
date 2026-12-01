@@ -994,12 +994,13 @@ html[data-theme="light"] .app-footer {
   height: 66px;
   width: auto;
 }
+/* Google's badge is 168 of the file's 250 rows: 44.4px at 66px. Apple's is drawn exactly that tall. */
 .footer-store--apple {
   margin-block: 11px;
   margin-inline-end: 1px;
 }
 .footer-store--apple img {
-  height: 44px;
+  height: 44.4px;
 }
 
 .footer-links {
