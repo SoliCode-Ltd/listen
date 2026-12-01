@@ -39,7 +39,7 @@ class BillingTrialResource extends Resource
 
     protected static ?string $modelLabel = 'Trial';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 8;
 
     // Filament 4 checks this (pages, buttons and canCreate() alike): never allowed here.
     public static function getCreateAuthorizationResponse(): AccessResponse

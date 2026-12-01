@@ -19,7 +19,8 @@ class Income extends Page
 
     protected static string|\UnitEnum|null $navigationGroup = 'Billing';
 
-    protected static ?int $navigationSort = 3;
+    // Right after Payments in the Billing menu.
+    protected static ?int $navigationSort = 5;
 
     protected static ?string $title = 'Income';
 

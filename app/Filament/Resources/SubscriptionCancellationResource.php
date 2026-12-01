@@ -31,7 +31,7 @@ class SubscriptionCancellationResource extends Resource
 
     protected static ?string $modelLabel = 'Cancellation';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 10;
 
     public static function getCreateAuthorizationResponse(): AccessResponse
     {
