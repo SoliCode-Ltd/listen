@@ -974,11 +974,13 @@ html[data-theme="light"] .app-footer {
   width: auto;
 }
 
-/* The stores' badges under it, in one row: the App Store's first (Apple's rule), then Google
-   Play's, both 44px tall to the eye (each store asks to be no smaller than the other). Google's
-   file carries its own clear space (a quarter of the badge's height on every side), so its
-   picture is 66px tall; that space also keeps the quarter Apple asks for between the two.
-   Never recoloured or cropped. On a narrow screen the second badge goes under the first. */
+/* The stores' badges under it, in one row: Google Play's first (the owner's choice), then the
+   App Store's, drawn the same height to the eye (45px: each store asks to be no smaller than the
+   other). Google's file carries its own clear space (a quarter of the badge's height on every
+   side), so its picture is 66px tall and is pulled to the start edge by that space; that space
+   also keeps the quarter Apple asks for between the two. Apple's picture shows its badge a little
+   inside its edges, so it is set 45.9px tall to look 45px, measured on the drawn page. Never
+   recoloured or cropped. On a narrow screen the second badge goes under the first. */
 .footer-stores {
   display: flex;
   flex-wrap: wrap;
@@ -987,6 +989,7 @@ html[data-theme="light"] .app-footer {
 }
 .footer-store {
   display: inline-block;
+  margin-inline-start: -11px;
   line-height: 0;
 }
 .footer-store img {
@@ -994,13 +997,12 @@ html[data-theme="light"] .app-footer {
   height: 66px;
   width: auto;
 }
-/* Google's badge is 168 of the file's 250 rows: 44.4px at 66px. Apple's is drawn exactly that tall. */
 .footer-store--apple {
-  margin-block: 11px;
-  margin-inline-end: 1px;
+  margin-block: 10px;
+  margin-inline-start: 1px;
 }
 .footer-store--apple img {
-  height: 44.4px;
+  height: 45.9px;
 }
 
 .footer-links {

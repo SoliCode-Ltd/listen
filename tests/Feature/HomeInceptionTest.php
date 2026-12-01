@@ -82,7 +82,7 @@ class HomeInceptionTest extends TestCase
         }
     }
 
-    public function test_the_footer_leads_to_the_app_on_the_app_store_first_with_apples_own_badge(): void
+    public function test_the_footer_leads_to_the_app_on_the_app_store_with_apples_own_badge_after_googles(): void
     {
         $store = 'https://apps.apple.com/app/id6840875093';
         foreach (['en' => 'Download on the App Store', 'ar' => 'تنزيل من App Store'] as $locale => $alt) {
@@ -95,8 +95,8 @@ class HomeInceptionTest extends TestCase
                 ->assertDontSee('service mark')
                 ->assertDontSee('Apple Inc.')
                 ->getContent();
-            // Apple asks for its badge first in a row of stores' badges, and only one of it.
-            $this->assertLessThan(strpos($html, 'google-play-badge-'), strpos($html, 'app-store-badge-'), $locale);
+            // After Google Play's (the owner's choice), and only one of it.
+            $this->assertLessThan(strpos($html, 'app-store-badge-'), strpos($html, 'google-play-badge-'), $locale);
             $this->assertSame(1, substr_count($html, 'app-store-badge-'), $locale);
         }
         // Apple's files as it publishes them: the black badge, English and its Arabic one, 40 high.
