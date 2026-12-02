@@ -268,6 +268,8 @@
             @endinapp
           ></audio>
           <div class="audio-meta" id="audioMeta" role="status"></div>
+          {{-- "Did this sound right?" on the voice just made (public/js/voice-rating.js). --}}
+          <div class="demo-rating" id="demoRating"></div>
           {{-- A voice has just been made: Starter's offer running now, if any, with a button straight
                to its checkout (App\Support\DemoOffer). Inside the Listen app nothing is sold. --}}
           @inapp
@@ -426,6 +428,7 @@
       'quota_sync_failed' => __('ui.demo.quota_sync_failed'),
     ];
   @endphp
+  <x-voice-rating />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script>
     const voiceCatalogByTier = @json($voiceCatalog);
@@ -708,6 +711,8 @@
 
     function hideAudioPreview() {
       audioWrap.style.display = 'none';
+      const demoRatingSlot = document.getElementById('demoRating');
+      if (demoRatingSlot) demoRatingSlot.innerHTML = '';
       if (outputPlaceholder) outputPlaceholder.style.display = '';
       previewAudio.pause();
       previewAudio.removeAttribute('src');
@@ -1450,6 +1455,13 @@
         const label = voiceDisplayLabel(voiceData || { label: i18n.selected_speaker, label_ar: i18n.selected_speaker });
         const quality = data?.voice_tier_label ? ` - ${formatTierLabel(data.voice_tier_label)}` : '';
         audioMeta.textContent = `${i18n.speaker_prefix} ${label}${quality} - ${data.translate_note}`;
+        const demoRating = document.getElementById('demoRating');
+        if (demoRating) {
+          demoRating.innerHTML = '';
+          if (window.ListenRating && Number(data?.rating_id || 0) > 0) {
+            window.ListenRating.mount(demoRating, { kind: 'demo', id: Number(data.rating_id), rating: null, mode: 'demo' });
+          }
+        }
         // Start cooldown after successful generation
         startCooldownCountdown(COOLDOWN_SECONDS);
         // Celebrate-and-share: after a successful generation, softly invite the

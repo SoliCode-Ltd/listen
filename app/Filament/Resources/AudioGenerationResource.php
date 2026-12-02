@@ -33,6 +33,7 @@ use App\Support\AudioUrl;
 use App\Support\Tashkeel\AutoReadings;
 use App\Support\GenerationChoiceLabels;
 use App\Support\GenerationSource;
+use App\Support\VoiceRatingLabels;
 use App\Support\HiddenAudio;
 use App\Support\VoiceTier;
 use Filament\Actions\BulkAction;
@@ -105,6 +106,14 @@ class AudioGenerationResource extends Resource
                             ->dehydrated(false)
                             ->columnSpanFull(),
                     ]),
+                // "Did this sound right?": what the member said about this voice (Content → Voice ratings).
+                Section::make("Member's rating")
+                    ->schema([
+                        Placeholder::make('voice_rating_view')->hiddenLabel()
+                            ->content(fn (?AudioGeneration $record): HtmlString => VoiceRatingLabels::summaryHtml($record?->voiceRating)),
+                    ])
+                    ->visible(fn (?AudioGeneration $record): bool => $record !== null && VoiceRatingLabels::ready() && $record->voiceRating?->rating !== null)
+                    ->columnSpanFull(),
                 Section::make('Studio Choices')
                     ->description(fn (?AudioGeneration $record): string => VoiceTier::normalize((string) $record?->voice_tier) === VoiceTier::STANDARD
                         ? 'A Standard voice: no accent, style, emotion, speed or pitch is applied.'
@@ -217,7 +226,7 @@ class AudioGenerationResource extends Resource
             ->description(fn (HasTable $livewire): string => 'Total audio length for these filters: '
                 .self::totalLengthLabel((int) $livewire->getFilteredTableQuery()->toBase()->reorder()->sum('duration_seconds')))
             // Where each one was asked for, and with which key, without a query per row.
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['textItem:id,source_type', 'apiKey:id,name,oauth_client_id']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(array_merge(['textItem:id,source_type', 'apiKey:id,name,oauth_client_id'], VoiceRatingLabels::ready() ? ['voiceRating'] : [])))
             ->columns([
                 TextColumn::make('id')
                     ->sortable(),
@@ -226,6 +235,15 @@ class AudioGenerationResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->placeholder('-'),
+                // The member's "Did this sound right?" on it.
+                TextColumn::make('member_rating')
+                    ->label('Rating')
+                    ->state(fn (AudioGeneration $record): ?string => VoiceRatingLabels::ready() && $record->voiceRating?->rating ? ($record->voiceRating->rating === 'up' ? '👍' : '👎') : null)
+                    ->badge()
+                    ->color(fn (AudioGeneration $record): string => VoiceRatingLabels::thumbColor(VoiceRatingLabels::ready() ? $record->voiceRating?->rating : null))
+                    ->description(fn (AudioGeneration $record): ?string => VoiceRatingLabels::ready() && $record->voiceRating?->reason ? \App\Models\VoiceRating::reasonLabel($record->voiceRating->reason) : null)
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('source')
                     ->label('Source')
                     ->state(fn (AudioGeneration $record): string => GenerationSource::label($record->textItem?->source_type))
@@ -313,6 +331,10 @@ class AudioGenerationResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('member_rating')
+                    ->label('Rating')
+                    ->options(['up' => '👍 Sounds right', 'down' => "👎 Doesn't sound right", 'none' => 'Not rated'])
+                    ->query(fn (Builder $query, array $data): Builder => VoiceRatingLabels::filter($query, $data['value'] ?? null)),
                 SelectFilter::make('source')
                     ->label('Source')
                     ->options(GenerationSource::labels())

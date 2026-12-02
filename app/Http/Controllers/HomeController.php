@@ -1098,6 +1098,8 @@ class HomeController extends Controller
                 'voice_tier' => $tier,
                 'voice_tier_label' => VoiceTier::label($tier),
                 'audio_url' => AudioUrl::fromPath($audio['audio_path']),
+                // The voice the member can rate ("Did this sound right?"), when it was kept.
+                'rating_id' => $generation?->id ? (int) $generation->id : null,
                 'duration_seconds' => $audio['duration_seconds'] ?? $speechEstimate['seconds'],
                 'estimated_chars' => $estimate['chars'],
                 'quota' => $quota,

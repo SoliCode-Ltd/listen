@@ -216,4 +216,10 @@ class AudioGeneration extends Model
     {
         return $this->reusableSettings() !== null;
     }
+
+    /** The member's "Did this sound right?" on this voice (App\Services\Ratings\VoiceRatings). */
+    public function voiceRating(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(VoiceRating::class, 'clip_id')->where('clip_kind', VoiceRating::KIND_AUDIO);
+    }
 }

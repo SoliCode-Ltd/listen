@@ -67,4 +67,10 @@ class DemoVoiceGeneration extends Model
         'quota_remaining_chars' => 'integer',
         'metadata' => 'array',
     ];
+
+    /** The member's "Did this sound right?" on this demo voice (App\Services\Ratings\VoiceRatings). */
+    public function voiceRating(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(VoiceRating::class, 'clip_id')->where('clip_kind', VoiceRating::KIND_DEMO);
+    }
 }

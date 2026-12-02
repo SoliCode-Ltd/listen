@@ -306,4 +306,10 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             'api_key_created_at' => null,
         ])->save();
     }
+
+    /** The member's "Did this sound right?" ratings, one per voice they rated. Content → Voice ratings. */
+    public function voiceRatings(): HasMany
+    {
+        return $this->hasMany(VoiceRating::class);
+    }
 }

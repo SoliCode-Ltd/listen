@@ -151,6 +151,15 @@ class DemoVoiceGenerationResource extends Resource
     {
         return $table
             ->columns([
+                // The member's "Did this sound right?" on this demo voice.
+                TextColumn::make('member_rating')
+                    ->label('Rating')
+                    ->state(fn (DemoVoiceGeneration $record): ?string => \App\Support\VoiceRatingLabels::ready() && $record->voiceRating?->rating ? ($record->voiceRating->rating === 'up' ? '👍' : '👎') : null)
+                    ->badge()
+                    ->color(fn (DemoVoiceGeneration $record): string => \App\Support\VoiceRatingLabels::thumbColor(\App\Support\VoiceRatingLabels::ready() ? $record->voiceRating?->rating : null))
+                    ->description(fn (DemoVoiceGeneration $record): ?string => \App\Support\VoiceRatingLabels::ready() && $record->voiceRating?->reason ? \App\Models\VoiceRating::reasonLabel($record->voiceRating->reason) : null)
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('id')
                     ->sortable(),
                 TextColumn::make('user.email')
@@ -237,6 +246,10 @@ class DemoVoiceGenerationResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                \Filament\Tables\Filters\SelectFilter::make('member_rating')
+                    ->label('Rating')
+                    ->options(['up' => '👍 Sounds right', 'down' => "👎 Doesn't sound right", 'none' => 'Not rated'])
+                    ->query(fn (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder => \App\Support\VoiceRatingLabels::filter($query, $data['value'] ?? null)),
                 SelectFilter::make('target_language')
                     ->options([
                         'ar' => 'Arabic',
