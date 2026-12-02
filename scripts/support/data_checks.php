@@ -1,5 +1,6 @@
 <?php
-// One-off, read-only, counts only: payments per Cairo day for the last 10 days, admins left out.
+// One-off, read-only, counts only: different paying customers per Cairo day in November and
+// December, how many of them bought for the first time, and how many came from Google Ads.
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
@@ -8,17 +9,28 @@ $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 DB::statement('SET SESSION TRANSACTION READ ONLY');
 $tz = 'Africa/Cairo';
-$since = now()->setTimezone($tz)->subDays(10)->startOfDay()->setTimezone('UTC');
 $admins = DB::table('users')->where('is_admin', true)->pluck('id')->all();
-$rows = DB::table('payments')->where('paid_at', '>=', $since)->when($admins, fn ($q) => $q->where(fn ($w) => $w->whereNull('user_id')->orWhereNotIn('user_id', $admins)))->get(['paid_at', 'method', 'amount_minor', 'refunded_minor', 'currency', 'description']);
-$days = [];
+$rows = DB::table('payments')->whereNotNull('user_id')->whereColumn('amount_minor', '>', 'refunded_minor')
+    ->when($admins, fn ($q) => $q->whereNotIn('user_id', $admins))->orderBy('paid_at')->get(['user_id', 'paid_at', 'amount_minor', 'refunded_minor', 'currency']);
+$src = DB::table('member_sources')->whereIn('user_id', $rows->pluck('user_id')->unique())->get(['user_id', 'channel', 'campaign'])->keyBy('user_id');
+$seen = []; $days = [];
 foreach ($rows as $r) {
     $d = \Carbon\Carbon::parse($r->paid_at, 'UTC')->setTimezone($tz)->format('Y-m-d D');
-    $k = strtoupper($r->currency);
-    $days[$d]['n'] = ($days[$d]['n'] ?? 0) + 1;
-    $days[$d]['new'] = ($days[$d]['new'] ?? 0) + (str_contains((string) $r->description, 'creation') || in_array($r->method, ['instapay', 'vodafone_cash'], true) ? 1 : 0);
-    $days[$d][$k] = ($days[$d][$k] ?? 0) + ($r->amount_minor - $r->refunded_minor) / 100;
+    $first = ! isset($seen[$r->user_id]);
+    $seen[$r->user_id] = true;
+    $days[$d]['customers'][$r->user_id] = true;
+    if ($first) {
+        $days[$d]['first'][$r->user_id] = true;
+        $s = $src[$r->user_id] ?? null;
+        if ($s && $s->channel === 'google_ads') {
+            $days[$d]['ads'][$r->user_id] = true;
+            $c = preg_replace('/\D+/', '', (string) $s->campaign);
+            $days[$d]['camp'][$c] = ($days[$d]['camp'][$c] ?? 0) + 1;
+        }
+    }
 }
-ksort($days);
-echo "== payments per Cairo day (count, of which new subscriptions or manual payments, net by currency) ==\n";
-foreach ($days as $d => $v) { $n = $v['n']; $new = $v['new']; unset($v['n'], $v['new']); echo "  {$d}: {$n} payments, {$new} new | ".json_encode($v)."\n"; }
+echo "== different paying customers per Cairo day | first-time buyers | first-time buyers from Google Ads (by campaign id) ==\n";
+foreach ($days as $d => $v) {
+    if ($d < '2026-11-01') continue;
+    echo "  {$d}: ".count($v['customers'] ?? []).' | '.count($v['first'] ?? []).' | '.count($v['ads'] ?? []).' '.json_encode($v['camp'] ?? [])."\n";
+}
