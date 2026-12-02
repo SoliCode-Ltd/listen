@@ -11,7 +11,7 @@
     <div><dt class="text-sm text-gray-500">Type</dt><dd class="mt-1"><x-filament::badge :color="\App\Support\VoiceRatingLabels::memberTypeColor(\App\Filament\Resources\VoiceRatingResource::memberType($member))">{{ \App\Filament\Resources\VoiceRatingResource::memberType($member) }}</x-filament::badge></dd></div>
     <div><dt class="text-sm text-gray-500">Plan at their latest rating</dt><dd class="mt-1 font-semibold">{{ $latest?->plan_slug ? ucwords(str_replace(['_', '-'], ' ', $latest->plan_slug)) : '—' }}</dd></div>
     <div><dt class="text-sm text-gray-500">Voices rated</dt><dd class="mt-1 font-semibold">{{ $ratings->count() }}</dd></div>
-    <div><dt class="text-sm text-gray-500">👍 / 👎 now</dt><dd class="mt-1 font-semibold">👍 {{ $up }} &nbsp; 👎 {{ $down }}</dd></div>
+    <div><dt class="text-sm text-gray-500">Ratings now</dt><dd class="mt-1">{{ \App\Support\VoiceRatingLabels::thumbsHtml($up, $down) }}</dd></div>
     <div><dt class="text-sm text-gray-500">Member since</dt><dd class="mt-1 font-semibold">{{ $member->created_at?->format('j M Y') ?? '—' }}</dd></div>
   </dl>
 
@@ -46,7 +46,7 @@
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::group($rating) }}@if($rating->translated)<div class="text-xs text-gray-500">translated</div>@endif</td>
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::voice($rating) }}</td>
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::madeIn($rating) }}</td>
-            <td class="px-4 py-3 whitespace-nowrap"><x-filament::badge :color="\App\Support\VoiceRatingLabels::thumbColor($rating->rating)">{{ $rating->rating === 'up' ? '👍' : '👎' }}</x-filament::badge></td>
+            <td class="px-4 py-3 whitespace-nowrap">{!! \App\Support\VoiceRatingLabels::pill($rating->rating) !!}</td>
             <td class="px-4 py-3">{{ $rating->reason ? \App\Models\VoiceRating::reasonLabel($rating->reason) : '—' }}</td>
             <td class="px-4 py-3" style="max-width: 18rem"><span dir="auto">{{ $rating->note ?: '—' }}</span></td>
             <td class="px-4 py-3 text-xs leading-6 text-gray-600 dark:text-gray-300 whitespace-nowrap">

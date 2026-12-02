@@ -25,12 +25,12 @@ class VoiceRatingEvent extends Model
         return $this->belongsTo(VoiceRating::class);
     }
 
-    /** "👎", "👍 (changed)", "Reason: Wrong dialect", "Note added", "Taken back". */
+    /** "Thumbs down", "Thumbs up", "Reason: Wrong dialect", "Note added", "Taken back". */
     public function label(): string
     {
         return match ($this->action) {
-            self::UP => '👍',
-            self::DOWN => '👎',
+            self::UP => 'Thumbs up',
+            self::DOWN => 'Thumbs down',
             self::CLEARED => 'Taken back',
             self::REASON => 'Reason: '.VoiceRating::reasonLabel($this->reason),
             self::NOTE => 'Note added',

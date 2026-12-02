@@ -17,6 +17,7 @@ use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 
 /**
  * Content → Voice ratings: "Did this sound right?" (App\Services\Ratings\VoiceRatings), one entry
@@ -87,8 +88,9 @@ class VoiceRatingResource extends Resource
                     ->state(fn (User $record): string => self::memberType($record))
                     ->color(fn (User $record): string => VoiceRatingLabels::memberTypeColor(self::memberType($record))),
                 TextColumn::make('rated_count')->label('Voices rated')->numeric()->sortable(),
-                TextColumn::make('thumbs')->label('👍 / 👎 now')
-                    ->state(fn (User $record): string => '👍 '.(int) $record->up_count.'   👎 '.(int) $record->down_count),
+                TextColumn::make('thumbs')->label('Ratings now')
+                    ->state(fn (User $record): HtmlString => VoiceRatingLabels::thumbsHtml((int) $record->up_count, (int) $record->down_count))
+                    ->html(),
                 TextColumn::make('main_problem')->label('Main problem')->placeholder('—')
                     ->state(fn (User $record): ?string => self::mainProblem($record)),
                 TextColumn::make('last_rated_at')->label('Last rated')->dateTime('j M Y, H:i')->sortable(),

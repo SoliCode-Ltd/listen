@@ -238,10 +238,8 @@ class AudioGenerationResource extends Resource
                 // The member's "Did this sound right?" on it.
                 TextColumn::make('member_rating')
                     ->label('Rating')
-                    ->state(fn (AudioGeneration $record): ?string => VoiceRatingLabels::ready() && $record->voiceRating?->rating ? ($record->voiceRating->rating === 'up' ? '👍' : '👎') : null)
-                    ->badge()
-                    ->color(fn (AudioGeneration $record): string => VoiceRatingLabels::thumbColor(VoiceRatingLabels::ready() ? $record->voiceRating?->rating : null))
-                    ->description(fn (AudioGeneration $record): ?string => VoiceRatingLabels::ready() && $record->voiceRating?->reason ? \App\Models\VoiceRating::reasonLabel($record->voiceRating->reason) : null)
+                    ->state(fn (AudioGeneration $record): ?\Illuminate\Support\HtmlString => \App\Support\VoiceRatingLabels::ready() ? \App\Support\VoiceRatingLabels::ratingHtml($record->voiceRating) : null)
+                    ->html()
                     ->placeholder('—')
                     ->toggleable(),
                 TextColumn::make('source')
@@ -333,7 +331,7 @@ class AudioGenerationResource extends Resource
             ->filters([
                 SelectFilter::make('member_rating')
                     ->label('Rating')
-                    ->options(['up' => '👍 Sounds right', 'down' => "👎 Doesn't sound right", 'none' => 'Not rated'])
+                    ->options(['up' => 'Sounds right', 'down' => "Doesn't sound right", 'none' => 'Not rated'])
                     ->query(fn (Builder $query, array $data): Builder => VoiceRatingLabels::filter($query, $data['value'] ?? null)),
                 SelectFilter::make('source')
                     ->label('Source')

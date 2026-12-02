@@ -257,6 +257,7 @@ class VoiceRatingTest extends TestCase
         Livewire::test(ViewVoiceRatings::class, ['record' => $member->getKey()])->assertOk()
             ->assertSee('Sounds Egyptian.')
             ->assertSee('Reason: Wrong dialect')
+            ->assertSee('Thumbs down')
             ->assertSee('Saudi');
 
         Livewire::test(ListAudioGenerations::class)->assertOk()

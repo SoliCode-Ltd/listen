@@ -81,8 +81,8 @@ final class VoiceRatingLabels
     public static function thumb(?string $value): string
     {
         return match ($value) {
-            VoiceRating::UP => '👍 Sounds right',
-            VoiceRating::DOWN => "👎 Doesn't sound right",
+            VoiceRating::UP => 'Sounds right',
+            VoiceRating::DOWN => "Doesn't sound right",
             default => 'Not rated',
         };
     }
@@ -94,6 +94,44 @@ final class VoiceRatingLabels
             VoiceRating::DOWN => 'danger',
             default => 'gray',
         };
+    }
+
+    /** The studio's own thumb, as a small icon. */
+    public static function icon(string $value, int $size = 15): string
+    {
+        $path = $value === VoiceRating::UP
+            ? 'M7 11v9H4v-9h3zm0 0 4-7c1.2 0 2 .9 2 2v3h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7'
+            : 'M17 13V4h3v9h-3zm0 0-4 7c-1.2 0-2-.9-2-2v-3H6a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 7.2 4H17';
+
+        return '<svg viewBox="0 0 24 24" width="'.$size.'" height="'.$size.'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="'.$path.'"/></svg>';
+    }
+
+    /** One thumb in a coloured pill, with a count or a word beside it. */
+    public static function pill(string $value, string|int|null $text = null): string
+    {
+        $colors = $value === VoiceRating::UP
+            ? 'background:rgba(22,163,74,.12);color:rgb(21,128,61)'
+            : 'background:rgba(220,38,38,.1);color:rgb(185,28,28)';
+        $label = $value === VoiceRating::UP ? 'Sounds right' : "Doesn't sound right";
+
+        return '<span title="'.e($label).'" style="display:inline-flex;align-items:center;gap:.3rem;padding:.15rem .55rem;border-radius:999px;font-weight:600;font-size:.8rem;line-height:1.5;'.$colors.'">'
+            .self::icon($value, 13).($text !== null && $text !== '' ? '<span>'.e((string) $text).'</span>' : '').'</span>';
+    }
+
+    /** "[up 3] [down 1]": a member's thumbs as they stand. */
+    public static function thumbsHtml(int $up, int $down): HtmlString
+    {
+        return new HtmlString('<span style="display:inline-flex;gap:.35rem;white-space:nowrap">'.self::pill(VoiceRating::UP, $up).self::pill(VoiceRating::DOWN, $down).'</span>');
+    }
+
+    /** A voice's rating: its thumb and, when thumbs down, the reason. */
+    public static function ratingHtml(?VoiceRating $rating): ?HtmlString
+    {
+        if (! $rating || $rating->rating === null) {
+            return null;
+        }
+
+        return new HtmlString(self::pill($rating->rating, $rating->rating === VoiceRating::DOWN && $rating->reason ? VoiceRating::reasonLabel($rating->reason) : null));
     }
 
     /** Audio Generations and the demo's voices, by the member's rating: up, down or none. */
@@ -116,7 +154,7 @@ final class VoiceRatingLabels
         }
         $rating->loadMissing(['events', 'user:id,name,email']);
         $rows = [
-            'Rating' => e(self::thumb($rating->rating)),
+            'Rating' => self::pill($rating->rating, self::thumb($rating->rating)),
             'Reason' => e($rating->reason ? VoiceRating::reasonLabel($rating->reason) : '—'),
             'Note' => $rating->note ? '<span dir="auto">'.e($rating->note).'</span>' : '—',
             'By' => e(trim(($rating->user?->name ?? '').' · '.self::memberType($rating, $rating->clip_kind === VoiceRating::KIND_DEMO), ' ·')),
