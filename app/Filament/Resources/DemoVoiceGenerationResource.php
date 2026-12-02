@@ -209,6 +209,11 @@ class DemoVoiceGenerationResource extends Resource
                     ->toggleable(),
                 IconColumn::make('translate')
                     ->boolean(),
+                TextColumn::make('made_in')
+                    ->label('Made in')
+                    ->state(fn (DemoVoiceGeneration $record): string => \App\Support\GenerationSource::demoLabel($record->metadata['made_in'] ?? null))
+                    ->badge()
+                    ->color(fn (DemoVoiceGeneration $record): string => \App\Support\GenerationSource::color($record->metadata['made_in'] ?? null)),
                 TextColumn::make('billable_chars')
                     ->label('Chars')
                     ->numeric()
@@ -252,6 +257,14 @@ class DemoVoiceGenerationResource extends Resource
                     ->label('Accent')
                     ->options(fn (): array => GenerationChoiceLabels::accentOptions())
                     ->searchable(),
+                SelectFilter::make('made_in')
+                    ->label('Made in')
+                    ->options([
+                        \App\Support\GenerationSource::STUDIO => 'Website',
+                        \App\Support\GenerationSource::APP => 'Android app',
+                        \App\Support\GenerationSource::APP_IOS => 'iPhone app',
+                    ])
+                    ->query(fn ($query, array $data) => blank($data['value'] ?? null) ? $query : $query->where('metadata->made_in', $data['value'])),
                 TernaryFilter::make('translate')
                     ->label('Translated'),
                 TernaryFilter::make('paid_user')
