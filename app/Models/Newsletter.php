@@ -30,6 +30,11 @@ class Newsletter extends Model
     // worked out when the newsletter is sent.
     public const AUDIENCE_MONTHLY_CARD = 'monthly_card';
 
+    // People who paid for a plan before (a payment in the ledger, not fully refunded) and are
+    // not on a paid plan now: they cancelled and their period ended, or a manual payment ran
+    // out. Never a team-assigned plan or a trial alone. Worked out when the newsletter is sent.
+    public const AUDIENCE_FORMER_PAID = 'former_paid';
+
     public const LANGUAGE_EN = 'en';
 
     public const LANGUAGE_AR = 'ar';

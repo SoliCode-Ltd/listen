@@ -76,6 +76,14 @@ These are the owner's standing instructions. Follow them in every session.
   (`public/images/partners/app-store-badge-*.svg`), the same height to the eye
   as Google's. The badge only: no trademark sentence
   beside it, and nowhere else on the site; never inside the apps.
+  Extended at the owner's request (2 December 2026) to newsletters: both stores'
+  badges, as in the footer (Google Play's first, then the App Store's, the same
+  height to the eye), where a newsletter's body has a line with only
+  `{store_badges}` (`App\Services\Newsletter\NewsletterRenderer::storeBadges`), each
+  leading to the app through `/android` and `/ios`. The stores' own pictures,
+  unchanged, in the email's language; Apple's as PNG copies of its SVG files
+  (`public/images/partners/app-store-badge-*.png`), because email programs show no
+  SVG. The badges only: no trademark sentence beside them.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

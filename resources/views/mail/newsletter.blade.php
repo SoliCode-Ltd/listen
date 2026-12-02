@@ -75,6 +75,23 @@
                                                 </tr>
                                             @endforeach
                                         </table>
+                                    @elseif ($block['type'] === 'badges')
+                                        {{-- The apps' store badges, as in the footer (NewsletterRenderer::storeBadges). --}}
+                                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin:4px 0 18px 0;">
+                                            <tr>
+                                                <td align="{{ $section['align'] }}" style="text-align:{{ $section['align'] }};">
+                                                    <table role="presentation" dir="{{ $section['dir'] }}" cellpadding="0" cellspacing="0">
+                                                        <tr>
+                                                            @foreach ($block['badges'] as $badge)
+                                                                <td valign="middle" style="padding:0;padding-{{ $section['dir'] === 'rtl' ? 'left' : 'right' }}:{{ $loop->last ? '0' : '6px' }};line-height:0;">
+                                                                    <a href="{{ $badge['url'] }}" target="_blank" style="display:inline-block;text-decoration:none;line-height:0;"><img src="{{ $badge['src'] }}" alt="{{ $badge['alt'] }}" width="{{ $badge['width'] }}" height="{{ $badge['height'] }}" style="display:block;width:{{ $badge['width'] }}px;height:{{ $badge['height'] }}px;border:0;outline:none;font-family:{{ $section['font'] }};font-size:13px;line-height:1.3;color:#0B0B0F;"></a>
+                                                                </td>
+                                                            @endforeach
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
                                     @else
                                         <p style="margin:0 0 14px 0;font-family:{{ $section['font'] }};font-size:16px;line-height:1.7;color:#3F3F4A;text-align:{{ $section['align'] }};">{!! $block['html'] !!}</p>
                                     @endif
