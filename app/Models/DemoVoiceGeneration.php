@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class DemoVoiceGeneration extends Model
 {
@@ -69,7 +70,7 @@ class DemoVoiceGeneration extends Model
     ];
 
     /** The member's "Did this sound right?" on this demo voice (App\Services\Ratings\VoiceRatings). */
-    public function voiceRating(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function voiceRating(): HasOne
     {
         return $this->hasOne(VoiceRating::class, 'clip_id')->where('clip_kind', VoiceRating::KIND_DEMO);
     }

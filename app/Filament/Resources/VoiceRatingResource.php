@@ -7,6 +7,7 @@ use App\Filament\Resources\VoiceRatingResource\Pages\ViewVoiceRatings;
 use App\Models\User;
 use App\Models\VoiceRating;
 use App\Support\VoiceRatingLabels;
+use App\Support\VoiceRatingStats;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Resources\Resource;
@@ -17,6 +18,7 @@ use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -87,13 +89,14 @@ class VoiceRatingResource extends Resource
                 TextColumn::make('type')->label('Type')->badge()
                     ->state(fn (User $record): string => self::memberType($record))
                     ->color(fn (User $record): string => VoiceRatingLabels::memberTypeColor(self::memberType($record))),
-                TextColumn::make('rated_count')->label('Voices rated')->numeric()->sortable(),
-                TextColumn::make('thumbs')->label('Ratings now')
+                TextColumn::make('rated_count')->label('Voices rated (all time)')->numeric()->sortable(),
+                TextColumn::make('thumbs')->label('Ratings now (all time)')
                     ->state(fn (User $record): HtmlString => VoiceRatingLabels::thumbsHtml((int) $record->up_count, (int) $record->down_count))
                     ->html(),
                 TextColumn::make('main_problem')->label('Main problem')->placeholder('—')
                     ->state(fn (User $record): ?string => self::mainProblem($record)),
-                TextColumn::make('last_rated_at')->label('Last rated')->dateTime('j M Y, H:i')->sortable(),
+                TextColumn::make('last_rated_at')->label('Last rated (Saudi time)')->sortable()
+                    ->formatStateUsing(fn ($state): string => VoiceRatingStats::time($state ? Carbon::parse($state, 'UTC') : null)),
             ])
             ->recordActions([ViewAction::make()->label('Open')])
             ->recordUrl(fn (User $record): string => self::getUrl('view', ['record' => $record]));
@@ -108,22 +111,16 @@ class VoiceRatingResource extends Resource
         ]);
     }
 
-    /** "Paid · Creator", "Free · demo" or "Free", as the member was at their latest rating. */
+    /** "Paid · Creator", "Free · demo", "Free", or "Staff / test", as the member was at their latest rating. */
     public static function memberType(User $user): string
     {
-        $latest = VoiceRating::query()->where('user_id', $user->id)->whereNotNull('rating')->latest('rated_at')->first();
-        $usedDemo = VoiceRating::query()->where('user_id', $user->id)->where('clip_kind', VoiceRating::KIND_DEMO)->exists();
-
-        return VoiceRatingLabels::memberType($latest, $usedDemo);
+        return VoiceRatingStats::member($user)['type'];
     }
 
-    /** Their most given reason, with how often: "Wrong dialect (3)". */
+    /** Their most given reason, with how often: "Wrong dialect (3)", or "No reason given (2)". */
     public static function mainProblem(User $user): ?string
     {
-        $top = VoiceRating::query()->where('user_id', $user->id)->where('rating', VoiceRating::DOWN)->whereNotNull('reason')
-            ->selectRaw('reason, count(*) as n')->groupBy('reason')->orderByDesc('n')->first();
-
-        return $top ? VoiceRating::reasonLabel($top->reason).' ('.(int) $top->n.')' : null;
+        return VoiceRatingStats::member($user)['main_problem'];
     }
 
     public static function getPages(): array

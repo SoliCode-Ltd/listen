@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Credits;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -58,7 +59,7 @@ class CharPackPurchase extends Model
     /** Whole minutes of voice the purchase's credits make. */
     public function minutes(): int
     {
-        return intdiv(max(0, (int) $this->chars), \App\Support\Credits::PER_MINUTE);
+        return intdiv(max(0, (int) $this->chars), Credits::PER_MINUTE);
     }
 
     public function user(): BelongsTo

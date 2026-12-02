@@ -3,8 +3,9 @@
   $member = $getRecord();
   $ratings = \App\Support\VoiceRatingLabels::forMember($member);
   $latest = $ratings->first();
-  $up = $ratings->where('rating', \App\Models\VoiceRating::UP)->count();
-  $down = $ratings->where('rating', \App\Models\VoiceRating::DOWN)->count();
+  $stats = \App\Support\VoiceRatingStats::member($member);
+  $up = $stats['up'];
+  $down = $stats['down'];
 @endphp
 <div class="space-y-6">
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-5">
@@ -26,7 +27,7 @@
           <th class="px-4 py-3 text-start font-semibold">Now</th>
           <th class="px-4 py-3 text-start font-semibold">Reason</th>
           <th class="px-4 py-3 text-start font-semibold">Note</th>
-          <th class="px-4 py-3 text-start font-semibold">History</th>
+          <th class="px-4 py-3 text-start font-semibold">History (Saudi time)</th>
           <th class="px-4 py-3 text-start font-semibold">Listen</th>
         </tr>
       </thead>
@@ -42,16 +43,16 @@
             $audioUrl = $clip && $clip->audio_path ? \App\Support\AudioUrl::fromPath($clip->audio_path) : null;
           @endphp
           <tr class="align-top">
-            <td class="px-4 py-3"><div class="font-semibold">{{ $label }}</div><div class="text-xs text-gray-500">{{ $rating->rated_at?->format('j M Y, H:i') }}</div></td>
+            <td class="px-4 py-3"><div class="font-semibold">{{ $label }}</div><div class="text-xs text-gray-500">{{ \App\Support\VoiceRatingStats::time($rating->rated_at) }}</div></td>
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::group($rating) }}@if($rating->translated)<div class="text-xs text-gray-500">translated</div>@endif</td>
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::voice($rating) }}</td>
             <td class="px-4 py-3">{{ \App\Support\VoiceRatingLabels::madeIn($rating) }}</td>
             <td class="px-4 py-3 whitespace-nowrap">{!! \App\Support\VoiceRatingLabels::pill($rating->rating) !!}</td>
-            <td class="px-4 py-3">{{ $rating->reason ? \App\Models\VoiceRating::reasonLabel($rating->reason) : '—' }}</td>
+            <td class="px-4 py-3">{{ $rating->rating === 'down' ? ($rating->reason ? \App\Models\VoiceRating::reasonLabel($rating->reason) : 'No reason given') : '—' }}</td>
             <td class="px-4 py-3" style="max-width: 18rem"><span dir="auto">{{ $rating->note ?: '—' }}</span></td>
             <td class="px-4 py-3 text-xs leading-6 text-gray-600 dark:text-gray-300 whitespace-nowrap">
               @foreach($rating->events as $event)
-                <div>{{ $event->created_at?->format('j M, H:i') }} · {{ $event->label() }}</div>
+                <div>{{ \App\Support\VoiceRatingStats::time($event->created_at, 'j M, H:i') }} · {{ $event->label() }}</div>
               @endforeach
             </td>
             <td class="px-4 py-3">

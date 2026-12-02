@@ -75,7 +75,12 @@ final class VoiceRatingLabels
 
     public static function memberTypeColor(string $type): string
     {
-        return str_starts_with($type, 'Paid') ? 'primary' : (str_contains($type, 'demo') ? 'info' : 'gray');
+        return match (true) {
+            str_starts_with($type, 'Staff') => 'gray',
+            str_starts_with($type, 'Paid') => 'primary',
+            str_contains($type, 'demo') => 'info',
+            default => 'gray',
+        };
     }
 
     public static function thumb(?string $value): string
@@ -155,10 +160,10 @@ final class VoiceRatingLabels
         $rating->loadMissing(['events', 'user:id,name,email']);
         $rows = [
             'Rating' => self::pill($rating->rating, self::thumb($rating->rating)),
-            'Reason' => e($rating->reason ? VoiceRating::reasonLabel($rating->reason) : '—'),
+            'Reason' => e($rating->rating === VoiceRating::DOWN ? ($rating->reason ? VoiceRating::reasonLabel($rating->reason) : 'No reason given') : '—'),
             'Note' => $rating->note ? '<span dir="auto">'.e($rating->note).'</span>' : '—',
-            'By' => e(trim(($rating->user?->name ?? '').' · '.self::memberType($rating, $rating->clip_kind === VoiceRating::KIND_DEMO), ' ·')),
-            'History' => $rating->events->map(fn (VoiceRatingEvent $e): string => e(($e->created_at?->format('j M, H:i') ?? '').' · '.$e->label()))->implode('<br>'),
+            'By' => e(trim(($rating->user?->name ?? '').' · '.(VoiceRatingStats::isStaff($rating->user_id) ? 'Staff / test' : self::memberType($rating, $rating->clip_kind === VoiceRating::KIND_DEMO)), ' ·')),
+            'History (Saudi time)' => $rating->events->map(fn (VoiceRatingEvent $e): string => e(VoiceRatingStats::time($e->created_at, 'j M, H:i').' · '.$e->label()))->implode('<br>'),
         ];
         $html = '<dl class="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-5">';
         foreach ($rows as $label => $value) {

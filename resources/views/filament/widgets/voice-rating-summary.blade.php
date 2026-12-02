@@ -10,7 +10,7 @@
     </div>
     <x-filament::section>
       <x-slot name="heading">By dialect and voice, last 30 days (worst first)</x-slot>
-      <x-slot name="description">Rows with fewer than {{ \App\Filament\Widgets\VoiceRatingSummary::ENOUGH }} ratings are greyed and listed last: too few to tell.</x-slot>
+      <x-slot name="description">Members only (staff and test accounts left out). Rows with fewer than {{ \App\Filament\Widgets\VoiceRatingSummary::ENOUGH }} ratings are greyed and listed last: too few to tell.</x-slot>
       @if($rows === [])
         <p class="text-sm text-gray-500">No ratings yet. They appear here once members rate their voices.</p>
       @else
@@ -26,6 +26,7 @@
                 <th class="px-3 py-2 text-end font-semibold">Mispronounced</th>
                 <th class="px-3 py-2 text-end font-semibold">Robotic</th>
                 <th class="px-3 py-2 text-end font-semibold">Other</th>
+                <th class="px-3 py-2 text-end font-semibold">No reason</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-white/5">
@@ -39,6 +40,7 @@
                   <td class="px-3 py-2 text-end">{{ $row['mispronounced'] }}</td>
                   <td class="px-3 py-2 text-end">{{ $row['robotic'] }}</td>
                   <td class="px-3 py-2 text-end">{{ $row['other'] }}</td>
+                  <td class="px-3 py-2 text-end">{{ $row['no_reason'] }}</td>
                 </tr>
               @endforeach
             </tbody>
