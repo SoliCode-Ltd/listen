@@ -126,6 +126,21 @@ class VoiceRatingTest extends TestCase
         $this->assertNull(VoiceRating::query()->firstOrFail()->rating);
     }
 
+    public function test_a_thumb_taken_back_and_given_again_with_the_same_reason_is_one_entry(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $this->rate($member, $voice, 'down', seq: 1)->assertOk();
+        $this->rate($member, $voice, 'down', reason: 'robotic', seq: 2)->assertOk();
+        Carbon::setTestNow('2026-12-02 10:00:03');
+        $this->rate($member, $voice, null, seq: 3)->assertOk();
+        Carbon::setTestNow('2026-12-02 10:00:05');
+        $this->rate($member, $voice, 'down', seq: 4)->assertOk();
+        $this->rate($member, $voice, 'down', reason: 'robotic', seq: 5)->assertOk();
+
+        $this->assertSame(['down', 'reason'], VoiceRating::query()->firstOrFail()->events()->pluck('action')->all());
+    }
+
     public function test_a_tap_arriving_after_a_later_one_changes_nothing(): void
     {
         [$member, $voice] = $this->paidMemberWithVoice();

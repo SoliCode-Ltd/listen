@@ -211,7 +211,8 @@ final class VoiceRatings
         if ($rating->rating !== $before['rating']) {
             $changes[] = $rating->rating === null ? VoiceRatingEvent::CLEARED : $rating->rating;
         }
-        if ($rating->reason !== null && $rating->reason !== $before['reason']) {
+        if ($rating->reason !== null && $rating->reason !== $before['reason']
+            && VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->where('action', VoiceRatingEvent::REASON)->latest('id')->value('reason') !== $rating->reason) {
             $changes[] = VoiceRatingEvent::REASON;
         }
         if ($rating->note !== null && $rating->note !== $before['note']) {
@@ -226,12 +227,15 @@ final class VoiceRatings
             $values = ['action' => $action, 'rating' => $rating->rating, 'reason' => $action === VoiceRatingEvent::REASON ? $rating->reason : null, 'note' => $action === VoiceRatingEvent::NOTE ? $rating->note : null];
 
             if ($recent && $sameKind) {
-                // Taking a quick tap straight back leaves nothing to say.
-                $undone = in_array($action, $thumbs, true) && $last->action !== $action
-                    && VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->where('id', '<', $last->id)->latest('id')->value('action') === $action;
                 $last->fill($values)->save();
-                if ($undone || ($action === VoiceRatingEvent::CLEARED && VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->count() === 1)) {
-                    $last->delete();
+                if (in_array($action, $thumbs, true)) {
+                    // Back where it was before this quick change (the thumb taken back and given
+                    // again, or swapped and swapped back): the change leaves nothing to say.
+                    $before = VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->where('id', '<', $last->id)
+                        ->whereIn('action', $thumbs)->latest('id')->value('action');
+                    if ($before === $action || ($before === null && $action === VoiceRatingEvent::CLEARED)) {
+                        $last->delete();
+                    }
                 }
 
                 continue;
