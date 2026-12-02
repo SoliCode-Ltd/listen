@@ -315,6 +315,9 @@ class NewsletterAudience
             }
         } elseif ($audience === Newsletter::AUDIENCE_MONTHLY_CARD) {
             $query->whereIn('id', \App\Support\YearlyInvite::memberIds());
+        } elseif ($audience === Newsletter::AUDIENCE_FORMER_PAID) {
+            $query->whereIn('id', $this->formerPaidUserIdsQuery())
+                ->whereNotIn('id', $this->paidUserIdsQuery());
         } elseif ($audience === Newsletter::AUDIENCE_ALL) {
             // Every registered account that passed the filters above.
         } elseif ($audience === Newsletter::AUDIENCE_CUSTOM) {
@@ -332,6 +335,19 @@ class NewsletterAudience
             ->select('subscriptions.user_id')
             ->whereIn('subscriptions.id', $this->latestActiveSubscriptionIdsQuery())
             ->whereHas('plan', fn (Builder $plan) => $plan->where('price_cents', '>', 0));
+    }
+
+    /**
+     * Everyone who has paid: a payment in the ledger (App\Services\Billing\PaymentLedger), card
+     * or manual, that was not refunded in full. Members' subscriptions keep one row that is
+     * rewritten when a plan ends, so the ledger is what remembers who paid.
+     */
+    private function formerPaidUserIdsQuery(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('payments')
+            ->select('payments.user_id')
+            ->whereNotNull('payments.user_id')
+            ->whereColumn('payments.amount_minor', '>', 'payments.refunded_minor');
     }
 
     /** @param  list<int>  $planIds */

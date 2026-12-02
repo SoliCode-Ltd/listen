@@ -6,8 +6,8 @@
  * Admin → Newsletter as a draft for the owner to read and send. It never sends anything: no
  * example, no batch, no delivery row. Sending stays in the admin.
  *
- * Two links instead of the one button: listenai.studio/ios and /android, which lead to each
- * store. No store is named and no badge is shown (CLAUDE.md: the badges are for the footer only).
+ * No button: the stores' own badges instead, as in the footer ({store_badges}, which the owner
+ * approved for newsletters: CLAUDE.md), each leading to the app through /android and /ios.
  *
  * Its figures and its list of features are the site's own, read when it runs: a feature that is
  * not open to everyone is left out. NL_APPLY=0 prints them, who the email would reach (as a count)
@@ -44,6 +44,14 @@ foreach (['ios' => 'ios_app', 'android' => 'android_app'] as $short => $app) {
     }
     if (! str_starts_with((string) config("services.{$app}.store_url"), 'https://')) {
         $fail("there is no store address for /{$short}.");
+    }
+}
+if (! defined(NewsletterRenderer::class.'::STORE_BADGES')) {
+    $fail('this site cannot show the store badges in an email yet.');
+}
+foreach (['google-play-badge-en.png', 'google-play-badge-ar.png', 'app-store-badge-en.png', 'app-store-badge-ar.png'] as $file) {
+    if (! is_file(public_path('images/partners/'.$file))) {
+        $fail("the badge picture {$file} is not on this site yet.");
     }
 }
 $iphone = $base.'/ios';
@@ -112,18 +120,18 @@ $content = [
     'highlights_en' => [],
     'highlights_ar' => [],
     'body_en' => implode("\n\n", [
-        "## Get Listen on your phone\n- [Download for iPhone]({$iphone})\n- [Download for Android]({$android})",
+        "## Get Listen on your phone\n\n".NewsletterRenderer::STORE_BADGES,
         "## What you can do in the app\n".implode("\n", $features['en']),
         'Your plan works the same in the app as on the website: the same features, the same credits, one account.',
         "If you have any questions, just reply to this email. We are happy to help.\n\nBest regards,\nThe Listen team",
     ]),
     'body_ar' => implode("\n\n", [
-        "## حمّل إسمع على هاتفك\n- [حمّل التطبيق للآيفون]({$iphone})\n- [حمّل التطبيق للأندرويد]({$android})",
+        "## حمّل إسمع على هاتفك\n\n".NewsletterRenderer::STORE_BADGES,
         "## ما يمكنك فعله في التطبيق\n".implode("\n", $features['ar']),
         'باقتك في التطبيق كما هي على الموقع: الميزات نفسها، والرصيد نفسه، وحساب واحد.',
         "إن كان لديك أي سؤال، يكفي أن ترد على هذه الرسالة، ويسعدنا مساعدتك.\n\nمع أطيب التحيات،\nفريق منصة إسمع",
     ]),
-    // No button: two links above, one for each phone.
+    // No button: the stores' badges above, one for each phone.
     'cta_label_en' => '',
     'cta_label_ar' => '',
     'cta_url_en' => '',
@@ -133,7 +141,7 @@ $content = [
     'from_name' => 'Listen',
     'from_address' => 'help@listenai.studio',
     'reply_to' => null,
-    'internal_notes' => 'Announces both apps (Android was never announced by email), to every member. The links are listenai.studio/ios and /android, which lead to each store. Prepared from the site\'s figures on '.now()->toDateString().'. Nothing has been sent.',
+    'internal_notes' => 'Announces both apps (Android was never announced by email), to every member. The stores\' badges lead to the apps through listenai.studio/ios and /android. Prepared from the site\'s figures on '.now()->toDateString().'. Nothing has been sent.',
 ];
 
 echo "== On this site ==\n";

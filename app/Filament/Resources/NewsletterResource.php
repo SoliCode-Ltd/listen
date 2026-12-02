@@ -134,6 +134,7 @@ class NewsletterResource extends Resource
                             Newsletter::AUDIENCE_ALL => 'Every registered user',
                             Newsletter::AUDIENCE_PLAN => 'Chosen plans',
                             Newsletter::AUDIENCE_MONTHLY_CARD => 'Members paying monthly by card',
+                            Newsletter::AUDIENCE_FORMER_PAID => 'Former paid members',
                             Newsletter::AUDIENCE_CUSTOM => 'Only the addresses I list',
                         ])
                         ->descriptions([
@@ -142,6 +143,7 @@ class NewsletterResource extends Resource
                             Newsletter::AUDIENCE_ALL => 'Every registered account with a real email address.',
                             Newsletter::AUDIENCE_PLAN => 'Accounts whose current plan is one of the plans you pick. Pick as many as you like.',
                             Newsletter::AUDIENCE_MONTHLY_CARD => 'Everyone with a card subscription in Stripe on a monthly price. Never plans paid by manual payment or assigned by the team, yearly plans, free trials, or card renewals still unpaid. Worked out when you send, so it is always up to date.',
+                            Newsletter::AUDIENCE_FORMER_PAID => 'People who paid for a plan before and are not on a paid plan now: they cancelled and their paid time has ended, or a manual payment ran out. Not people who cancelled but still have paid time left, and never a plan the team assigned or a free trial alone. Worked out when you send, so it is always up to date. {plan} reads their plan now (Free), so leave it out.',
                             Newsletter::AUDIENCE_CUSTOM => 'Ignores free and paid. Sends only to the addresses below.',
                         ])
                         ->default(Newsletter::AUDIENCE_FREE)
@@ -310,7 +312,7 @@ class NewsletterResource extends Resource
                 ->label('Body')
                 ->rows(5)
                 ->default($defaults['body_'.$locale])
-                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
+                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. A line with only {store_badges} shows the Google Play and App Store badges, each leading to the app. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
                 ->columnSpanFull(),
             Repeater::make('highlights_'.$locale)
                 ->label('Highlights')
@@ -324,17 +326,19 @@ class NewsletterResource extends Resource
                 ->addActionLabel('Add highlight')
                 ->reorderable()
                 ->columnSpanFull(),
+            // The button is optional (an email can lead with links or the store badges instead),
+            // but a label needs its link and a link its label.
             TextInput::make('cta_label_'.$locale)
                 ->label('Button label')
                 ->maxLength(80)
                 ->default($defaults['cta_label_'.$locale])
-                ->required($requiredWhen),
+                ->requiredWith('cta_url_'.$locale),
             TextInput::make('cta_url_'.$locale)
                 ->label('Button link')
                 ->url()
                 ->default($defaults['cta_url_'.$locale])
-                ->required($requiredWhen)
-                ->helperText('Billing page for this language.')
+                ->requiredWith('cta_label_'.$locale)
+                ->helperText('Optional. Leave the label and the link both empty for an email with no button.')
                 ->columnSpanFull(),
             Textarea::make('footer_'.$locale)
                 ->label('Footer')
@@ -364,6 +368,7 @@ class NewsletterResource extends Resource
                         Newsletter::AUDIENCE_ALL => 'Everyone',
                         Newsletter::AUDIENCE_PLAN => 'Chosen plans',
                         Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly by card',
+                        Newsletter::AUDIENCE_FORMER_PAID => 'Former paid members',
                         Newsletter::AUDIENCE_CUSTOM => 'Address list',
                         default => 'Free users',
                     }),
@@ -401,6 +406,7 @@ class NewsletterResource extends Resource
                         Newsletter::AUDIENCE_ALL => 'Everyone',
                         Newsletter::AUDIENCE_PLAN => 'Chosen plans',
                         Newsletter::AUDIENCE_MONTHLY_CARD => 'Monthly by card',
+                        Newsletter::AUDIENCE_FORMER_PAID => 'Former paid members',
                         Newsletter::AUDIENCE_CUSTOM => 'Address list',
                     ]),
             ])
