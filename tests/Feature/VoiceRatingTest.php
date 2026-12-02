@@ -156,13 +156,38 @@ class VoiceRatingTest extends TestCase
 
         $this->app->forgetScopedInstances();
         $this->actingAs($member)->getJson($this->localizedRoute('dashboard.jobs.show', ['job' => $voice->id]))->assertOk()
-            ->assertJsonPath('job.rating', ['value' => 'down', 'reason' => 'mispronounced', 'note' => 'كلمة الكبسة']);
+            ->assertJsonPath('job.rating.value', 'down')
+            ->assertJsonPath('job.rating.reason', 'mispronounced')
+            ->assertJsonPath('job.rating.note', 'كلمة الكبسة');
 
         // A second tab still showing "up", tapped later: the last tap is the rating.
         Carbon::setTestNow('2026-12-02 11:05:00');
         $this->rate($member, $voice, 'up')->assertOk();
         $this->assertSame(['up', null, null], [VoiceRating::query()->firstOrFail()->rating, VoiceRating::query()->firstOrFail()->reason, VoiceRating::query()->firstOrFail()->note]);
         $this->assertSame(1, VoiceRating::query()->count());
+    }
+
+    public function test_what_was_said_with_thumbs_down_is_kept_for_when_it_is_given_again(): void
+    {
+        // Thumbs down with a reason and a note, then thumbs up: the rating counts as up, with no
+        // problem in the admin, yet the page still knows what was said, to bring it back.
+        [$member, $voice] = $this->paidMemberWithVoice();
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $this->rate($member, $voice, 'down', reason: 'wrong_dialect', note: 'Sounds Egyptian.')->assertOk()
+            ->assertJson(['rating' => ['last_reason' => 'wrong_dialect', 'last_note' => 'Sounds Egyptian.']]);
+        Carbon::setTestNow('2026-12-02 10:05:00');
+        $this->rate($member, $voice, 'up')->assertOk()
+            ->assertJson(['rating' => ['value' => 'up', 'reason' => null, 'note' => null, 'last_reason' => 'wrong_dialect', 'last_note' => 'Sounds Egyptian.']]);
+        $this->assertSame([null, null], [VoiceRating::query()->firstOrFail()->reason, VoiceRating::query()->firstOrFail()->note]);
+
+        // After a reload the page has it too, and thumbs down given again brings it back.
+        $this->app->forgetScopedInstances();
+        $this->actingAs($member)->getJson($this->localizedRoute('dashboard.jobs.show', ['job' => $voice->id]))->assertOk()
+            ->assertJsonPath('job.rating.last_reason', 'wrong_dialect')
+            ->assertJsonPath('job.rating.last_note', 'Sounds Egyptian.');
+        Carbon::setTestNow('2026-12-02 10:10:00');
+        $this->rate($member, $voice, 'down', reason: 'wrong_dialect', note: 'Sounds Egyptian.')->assertOk()
+            ->assertJson(['rating' => ['value' => 'down', 'reason' => 'wrong_dialect', 'note' => 'Sounds Egyptian.']]);
     }
 
     public function test_a_dialogue_counts_as_dialogue_and_no_dialect_counts_as_auto(): void

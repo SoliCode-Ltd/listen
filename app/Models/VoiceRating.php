@@ -62,13 +62,31 @@ class VoiceRating extends Model
         return $this->belongsTo(DemoVoiceGeneration::class, 'clip_id');
     }
 
-    /** What the page knows of it: the member's own rating, reason and note. */
+    /**
+     * What the page knows of it: the member's own rating, reason and note, and the last reason
+     * and note they gave with a thumbs down (kept in the history when they changed to thumbs
+     * up), so a thumbs down given again brings them back.
+     */
     public function forPage(): ?array
     {
-        return $this->rating === null && $this->reason === null ? null : [
+        if ($this->rating === null && $this->reason === null) {
+            return null;
+        }
+        $lastReason = $this->reason;
+        $lastNote = $this->note;
+        if ($this->rating !== self::DOWN) {
+            $events = $this->relationLoaded('events') ? $this->events : $this->events()->get();
+            $last = $events->whereIn('action', [VoiceRatingEvent::REASON, VoiceRatingEvent::NOTE])->last();
+            $lastReason = $events->where('action', VoiceRatingEvent::REASON)->last()?->reason;
+            $lastNote = $last?->note;
+        }
+
+        return [
             'value' => $this->rating,
             'reason' => $this->reason,
             'note' => $this->note,
+            'last_reason' => $lastReason,
+            'last_note' => $lastNote,
         ];
     }
 

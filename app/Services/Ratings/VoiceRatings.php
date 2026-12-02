@@ -93,7 +93,7 @@ final class VoiceRatings
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         $missing = array_values(array_diff($ids, array_keys($this->known[$kind] ?? [])));
         if ($missing !== []) {
-            $found = rescue(fn () => VoiceRating::query()->where('clip_kind', $kind)->whereIn('clip_id', $missing)->get()
+            $found = rescue(fn () => VoiceRating::query()->with('events')->where('clip_kind', $kind)->whereIn('clip_id', $missing)->get()
                 ->mapWithKeys(fn (VoiceRating $r): array => [(int) $r->clip_id => $r->forPage()])->all(), [], false);
             foreach ($missing as $id) {
                 $this->known[$kind][$id] = $found[$id] ?? null;

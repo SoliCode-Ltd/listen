@@ -13,7 +13,8 @@
  *  - Thumbs down is saved at once, and "What was off?" opens in a small panel over the page (a sheet
  *    on phones), so nothing on the page moves. Its reason and note are sent together with "Send";
  *    closing it keeps the thumbs down without a reason.
- *  - Tapping the filled thumb takes the rating back.
+ *  - Only the other thumb changes a rating. The filled thumbs down, tapped again, opens the panel
+ *    with what the member said; thumbs down given again after thumbs up brings it back.
  *  - One request at a time per voice: taps made meanwhile are kept, and only the last is sent.
  *    The server's answer is what every copy of the voice then shows.
  *  - If saving fails, the thumbs go back to what was saved and the line says so until tapped.
@@ -36,7 +37,19 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const phone = () => window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
-  const clean = (r) => (r && (r.value === 'up' || r.value === 'down')) ? { value: r.value, reason: r.reason || null, note: r.note || null } : null;
+  // A rating as the page keeps it. last_reason / last_note: what the member said with their last
+  // thumbs down, still known after they changed to thumbs up, so a thumbs down again brings it back.
+  const clean = (r) => {
+    if (!r || (r.value !== 'up' && r.value !== 'down')) return null;
+    const down = r.value === 'down';
+    return {
+      value: r.value,
+      reason: down ? (r.reason || null) : null,
+      note: down ? (r.note || null) : null,
+      last_reason: down ? (r.reason || null) : (r.last_reason || null),
+      last_note: down ? (r.note || null) : (r.last_note || null),
+    };
+  };
 
   const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9h3zm0 0 4-7c1.2 0 2 .9 2 2v3h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"/></svg>';
   const DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13V4h3v9h-3zm0 0-4 7c-1.2 0-2-.9-2-2v-3H6a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 7.2 4H17"/></svg>';
@@ -134,19 +147,19 @@
   Widget.prototype.tap = function (which) {
     const now = shown.get(this.key);
     if (now && now.value === which) {
-      // The filled thumb again: the rating is taken back.
-      closePanel(false);
-      choose(this.key, this.kind, this.id, null, 'question');
+      // The filled thumbs down again: what the member said, to read or change. Thumbs up: nothing to do.
+      if (which === 'down') openPanel(this);
       return;
     }
+    const lastReason = now ? now.last_reason : null;
+    const lastNote = now ? now.last_note : null;
     if (which === 'up') {
       closePanel(false);
-      choose(this.key, this.kind, this.id, { value: 'up', reason: null, note: null }, 'thanks');
+      choose(this.key, this.kind, this.id, { value: 'up', reason: null, note: null, last_reason: lastReason, last_note: lastNote }, 'thanks');
       return;
     }
-    const before = saved.get(this.key);
-    const keep = before && before.value === 'down' ? before : null;
-    choose(this.key, this.kind, this.id, { value: 'down', reason: keep ? keep.reason : null, note: keep ? keep.note : null }, 'question');
+    // Thumbs down: saved at once, with what they said the last time they gave it.
+    choose(this.key, this.kind, this.id, { value: 'down', reason: lastReason, note: lastNote, last_reason: lastReason, last_note: lastNote }, 'question');
     openPanel(this);
   };
 
@@ -240,7 +253,7 @@
     sendBtn.addEventListener('click', () => {
       const text = note.value.trim().slice(0, NOTE_MAX);
       closePanel(true);
-      choose(widget.key, widget.kind, widget.id, { value: 'down', reason: reason, note: text || null }, 'sent');
+      choose(widget.key, widget.kind, widget.id, { value: 'down', reason: reason, note: text || null, last_reason: reason, last_note: text || null }, 'sent');
     });
     el.querySelector('[data-rt-close]').addEventListener('click', () => closePanel(true));
     backdrop.addEventListener('click', () => closePanel(true));
