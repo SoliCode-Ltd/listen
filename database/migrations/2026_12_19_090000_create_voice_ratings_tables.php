@@ -38,7 +38,7 @@ return new class extends Migration
                 $table->string('plan_slug', 60)->nullable();
                 $table->boolean('paid')->default(false);
                 $table->string('locale', 5)->nullable();
-                // The latest tap counted, from the page: an older one arriving late changes nothing.
+                // Not used: the page sends one tap at a time and the last saved wins (kept as staging has it).
                 $table->unsignedInteger('client_seq')->default(0);
                 $table->timestamp('rated_at')->nullable()->index();
                 $table->timestamps();

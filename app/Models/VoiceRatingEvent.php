@@ -32,7 +32,7 @@ class VoiceRatingEvent extends Model
             self::UP => 'Thumbs up',
             self::DOWN => 'Thumbs down',
             self::CLEARED => 'Taken back',
-            self::REASON => 'Reason: '.VoiceRating::reasonLabel($this->reason),
+            self::REASON => 'Reason: '.VoiceRating::reasonLabel($this->reason).($this->note ? ', with a note' : ''),
             self::NOTE => 'Note added',
             default => (string) $this->action,
         };

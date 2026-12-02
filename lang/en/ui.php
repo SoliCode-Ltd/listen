@@ -715,6 +715,7 @@ return [
         'send' => 'Send',
         'sent' => 'Thanks, that helps us fix it.',
         'save_failed' => "Couldn't save. Tap to try again.",
+        'close' => 'Close',
     ],
 
     'manage_subscription' => [

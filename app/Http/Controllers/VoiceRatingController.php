@@ -24,7 +24,6 @@ class VoiceRatingController extends Controller
             'value' => ['nullable', Rule::in([VoiceRating::UP, VoiceRating::DOWN])],
             'reason' => ['nullable', Rule::in(VoiceRating::REASONS)],
             'note' => ['nullable', 'string', 'max:200'],
-            'seq' => ['nullable', 'integer', 'min:0', 'max:1000000'],
         ]);
 
         try {
@@ -35,7 +34,6 @@ class VoiceRatingController extends Controller
                 $data['value'] ?? null,
                 ($data['value'] ?? null) === VoiceRating::DOWN ? ($data['reason'] ?? null) : null,
                 ($data['value'] ?? null) === VoiceRating::DOWN ? ($data['note'] ?? null) : null,
-                (int) ($data['seq'] ?? 0),
             );
         } catch (ModelNotFoundException) {
             return response()->json(['ok' => false, 'message' => __('ui.rating.save_failed')], 404);

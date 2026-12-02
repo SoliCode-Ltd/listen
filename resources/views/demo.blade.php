@@ -259,7 +259,6 @@
             </div>
             <div class="rt-slot" id="demoRating"></div>
           </div>
-          <div class="rt-dock-more" id="demoRatingMore"></div>
           <audio
             id="previewAudio"
             controls
@@ -715,7 +714,7 @@
 
     // "Did this sound right?", as in the studio's player: the thumbs come once the voice has
     // been heard (a few seconds of it, or to its end), "What was off?" opens under the line.
-    const demoRatingSlots = { head: document.getElementById('demoRating'), more: document.getElementById('demoRatingMore') };
+    const demoRatingSlot = document.getElementById('demoRating');
     let demoRatingHeard = null;
     function clearDemoRating() {
       if (demoRatingHeard && previewAudio) {
@@ -723,19 +722,18 @@
         previewAudio.removeEventListener('ended', demoRatingHeard);
       }
       demoRatingHeard = null;
-      if (demoRatingSlots.head) { demoRatingSlots.head.classList.remove('is-shown'); demoRatingSlots.head.innerHTML = ''; }
-      if (demoRatingSlots.more) demoRatingSlots.more.innerHTML = '';
+      if (demoRatingSlot) { window.ListenRating?.hide(demoRatingSlot); demoRatingSlot.innerHTML = ''; }
     }
     function mountDemoRating(id) {
       clearDemoRating();
-      if (!window.ListenRating || !id || !demoRatingSlots.head || !demoRatingSlots.more || !previewAudio) return;
-      window.ListenRating.mount(demoRatingSlots, { kind: 'demo', id: id, rating: null, mode: 'dock' });
+      if (!window.ListenRating || !id || !demoRatingSlot || !previewAudio) return;
+      window.ListenRating.mount(demoRatingSlot, { kind: 'demo', id: id, rating: null });
       demoRatingHeard = function(event) {
         if (event.type !== 'ended' && previewAudio.currentTime < 3) return;
         previewAudio.removeEventListener('timeupdate', demoRatingHeard);
         previewAudio.removeEventListener('ended', demoRatingHeard);
         demoRatingHeard = null;
-        window.ListenRating.reveal(demoRatingSlots);
+        window.ListenRating.reveal(demoRatingSlot);
       };
       previewAudio.addEventListener('timeupdate', demoRatingHeard);
       previewAudio.addEventListener('ended', demoRatingHeard);

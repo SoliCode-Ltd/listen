@@ -1,44 +1,53 @@
 /*
  * "Did this sound right?" on a voice the member made: the player that opens once a voice is made,
  * its card in History, and the free demo's player. One rating per voice (App\Services\Ratings\VoiceRatings);
- * the same voice shown in two places shows the same rating in both.
+ * the same voice shown in two places always shows the same rating.
  *
- *   ListenRating.setup({ url, i18n })              once, with the page's words
- *   ListenRating.mount(root, { kind, id, rating, mode })
- *       root: an element to draw into (mode "card" or "demo"), or { head, more } for the player
- *       (mode "dock": the thumbs in its top line, the rest under it)
- *   ListenRating.reveal(root)                      the player's thumbs, once the voice has been heard
+ *   ListenRating.setup({ url, csrf, i18n })        once, with the page's words
+ *   ListenRating.mount(slot, { kind, id, rating }) the question and the two thumbs, drawn into slot
+ *   ListenRating.reveal(slot) / hide(slot)         the player's thumbs, once the voice has been heard
  *   ListenRating.onChange = (key, rating) => {}    the page keeps its own copy of the voice up to date
  *
- * Each tap is shown at once and saved; if saving fails, the thumb goes back and the member can
- * tap the message to try again. A note being written is kept while the page redraws its cards.
+ * How it behaves:
+ *  - The line always reads the question; a thank-you shows for a moment after a tap, then fades back.
+ *  - Thumbs down is saved at once, and "What was off?" opens in a small panel over the page (a sheet
+ *    on phones), so nothing on the page moves. Its reason and note are sent together with "Send";
+ *    closing it keeps the thumbs down without a reason.
+ *  - Tapping the filled thumb takes the rating back.
+ *  - One request at a time per voice: taps made meanwhile are kept, and only the last is sent.
+ *    The server's answer is what every copy of the voice then shows.
+ *  - If saving fails, the thumbs go back to what was saved and the line says so until tapped.
  */
 (function () {
   'use strict';
 
   const REASONS = ['wrong_dialect', 'mispronounced', 'robotic', 'other'];
   const NOTE_MAX = 200;
-  let config = { url: '', i18n: {} };
+  const THANKS_MS = 1800;
+  let config = { url: '', csrf: '', i18n: {} };
   const widgets = new Map();   // key -> Set of widgets
-  const states = new Map();    // key -> { value, reason, note } as saved
-  const seqs = new Map();      // key -> taps counted
-  const drafts = new Map();    // key -> note being written
-  let uid = 0;
+  const saved = new Map();     // key -> { value, reason, note } as the server has it
+  const shown = new Map();     // key -> what the member last chose (shown while it is saved)
+  const busy = new Map();      // key -> a request is on its way
+  const queued = new Map();    // key -> the latest choice made meanwhile
+  let panel = null;            // the open "What was off?" panel
 
   const t = (k) => (config.i18n && config.i18n[k]) || k;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const phone = () => window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
   const clean = (r) => (r && (r.value === 'up' || r.value === 'down')) ? { value: r.value, reason: r.reason || null, note: r.note || null } : null;
 
   const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9h3zm0 0 4-7c1.2 0 2 .9 2 2v3h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"/></svg>';
   const DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13V4h3v9h-3zm0 0-4 7c-1.2 0-2-.9-2-2v-3H6a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 7.2 4H17"/></svg>';
+  const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
   function csrf() {
     const meta = document.querySelector('meta[name="csrf-token"]');
     return (meta && meta.getAttribute('content')) || config.csrf || '';
   }
 
-  async function send(body) {
+  async function post(body) {
     const doFetch = typeof window.listenFetchWithFreshCsrf === 'function' ? window.listenFetchWithFreshCsrf : fetch;
     const response = await doFetch(config.url, {
       method: 'POST',
@@ -51,238 +60,259 @@
     return clean(data.rating);
   }
 
-  function Widget(root, opts) {
-    this.id = ++uid;
-    this.kind = opts.kind;
-    this.clip = Number(opts.id);
-    this.key = this.kind + ':' + this.clip;
-    this.mode = opts.mode || 'card';
-    this.head = root.head || root;
-    this.moreHost = root.more || root;
-    this.view = states.has(this.key) ? states.get(this.key) : clean(opts.rating);
-    this.open = false;
-    this.message = this.view ? 'thanks' : 'question';
-    this.retry = null;
-    if (!states.has(this.key)) states.set(this.key, this.view);
-    this.build();
-    // A note left half-written is still there when the card is drawn again.
-    if (drafts.has(this.key) && this.view && this.view.value === 'down') this.setOpen(true, false);
-    this.paint(false);
+  // ── Saving: one request at a time per voice; the last choice wins ──────────
+
+  function choose(key, kind, id, choice, message) {
+    shown.set(key, choice);
+    each(key, (w) => { w.retry = null; w.paint(); });
+    if (message) each(key, (w) => w.say(message));
+    if (busy.get(key)) { queued.set(key, { kind, id, choice }); return; }
+    send(key, kind, id, choice);
   }
 
-  Widget.prototype.build = function () {
-    const w = this.id;
-    const head = '<span class="rt-msg" data-rt-msg role="status" aria-live="polite"></span>'
+  function send(key, kind, id, choice) {
+    busy.set(key, true);
+    const body = { kind: kind, id: id, value: choice ? choice.value : null, reason: choice ? choice.reason : null, note: choice ? choice.note : null };
+    post(body).then((answer) => {
+      saved.set(key, answer);
+      busy.set(key, false);
+      const next = queued.get(key);
+      queued.delete(key);
+      if (next) { send(key, next.kind, next.id, next.choice); return; }
+      shown.set(key, answer);
+      each(key, (w) => w.paint());
+      if (window.ListenRating.onChange) window.ListenRating.onChange(key, answer);
+    }).catch(() => {
+      busy.set(key, false);
+      const next = queued.get(key);
+      queued.delete(key);
+      const wanted = next ? next.choice : choice;
+      shown.set(key, saved.get(key) || null);
+      each(key, (w) => {
+        w.retry = () => choose(key, kind, id, wanted, 'thanks');
+        w.paint();
+        w.say('error');
+      });
+    });
+  }
+
+  function each(key, fn) {
+    const set = widgets.get(key);
+    if (!set) return;
+    set.forEach((w) => { if (w.slot.isConnected) fn(w); else set.delete(w); });
+  }
+
+  // ── One rating, drawn in a slot ────────────────────────────────────────────
+
+  function Widget(slot, opts) {
+    this.slot = slot;
+    this.kind = opts.kind;
+    this.id = Number(opts.id);
+    this.key = this.kind + ':' + this.id;
+    this.retry = null;
+    this.timer = null;
+    if (!saved.has(this.key)) {
+      saved.set(this.key, clean(opts.rating));
+      shown.set(this.key, clean(opts.rating));
+    }
+    slot.innerHTML = '<div class="rt-row">'
+      + '<span class="rt-msg" role="status" aria-live="polite">' + esc(t('question')) + '</span>'
       + '<span class="rt-btns" role="group" aria-label="' + esc(t('question')) + '">'
       + '<button type="button" class="rt-b is-up" data-rt-up aria-pressed="false" aria-label="' + esc(t('up')) + '" title="' + esc(t('up')) + '">' + UP + '</button>'
-      + '<button type="button" class="rt-b is-down" data-rt-down aria-pressed="false" aria-label="' + esc(t('down')) + '" title="' + esc(t('down')) + '">' + DOWN + '</button></span>';
-    const more = (this.mode === 'dock' ? '<p class="rt-flash" data-rt-flash role="status" aria-live="polite"></p>' : '')
-      + '<div class="rt-more" data-rt-more><div class="rt-more-in">'
-      + '<b class="rt-what" id="rt-what-' + w + '">' + esc(t('what_off')) + '</b>'
-      + '<div class="rt-chips" role="radiogroup" aria-labelledby="rt-what-' + w + '">'
-      + REASONS.map((r) => '<button type="button" class="rt-chip" role="radio" aria-checked="false" data-rt-reason="' + r + '">' + esc(t('reason_' + r)) + '</button>').join('')
-      + '</div><div class="rt-note"><input type="text" maxlength="' + NOTE_MAX + '" dir="auto" data-rt-note aria-label="' + esc(t('note_label')) + '" placeholder="' + esc(t('note_placeholder')) + '">'
-      + '<button type="button" class="rt-send" data-rt-send disabled>' + esc(t('send')) + '</button></div>'
-      + '<span class="rt-count" data-rt-count aria-hidden="true">0/' + NOTE_MAX + '</span></div></div>';
-
-    if (this.mode === 'dock') {
-      this.head.innerHTML = '<span class="rt-row rt-in-head" data-rt-row>' + head + '</span>';
-      this.moreHost.innerHTML = more;
-    } else {
-      this.head.innerHTML = '<div class="rt" data-rt><div class="rt-row" data-rt-row>' + head + '</div>' + more + '</div>';
-    }
-    const q = (s) => this.head.querySelector(s) || this.moreHost.querySelector(s);
-    this.el = {
-      msg: q('[data-rt-msg]'), up: q('[data-rt-up]'), down: q('[data-rt-down]'), flash: q('[data-rt-flash]'),
-      more: q('[data-rt-more]'), note: q('[data-rt-note]'), sendBtn: q('[data-rt-send]'), count: q('[data-rt-count]'),
-      chips: Array.from((this.moreHost || this.head).querySelectorAll('[data-rt-reason]')),
-    };
-    const draft = drafts.get(this.key);
-    if (draft) this.el.note.value = draft;
-
-    this.el.up.addEventListener('click', () => this.tap('up'));
-    this.el.down.addEventListener('click', () => this.tap('down'));
-    this.el.chips.forEach((chip) => chip.addEventListener('click', () => this.choose(chip.getAttribute('data-rt-reason'))));
-    this.el.chips.forEach((chip, i, all) => chip.addEventListener('keydown', (e) => {
-      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!step) return;
-      e.preventDefault();
-      const rtl = getComputedStyle(chip).direction === 'rtl' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft');
-      all[(i + (rtl ? -step : step) + all.length) % all.length].focus();
-    }));
-    this.el.note.addEventListener('input', () => {
-      drafts.set(this.key, this.el.note.value);
-      this.paintNote();
-    });
-    this.el.note.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.sendNote(); } });
-    this.el.sendBtn.addEventListener('click', () => this.sendNote());
-    this.el.msg.addEventListener('click', () => { if (this.retry) this.retry(); });
-    this.el.msg.addEventListener('keydown', (e) => { if (this.retry && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.retry(); } });
-    if (this.el.flash) this.el.flash.addEventListener('click', () => { if (this.retry) this.retry(); });
-  };
+      + '<button type="button" class="rt-b is-down" data-rt-down aria-pressed="false" aria-haspopup="dialog" aria-label="' + esc(t('down')) + '" title="' + esc(t('down')) + '">' + DOWN + '</button>'
+      + '</span></div>';
+    this.msg = slot.querySelector('.rt-msg');
+    this.up = slot.querySelector('[data-rt-up]');
+    this.down = slot.querySelector('[data-rt-down]');
+    this.up.addEventListener('click', () => this.tap('up'));
+    this.down.addEventListener('click', () => this.tap('down'));
+    this.msg.addEventListener('click', () => { if (this.retry) this.retry(); });
+    this.msg.addEventListener('keydown', (e) => { if (this.retry && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.retry(); } });
+    this.paint(true);
+  }
 
   Widget.prototype.tap = function (which) {
-    const now = this.view ? this.view.value : null;
-    const next = now === which ? null : which;
-    const view = next === null ? null : { value: next, reason: next === 'down' && now === 'down' ? this.view.reason : null, note: null };
-    this.setOpen(next === 'down', true);
-    if (next !== 'down') drafts.delete(this.key);
-    this.save(view, { value: next }, next === 'up' ? 'thanks' : 'question');
-  };
-
-  Widget.prototype.choose = function (reason) {
-    if (!this.view || this.view.value !== 'down') return;
-    this.save({ value: 'down', reason: reason, note: this.view.note }, { value: 'down', reason: reason }, 'question');
-  };
-
-  Widget.prototype.sendNote = function () {
-    const note = this.el.note.value.trim().slice(0, NOTE_MAX);
-    if (!note || !this.view || this.view.value !== 'down') return;
-    const view = { value: 'down', reason: this.view.reason, note: note };
-    this.save(view, { value: 'down', reason: this.view.reason, note: note }, 'sent', () => {
-      drafts.delete(this.key);
-      this.el.note.value = '';
-      this.setOpen(false, true);
-    });
-  };
-
-  // Shown at once; saved; put back, with a way to try again, if it could not be saved.
-  Widget.prototype.save = function (view, body, message, onSaved) {
-    const before = states.get(this.key) || null;
-    const seq = (seqs.get(this.key) || 0) + 1;
-    seqs.set(this.key, seq);
-    this.retry = null;
-    this.view = view;
-    this.message = message;
-    this.paint(true);
-    sync(this.key, this, view, message);
-    const payload = Object.assign({ kind: this.kind, id: this.clip, seq: seq, value: null, reason: null, note: null }, body);
-    const attempt = () => send(payload).then((saved) => {
-      if (seqs.get(this.key) !== seq) return; // a later tap has the last word
-      states.set(this.key, saved);
-      this.retry = null;
-      if (typeof onSaved === 'function') onSaved();
-      if (window.ListenRating.onChange) window.ListenRating.onChange(this.key, saved);
-      sync(this.key, this, saved, this.message);
-    }).catch(() => {
-      if (seqs.get(this.key) !== seq) return;
-      this.view = before;
-      if (!before || before.value !== 'down') this.setOpen(false, true);
-      this.message = 'error';
-      this.retry = () => {
-        this.retry = null;
-        this.view = view;
-        this.message = message;
-        if (view && view.value === 'down' && !onSaved) this.setOpen(true, true);
-        this.paint(true);
-        sync(this.key, this, view, message);
-        attempt();
-      };
-      this.paint(true);
-      sync(this.key, this, before, 'error', this.retry);
-    });
-    attempt();
-  };
-
-  Widget.prototype.setOpen = function (open, animate) {
-    this.open = open;
-    const more = this.el.more;
-    if (!more) return;
-    more.classList.toggle('no-anim', !animate || reduced());
-    more.classList.toggle('is-open', open);
-    more.setAttribute('aria-hidden', open ? 'false' : 'true');
-    more.querySelectorAll('button, input').forEach((el) => { el.tabIndex = open ? 0 : -1; });
-  };
-
-  Widget.prototype.paintNote = function () {
-    const len = this.el.note.value.trim().length;
-    this.el.count.textContent = this.el.note.value.length + '/' + NOTE_MAX;
-    this.el.sendBtn.disabled = len === 0;
-  };
-
-  Widget.prototype.paint = function (animate) {
-    const v = this.view ? this.view.value : null;
-    this.el.up.classList.toggle('is-on', v === 'up');
-    this.el.down.classList.toggle('is-on', v === 'down');
-    this.el.up.setAttribute('aria-pressed', v === 'up' ? 'true' : 'false');
-    this.el.down.setAttribute('aria-pressed', v === 'down' ? 'true' : 'false');
-    if (animate && !reduced()) {
-      const pressed = v === 'up' ? this.el.up : v === 'down' ? this.el.down : null;
-      if (pressed) { pressed.classList.remove('is-pop'); void pressed.offsetWidth; pressed.classList.add('is-pop'); }
+    const now = shown.get(this.key);
+    if (now && now.value === which) {
+      // The filled thumb again: the rating is taken back.
+      closePanel(false);
+      choose(this.key, this.kind, this.id, null, 'question');
+      return;
     }
-    this.el.chips.forEach((chip) => {
-      const on = !!(this.view && this.view.reason === chip.getAttribute('data-rt-reason'));
-      chip.classList.toggle('is-on', on);
-      chip.setAttribute('aria-checked', on ? 'true' : 'false');
-    });
-    this.paintNote();
+    if (which === 'up') {
+      closePanel(false);
+      choose(this.key, this.kind, this.id, { value: 'up', reason: null, note: null }, 'thanks');
+      return;
+    }
+    const before = saved.get(this.key);
+    const keep = before && before.value === 'down' ? before : null;
+    choose(this.key, this.kind, this.id, { value: 'down', reason: keep ? keep.reason : null, note: keep ? keep.note : null }, 'question');
+    openPanel(this);
+  };
 
-    const text = { question: t('question'), thanks: t('thanks'), sent: t('sent'), error: t('save_failed') }[this.message] || t('question');
-    const msg = this.el.msg;
+  Widget.prototype.paint = function (quiet) {
+    const v = shown.get(this.key);
+    const value = v ? v.value : null;
+    [[this.up, 'up'], [this.down, 'down']].forEach(([btn, kind]) => {
+      const on = value === kind;
+      if (!quiet && on && btn.getAttribute('aria-pressed') !== 'true' && !reduced()) {
+        btn.classList.remove('is-pop'); void btn.offsetWidth; btn.classList.add('is-pop');
+      }
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  };
+
+  // The line: the question, a moment's thank-you, or an error that stays until tapped.
+  Widget.prototype.say = function (what) {
+    clearTimeout(this.timer);
+    const text = { question: t('question'), thanks: t('thanks'), sent: t('sent'), error: t('save_failed') }[what] || t('question');
+    const msg = this.msg;
     const apply = () => {
       msg.textContent = text;
-      msg.classList.toggle('is-done', this.message === 'thanks' || this.message === 'sent');
-      msg.classList.toggle('is-err', this.message === 'error');
-      msg.setAttribute('role', this.message === 'error' ? 'button' : 'status');
-      msg.tabIndex = this.message === 'error' ? 0 : -1;
+      msg.classList.toggle('is-done', what === 'thanks' || what === 'sent');
+      msg.classList.toggle('is-err', what === 'error');
+      msg.setAttribute('role', what === 'error' ? 'button' : 'status');
+      msg.tabIndex = what === 'error' ? 0 : -1;
       msg.classList.remove('is-swap');
+      this.slot.classList.toggle('has-msg', what !== 'question');
     };
-    if (animate && !reduced() && msg.textContent && msg.textContent !== text) {
-      msg.classList.add('is-swap');
-      setTimeout(apply, 140);
-    } else {
-      apply();
-    }
-    // The player on a phone: the thanks has a line of its own, and fades away.
-    if (this.el.flash) {
-      const flash = this.el.flash;
-      if (animate && this.message !== 'question') {
-        flash.textContent = text;
-        flash.classList.toggle('is-err', this.message === 'error');
-        flash.classList.remove('is-on'); void flash.offsetWidth; flash.classList.add('is-on');
-      } else if (!animate) {
-        flash.classList.remove('is-on');
-      }
-    }
+    if (msg.textContent !== text && !reduced()) { msg.classList.add('is-swap'); setTimeout(apply, 140); } else apply();
+    if (what === 'thanks' || what === 'sent') this.timer = setTimeout(() => this.say('question'), THANKS_MS);
   };
 
-  // The same voice shown elsewhere on the page (the player and its card) follows.
-  function sync(key, from, view, message, retry) {
-    (widgets.get(key) || new Set()).forEach((w) => {
-      if (w === from || !w.head.isConnected) return;
-      w.view = view;
-      w.message = message;
-      w.retry = retry || null;
-      w.setOpen(!!(view && view.value === 'down' && w.open), false);
-      w.paint(false);
+  // ── "What was off?": a small panel over the page, a sheet on phones ────────
+
+  function openPanel(widget) {
+    closePanel(false);
+    const current = shown.get(widget.key) || {};
+    let reason = current.reason || null;
+    const sheet = phone();
+    const el = document.createElement('div');
+    el.className = 'rt-pop' + (sheet ? ' is-sheet' : '');
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-labelledby', 'rtPopTitle');
+    el.dir = document.documentElement.dir || 'ltr';
+    el.innerHTML = '<div class="rt-pop-head"><b id="rtPopTitle">' + esc(t('what_off')) + '</b>'
+      + '<button type="button" class="rt-pop-x" data-rt-close aria-label="' + esc(t('close')) + '" title="' + esc(t('close')) + '">' + CLOSE + '</button></div>'
+      + '<div class="rt-chips" role="radiogroup" aria-labelledby="rtPopTitle">'
+      + REASONS.map((r) => '<button type="button" class="rt-chip" role="radio" aria-checked="false" data-rt-reason="' + r + '">' + esc(t('reason_' + r)) + '</button>').join('')
+      + '</div>'
+      + '<textarea class="rt-note" rows="2" maxlength="' + NOTE_MAX + '" dir="auto" aria-label="' + esc(t('note_label')) + '" placeholder="' + esc(t('note_placeholder')) + '"></textarea>'
+      + '<div class="rt-pop-foot"><span class="rt-count" aria-hidden="true">0/' + NOTE_MAX + '</span>'
+      + '<button type="button" class="rt-send" data-rt-send disabled>' + esc(t('send')) + '</button></div>';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'rt-pop-backdrop' + (sheet ? ' is-sheet' : '');
+    document.body.appendChild(backdrop);
+    document.body.appendChild(el);
+
+    const chips = Array.from(el.querySelectorAll('.rt-chip'));
+    const note = el.querySelector('.rt-note');
+    const sendBtn = el.querySelector('[data-rt-send]');
+    const count = el.querySelector('.rt-count');
+    note.value = current.note || '';
+    const refresh = () => {
+      chips.forEach((c) => {
+        const on = c.dataset.rtReason === reason;
+        c.classList.toggle('is-on', on);
+        c.setAttribute('aria-checked', on ? 'true' : 'false');
+        c.tabIndex = on || (!reason && c === chips[0]) ? 0 : -1;
+      });
+      count.textContent = note.value.length + '/' + NOTE_MAX;
+      const changed = reason !== (current.reason || null) || note.value.trim() !== (current.note || '');
+      sendBtn.disabled = !changed || (!reason && note.value.trim() === '');
+    };
+    chips.forEach((chip, i) => {
+      chip.addEventListener('click', () => { reason = reason === chip.dataset.rtReason ? null : chip.dataset.rtReason; refresh(); });
+      chip.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const rtl = el.dir === 'rtl' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft');
+        const next = chips[(i + (rtl ? -step : step) + chips.length) % chips.length];
+        next.focus();
+        reason = next.dataset.rtReason;
+        refresh();
+      });
     });
+    note.addEventListener('input', refresh);
+    note.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
+    sendBtn.addEventListener('click', () => {
+      const text = note.value.trim().slice(0, NOTE_MAX);
+      closePanel(true);
+      choose(widget.key, widget.kind, widget.id, { value: 'down', reason: reason, note: text || null }, 'sent');
+    });
+    el.querySelector('[data-rt-close]').addEventListener('click', () => closePanel(true));
+    backdrop.addEventListener('click', () => closePanel(true));
+    refresh();
+
+    panel = { el, backdrop, widget, onKey: null, onMove: null };
+    panel.onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closePanel(true); } else if (e.key === 'Tab') trap(e, el); };
+    panel.onMove = () => place(el, widget.down);
+    document.addEventListener('keydown', panel.onKey, true);
+    window.addEventListener('resize', panel.onMove);
+    window.addEventListener('scroll', panel.onMove, true);
+    place(el, widget.down);
+    requestAnimationFrame(() => { el.classList.add('is-open'); backdrop.classList.add('is-open'); });
+    (chips.find((c) => c.dataset.rtReason === reason) || chips[0]).focus({ preventScroll: true });
+  }
+
+  function trap(e, el) {
+    const items = Array.from(el.querySelectorAll('button:not([disabled]), textarea')).filter((n) => n.tabIndex !== -1);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  // Under the thumb, or above it when there is no room; inside the screen; right-to-left too.
+  function place(el, anchor) {
+    if (el.classList.contains('is-sheet')) return;
+    const a = anchor.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight, gap = 10, edge = 12;
+    const rtl = el.dir === 'rtl';
+    let left = rtl ? a.left : a.right - w;
+    left = Math.max(edge, Math.min(left, window.innerWidth - w - edge));
+    let top = a.bottom + gap;
+    let below = true;
+    if (top + h > window.innerHeight - edge && a.top - gap - h > edge) { top = a.top - gap - h; below = false; }
+    el.style.left = Math.round(left) + 'px';
+    el.style.top = Math.round(top) + 'px';
+    el.classList.toggle('is-above', !below);
+  }
+
+  function closePanel(returnFocus) {
+    if (!panel) return;
+    const { el, backdrop, widget, onKey, onMove } = panel;
+    panel = null;
+    document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', onMove);
+    window.removeEventListener('scroll', onMove, true);
+    el.classList.remove('is-open');
+    backdrop.classList.remove('is-open');
+    setTimeout(() => { el.remove(); backdrop.remove(); }, reduced() ? 0 : 180);
+    if (returnFocus && widget.down.isConnected) widget.down.focus({ preventScroll: true });
   }
 
   window.ListenRating = {
     setup(options) {
-      config = Object.assign({ url: '', i18n: {} }, options || {});
+      config = Object.assign({ url: '', csrf: '', i18n: {} }, options || {});
     },
-    mount(root, opts) {
-      if (!root || !opts || !opts.id) return null;
-      const w = new Widget(root, opts);
-      const key = w.key;
-      if (!widgets.has(key)) widgets.set(key, new Set());
-      const set = widgets.get(key);
-      set.forEach((old) => { if (!old.head.isConnected) set.delete(old); });
-      set.add(w);
+    mount(slot, opts) {
+      if (!slot || !opts || !opts.id) return null;
+      if (panel && panel.widget.slot === slot) closePanel(false);
+      const w = new Widget(slot, opts);
+      if (!widgets.has(w.key)) widgets.set(w.key, new Set());
+      widgets.get(w.key).add(w);
       return w;
     },
-    // The player's thumbs come once the voice has been heard (a few seconds, or to its end).
-    reveal(root) {
-      const head = root && (root.head || root);
-      if (!head) return;
-      head.classList.add('is-shown');
+    reveal(slot) { if (slot) slot.classList.add('is-shown'); },
+    hide(slot) {
+      if (!slot) return;
+      slot.classList.remove('is-shown');
+      if (panel && panel.widget.slot === slot) closePanel(false);
     },
-    hide(root) {
-      const head = root && (root.head || root);
-      if (head) head.classList.remove('is-shown');
-    },
-    state(kind, id) { return states.get(kind + ':' + Number(id)) || null; },
+    state(kind, id) { return shown.get(kind + ':' + Number(id)) || null; },
     onChange: null,
   };
 })();

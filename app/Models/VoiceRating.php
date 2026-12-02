@@ -26,7 +26,7 @@ class VoiceRating extends Model
     protected $fillable = [
         'clip_kind', 'clip_id', 'user_id', 'rating', 'reason', 'note',
         'dialect', 'language', 'voice_name', 'voice_tier', 'is_dialogue', 'dialogue_voices',
-        'is_own_voice', 'translated', 'made_in', 'plan_slug', 'paid', 'locale', 'client_seq', 'rated_at',
+        'is_own_voice', 'translated', 'made_in', 'plan_slug', 'paid', 'locale', 'rated_at',
     ];
 
     protected function casts(): array
@@ -38,7 +38,6 @@ class VoiceRating extends Model
             'is_own_voice' => 'boolean',
             'translated' => 'boolean',
             'paid' => 'boolean',
-            'client_seq' => 'integer',
             'rated_at' => 'datetime',
         ];
     }

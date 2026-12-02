@@ -48,19 +48,19 @@ class VoiceRatingTest extends TestCase
     {
         [$member, $voice] = $this->paidMemberWithVoice();
 
-        $this->rate($member, $voice, 'down', seq: 1)->assertOk()
+        $this->rate($member, $voice, 'down')->assertOk()
             ->assertJson(['ok' => true, 'rating' => ['value' => 'down', 'reason' => null, 'note' => null]]);
-        $this->rate($member, $voice, 'down', reason: 'wrong_dialect', seq: 2)->assertOk()
-            ->assertJson(['rating' => ['value' => 'down', 'reason' => 'wrong_dialect']]);
-        $this->rate($member, $voice, 'down', reason: 'wrong_dialect', note: 'The Najdi accent sounds Egyptian.', seq: 3)->assertOk()
-            ->assertJson(['rating' => ['note' => 'The Najdi accent sounds Egyptian.']]);
+        // "What was off?": the reason and the note are sent together, as one change.
+        $this->rate($member, $voice, 'down', reason: 'wrong_dialect', note: 'The Najdi accent sounds Egyptian.')->assertOk()
+            ->assertJson(['rating' => ['value' => 'down', 'reason' => 'wrong_dialect', 'note' => 'The Najdi accent sounds Egyptian.']]);
 
         $this->assertSame(1, VoiceRating::query()->count());
         $rating = VoiceRating::query()->firstOrFail();
         $this->assertSame([VoiceRating::KIND_AUDIO, $voice->id, $member->id, 'down', 'wrong_dialect'], [$rating->clip_kind, $rating->clip_id, $rating->user_id, $rating->rating, $rating->reason]);
         // What the voice and the member were, kept with it.
         $this->assertSame(['ar-SA', 'ar', 'Zephyr', 'creator', true, false], [$rating->dialect, $rating->language, $rating->voice_name, $rating->plan_slug, $rating->paid, $rating->is_dialogue]);
-        $this->assertSame(['down', 'reason', 'note'], $rating->events()->pluck('action')->all());
+        $this->assertSame(['down', 'reason'], $rating->events()->pluck('action')->all());
+        $this->assertSame('Reason: Wrong dialect, with a note', $rating->events()->get()->last()->label());
     }
 
     public function test_only_the_member_who_made_the_voice_can_rate_it(): void
@@ -97,10 +97,10 @@ class VoiceRatingTest extends TestCase
     {
         [$member, $voice] = $this->paidMemberWithVoice();
         Carbon::setTestNow('2026-12-02 10:00:00');
-        $this->rate($member, $voice, 'down', reason: 'mispronounced', seq: 1)->assertOk();
+        $this->rate($member, $voice, 'down', reason: 'mispronounced')->assertOk();
 
         Carbon::setTestNow('2026-12-02 10:02:00');
-        $this->rate($member, $voice, 'up', seq: 2)->assertOk()->assertJson(['rating' => ['value' => 'up', 'reason' => null, 'note' => null]]);
+        $this->rate($member, $voice, 'up')->assertOk()->assertJson(['rating' => ['value' => 'up', 'reason' => null, 'note' => null]]);
 
         $rating = VoiceRating::query()->firstOrFail();
         $this->assertSame(['up', null], [$rating->rating, $rating->reason]);
@@ -112,16 +112,16 @@ class VoiceRatingTest extends TestCase
     {
         [$member, $voice] = $this->paidMemberWithVoice();
         Carbon::setTestNow('2026-12-02 10:00:00');
-        $this->rate($member, $voice, 'up', seq: 1)->assertOk();
+        $this->rate($member, $voice, 'up')->assertOk();
         Carbon::setTestNow('2026-12-02 10:00:02');
-        $this->rate($member, $voice, 'down', seq: 2)->assertOk();
+        $this->rate($member, $voice, 'down')->assertOk();
         Carbon::setTestNow('2026-12-02 10:00:03');
-        $this->rate($member, $voice, 'up', seq: 3)->assertOk();
+        $this->rate($member, $voice, 'up')->assertOk();
 
         $this->assertSame(['up'], VoiceRating::query()->firstOrFail()->events()->pluck('action')->all());
 
         Carbon::setTestNow('2026-12-02 10:00:04');
-        $this->rate($member, $voice, null, seq: 4)->assertOk()->assertJson(['rating' => null]);
+        $this->rate($member, $voice, null)->assertOk()->assertJson(['rating' => null]);
         $this->assertSame(0, VoiceRatingEvent::query()->count());
         $this->assertNull(VoiceRating::query()->firstOrFail()->rating);
     }
@@ -130,24 +130,39 @@ class VoiceRatingTest extends TestCase
     {
         [$member, $voice] = $this->paidMemberWithVoice();
         Carbon::setTestNow('2026-12-02 10:00:00');
-        $this->rate($member, $voice, 'down', seq: 1)->assertOk();
-        $this->rate($member, $voice, 'down', reason: 'robotic', seq: 2)->assertOk();
+        $this->rate($member, $voice, 'down')->assertOk();
+        $this->rate($member, $voice, 'down', reason: 'robotic')->assertOk();
         Carbon::setTestNow('2026-12-02 10:00:03');
-        $this->rate($member, $voice, null, seq: 3)->assertOk();
+        $this->rate($member, $voice, null)->assertOk();
         Carbon::setTestNow('2026-12-02 10:00:05');
-        $this->rate($member, $voice, 'down', seq: 4)->assertOk();
-        $this->rate($member, $voice, 'down', reason: 'robotic', seq: 5)->assertOk();
+        $this->rate($member, $voice, 'down')->assertOk();
+        $this->rate($member, $voice, 'down', reason: 'robotic')->assertOk();
 
         $this->assertSame(['down', 'reason'], VoiceRating::query()->firstOrFail()->events()->pluck('action')->all());
     }
 
-    public function test_a_tap_arriving_after_a_later_one_changes_nothing(): void
+    public function test_a_rating_changed_on_a_later_visit_is_saved_and_the_last_tap_wins(): void
     {
+        // As the owner saw on staging: rated up, the page opened again, changed to down with a
+        // reason and a note. The change is saved, and it is what the page shows after a reload.
         [$member, $voice] = $this->paidMemberWithVoice();
-        $this->rate($member, $voice, 'up', seq: 5)->assertOk();
-        $this->rate($member, $voice, 'down', seq: 3)->assertOk()->assertJson(['rating' => ['value' => 'up']]);
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $this->rate($member, $voice, 'up')->assertOk();
 
-        $this->assertSame('up', VoiceRating::query()->firstOrFail()->rating);
+        Carbon::setTestNow('2026-12-02 11:00:00');
+        $this->rate($member, $voice, 'down')->assertOk()->assertJson(['rating' => ['value' => 'down']]);
+        $this->rate($member, $voice, 'down', reason: 'mispronounced', note: 'كلمة الكبسة')->assertOk()
+            ->assertJson(['rating' => ['value' => 'down', 'reason' => 'mispronounced', 'note' => 'كلمة الكبسة']]);
+
+        $this->app->forgetScopedInstances();
+        $this->actingAs($member)->getJson($this->localizedRoute('dashboard.jobs.show', ['job' => $voice->id]))->assertOk()
+            ->assertJsonPath('job.rating', ['value' => 'down', 'reason' => 'mispronounced', 'note' => 'كلمة الكبسة']);
+
+        // A second tab still showing "up", tapped later: the last tap is the rating.
+        Carbon::setTestNow('2026-12-02 11:05:00');
+        $this->rate($member, $voice, 'up')->assertOk();
+        $this->assertSame(['up', null, null], [VoiceRating::query()->firstOrFail()->rating, VoiceRating::query()->firstOrFail()->reason, VoiceRating::query()->firstOrFail()->note]);
+        $this->assertSame(1, VoiceRating::query()->count());
     }
 
     public function test_a_dialogue_counts_as_dialogue_and_no_dialect_counts_as_auto(): void
@@ -225,7 +240,7 @@ class VoiceRatingTest extends TestCase
     public function test_the_words_are_there_in_english_and_arabic(): void
     {
         foreach (['en', 'ar'] as $locale) {
-            foreach (['question', 'up', 'down', 'thanks', 'what_off', 'note_placeholder', 'note_label', 'send', 'sent', 'save_failed'] as $key) {
+            foreach (['question', 'up', 'down', 'thanks', 'what_off', 'note_placeholder', 'note_label', 'send', 'sent', 'save_failed', 'close'] as $key) {
                 $this->assertNotSame('ui.rating.'.$key, __('ui.rating.'.$key, [], $locale), "{$locale}: {$key}");
             }
             foreach (VoiceRating::REASONS as $reason) {
@@ -256,7 +271,7 @@ class VoiceRatingTest extends TestCase
 
         Livewire::test(ViewVoiceRatings::class, ['record' => $member->getKey()])->assertOk()
             ->assertSee('Sounds Egyptian.')
-            ->assertSee('Reason: Wrong dialect')
+            ->assertSee('Reason: Wrong dialect, with a note')
             ->assertSee('Thumbs down')
             ->assertSee('Saudi');
 
@@ -290,9 +305,9 @@ class VoiceRatingTest extends TestCase
         ]);
     }
 
-    private function rate(User $member, AudioGeneration $voice, ?string $value, ?string $reason = null, ?string $note = null, int $seq = 0): TestResponse
+    private function rate(User $member, AudioGeneration $voice, ?string $value, ?string $reason = null, ?string $note = null): TestResponse
     {
-        return $this->send($member, array_filter(['kind' => 'audio', 'id' => $voice->id, 'value' => $value, 'reason' => $reason, 'note' => $note, 'seq' => $seq], fn ($v) => $v !== null));
+        return $this->send($member, array_filter(['kind' => 'audio', 'id' => $voice->id, 'value' => $value, 'reason' => $reason, 'note' => $note], fn ($v) => $v !== null));
     }
 
     private function send(User $member, array $body): TestResponse

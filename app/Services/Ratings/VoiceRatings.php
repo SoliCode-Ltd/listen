@@ -36,35 +36,27 @@ final class VoiceRatings
 
     /**
      * The member's tap. $value: "up", "down", or null to take the rating back. A reason and a
-     * note go with "down" only. $seq is the page's count of taps on this voice: one older than
-     * the last counted (arriving late) changes nothing.
+     * note go with "down" only. The last tap saved is the rating: the page sends one at a time,
+     * in the order they were made (public/js/voice-rating.js).
      *
      * @throws ModelNotFoundException not this member's voice
      * @throws DomainException the voice is not made (yet), or another tap is being saved
      */
-    public function rate(User $user, string $kind, int $clipId, ?string $value, ?string $reason = null, ?string $note = null, int $seq = 0): VoiceRating
+    public function rate(User $user, string $kind, int $clipId, ?string $value, ?string $reason = null, ?string $note = null): VoiceRating
     {
         $clip = $this->ownedClip($user, $kind, $clipId);
 
         try {
-            return Cache::lock("voice-rating:{$kind}:{$clipId}", 10)->block(5, function () use ($user, $kind, $clipId, $clip, $value, $reason, $note, $seq): VoiceRating {
-                return DB::transaction(function () use ($user, $kind, $clipId, $clip, $value, $reason, $note, $seq): VoiceRating {
+            return Cache::lock("voice-rating:{$kind}:{$clipId}", 10)->block(5, function () use ($user, $kind, $clipId, $clip, $value, $reason, $note): VoiceRating {
+                return DB::transaction(function () use ($user, $kind, $clipId, $clip, $value, $reason, $note): VoiceRating {
                     $rating = VoiceRating::query()->where('clip_kind', $kind)->where('clip_id', $clipId)->lockForUpdate()->first()
                         ?? new VoiceRating(['clip_kind' => $kind, 'clip_id' => $clipId] + $this->snapshot($kind, $clip));
-
-                    if ($rating->exists && $seq > 0 && $seq <= (int) $rating->client_seq) {
-                        return $rating;
-                    }
 
                     $before = ['rating' => $rating->rating, 'reason' => $rating->reason, 'note' => $rating->note];
                     $note = $note !== null ? trim($note) : null;
                     [$newRating, $newReason, $newNote] = match ($value) {
                         VoiceRating::UP => [VoiceRating::UP, null, null],
-                        VoiceRating::DOWN => [
-                            VoiceRating::DOWN,
-                            $reason ?? ($before['rating'] === VoiceRating::DOWN ? $before['reason'] : null),
-                            ($note !== null && $note !== '') ? $note : ($before['rating'] === VoiceRating::DOWN ? $before['note'] : null),
-                        ],
+                        VoiceRating::DOWN => [VoiceRating::DOWN, $reason, ($note !== null && $note !== '') ? $note : null],
                         default => [null, null, null],
                     };
 
@@ -73,7 +65,6 @@ final class VoiceRatings
                         'rating' => $newRating,
                         'reason' => $newReason,
                         'note' => $newNote,
-                        'client_seq' => max((int) $rating->client_seq, $seq),
                         'rated_at' => now(),
                         'locale' => app()->getLocale(),
                     ] + $this->member($user));
@@ -211,11 +202,12 @@ final class VoiceRatings
         if ($rating->rating !== $before['rating']) {
             $changes[] = $rating->rating === null ? VoiceRatingEvent::CLEARED : $rating->rating;
         }
-        if ($rating->reason !== null && $rating->reason !== $before['reason']
-            && VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->where('action', VoiceRatingEvent::REASON)->latest('id')->value('reason') !== $rating->reason) {
+        $newReason = $rating->reason !== null && $rating->reason !== $before['reason']
+            && VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->where('action', VoiceRatingEvent::REASON)->latest('id')->value('reason') !== $rating->reason;
+        $newNote = $rating->note !== null && $rating->note !== $before['note'];
+        if ($newReason) {
             $changes[] = VoiceRatingEvent::REASON;
-        }
-        if ($rating->note !== null && $rating->note !== $before['note']) {
+        } elseif ($newNote) {
             $changes[] = VoiceRatingEvent::NOTE;
         }
 
@@ -224,7 +216,13 @@ final class VoiceRatings
             $last = VoiceRatingEvent::query()->where('voice_rating_id', $rating->id)->latest('id')->first();
             $recent = $last && $last->created_at && $last->created_at->gt(now()->subSeconds(self::MERGE_SECONDS));
             $sameKind = $last && (in_array($action, $thumbs, true) ? in_array($last->action, $thumbs, true) : $last->action === $action);
-            $values = ['action' => $action, 'rating' => $rating->rating, 'reason' => $action === VoiceRatingEvent::REASON ? $rating->reason : null, 'note' => $action === VoiceRatingEvent::NOTE ? $rating->note : null];
+            $values = [
+                'action' => $action,
+                'rating' => $rating->rating,
+                'reason' => $action === VoiceRatingEvent::REASON ? $rating->reason : null,
+                // A reason sent with a note is one change, the note with it.
+                'note' => in_array($action, [VoiceRatingEvent::REASON, VoiceRatingEvent::NOTE], true) && $newNote ? $rating->note : null,
+            ];
 
             if ($recent && $sameKind) {
                 $last->fill($values)->save();

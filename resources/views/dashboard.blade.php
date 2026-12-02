@@ -2409,7 +2409,6 @@
             <div class="audio-meta" id="generatedAudioMeta" role="status"></div>
             <div class="rt-slot" id="generatedAudioRating"></div>
           </div>
-          <div class="rt-dock-more" id="generatedAudioRatingMore"></div>
           <audio id="generatedPreviewAudio" controls preload="none"></audio>
         </div>
 
@@ -3501,25 +3500,23 @@
       if (generatedAudioMeta) generatedAudioMeta.textContent = '';
       if (generatedAudioWrap) generatedAudioWrap.style.display = 'none';
       const ratingHead = document.getElementById('generatedAudioRating');
-      const ratingMore = document.getElementById('generatedAudioRatingMore');
-      if (ratingHead) { ratingHead.classList.remove('is-shown'); ratingHead.innerHTML = ''; }
-      if (ratingMore) ratingMore.innerHTML = '';
+      if (ratingHead) { window.ListenRating?.hide(ratingHead); ratingHead.innerHTML = ''; }
       if (generatedOutputPlaceholder) generatedOutputPlaceholder.style.display = '';
     }
 
     // "Did this sound right?" on the voice just made: its thumbs come once it has been heard
     // (a few seconds of it, or to its end), and follow its card in History (public/js/voice-rating.js).
-    const dockRating = { head: document.getElementById('generatedAudioRating'), more: document.getElementById('generatedAudioRatingMore') };
+    const dockRating = document.getElementById('generatedAudioRating');
     let dockRatingHeard = null;
     function mountDockRating(job) {
-      if (!window.ListenRating || !dockRating.head || !dockRating.more) return;
+      if (!window.ListenRating || !dockRating) return;
       window.ListenRating.hide(dockRating);
       if (dockRatingHeard) generatedPreviewAudio.removeEventListener('timeupdate', dockRatingHeard);
       if (dockRatingHeard) generatedPreviewAudio.removeEventListener('ended', dockRatingHeard);
       dockRatingHeard = null;
       const id = Number(job?.id || 0);
-      if (!id || isDemoHistoryJob(job)) { dockRating.head.innerHTML = ''; dockRating.more.innerHTML = ''; return; }
-      window.ListenRating.mount(dockRating, { kind: 'audio', id: id, rating: job?.rating || null, mode: 'dock' });
+      if (!id || isDemoHistoryJob(job)) { dockRating.innerHTML = ''; return; }
+      window.ListenRating.mount(dockRating, { kind: 'audio', id: id, rating: job?.rating || null });
       dockRatingHeard = function(event) {
         if (event.type !== 'ended' && generatedPreviewAudio.currentTime < 3) return;
         generatedPreviewAudio.removeEventListener('timeupdate', dockRatingHeard);
@@ -4141,7 +4138,7 @@
         let job = null;
         try { job = JSON.parse(slot.closest('.hx-card').getAttribute('data-job-data')); } catch (e) {}
         if (!job || !job.id) return;
-        window.ListenRating.mount(slot, { kind: isDemoHistoryJob(job) ? 'demo' : 'audio', id: Number(job.id), rating: job.rating || null, mode: 'card' });
+        window.ListenRating.mount(slot, { kind: isDemoHistoryJob(job) ? 'demo' : 'audio', id: Number(job.id), rating: job.rating || null });
       });
     }
 
