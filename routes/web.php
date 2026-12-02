@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountDeletionController;
 use App\Http\Controllers\AdminAgentRecordingController;
 use App\Http\Controllers\AdminClonedVoiceAudioController;
 use App\Http\Controllers\AdminDriveController;
@@ -10,19 +11,18 @@ use App\Http\Controllers\AdminVideoDubFileController;
 use App\Http\Controllers\AgentCallController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AgentFileController;
-use App\Http\Controllers\AccountDeletionController;
 use App\Http\Controllers\AppShellController;
 use App\Http\Controllers\AudioDownloadController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CharPackController;
-use App\Http\Controllers\ExtraCreditsController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DemoAgentController;
 use App\Http\Controllers\DeveloperController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\ExtensionController;
+use App\Http\Controllers\ExtraCreditsController;
 use App\Http\Controllers\FavoriteVoicesController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LandedController;
@@ -365,6 +365,26 @@ Route::prefix('app')->group(function (): void {
         Route::delete('/devices', [AppShellController::class, 'forgetDevice'])->name('app.devices.forget');
     });
 });
+
+// Short links to the apps' pages on the stores, for posts, stories and printed material:
+// /ios and /android (and /iphone). Each sends the visitor to the store page set in
+// config/services.php, so the link in a post stays right if a store address ever changes.
+// Not permanent (302): nothing keeps the old address. Any ?utm_... on the link is dropped.
+foreach (['ios' => 'ios_app', 'iphone' => 'ios_app', 'android' => 'android_app'] as $short => $app) {
+    Route::get('/'.$short, fn () => redirect()->away((string) config("services.{$app}.store_url"), 302, ['Cache-Control' => 'no-store']))
+        ->withoutMiddleware([
+            EncryptCookies::class,
+            AddQueuedCookiesToResponse::class,
+            StartSession::class,
+            ShareErrorsFromSession::class,
+            PreventRequestForgery::class,
+            ValidateCsrfToken::class,
+            EnsureUserIsNotBlocked::class,
+            CaptureAdClickId::class,
+            InAppMode::class,
+        ])
+        ->name('app.store.'.$short);
+}
 
 // Listen Agents: an agent's link page (and QR code), in the agent's language.
 Route::get('/talk/{slug}', [AgentCallController::class, 'talk'])
