@@ -3,7 +3,9 @@
 <style>
   .rt { display: flex; flex-direction: column; gap: 0; }
   .hx-card .rt { padding-top: .7rem; border-top: 1px solid var(--line); }
-  .demo-output .rt { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+  /* The demo's player: its title line holds the thumbs, as the studio's does. */
+  .demo-rating-head { display: flex; align-items: center; gap: .35rem .9rem; min-width: 0; margin-bottom: .6rem; }
+  .demo-rating-head .panel-title { margin-bottom: 0 !important; min-width: 0; }
   .rt-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; }
   .rt-msg { min-width: 0; color: var(--muted); font-size: .88rem; line-height: 1.5; transition: opacity .14s ease; }
   .rt-msg.is-swap { opacity: 0; }

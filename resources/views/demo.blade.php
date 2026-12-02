@@ -250,10 +250,16 @@
       <div class="demo-output" data-studio-pane="tts">
 
         <div class="s-card output-panel" id="audioWrap" style="display:none;">
-          <div class="panel-title">
-            <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            {{ __('ui.demo.hero_point_4') }}
+          {{-- As in the studio's player: "Did this sound right?" at the end of this line once the
+               voice has been heard, and "What was off?" under it (public/js/voice-rating.js). --}}
+          <div class="output-dock-head demo-rating-head">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              {{ __('ui.demo.hero_point_4') }}
+            </div>
+            <div class="rt-slot" id="demoRating"></div>
           </div>
+          <div class="rt-dock-more" id="demoRatingMore"></div>
           <audio
             id="previewAudio"
             controls
@@ -268,8 +274,6 @@
             @endinapp
           ></audio>
           <div class="audio-meta" id="audioMeta" role="status"></div>
-          {{-- "Did this sound right?" on the voice just made (public/js/voice-rating.js). --}}
-          <div class="demo-rating" id="demoRating"></div>
           {{-- A voice has just been made: Starter's offer running now, if any, with a button straight
                to its checkout (App\Support\DemoOffer). Inside the Listen app nothing is sold. --}}
           @inapp
@@ -709,10 +713,37 @@
       preferredVoiceKeyByLanguageAndTier[voicePreferenceBucket(language, tier)] = selectedVoiceKey;
     }
 
+    // "Did this sound right?", as in the studio's player: the thumbs come once the voice has
+    // been heard (a few seconds of it, or to its end), "What was off?" opens under the line.
+    const demoRatingSlots = { head: document.getElementById('demoRating'), more: document.getElementById('demoRatingMore') };
+    let demoRatingHeard = null;
+    function clearDemoRating() {
+      if (demoRatingHeard && previewAudio) {
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+      }
+      demoRatingHeard = null;
+      if (demoRatingSlots.head) { demoRatingSlots.head.classList.remove('is-shown'); demoRatingSlots.head.innerHTML = ''; }
+      if (demoRatingSlots.more) demoRatingSlots.more.innerHTML = '';
+    }
+    function mountDemoRating(id) {
+      clearDemoRating();
+      if (!window.ListenRating || !id || !demoRatingSlots.head || !demoRatingSlots.more || !previewAudio) return;
+      window.ListenRating.mount(demoRatingSlots, { kind: 'demo', id: id, rating: null, mode: 'dock' });
+      demoRatingHeard = function(event) {
+        if (event.type !== 'ended' && previewAudio.currentTime < 3) return;
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+        demoRatingHeard = null;
+        window.ListenRating.reveal(demoRatingSlots);
+      };
+      previewAudio.addEventListener('timeupdate', demoRatingHeard);
+      previewAudio.addEventListener('ended', demoRatingHeard);
+    }
+
     function hideAudioPreview() {
       audioWrap.style.display = 'none';
-      const demoRatingSlot = document.getElementById('demoRating');
-      if (demoRatingSlot) demoRatingSlot.innerHTML = '';
+      clearDemoRating();
       if (outputPlaceholder) outputPlaceholder.style.display = '';
       previewAudio.pause();
       previewAudio.removeAttribute('src');
@@ -1455,13 +1486,7 @@
         const label = voiceDisplayLabel(voiceData || { label: i18n.selected_speaker, label_ar: i18n.selected_speaker });
         const quality = data?.voice_tier_label ? ` - ${formatTierLabel(data.voice_tier_label)}` : '';
         audioMeta.textContent = `${i18n.speaker_prefix} ${label}${quality} - ${data.translate_note}`;
-        const demoRating = document.getElementById('demoRating');
-        if (demoRating) {
-          demoRating.innerHTML = '';
-          if (window.ListenRating && Number(data?.rating_id || 0) > 0) {
-            window.ListenRating.mount(demoRating, { kind: 'demo', id: Number(data.rating_id), rating: null, mode: 'demo' });
-          }
-        }
+        mountDemoRating(Number(data?.rating_id || 0));
         // Start cooldown after successful generation
         startCooldownCountdown(COOLDOWN_SECONDS);
         // Celebrate-and-share: after a successful generation, softly invite the
