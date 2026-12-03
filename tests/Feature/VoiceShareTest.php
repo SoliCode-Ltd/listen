@@ -188,6 +188,22 @@ class VoiceShareTest extends TestCase
         $this->get('/s/'.$token.'/card')->assertRedirect()->assertHeader('X-Share-Card', 'fallback');
     }
 
+    public function test_a_voice_whose_file_is_gone_cannot_be_shared_and_its_link_shows_the_gone_page(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        $this->page($token)->assertOk();
+
+        Storage::disk('public')->delete($voice->audio_path);
+        $this->page($token)->assertNotFound()->assertSee('هذا الصوت لم يعد متاحاً');
+        $this->get('/s/'.$token.'/audio')->assertNotFound();
+        $this->get('/s/'.$token.'/card')->assertRedirect()->assertHeader('X-Share-Card', 'fallback');
+
+        $other = $this->voiceFor($member);
+        Storage::disk('public')->delete($other->audio_path);
+        $this->share($member, 'audio', $other->id)->assertNotFound()->assertJsonPath('reason', 'missing');
+    }
+
     public function test_the_free_demos_voice_is_shared_and_its_deleted_voice_is_gone(): void
     {
         $member = User::factory()->create(['subscription_status_checked_at' => now()]);

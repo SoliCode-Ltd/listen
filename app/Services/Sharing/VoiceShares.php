@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
@@ -256,7 +257,7 @@ final class VoiceShares
     {
         if ($kind === VoiceShare::KIND_DEMO) {
             $clip = DemoVoiceGeneration::query()->where('id', $id)->where('user_id', $user->id)->first();
-            if ($clip === null || trim((string) $clip->audio_path) === '' || $this->demoDeleted($clip)) {
+            if ($clip === null || ! $this->fileThere((string) $clip->audio_path) || $this->demoDeleted($clip)) {
                 throw new DomainException('missing');
             }
 
@@ -268,7 +269,7 @@ final class VoiceShares
         }
 
         $clip = HiddenAudio::visible(AudioGeneration::query())->where('id', $id)->where('user_id', $user->id)->first();
-        if ($clip === null || trim((string) $clip->audio_path) === '' || strtolower((string) $clip->status) !== 'done') {
+        if ($clip === null || strtolower((string) $clip->status) !== 'done' || ! $this->fileThere((string) $clip->audio_path)) {
             throw new DomainException('missing');
         }
 
@@ -287,7 +288,18 @@ final class VoiceShares
         }
         $path = $ok ? ltrim(trim((string) $clip->audio_path), '/') : '';
 
-        return $path !== '' && (int) $clip->user_id === (int) $share->user_id ? $path : null;
+        return $path !== '' && (int) $clip->user_id === (int) $share->user_id && $this->fileThere($path) ? $path : null;
+    }
+
+    /** Whether the voice's file is where History plays it from (MediaController: the public disk, then public/). */
+    private function fileThere(string $path): bool
+    {
+        $path = ltrim(str_replace('\\', '/', trim($path)), '/');
+        if ($path === '' || str_contains($path, '..')) {
+            return false;
+        }
+
+        return Storage::disk('public')->exists($path) || is_file(public_path($path));
     }
 
     private function demoDeleted(DemoVoiceGeneration $clip): bool
