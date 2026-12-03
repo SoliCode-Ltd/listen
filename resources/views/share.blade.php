@@ -246,7 +246,7 @@
         var t = audio.ended ? d : audio.currentTime;
         var p = d > 0 ? Math.min(100, Math.max(0, t / d * 100)) : 0;
         bars.style.setProperty('--p', p.toFixed(2) + '%');
-        now.textContent = clock(t);
+        now.textContent = clock(audio.ended || t >= d - 0.05 ? Math.round(d) : t);
         bars.setAttribute('aria-valuenow', String(Math.round(t)));
         bars.setAttribute('aria-valuetext', clock(t) + ' / ' + clock(d));
       };
@@ -307,7 +307,8 @@
         if (heard >= 3) tell();
       });
       audio.addEventListener('seeking', function () { lastT = null; });
-      var metadata = function () { if (isFinite(audio.duration) && audio.duration > 0) { total.textContent = clock(audio.duration); bars.setAttribute('aria-valuemax', String(Math.round(audio.duration))); } paint(); };
+      // Rounded as the card and the page's title round it (3.6 seconds reads 0:04 everywhere).
+      var metadata = function () { if (isFinite(audio.duration) && audio.duration > 0) { total.textContent = clock(Math.round(audio.duration)); bars.setAttribute('aria-valuemax', String(Math.round(audio.duration))); } paint(); };
       audio.addEventListener('loadedmetadata', metadata);
       audio.addEventListener('durationchange', metadata);
       if (audio.readyState >= 1) metadata();
