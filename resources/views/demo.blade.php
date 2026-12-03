@@ -258,6 +258,11 @@
               {{ __('ui.demo.hero_point_4') }}
             </div>
             <div class="rt-slot" id="demoRating"></div>
+            {{-- "Share": a link anyone can open to hear this voice (public/js/voice-share.js). --}}
+            <button type="button" class="demo-share" id="demoShare" hidden aria-label="{{ __('ui.share.title') }}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+              <span>{{ __('ui.share.menu') }}</span>
+            </button>
           </div>
           <audio
             id="previewAudio"
@@ -432,6 +437,7 @@
     ];
   @endphp
   <x-voice-rating />
+  <x-voice-share />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script>
     const voiceCatalogByTier = @json($voiceCatalog);
@@ -724,6 +730,25 @@
       demoRatingHeard = null;
       if (demoRatingSlot) { window.ListenRating?.hide(demoRatingSlot); demoRatingSlot.innerHTML = ''; }
     }
+    // "Share" beside the thumbs, for the voice just made.
+    const demoShare = document.getElementById('demoShare');
+    let demoShareVoice = null;
+    function mountDemoShare(id, text, label) {
+      demoShareVoice = id > 0 ? { id: id, text: text, label: label } : null;
+      if (demoShare) demoShare.hidden = !(demoShareVoice && window.ListenShare && window.ListenShare.available());
+    }
+    demoShare?.addEventListener('click', function() {
+      if (!demoShareVoice || !window.ListenShare) return;
+      const seconds = previewAudio && isFinite(previewAudio.duration) ? Math.round(previewAudio.duration) : 0;
+      window.ListenShare.open({
+        anchor: demoShare,
+        kind: 'demo',
+        id: demoShareVoice.id,
+        text: demoShareVoice.text,
+        meta: [demoShareVoice.label, seconds > 0 ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : ''].filter(Boolean).join(' · '),
+        file: null,
+      });
+    });
     function mountDemoRating(id) {
       clearDemoRating();
       if (!window.ListenRating || !id || !demoRatingSlot || !previewAudio) return;
@@ -742,6 +767,7 @@
     function hideAudioPreview() {
       audioWrap.style.display = 'none';
       clearDemoRating();
+      mountDemoShare(0, '', '');
       if (outputPlaceholder) outputPlaceholder.style.display = '';
       previewAudio.pause();
       previewAudio.removeAttribute('src');
@@ -1485,6 +1511,7 @@
         const quality = data?.voice_tier_label ? ` - ${formatTierLabel(data.voice_tier_label)}` : '';
         audioMeta.textContent = `${i18n.speaker_prefix} ${label}${quality} - ${data.translate_note}`;
         mountDemoRating(Number(data?.rating_id || 0));
+        mountDemoShare(Number(data?.rating_id || 0), String(trimmed), label);
         // Start cooldown after successful generation
         startCooldownCountdown(COOLDOWN_SECONDS);
         // Celebrate-and-share: after a successful generation, softly invite the

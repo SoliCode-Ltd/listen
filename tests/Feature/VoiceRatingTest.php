@@ -37,6 +37,13 @@ class VoiceRatingTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Staff ids are kept for the request; an earlier test's (ids are reused) must not count here.
+        VoiceRatingStats::forget();
+    }
+
     protected function tearDown(): void
     {
         Carbon::setTestNow();

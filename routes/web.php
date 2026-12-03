@@ -40,6 +40,8 @@ use App\Http\Controllers\VideoDubController;
 use App\Http\Controllers\VisitCheckController;
 use App\Http\Controllers\VoiceCloningController;
 use App\Http\Controllers\VoiceDesignController;
+use App\Http\Controllers\VoiceRatingController;
+use App\Http\Controllers\VoiceShareController;
 use App\Http\Middleware\CaptureAdClickId;
 use App\Http\Middleware\EnsureAgentsOpen;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
@@ -131,6 +133,43 @@ Route::get('/media/{path}', [MediaController::class, 'show'])
         CaptureAdClickId::class,
     ])
     ->name('media.file');
+
+// A shared voice's audio and the picture chat apps show for its link (VoiceShareController):
+// no session, cookies or form token, as /media. No file ending in the address, so the server
+// never looks for a file of that name first.
+Route::get('/s/{token}/audio', [VoiceShareController::class, 'audio'])
+    ->where('token', '[A-Za-z0-9]{10,16}')
+    ->withoutMiddleware([
+        EncryptCookies::class,
+        AddQueuedCookiesToResponse::class,
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+        ValidateCsrfToken::class,
+        EnsureUserIsNotBlocked::class,
+        CaptureAdClickId::class,
+    ])
+    ->middleware('throttle:240,1')
+    ->name('share.audio');
+Route::get('/s/{token}/card', [VoiceShareController::class, 'card'])
+    ->where('token', '[A-Za-z0-9]{10,16}')
+    ->withoutMiddleware([
+        EncryptCookies::class,
+        AddQueuedCookiesToResponse::class,
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+        ValidateCsrfToken::class,
+        EnsureUserIsNotBlocked::class,
+        CaptureAdClickId::class,
+    ])
+    ->middleware('throttle:120,1')
+    ->name('share.card');
+// A real play of a shared voice (its page tells once). Signed in or not; never the owner's own.
+Route::post('/s/{token}/played', [VoiceShareController::class, 'played'])
+    ->where('token', '[A-Za-z0-9]{10,16}')
+    ->middleware('throttle:20,1')
+    ->name('share.played');
 
 // A member's own audio in a file type the browser cannot make (M4A, OGG, FLAC).
 Route::middleware('auth')->get('/audio-download', AudioDownloadController::class)
@@ -429,6 +468,9 @@ Route::group([
         Route::get($guess, fn () => redirect()->route('developers', status: 301));
     }
 
+    // A shared voice's page: anyone holding the link (VoiceShareController).
+    Route::get('/s/{token}', [VoiceShareController::class, 'show'])->where('token', '[A-Za-z0-9]{1,40}')->name('share.show');
+
     Route::get('/contact-us', [ContactController::class, 'show'])->name('contact');
     Route::post('/contact-us', [ContactController::class, 'submit'])->middleware('throttle:contact')->name('contact.submit');
     Route::get('/contact', fn () => redirect()->route('contact', status: 301));
@@ -608,7 +650,11 @@ Route::group([
         // The member's pronunciations, from the studio's panel.
         Route::post('/dashboard/pronunciations', [PronunciationController::class, 'store'])->middleware('throttle:60,1')->name('dashboard.pronunciations.save');
         // "Did this sound right?" on a voice the member made, in the studio or the free demo.
-        Route::post('/voice-ratings', [\App\Http\Controllers\VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
+        // "Share this voice": a voice's link, made or stopped from the member's Share panel.
+        Route::post('/voice-shares', [VoiceShareController::class, 'store'])->middleware('throttle:30,1,voice-shares')->name('voice-shares.store');
+        Route::post('/voice-shares/stop', [VoiceShareController::class, 'stop'])->middleware('throttle:30,1,voice-shares-stop')->name('voice-shares.stop');
+        Route::post('/voice-shares/sent', [VoiceShareController::class, 'sent'])->middleware('throttle:60,1,voice-shares-sent')->name('voice-shares.sent');
+        Route::post('/voice-ratings', [VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');
