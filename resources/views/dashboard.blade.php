@@ -1135,31 +1135,117 @@
       animation: rowHighlight 3.5s ease-out forwards;
     }
 
-    /* ===== History: one card per voice ===== */
-    .hx-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; margin: 0; padding: 0; list-style: none; }
-    @media (min-width: 900px) { .hx-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } }
-    .hx-card { display: flex; flex-direction: column; gap: .8rem; min-width: 0; padding: 1rem 1rem .9rem; border: 1px solid var(--line);
-      border-radius: 18px; background: var(--surface); }
+    /* ===== History: one row per voice, grouped by day ===== */
+    /* Columns: number, play, words, speaker, language, length, time, thumbs, download, more. Narrower
+       screens fold speaker, language, length and time into the grey line under the words. */
+    .hx-tools { display: flex; align-items: center; gap: .6rem; margin: 0 0 .9rem; }
+    .hx-search { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: .5rem; height: 44px; padding-inline: .8rem;
+      border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); transition: border-color .15s ease, box-shadow .15s ease; }
+    .hx-search:focus-within { border-color: color-mix(in oklab, var(--a) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--a) 16%, transparent); }
+    .hx-search svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .hx-search input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: .95rem; box-shadow: none; }
+    .hx-search input::-webkit-search-cancel-button { display: none; }
+    #hxSearch, #hxSearch:focus, #hxSearch:focus-visible { -webkit-appearance: none; appearance: none; width: auto; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; }
+    .hx-search-x { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+    .hx-search-x[hidden] { display: none; }
+    @media (hover: hover) { .hx-search-x:hover { background: var(--surface2); color: var(--text); } }
+
+    .hx-list { --hx-ease: cubic-bezier(.2, .8, .2, 1); margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); transition: opacity .12s ease; }
+    .hx-list.is-swapping { opacity: 0; }
+    .hx-group { padding: .7rem 1.1rem .35rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .76rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    html[dir="rtl"] .hx-group { letter-spacing: 0; text-transform: none; font-size: .82rem; }
+    .hx-group:first-child { border-top: 0; }
+    .hx-card { position: relative; display: grid; align-items: center; column-gap: .85rem; row-gap: 0; min-width: 0; min-height: 60px; padding: .55rem 1.1rem;
+      grid-template-columns: 52px 36px minmax(0, 1fr) minmax(70px, 120px) 90px 52px 76px 78px 34px 34px;
+      transition: background-color .12s ease; }
     .hx-card[hidden] { display: none; }
-    .hx-card.new-job-row { animation: rowSlideIn 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards, hxFresh 3.5s ease-out forwards; }
-    @keyframes hxFresh { 0% { border-color: var(--brand-accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--a) 22%, transparent); } 100% { border-color: var(--line); box-shadow: none; } }
-    .hx-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
-    .hx-title { margin: 0; min-width: 0; color: var(--text); font-family: var(--font-body); font-size: 1.02rem; font-weight: 700; line-height: 1.55;
-      letter-spacing: 0; text-align: start; overflow-wrap: anywhere;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .hx-num { flex: none; padding-top: .28rem; color: var(--muted); font-size: .8rem; font-weight: 600; unicode-bidi: isolate; }
-    .hx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin: -.4rem 0 0; color: var(--muted); font-size: .86rem; line-height: 1.6; }
-    .hx-meta b { color: var(--text); font-weight: 600; }
-    .hx-meta i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
+    .hx-card + .hx-card::before { content: ""; position: absolute; inset-inline: 1.1rem; top: 0; border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); }
+    @media (hover: hover) { .hx-card:hover { background: var(--surface2); } }
+    .hx-card:focus-within { background: var(--surface2); }
+    .hx-card.is-open { background: color-mix(in oklab, var(--a) 7%, var(--surface)); }
+    .hx-card.new-job-row { animation: hxArrive .24s var(--hx-ease) both, hxFresh 1.2s ease-out .24s both; }
+    @keyframes hxArrive { from { opacity: 0; transform: translateY(-6px); } }
+    @keyframes hxFresh { from { background: color-mix(in oklab, var(--a) 12%, var(--surface)); } }
+    .hx-card.is-leaving { opacity: 0; transition: opacity .14s ease; }
+
+    .hx-num { display: grid; place-items: center; height: 24px; min-width: 0; padding: 0 .3rem; border-radius: 999px; overflow: hidden;
+      background: color-mix(in oklab, var(--a) 14%, var(--surface)); color: var(--accent-text, var(--brand-accent));
+      font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+    .hx-play { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+      background: color-mix(in oklab, var(--a) 12%, var(--surface)); color: var(--accent-text, var(--brand-accent));
+      transition: background-color .18s ease, color .18s ease, transform .18s var(--hx-ease); }
+    .hx-play svg { width: 16px; height: 16px; fill: currentColor; }
+    .hx-play:active { transform: scale(.94); }
+    .hx-play:focus-visible, .hx-ic:focus-visible, .hx-retry:focus-visible, .hx-search-x:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+    @media (hover: hover) { button.hx-play:hover { background: color-mix(in oklab, var(--a) 20%, var(--surface)); } }
+    .hx-card.is-open .hx-play, .hx-card.is-playing .hx-play { background: var(--brand-accent); color: #fff; }
+    .hx-play.is-making { cursor: default; background: transparent; border: 1.5px dashed color-mix(in oklab, var(--a) 40%, var(--line)); }
+    .hx-play.is-failed { cursor: default; background: color-mix(in oklab, var(--danger) 12%, var(--surface)); color: var(--danger); font-weight: 800; font-size: 1rem; }
+    .hx-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--a) 25%, transparent); border-top-color: var(--brand-accent); animation: hxSpin .9s linear infinite; }
+    @keyframes hxSpin { to { transform: rotate(360deg); } }
+    .hx-card.is-ready .hx-play { animation: hxReady .18s var(--hx-ease); }
+    @keyframes hxReady { from { opacity: .4; transform: scale(.9); } }
+
+    .hx-main { display: grid; gap: .15rem; min-width: 0; }
+    .hx-list .hx-title { margin: 0; min-width: 0; overflow: hidden; color: var(--text); font-family: inherit; font-size: .95rem; font-weight: 600; line-height: 1.5;
+      letter-spacing: 0; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+    html[dir="ltr"] .hx-title, html:not([dir]) .hx-title { text-align: left; }
+    html[dir="rtl"] .hx-title { text-align: right; }
+    .hx-title .history-source-badge { vertical-align: 1px; }
+    .hx-meta, .hx-state { display: none; margin: 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: .84rem; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+    .hx-state { display: block; }
+    .hx-state.is-failed { color: var(--danger); }
+    .hx-c { min-width: 0; overflow: hidden; color: var(--muted); font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .hx-c.hx-who { color: var(--text); font-size: .9rem; font-weight: 500; }
     .hx-arrow { display: inline-block; }
     html[dir="rtl"] .hx-arrow { transform: scaleX(-1); }
-    /* The player (components/scripts: initCustomAudioPlayers) fills the card; its track is drawn as a wave. */
-    .hx-player { min-width: 0; margin-top: auto; }
-    .hx-player .custom-audio-wrapper { width: 100%; min-width: 0; max-width: none; gap: .65rem; padding: .5rem .8rem .5rem .5rem; border: 0; border-radius: 14px;
-      background: var(--surface2); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-    .hx-player .custom-audio-wrapper:hover { transform: none; box-shadow: none; }
-    .hx-player .custom-audio-play { width: 44px; height: 44px; }
-    .hx-player .custom-audio-play svg { width: 19px; height: 19px; }
+
+    .hx-ic { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
+      opacity: .6; cursor: pointer; transition: opacity .12s ease, background-color .12s ease, color .12s ease; }
+    .hx-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .hx-ic.hx-more svg { fill: currentColor; stroke: none; }
+    .hx-card:hover .hx-ic, .hx-card:focus-within .hx-ic, .hx-ic[aria-expanded="true"] { opacity: 1; color: var(--text); }
+    @media (hover: hover) { .hx-ic:hover { background: color-mix(in oklab, var(--text) 8%, transparent); } }
+    .hx-ic:disabled { opacity: .35; cursor: default; }
+    .hx-download { display: grid; place-items: center; min-width: 0; }
+    .hx-tools[hidden] { display: none; }
+    .hx-download > .custom-audio-menu { display: grid; place-items: center; width: 34px; height: 34px; margin: 0; padding: 0; border: 0; border-radius: 9px; background: transparent;
+      color: var(--muted); opacity: .6; box-shadow: none; cursor: pointer; transition: opacity .12s ease, background-color .12s ease, color .12s ease; }
+    .hx-download > .custom-audio-menu svg { width: 18px; height: 18px; }
+    .hx-card:hover .hx-download > .custom-audio-menu, .hx-card:focus-within .hx-download > .custom-audio-menu { opacity: 1; color: var(--text); }
+    @media (hover: hover) { .hx-download > .custom-audio-menu:hover { background: color-mix(in oklab, var(--text) 8%, transparent); transform: none; } }
+    .hx-download > .custom-audio-menu:disabled { opacity: .35; }
+    .hx-is-delete { color: var(--danger) !important; }
+    .hx-rc { grid-column: span 2; justify-self: start; min-width: 0; }
+    .hx-retry { display: inline-flex; align-items: center; gap: .4rem; height: 32px; padding: 0 .75rem; border: 1px solid color-mix(in oklab, var(--a) 35%, var(--line)); border-radius: 9px;
+      color: var(--accent-text, var(--brand-accent)); font-size: .85rem; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color .12s ease; }
+    .hx-retry svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    @media (hover: hover) { .hx-retry:hover { background: color-mix(in oklab, var(--a) 9%, transparent); } }
+
+    /* The thumbs: quiet until the row is pointed at; a given thumb keeps its colour. */
+    .hx-rating .rt-row { justify-content: flex-start; gap: 0; }
+    .hx-rating .rt-msg:not(.is-err) { display: none; }
+    .hx-rating .rt-msg.is-err { font-size: .78rem; white-space: normal; }
+    .hx-rating .rt-btns { gap: 2px; }
+    .hx-rating .rt-b { width: 34px; height: 34px; border-color: transparent; background: transparent; opacity: .6; }
+    .hx-rating .rt-b svg { width: 16px; height: 16px; }
+    .hx-card:hover .hx-rating .rt-b, .hx-card:focus-within .hx-rating .rt-b, .hx-rating .rt-b.is-on { opacity: 1; }
+    .hx-rating .rt-b.is-up.is-on { border-color: transparent; background: color-mix(in oklab, var(--a) 14%, var(--surface)); color: var(--accent-text, var(--brand-accent)); }
+    .hx-rating .rt-b.is-down.is-on { border-color: transparent; background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger); }
+    .hx-rating-open { display: none; }
+
+    /* The studio's own player opens under the words of the row that plays; the row's button plays it. */
+    .hx-open { grid-column: 3 / -1; display: grid; grid-template-rows: 0fr; min-width: 0; transition: grid-template-rows .2s var(--hx-ease); }
+    .hx-open-in { display: flex; align-items: center; gap: .6rem; min-height: 0; min-width: 0; overflow: hidden; visibility: hidden; opacity: 0;
+      transition: opacity .12s ease, visibility 0s linear .2s; }
+    .hx-card.is-open .hx-open { grid-template-rows: 1fr; transition-duration: .22s; }
+    .hx-card.is-open .hx-open-in { visibility: visible; opacity: 1; transition: opacity .16s ease .06s, visibility 0s; }
+    .hx-card.is-open .hx-open-in > * { margin-block: .45rem .2rem; }
+    .hx-player { flex: 1 1 auto; min-width: 0; max-width: 560px; }
+    .hx-player .custom-audio-wrapper { width: 100%; min-width: 0; max-width: none; gap: .65rem; padding: .3rem .9rem; border: 0; border-radius: 14px;
+      background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .06); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .hx-player .custom-audio-wrapper:hover { transform: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+    .hx-player .custom-audio-play { display: none !important; }
     .hx-player .custom-audio-progress-container { flex: 1 1 60px; min-width: 60px; height: 34px; }
     .hx-player .custom-audio-track { height: 28px; border-radius: 0; box-shadow: none; background: color-mix(in oklab, var(--muted) 42%, transparent);
       -webkit-mask: var(--hx-wave) 0 50% / 96px 28px repeat-x; mask: var(--hx-wave) 0 50% / 96px 28px repeat-x; }
@@ -1167,36 +1253,80 @@
     .hx-player .custom-audio-thumb { opacity: 0; }
     .hx-player .custom-audio-notice:empty { display: none; }
     .hx-list { --hx-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='28'%3E%3Cg fill='%23000'%3E%3Crect x='1' y='10' width='3' height='8' rx='1.5'/%3E%3Crect x='7' y='6' width='3' height='16' rx='1.5'/%3E%3Crect x='13' y='11' width='3' height='6' rx='1.5'/%3E%3Crect x='19' y='3' width='3' height='22' rx='1.5'/%3E%3Crect x='25' y='8' width='3' height='12' rx='1.5'/%3E%3Crect x='31' y='12' width='3' height='4' rx='1.5'/%3E%3Crect x='37' y='5' width='3' height='18' rx='1.5'/%3E%3Crect x='43' y='9' width='3' height='10' rx='1.5'/%3E%3Crect x='49' y='1' width='3' height='26' rx='1.5'/%3E%3Crect x='55' y='7' width='3' height='14' rx='1.5'/%3E%3Crect x='61' y='11' width='3' height='6' rx='1.5'/%3E%3Crect x='67' y='4' width='3' height='20' rx='1.5'/%3E%3Crect x='73' y='9' width='3' height='10' rx='1.5'/%3E%3Crect x='79' y='12' width='3' height='4' rx='1.5'/%3E%3Crect x='85' y='6' width='3' height='16' rx='1.5'/%3E%3Crect x='91' y='10' width='3' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E"); }
-    .hx-state { display: flex; align-items: center; gap: .7rem; margin: auto 0 0; padding: .8rem .9rem; border-radius: 14px; font-size: .92rem; line-height: 1.6; }
-    .hx-state.is-making { background: color-mix(in oklab, var(--a) 9%, transparent); color: var(--accent-text, var(--brand-accent)); font-weight: 600; }
-    .hx-state.is-failed { background: color-mix(in oklab, var(--danger) 8%, transparent); color: var(--danger); }
-    .hx-spin { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid color-mix(in oklab, var(--a) 25%, transparent); border-top-color: var(--brand-accent); animation: hxSpin .9s linear infinite; }
-    @keyframes hxSpin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { .hx-spin { animation: none; } .hx-card.new-job-row { animation: none; } }
-    .hx-actions { display: flex; align-items: stretch; flex-wrap: nowrap; gap: .5rem; }
-    /* Each button as wide as its words need, sharing what room is left. */
-    .hx-download { display: flex; flex: 1 1 auto; min-width: 0; }
-    .hx-download[hidden] { display: none; }
-    .hx-actions .hx-btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; flex: 1 1 auto; min-width: 0; width: auto; height: auto; min-height: 44px;
-      padding: 0 .7rem; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--text);
-      font: inherit; font-size: .9rem; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer;
-      transition: background .15s ease, border-color .15s ease; }
-    .hx-actions .hx-btn span { overflow: hidden; text-overflow: ellipsis; }
-    .hx-actions .hx-btn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    @media (hover: hover) { .hx-actions .hx-btn:hover { background: var(--surface2); border-color: color-mix(in oklab, var(--a) 30%, var(--line)); color: var(--text); } }
-    .hx-actions .hx-btn:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
-    .hx-actions .hx-btn:disabled { opacity: .55; cursor: default; }
-    .hx-actions .hx-btn.is-delete { flex: none; width: 48px; padding: 0; margin-inline-start: auto; color: var(--danger); border-color: color-mix(in oklab, var(--danger) 28%, var(--line)); }
-    @media (hover: hover) { .hx-actions .hx-btn.is-delete:hover { background: color-mix(in oklab, var(--danger) 8%, transparent); border-color: color-mix(in oklab, var(--danger) 45%, var(--line)); color: var(--danger); } }
-    /* Phones: the cards are the page, with no box drawn around the list of them. */
+    .hx-empty { padding: 2rem 1rem; color: var(--muted); text-align: center; line-height: 1.7; }
+    .hx-empty button { margin-top: .6rem; }
+
+    /* The ⋯ menu and the delete question: a small card from its button; a sheet from the bottom on phones. */
+    .hx-menu { position: fixed; z-index: 1300; min-width: 220px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--line); border-radius: 12px;
+      background: var(--surface); color: var(--text); box-shadow: 0 14px 36px rgb(0 0 0 / .18); opacity: 0; transform: translateY(-4px) scale(.98);
+      transition: opacity .12s ease, transform .12s ease; }
+    .hx-menu.is-up { transform: translateY(4px) scale(.98); }
+    .hx-menu.is-in { opacity: 1; transform: none; transition: opacity .16s ease, transform .18s var(--hx-ease, cubic-bezier(.2, .8, .2, 1)); }
+    .hx-menu-item { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 40px; padding: 0 .7rem; border: 0; border-radius: 8px; background: transparent;
+      color: var(--text); font: inherit; font-size: .93rem; font-weight: 500; text-align: start; text-decoration: none; cursor: pointer; justify-content: flex-start; box-shadow: none; }
+    .hx-menu-item svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .hx-menu-item:hover, .hx-menu-item:focus-visible { background: var(--surface2); outline: 0; }
+    .hx-menu-item.is-danger { color: var(--danger); }
+    .hx-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+    .hx-menu-body { transition: opacity .12s ease; }
+    .hx-menu-body.is-swap { opacity: 0; }
+    .hx-ask { display: grid; gap: .8rem; padding: .55rem .6rem .35rem; }
+    .hx-ask p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+    .hx-ask p b { display: block; margin-bottom: .1rem; color: var(--text); font-size: .95rem; }
+    .hx-ask-btns { display: flex; justify-content: flex-end; gap: .5rem; }
+    .hx-ask-btns button { min-height: 36px; padding: 0 .95rem; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+    .hx-ask-btns .is-go { border-color: var(--danger); background: var(--danger); color: #fff; }
+    .hx-ask-btns button:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+    .hx-ask-btns button:disabled { opacity: .6; cursor: default; }
+    .hx-backdrop { position: fixed; inset: 0; z-index: 1299; background: rgb(0 0 0 / .4); opacity: 0; transition: opacity .2s ease; }
+    .hx-backdrop.is-in { opacity: 1; }
+    .hx-menu.is-sheet { inset: auto 0 0 0; max-width: none; min-width: 0; padding: 6px 10px calc(14px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 18px 18px 0 0;
+      box-shadow: 0 -12px 32px rgb(0 0 0 / .2); opacity: 1; transform: translateY(100%); transition: transform .22s ease; touch-action: none; }
+    .hx-menu.is-sheet.is-in { transform: none; transition: transform .26s var(--hx-ease, cubic-bezier(.2, .8, .2, 1)); }
+    .hx-menu.is-sheet.is-dragging { transition: none; }
+    .hx-menu.is-sheet::before { content: ""; display: block; width: 40px; height: 4px; margin: 4px auto 8px; border-radius: 2px; background: color-mix(in oklab, var(--muted) 45%, transparent); }
+    .hx-menu.is-sheet .hx-menu-item { min-height: 50px; padding: 0 .8rem; font-size: 1rem; }
+    .hx-menu.is-sheet .hx-ask-btns button { flex: 1 1 0; min-height: 46px; }
+    .hx-toast { position: fixed; z-index: 1301; inset-inline: 0; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 32px); margin-inline: auto;
+      padding: .65rem 1rem; border-radius: 12px; background: var(--text); color: var(--bg, #fff); font-size: .9rem; font-weight: 600; box-shadow: 0 10px 28px rgb(0 0 0 / .22);
+      opacity: 0; transform: translateY(8px); transition: opacity .16s ease, transform .16s ease; pointer-events: none; }
+    .hx-toast.is-in { opacity: 1; transform: none; transition: opacity .2s ease, transform .2s var(--hx-ease, cubic-bezier(.2, .8, .2, 1)); }
+
+    /* Tablets: the words take two lines; the details go under them. */
+    @media (max-width: 1100px) {
+      .hx-card { grid-template-columns: 52px 40px minmax(0, 1fr) 78px 40px 40px; min-height: 66px; padding: .6rem 1rem; }
+      .hx-card > .hx-c { display: none; }
+      .hx-meta { display: block; }
+      .hx-play { width: 40px; height: 40px; }
+      .hx-ic, .hx-download > .custom-audio-menu { width: 40px; height: 40px; }
+      .hx-card + .hx-card::before { inset-inline: 1rem; }
+      .hx-group { padding-inline: 1rem; }
+      .hx-player { max-width: none; }
+    }
+    /* Phones: the thumbs beside the open player (a given one shows on its row), download in ⋯. */
     @media (max-width: 640px) {
       #recentVoicesSection .jobs-shell { padding: .35rem 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
       #recentVoicesSection .jobs-shell::before, #recentVoicesSection .jobs-shell::after { display: none; }
       #recentVoicesSection .table-header { padding-inline: .15rem; }
-      .hx-list { gap: .75rem; }
-      .hx-actions .hx-btn { font-size: .88rem; }
+      .hx-card { grid-template-columns: 42px 40px minmax(0, 1fr) auto 40px; column-gap: .5rem; padding: .6rem .75rem; }
+      .hx-num { font-size: 11px; padding: 0 .2rem; }
+      .hx-card > .hx-download, .hx-m-lang { display: none; }
+      .hx-card > .hx-rating .rt-b:not(.is-on) { display: none; }
+      .hx-card.is-open > .hx-rating { visibility: hidden; }
+      .hx-rating-open { display: block; flex: none; }
+      .hx-rating-open .rt-b { opacity: 1; }
+      .hx-rc { grid-column: auto; justify-self: end; }
+      .hx-retry { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+      .hx-retry span { display: none; }
+      .hx-open { grid-column: 1 / -1; }
+      .hx-card + .hx-card::before { inset-inline: .75rem; }
+      .hx-group { padding-inline: .75rem; }
     }
-    .hx-empty { grid-column: 1 / -1; padding: 2rem 1rem; border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); text-align: center; line-height: 1.7; }
+    @media (prefers-reduced-motion: reduce) {
+      .hx-spin { animation: none; }
+      .hx-card.new-job-row, .hx-card.is-ready .hx-play { animation: none; }
+      .hx-open, .hx-open-in, .hx-menu, .hx-menu.is-sheet, .hx-menu.is-sheet.is-in, .hx-toast, .hx-list, .hx-card.is-leaving { transition: opacity .08s linear, visibility 0s !important; transform: none !important; }
+    }
 
     .s-card {
       background: color-mix(in oklab, var(--surface) 72%, transparent);
@@ -2522,15 +2652,30 @@
         </div>
         {{-- What happened in the history (a delete that failed), where the member is, and read out. --}}
         <div id="jobsMessage" aria-live="polite"></div>
-        {{-- One card per voice: what it says, who speaks it, the player and its actions, all in view on
-             any screen. The page draws ten at a time (renderJobsPage); the cards here are what it
-             starts from, the first ten whole and the rest as their data only, so a long history stays light. --}}
+        {{-- A search over the voices listed: their words, who speaks them and their language. --}}
+        <div class="hx-tools" id="hxTools" @if($jobs->isEmpty()) hidden @endif>
+          <div class="hx-search" role="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="hxSearch" autocomplete="off" spellcheck="false" enterkeyhint="search" dir="auto" placeholder="{{ __('ui.dashboard.history_search') }}" aria-label="{{ __('ui.dashboard.history_search') }}" aria-controls="jobsTableBody">
+            <button type="button" class="hx-search-x" id="hxSearchClear" hidden aria-label="{{ __('ui.dashboard.history_clear_search') }}" title="{{ __('ui.dashboard.history_clear_search') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </div>
+        </div>
+        {{-- One row per voice, the newest first, under the day it was made: its number, a play button, its
+             words, who speaks it, its language, length and time, the thumbs, download and ⋯. The row that
+             plays opens the studio's own player under its words. The page draws ten at a time
+             (renderJobsPage); the rows here are what it starts from, the first ten whole and the rest as
+             their data only, so a long history stays light. --}}
         <ul class="hx-list" id="jobsTableBody">
               @forelse($jobs as $job)
                 @php
                   $hxWhole = $loop->index < 10;
                   $hxTranslated = $job->translate && $job->source_language && $job->source_language !== $job->target_language;
                   $hxTitle = $job->textItem?->title ?: \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/u', ' ', (string) $job->input_text)), 110, '…');
+                  $hxSpeaker = $speakerDisplayLabel($job->voice_name);
+                  $hxLanguage = ($hxTranslated ? $languageLabelByCode($job->source_language).' → ' : '').$languageLabelByCode($job->target_language);
+                  $hxSeconds = (int) round((float) ($job->duration_seconds ?? 0));
+                  $hxLength = $hxSeconds > 0 ? intdiv($hxSeconds, 60).':'.str_pad((string) ($hxSeconds % 60), 2, '0', STR_PAD_LEFT) : '';
+                  $hxTime = $job->created_at?->format('H:i') ?? '';
                 @endphp
                 <li class="hx-card" data-job-id="{{ $job->id }}" @unless($hxWhole) hidden @endunless data-job-data="{{ json_encode([
                   'id' => $job->id,
@@ -2542,7 +2687,7 @@
                   'status' => $job->status,
                   'source_language' => $job->source_language,
                   'target_language' => $job->target_language,
-	                  'voice_label' => $speakerDisplayLabel($job->voice_name),
+                  'voice_label' => $hxSpeaker,
                   'voice_tier' => \App\Support\VoiceTier::label((string) ($job->voice_tier ?: \App\Support\VoiceTier::STANDARD)),
                   'translate' => $job->translate,
                   'duration_seconds' => $job->duration_seconds,
@@ -2556,16 +2701,33 @@
                   'rating' => $jobRatings[$job->id] ?? null,
                 ]) }}">
                   @if($hxWhole)
-                  <div class="hx-top">
-                    <h2 class="hx-title" dir="auto">{{ $hxTitle !== '' ? $hxTitle : __('ui.dashboard.preview') }}</h2>
-                    <span class="hx-num">#{{ $job->displayNumber() }}</span>
-                  </div>
-                  <p class="hx-meta">
-                    <b>{{ $speakerDisplayLabel($job->voice_name) }}</b><i aria-hidden="true"></i>
-                    <span>@if($hxTranslated){{ $languageLabelByCode($job->source_language) }} <span class="hx-arrow" aria-hidden="true">→</span> @endif{{ $languageLabelByCode($job->target_language) }}</span><i aria-hidden="true"></i>
-                    <span>{{ $job->created_at?->diffForHumans() }}</span>
-                  </p>
+                  <span class="hx-num">#{{ $job->displayNumber() }}</span>
                     @if($job->audio_path)
+                  <button type="button" class="hx-play" data-hx-play aria-label="{{ __('ui.dashboard.history_play') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
+                    @elseif($job->status === 'failed')
+                  <span class="hx-play is-failed" aria-hidden="true">!</span>
+                    @else
+                  <span class="hx-play is-making" aria-hidden="true"><span class="hx-spin"></span></span>
+                    @endif
+                  <div class="hx-main">
+                    <h2 class="hx-title" dir="auto">{{ $hxTitle !== '' ? $hxTitle : __('ui.dashboard.preview') }}</h2>
+                    <p class="hx-meta"><span>{{ $hxSpeaker }}</span><span class="hx-m-lang"> · {{ $hxLanguage }}</span>@if($hxLength !== '') · <bdi dir="ltr">{{ $hxLength }}</bdi>@endif · <bdi dir="ltr">{{ $hxTime }}</bdi></p>
+                    @if(! $job->audio_path && $job->status === 'failed')
+                    <p class="hx-state is-failed" dir="auto">{{ \App\Support\GenerationMessage::forDisplay($job->error_message) ?: __('ui.dashboard.generation_failed') }}</p>
+                    @elseif(! $job->audio_path)
+                    <p class="hx-state is-making">{{ __('ui.dashboard.history_making') }}</p>
+                    @endif
+                  </div>
+                  <span class="hx-c hx-who">{{ $hxSpeaker }}</span>
+                  <span class="hx-c">{{ $hxLanguage }}</span>
+                  <span class="hx-c"><bdi dir="ltr">{{ $hxLength }}</bdi></span>
+                  <span class="hx-c"><bdi dir="ltr">{{ $hxTime }}</bdi></span>
+                    @if($job->audio_path)
+                  <div class="hx-rating" data-rating-slot></div>
+                  <span class="hx-download" data-hx-download></span>
+                  <button type="button" class="hx-ic hx-more" data-hx-more aria-haspopup="menu" aria-expanded="false" aria-label="{{ __('ui.dashboard.history_more') }}" title="{{ __('ui.dashboard.history_more') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+                  <div class="hx-open">
+                    <div class="hx-open-in">
                   <div class="hx-player">
                       <audio
                         controls
@@ -2573,29 +2735,23 @@
                         src="{{ \App\Support\AudioUrl::fromPath($job->audio_path) }}"
                         data-download-language="{{ $job->target_language }}"
                         data-download-text="{{ \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/u', ' ', (string) $job->input_text)), 42, '') }}"
-                        data-download-speaker="{{ $speakerDisplayLabel($job->voice_name) }}"
+                        data-download-speaker="{{ $hxSpeaker }}"
                         data-download-quality="{{ \App\Support\VoiceTier::label((string) ($job->voice_tier ?: \App\Support\VoiceTier::STANDARD)) }}"
                       ></audio>
                   </div>
-                    @elseif($job->status === 'failed')
-                  <p class="hx-state is-failed" dir="auto">{{ \App\Support\GenerationMessage::forDisplay($job->error_message) ?: __('ui.dashboard.generation_failed') }}</p>
-                    @else
-                  <p class="hx-state is-making"><span class="hx-spin" aria-hidden="true"></span>{{ __('ui.dashboard.history_making') }}</p>
-                    @endif
-                  <div class="hx-actions job-actions">
-                    @if($job->audio_path)<span class="hx-download" data-hx-download></span>@endif
-                    @if($job->hasReusableSettings())
-                      <a class="job-reuse-btn hx-btn" href="{{ route('dashboard', ['reuse' => $job->displayNumber()]) }}#generateVoiceSection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg><span>{{ $job->status === 'failed' ? __('ui.dashboard.history_try_again') : __('ui.dashboard.history_use_again') }}</span></a>
-                    @endif
-                    <button
-                      type="button"
-                      class="job-delete-btn hx-btn is-delete"
-                      data-action="delete-job"
-                      data-job-id="{{ $job->id }}"
-                      aria-label="{{ __('ui.dashboard.delete') }}"
-                      title="{{ __('ui.dashboard.delete') }}"
-                    ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+                      <div class="hx-rating hx-rating-open" data-rating-slot></div>
+                    </div>
                   </div>
+                    @else
+                      @if($job->status === 'failed')
+                  <div class="hx-rc">
+                        @if($job->hasReusableSettings())
+                    <a class="job-reuse-btn hx-retry" href="{{ route('dashboard', ['reuse' => $job->displayNumber()]) }}#generateVoiceSection" title="{{ __('ui.dashboard.history_try_again') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg><span>{{ __('ui.dashboard.history_try_again') }}</span></a>
+                        @endif
+                  </div>
+                  <button type="button" class="hx-ic hx-is-delete job-delete-btn" data-action="delete-job" data-job-source="audio" data-job-id="{{ $job->id }}" aria-label="{{ __('ui.dashboard.delete') }}" title="{{ __('ui.dashboard.delete') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+                      @endif
+                    @endif
                   @endif
                 </li>
               @empty
@@ -3038,6 +3194,23 @@
       'history_use_again' => __('ui.dashboard.history_use_again'),
       'history_try_again' => __('ui.dashboard.history_try_again'),
       'history_making' => __('ui.dashboard.history_making'),
+      'history_today' => __('ui.dashboard.history_today'),
+      'history_yesterday' => __('ui.dashboard.history_yesterday'),
+      'history_this_week' => __('ui.dashboard.history_this_week'),
+      'history_this_month' => __('ui.dashboard.history_this_month'),
+      'history_search' => __('ui.dashboard.history_search'),
+      'history_found' => __('ui.dashboard.history_found'),
+      'history_no_results' => __('ui.dashboard.history_no_results'),
+      'history_clear_search' => __('ui.dashboard.history_clear_search'),
+      'history_more' => __('ui.dashboard.history_more'),
+      'history_use_settings' => __('ui.dashboard.history_use_settings'),
+      'history_delete_title' => __('ui.dashboard.history_delete_title'),
+      'history_delete_text' => __('ui.dashboard.history_delete_text'),
+      'history_deleted' => __('ui.dashboard.history_deleted'),
+      'history_cancel' => __('ui.dashboard.history_cancel'),
+      'history_play' => __('ui.dashboard.history_play'),
+      'history_pause' => __('ui.dashboard.history_pause'),
+      'history_locale' => str_replace('_', '-', app()->getLocale()),
       'language_ar' => __('ui.dashboard.arabic'),
       'language_en' => __('ui.dashboard.english'),
       'confirm_delete' => __('ui.dashboard.confirm_delete'),
@@ -3983,7 +4156,84 @@
       });
     }
 
-    function renderJobRow(job, preloadAudio = false) {
+    // ── History: one row per voice ─────────────────────────────────────────────
+    const HX_ICON = {
+      play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+      pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>',
+      more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+      bin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+      retry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg>',
+      sliders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+      download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+    };
+    const hxLocale = String(i18n.history_locale || 'en') + '-u-nu-latn';
+    const hxCalm = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const hxPhone = () => Boolean(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+    let hxQuery = '';
+    let hxSearchTimer = null;
+    let hxMenu = null;
+    const hxTools = document.getElementById('hxTools');
+    const hxSearch = document.getElementById('hxSearch');
+    const hxSearchClear = document.getElementById('hxSearchClear');
+
+    function hxFormat(date, options) {
+      try { return new Intl.DateTimeFormat(hxLocale, options).format(date); } catch (e) { return ''; }
+    }
+
+    // The day a voice was made, as the list groups it: today, yesterday, the last seven days, this month, then by month.
+    function hxGroupOf(ts) {
+      if (!ts) return { key: '', label: '' };
+      const made = new Date(ts * 1000);
+      const now = new Date();
+      const dayOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const days = Math.round((dayOf(now) - dayOf(made)) / 86400000);
+      if (days <= 0) return { key: 'today', label: i18n.history_today };
+      if (days === 1) return { key: 'yesterday', label: i18n.history_yesterday };
+      if (days < 7) return { key: 'week', label: i18n.history_this_week };
+      if (made.getFullYear() === now.getFullYear() && made.getMonth() === now.getMonth()) return { key: 'month', label: i18n.history_this_month };
+      return { key: 'm' + made.getFullYear() + '-' + made.getMonth(), label: hxFormat(made, { month: 'long', year: 'numeric' }) };
+    }
+
+    // Its time on a 24-hour clock today and yesterday, its date before that; the whole date and time on hover.
+    function hxWhen(job, groupKey) {
+      const ts = Number(job?.created_at_ts || 0);
+      if (!ts) return { short: String(job?.created_human || i18n.just_now), full: '', iso: '' };
+      const made = new Date(ts * 1000);
+      const time = hxFormat(made, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      const short = groupKey === 'today' || groupKey === 'yesterday' ? time : hxFormat(made, { day: 'numeric', month: 'short' });
+      const full = hxFormat(made, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      return { short: short || time, full: full, iso: made.toISOString() };
+    }
+
+    function hxLength(job) {
+      const seconds = Math.round(Number(job?.duration_seconds || 0));
+      return seconds > 0 ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '';
+    }
+
+    // Search: any case, Arabic with or without its marks and its several alefs.
+    function hxFold(value) {
+      return String(value || '').toLowerCase().normalize('NFKD')
+        .replace(/[̀-ͯؐ-ًؚ-ٰٟـ]/g, '')
+        .replace(/[آأإٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ').trim();
+    }
+
+    function hxMatches(job, words) {
+      const haystack = hxFold([
+        job?.title, job?.text_preview, job?.text_excerpt,
+        cleanSpeakerLabel(job?.voice_label || ''),
+        languageLabel(job?.source_language), languageLabel(job?.target_language),
+        '#' + String(job?.display_number ?? ''),
+      ].join(' '));
+      return words.every((word) => haystack.includes(word));
+    }
+
+    function hxVisibleJobs() {
+      const words = hxFold(hxQuery).split(' ').filter(Boolean);
+      return words.length ? allJobs.filter((job) => hxMatches(job, words)) : allJobs;
+    }
+
+    function renderJobRow(job, preloadAudio = false, groupKey = '') {
       const isDemoHistory = isDemoHistoryJob(job);
       const jobKey = resolveJobKey(job);
       const status = String(job?.status || 'processing').toLowerCase();
@@ -3997,56 +4247,77 @@
       const voiceTierValue = String(job?.voice_tier || i18n.standard).trim();
       const voiceTier = escapeHtml(voiceTierValue);
       const textExcerpt = escapeHtml(job?.text_excerpt || job?.title || i18n.preview);
-      const created = escapeHtml(job?.created_human || i18n.just_now);
       const errorMessage = escapeHtml(job?.error_message || i18n.generation_failed);
       const audioUrl = job?.audio_url ? escapeHtml(job.audio_url) : '';
       const displayNumber = escapeHtml(String(job?.display_number ?? job?.id ?? 0));
+      const when = hxWhen(job, groupKey);
+      const length = hxLength(job);
 
-      // The words of the voice lead the card: its title, else the start of its text.
+      // The words of the voice lead the row: its title, else the start of its text.
       const preview = String(job?.title || job?.text_preview || job?.text_excerpt || '').trim();
       const cardTitle = (preview ? escapeHtml(preview) : escapeHtml(i18n.preview))
-        + (isDemoHistory ? '<span class="history-source-badge">' + escapeHtml(i18n.demo_paid_tag) + '</span>' : '');
+        + (isDemoHistory ? ' <span class="history-source-badge">' + escapeHtml(i18n.demo_paid_tag) + '</span>' : '');
       const translated = Boolean(job?.translate) && sourceLanguageCode !== '-' && sourceLanguageCode !== targetLanguageCode;
       const languageLine = (translated ? sourceLanguage + ' <span class="hx-arrow" aria-hidden="true">→</span> ' : '') + targetLanguageValue;
+      const timeTag = '<time' + (when.iso ? ' datetime="' + escapeHtml(when.iso) + '" title="' + escapeHtml(when.full) + '"' : '') + '><bdi dir="ltr">' + escapeHtml(when.short) + '</bdi></time>';
 
-      let body = '<p class="hx-state is-making"><span class="hx-spin" aria-hidden="true"></span>' + escapeHtml(i18n.history_making) + '</p>';
-      if (audioUrl) body = '<div class="hx-player">' + '<audio controls preload="' + (preloadAudio ? 'auto' : 'none') + '" src="' + audioUrl + '" data-download-language="' + escapeHtml(targetLanguageCode) + '" data-download-text="' + textExcerpt + '" data-download-speaker="' + voiceLabel + '" data-download-quality="' + voiceTier + '"></audio>' + '</div>';
-      else if (statusClass === 'failed') body = '<p class="hx-state is-failed" dir="auto">' + errorMessage + '</p>';
+      let play = '<span class="hx-play is-making" aria-hidden="true"><span class="hx-spin"></span></span>';
+      let state = '<p class="hx-state is-making">' + escapeHtml(i18n.history_making) + '</p>';
+      if (audioUrl) {
+        play = '<button type="button" class="hx-play" data-hx-play aria-label="' + escapeHtml(i18n.history_play) + '">' + HX_ICON.play + '</button>';
+        state = '';
+      } else if (statusClass === 'failed') {
+        play = '<span class="hx-play is-failed" aria-hidden="true">!</span>';
+        state = '<p class="hx-state is-failed" dir="auto">' + errorMessage + '</p>';
+      }
 
       // "Did this sound right?": on every voice that plays, not on one being made or one that failed.
-      const ratingSlot = audioUrl && statusClass !== 'failed' && statusClass !== 'processing' && statusClass !== 'queued'
-        ? '<div class="hx-rating" data-rating-slot></div>' : '';
-
-      const actions = [];
-      // The player's own download button is moved here once the player is built (placeHistoryDownloads).
-      if (audioUrl) actions.push('<span class="hx-download" data-hx-download></span>');
-      if (job?.can_reuse_settings && job?.reuse_url) {
-        actions.push('<a class="job-reuse-btn hx-btn" href="' + escapeHtml(job.reuse_url) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg><span>' + escapeHtml(statusClass === 'failed' ? i18n.history_try_again : i18n.history_use_again) + '</span></a>');
-      }
+      const rateable = audioUrl && statusClass !== 'failed' && statusClass !== 'processing' && statusClass !== 'queued';
       const deleteSource = isDemoHistory ? 'demo' : 'audio';
-      actions.push('<button type="button" class="job-delete-btn hx-btn is-delete" data-action="delete-job" data-job-source="' + deleteSource + '" data-job-id="' + Number(job?.id || 0) + '" aria-label="' + escapeHtml(i18n.delete) + '" title="' + escapeHtml(i18n.delete) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>');
+      let actions = '';
+      if (audioUrl) {
+        // The player's own download button is moved here once the player is built (placeHistoryDownloads).
+        actions = (rateable ? '<div class="hx-rating" data-rating-slot></div>' : '<span></span>')
+          + '<span class="hx-download" data-hx-download></span>'
+          + '<button type="button" class="hx-ic hx-more" data-hx-more aria-haspopup="menu" aria-expanded="false" aria-label="' + escapeHtml(i18n.history_more) + '" title="' + escapeHtml(i18n.history_more) + '">' + HX_ICON.more + '</button>'
+          + '<div class="hx-open"><div class="hx-open-in">'
+          + '<div class="hx-player">' + '<audio controls preload="' + (preloadAudio ? 'auto' : 'none') + '" src="' + audioUrl + '" data-download-language="' + escapeHtml(targetLanguageCode) + '" data-download-text="' + textExcerpt + '" data-download-speaker="' + voiceLabel + '" data-download-quality="' + voiceTier + '"></audio>' + '</div>'
+          + (rateable ? '<div class="hx-rating hx-rating-open" data-rating-slot></div>' : '')
+          + '</div></div>';
+      } else if (statusClass === 'failed') {
+        // "Try again" fills the studio with this voice's settings; it never makes the voice by itself.
+        const retry = job?.can_reuse_settings && job?.reuse_url
+          ? '<a class="job-reuse-btn hx-retry" href="' + escapeHtml(job.reuse_url) + '" title="' + escapeHtml(i18n.history_try_again) + '">' + HX_ICON.retry + '<span>' + escapeHtml(i18n.history_try_again) + '</span></a>'
+          : '';
+        actions = '<div class="hx-rc">' + retry + '</div>'
+          + '<button type="button" class="hx-ic hx-is-delete job-delete-btn" data-action="delete-job" data-job-source="' + deleteSource + '" data-job-id="' + Number(job?.id || 0) + '" aria-label="' + escapeHtml(i18n.delete) + '" title="' + escapeHtml(i18n.delete) + '">' + HX_ICON.bin + '</button>';
+      }
 
       return '<li class="hx-card" data-job-status="' + statusClass + '" data-job-key="' + escapeHtml(jobKey) + '" data-job-id="' + escapeHtml(String(job?.id ?? '')) + '" data-job-data="' + escapeHtml(JSON.stringify(job)) + '">' +
-        '<div class="hx-top"><h2 class="hx-title" dir="auto">' + cardTitle + '</h2><span class="hx-num">#' + displayNumber + '</span></div>' +
-        '<p class="hx-meta"><b>' + voiceLabel + '</b><i aria-hidden="true"></i><span>' + languageLine + '</span><i aria-hidden="true"></i><span>' + created + '</span></p>' +
-        body +
-        ratingSlot +
-        '<div class="hx-actions job-actions">' + actions.join('') + '</div>' +
+        '<span class="hx-num">#' + displayNumber + '</span>' +
+        play +
+        '<div class="hx-main"><h2 class="hx-title" dir="auto">' + cardTitle + '</h2>' +
+          '<p class="hx-meta"><span>' + voiceLabel + '</span><span class="hx-m-lang"> · ' + languageLine + '</span>' + (length ? ' · <bdi dir="ltr">' + length + '</bdi>' : '') + ' · ' + timeTag + '</p>' +
+          state +
+        '</div>' +
+        '<span class="hx-c hx-who" title="' + voiceLabel + '">' + voiceLabel + '</span>' +
+        '<span class="hx-c">' + languageLine + '</span>' +
+        '<span class="hx-c"><bdi dir="ltr">' + length + '</bdi></span>' +
+        '<span class="hx-c">' + timeTag + '</span>' +
+        actions +
       '</li>';
     }
 
-    // The player builds its own small download button; in a card it sits with the other actions,
-    // with its name beside the icon. It is the same button, so the file types, the busy state and
-    // the app's "save or share" all work as they do anywhere else.
+    // The player builds its own small download button; in a row it sits with the other actions, as an
+    // icon. It is the same button, so the file types, the busy state and the app's "save or share" all
+    // work as they do anywhere else.
     function placeHistoryDownloads() {
       if (!jobsTableBody) return;
       jobsTableBody.querySelectorAll('.hx-card').forEach(function(card) {
         const slot = card.querySelector('[data-hx-download]');
         if (!slot || slot.firstElementChild) return;
         const button = card.querySelector('.hx-player .custom-audio-menu');
-        if (!button) { slot.hidden = true; return; }
-        button.classList.add('hx-btn');
-        button.insertAdjacentHTML('beforeend', '<span>' + escapeHtml(i18n.history_download) + '</span>');
+        if (!button) return;
         slot.appendChild(button);
       });
       // The length of each voice is known already: it shows before the file is fetched.
@@ -4094,27 +4365,57 @@
 
     function renderJobsPage() {
       if (!jobsTableBody) return;
-      const totalLoaded = allJobs.length;
+      const listed = hxVisibleJobs();
+      const totalLoaded = listed.length;
       const totalPages = Math.ceil(totalLoaded / jobsPerPage) || 1;
+      if (jobsCurrentPage > totalPages) jobsCurrentPage = totalPages;
       const start = (jobsCurrentPage - 1) * jobsPerPage;
       const end = start + jobsPerPage;
-      const pageJobs = allJobs.slice(start, end);
+      const pageJobs = listed.slice(start, end);
+
+      closeHxMenu(false, true);
+      // The voice that is playing goes on playing through a redraw (a search, a voice that finished).
+      const openRow = jobsTableBody.querySelector('.hx-card.is-open');
+      if (openRow) openRow.remove();
 
       jobsTableBody.innerHTML = '';
-      if (pageJobs.length === 0) {
+      if (allJobs.length === 0) {
         jobsTableBody.innerHTML = '<li id="jobsEmptyRow" class="hx-empty">' + escapeHtml(i18n.no_jobs_yet) + '</li>';
+      } else if (pageJobs.length === 0) {
+        jobsTableBody.innerHTML = '<li class="hx-empty">' + escapeHtml(i18n.history_no_results) + '<br><button type="button" class="btn" data-hx-clear>' + escapeHtml(i18n.history_clear_search) + '</button></li>';
       } else {
         // The newest finished voice loads ahead, so it plays at once; the others wait for a click.
         const newestReady = allJobs.find((job) => String(job?.status || '') === 'done' && job?.audio_url);
         const newestReadyKey = newestReady ? resolveJobKey(newestReady) : '';
+        let lastGroup = null;
         pageJobs.forEach(function(job) {
-          jobsTableBody.insertAdjacentHTML('beforeend', renderJobRow(job, resolveJobKey(job) === newestReadyKey));
+          const group = hxGroupOf(Number(job?.created_at_ts || 0));
+          if (group.label && group.key !== lastGroup) {
+            jobsTableBody.insertAdjacentHTML('beforeend', '<li class="hx-group">' + escapeHtml(group.label) + '</li>');
+          }
+          lastGroup = group.key;
+          jobsTableBody.insertAdjacentHTML('beforeend', renderJobRow(job, resolveJobKey(job) === newestReadyKey, group.key));
         });
       }
 
+      if (openRow) {
+        const key = openRow.getAttribute('data-job-key') || '';
+        const fresh = key ? jobsTableBody.querySelector('.hx-card[data-job-key="' + escapeCss(key) + '"]') : null;
+        const job = allJobs.find((j) => resolveJobKey(j) === key);
+        const oldAudio = openRow.querySelector('audio');
+        if (fresh && job && job.audio_url && oldAudio && oldAudio.getAttribute('src') === String(job.audio_url)) {
+          openRow.setAttribute('data-job-data', fresh.getAttribute('data-job-data'));
+          fresh.replaceWith(openRow);
+        } else if (oldAudio) {
+          oldAudio.pause();
+        }
+      }
+
       if (jobsCount) {
-        if (totalLoaded === 0) {
+        if (allJobs.length === 0) {
           jobsCount.textContent = i18n.showing_zero;
+        } else if (hxQuery.trim()) {
+          jobsCount.textContent = i18n.history_found.replace(':count', formatNumber(totalLoaded)).replace(':total', formatNumber(allJobs.length));
         } else {
           const showingFrom = start + 1;
           const showingTo = Math.min(end, totalLoaded);
@@ -4125,6 +4426,7 @@
             .replace(':label', i18n.voices);
         }
       }
+      if (hxTools) hxTools.hidden = allJobs.length === 0 && !hxQuery;
       renderPagination(totalPages);
       if (window.initCustomAudioPlayers) window.initCustomAudioPlayers();
       placeHistoryDownloads();
@@ -4139,6 +4441,301 @@
         try { job = JSON.parse(slot.closest('.hx-card').getAttribute('data-job-data')); } catch (e) {}
         if (!job || !job.id) return;
         window.ListenRating.mount(slot, { kind: isDemoHistoryJob(job) ? 'demo' : 'audio', id: Number(job.id), rating: job.rating || null });
+      });
+    }
+
+    // The row's play button plays the studio's player that opens under its words; one row is open at a time.
+    function hxShowPlaying(row, playing) {
+      row.classList.toggle('is-playing', playing);
+      const button = row.querySelector('[data-hx-play]');
+      if (!button) return;
+      button.innerHTML = playing ? HX_ICON.pause : HX_ICON.play;
+      button.setAttribute('aria-label', playing ? i18n.history_pause : i18n.history_play);
+    }
+
+    function hxOpenRow(row) {
+      jobsTableBody.querySelectorAll('.hx-card.is-open').forEach(function(other) {
+        if (other === row) return;
+        other.classList.remove('is-open');
+        hxShowPlaying(other, false);
+      });
+      row.classList.add('is-open');
+    }
+
+    ['play', 'pause', 'ended', 'error'].forEach(function(type) {
+      jobsTableBody?.addEventListener(type, function(e) {
+        const audio = e.target;
+        if (!(audio instanceof HTMLMediaElement)) return;
+        const row = audio.closest('.hx-card');
+        if (!row) return;
+        if (type === 'play') hxOpenRow(row);
+        hxShowPlaying(row, type === 'play');
+      }, true);
+    });
+
+    // ── Search ──
+
+    function hxApplySearch(value, focus) {
+      hxQuery = String(value || '');
+      if (hxSearch && hxSearch.value !== hxQuery) hxSearch.value = hxQuery;
+      if (hxSearchClear) hxSearchClear.hidden = hxQuery === '';
+      jobsCurrentPage = 1;
+      const redraw = () => { renderJobsPage(); jobsTableBody.classList.remove('is-swapping'); };
+      if (hxCalm()) redraw();
+      else { jobsTableBody.classList.add('is-swapping'); setTimeout(redraw, 120); }
+      if (focus && hxSearch) hxSearch.focus({ preventScroll: true });
+    }
+
+    hxSearch?.addEventListener('input', function() {
+      if (hxSearchClear) hxSearchClear.hidden = hxSearch.value === '';
+      clearTimeout(hxSearchTimer);
+      hxSearchTimer = setTimeout(function() { hxApplySearch(hxSearch.value, false); }, 160);
+    });
+    hxSearch?.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && hxSearch.value) { e.preventDefault(); clearTimeout(hxSearchTimer); hxApplySearch('', true); }
+    });
+    hxSearchClear?.addEventListener('click', function() { clearTimeout(hxSearchTimer); hxApplySearch('', true); });
+
+    // ── The ⋯ menu, and the question before a voice is deleted ──
+
+    function hxPlaceMenu(m) {
+      if (m.sheet || !m.btn.isConnected) return;
+      const a = m.btn.getBoundingClientRect();
+      const el = m.el;
+      const w = el.offsetWidth, h = el.offsetHeight, gap = 6, edge = 12;
+      const rtl = el.dir === 'rtl';
+      let left = rtl ? a.left : a.right - w;
+      left = Math.max(edge, Math.min(left, window.innerWidth - w - edge));
+      let top = a.bottom + gap;
+      let up = false;
+      if (top + h > window.innerHeight - edge && a.top - gap - h > edge) { top = a.top - gap - h; up = true; }
+      el.style.left = Math.round(left) + 'px';
+      el.style.top = Math.round(top) + 'px';
+      el.style.transformOrigin = (up ? 'bottom ' : 'top ') + (rtl ? 'left' : 'right');
+      el.classList.toggle('is-up', up);
+    }
+
+    function hxMenuItems(m) {
+      let html = '';
+      if (m.job.can_reuse_settings && m.job.reuse_url) {
+        html += '<a class="hx-menu-item job-reuse-btn" role="menuitem" href="' + escapeHtml(m.job.reuse_url) + '">' + HX_ICON.sliders + '<span>' + escapeHtml(i18n.history_use_settings) + '</span></a>';
+      }
+      const download = m.row.querySelector('[data-hx-download] .custom-audio-menu');
+      if (m.sheet && download) {
+        html += '<button type="button" class="hx-menu-item" role="menuitem" data-hx-m="download"' + (download.disabled ? ' disabled' : '') + '>' + HX_ICON.download + '<span>' + escapeHtml(i18n.history_download) + '</span></button>';
+      }
+      if (html) html += '<hr>';
+      html += '<button type="button" class="hx-menu-item is-danger" role="menuitem" data-hx-m="delete">' + HX_ICON.bin + '<span>' + escapeHtml(i18n.delete) + '</span></button>';
+      return html;
+    }
+
+    function hxMenuAsk() {
+      return '<div class="hx-ask"><p><b id="hxAskTitle">' + escapeHtml(i18n.history_delete_title) + '</b><span id="hxAskText">' + escapeHtml(i18n.history_delete_text) + '</span></p>'
+        + '<div class="hx-ask-btns"><button type="button" data-hx-m="cancel">' + escapeHtml(i18n.history_cancel) + '</button>'
+        + '<button type="button" class="is-go" data-hx-m="confirm">' + escapeHtml(i18n.delete) + '</button></div></div>';
+    }
+
+    function hxMenuShow(m, what, animate) {
+      const fill = function() {
+        m.what = what;
+        m.body.innerHTML = what === 'ask' ? hxMenuAsk() : hxMenuItems(m);
+        if (what === 'ask') {
+          m.el.setAttribute('role', 'alertdialog');
+          m.el.setAttribute('aria-labelledby', 'hxAskTitle');
+          m.el.setAttribute('aria-describedby', 'hxAskText');
+        } else {
+          m.el.setAttribute('role', 'menu');
+          m.el.setAttribute('aria-label', i18n.history_more);
+          m.el.removeAttribute('aria-labelledby');
+          m.el.removeAttribute('aria-describedby');
+        }
+        hxPlaceMenu(m);
+        m.body.classList.remove('is-swap');
+        const first = m.body.querySelector(what === 'ask' ? '[data-hx-m="cancel"]' : '.hx-menu-item:not([disabled])');
+        if (first) first.focus({ preventScroll: true });
+      };
+      if (animate && !hxCalm()) { m.body.classList.add('is-swap'); setTimeout(function() { if (hxMenu === m) fill(); }, 120); }
+      else fill();
+    }
+
+    function openHxMenu(row, btn, what) {
+      if (hxMenu && hxMenu.btn === btn) { closeHxMenu(true); return; }
+      closeHxMenu(false, true);
+      let job = null;
+      try { job = JSON.parse(row.getAttribute('data-job-data')); } catch (e) {}
+      if (!job) return;
+      const sheet = hxPhone();
+      const el = document.createElement('div');
+      el.className = 'hx-menu' + (sheet ? ' is-sheet' : '');
+      el.dir = document.documentElement.dir || 'ltr';
+      el.innerHTML = '<div class="hx-menu-body"></div>';
+      let backdrop = null;
+      if (sheet) {
+        backdrop = document.createElement('div');
+        backdrop.className = 'hx-backdrop';
+        document.body.appendChild(backdrop);
+      }
+      document.body.appendChild(el);
+      const m = { el, backdrop, btn, row, job, sheet, body: el.firstChild, what: what };
+      hxMenu = m;
+      btn.setAttribute('aria-expanded', 'true');
+      hxMenuShow(m, what, false);
+
+      m.onKey = function(e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeHxMenu(true); return; }
+        const items = Array.from(el.querySelectorAll(m.what === 'ask' ? '.hx-ask-btns button' : '.hx-menu-item')).filter((n) => !n.disabled);
+        if (!items.length) return;
+        const at = items.indexOf(document.activeElement);
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+        } else if (m.what !== 'ask' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault();
+          items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+        } else if (m.what === 'ask' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          items[(at + 1) % items.length].focus();
+        }
+      };
+      m.onDown = function(e) { if (!el.contains(e.target) && !btn.contains(e.target)) closeHxMenu(false); };
+      m.onMove = function() { hxPlaceMenu(m); };
+      document.addEventListener('keydown', m.onKey, true);
+      document.addEventListener('pointerdown', m.onDown, true);
+      window.addEventListener('resize', m.onMove);
+      window.addEventListener('scroll', m.onMove, true);
+
+      el.addEventListener('click', function(e) {
+        const item = e.target.closest('[data-hx-m], a.hx-menu-item');
+        if (!item || item.disabled) return;
+        if (item.matches('a.hx-menu-item')) { closeHxMenu(false, true); handleReuseLink(item, e); return; }
+        const action = item.getAttribute('data-hx-m');
+        if (action === 'delete') hxMenuShow(m, 'ask', true);
+        else if (action === 'cancel') closeHxMenu(true);
+        else if (action === 'download') {
+          const download = row.querySelector('[data-hx-download] .custom-audio-menu');
+          closeHxMenu(false, true);
+          if (!download) return;
+          download.click();
+          // Its list of file types opens where the ⋯ was, not at the hidden button.
+          const formats = document.querySelector('.audio-format-menu');
+          if (formats && btn.isConnected) {
+            const a = btn.getBoundingClientRect();
+            const w = formats.offsetWidth, h = formats.offsetHeight;
+            formats.style.left = Math.max(8, Math.min(a.right - w, window.innerWidth - w - 8)) + 'px';
+            formats.style.top = (a.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, a.top - h - 6) : a.bottom + 6) + 'px';
+          }
+        } else if (action === 'confirm') {
+          el.querySelectorAll('.hx-ask-btns button').forEach((b) => { b.disabled = true; });
+          const source = isDemoHistoryJob(job) ? 'demo' : 'audio';
+          deleteJob(job.id, source, null).finally(function() { if (hxMenu === m) closeHxMenu(false); });
+        }
+      });
+
+      // A sheet goes down with a swipe, or springs back when the swipe was short.
+      if (sheet) {
+        let startY = null, moved = 0;
+        el.addEventListener('pointerdown', function(e) { startY = e.clientY; moved = 0; });
+        const onMove = function(e) {
+          if (startY === null || hxMenu !== m) return;
+          moved = Math.max(0, e.clientY - startY);
+          if (moved < 4) return;
+          el.classList.add('is-dragging');
+          el.style.transform = 'translateY(' + moved + 'px)';
+          if (backdrop) backdrop.style.opacity = String(Math.max(0, 1 - moved / 320));
+        };
+        const onUp = function() {
+          if (startY === null) return;
+          startY = null;
+          el.classList.remove('is-dragging');
+          if (backdrop) backdrop.style.opacity = '';
+          if (moved > 8) el.addEventListener('click', function(ev) { ev.preventDefault(); ev.stopPropagation(); }, { capture: true, once: true });
+          if (moved > 80) { el.style.transform = ''; closeHxMenu(true); }
+          else if (moved > 0) {
+            el.style.transition = 'transform .18s cubic-bezier(.2, .8, .2, 1)';
+            el.style.transform = '';
+            setTimeout(function() { el.style.transition = ''; }, 200);
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        m.offSwipe = function() {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+        };
+        backdrop.addEventListener('click', function() { closeHxMenu(true); });
+      }
+
+      requestAnimationFrame(function() {
+        requestAnimationFrame(function() { el.classList.add('is-in'); if (backdrop) backdrop.classList.add('is-in'); });
+      });
+    }
+
+    function closeHxMenu(returnFocus, instant) {
+      const m = hxMenu;
+      if (!m) return;
+      hxMenu = null;
+      document.removeEventListener('keydown', m.onKey, true);
+      document.removeEventListener('pointerdown', m.onDown, true);
+      window.removeEventListener('resize', m.onMove);
+      window.removeEventListener('scroll', m.onMove, true);
+      if (m.offSwipe) m.offSwipe();
+      m.btn.setAttribute('aria-expanded', 'false');
+      const gone = function() { m.el.remove(); if (m.backdrop) m.backdrop.remove(); };
+      if (instant || hxCalm()) gone();
+      else {
+        m.el.classList.remove('is-in');
+        if (m.backdrop) m.backdrop.classList.remove('is-in');
+        let done = false;
+        const finish = function() { if (!done) { done = true; gone(); } };
+        m.el.addEventListener('transitionend', function(e) { if (e.target === m.el && e.propertyName === 'transform') finish(); });
+        setTimeout(finish, 300);
+      }
+      if (returnFocus && m.btn.isConnected) m.btn.focus({ preventScroll: true });
+    }
+
+    // A short note at the bottom of the screen ("Voice deleted").
+    let hxToastTimer = null;
+    function hxToast(text) {
+      let toast = document.getElementById('hxToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'hxToast';
+        toast.className = 'hx-toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        document.body.appendChild(toast);
+      }
+      toast.textContent = text;
+      requestAnimationFrame(function() { requestAnimationFrame(function() { toast.classList.add('is-in'); }); });
+      clearTimeout(hxToastTimer);
+      hxToastTimer = setTimeout(function() { toast.classList.remove('is-in'); }, 4000);
+    }
+
+    // A deleted row fades, then closes up; its day's heading goes with it when it was the last.
+    function hxRemoveRow(row) {
+      return new Promise(function(resolve) {
+        if (!row || !row.isConnected || hxCalm()) { resolve(); return; }
+        row.querySelector('audio')?.pause();
+        const prev = row.previousElementSibling;
+        const next = row.nextElementSibling;
+        const heading = prev && prev.classList.contains('hx-group') && (!next || next.classList.contains('hx-group')) ? prev : null;
+        row.classList.add('is-leaving');
+        if (heading) { heading.style.transition = 'opacity .14s ease'; heading.style.opacity = '0'; }
+        setTimeout(function() {
+          [row, heading].filter(Boolean).forEach(function(part) {
+            part.style.minHeight = '0';
+            part.style.overflow = 'hidden';
+            part.style.height = part.offsetHeight + 'px';
+            void part.offsetHeight;
+            part.style.transition = 'height .2s cubic-bezier(.2, .8, .2, 1), padding .2s cubic-bezier(.2, .8, .2, 1), opacity .14s ease';
+            part.style.height = '0px';
+            part.style.paddingTop = '0px';
+            part.style.paddingBottom = '0px';
+          });
+          setTimeout(resolve, 210);
+        }, 140);
       });
     }
 
@@ -4179,7 +4776,7 @@
     }
 
     function goToPage(page) {
-      const totalPages = Math.ceil(allJobs.length / jobsPerPage) || 1;
+      const totalPages = Math.ceil(hxVisibleJobs().length / jobsPerPage) || 1;
       if (page === 'prev') page = jobsCurrentPage - 1;
       if (page === 'next') page = jobsCurrentPage + 1;
       page = Number(page);
@@ -4200,7 +4797,9 @@
       const incomingKey = resolveJobKey(normalized);
       const existingIndex = allJobs.findIndex(function(j) { return resolveJobKey(j) === incomingKey; });
       let isNew = false;
+      let nowReady = false;
       if (existingIndex !== -1) {
+        nowReady = isJobRunning(allJobs[existingIndex]) && Boolean(normalized.audio_url);
         allJobs[existingIndex] = normalized;
       } else {
         allJobs.unshift(normalized);
@@ -4208,8 +4807,19 @@
       }
       sortAllJobsByNewest();
 
+      // A new voice is shown even when a search would hide it.
+      if (isNew && hxQuery) {
+        hxQuery = '';
+        if (hxSearch) hxSearch.value = '';
+        if (hxSearchClear) hxSearchClear.hidden = true;
+      }
       jobsCurrentPage = 1;
       renderJobsPage();
+
+      if (nowReady) {
+        const readyRow = jobsTableBody.querySelector('[data-job-key="' + escapeCss(incomingKey) + '"]');
+        if (readyRow) readyRow.classList.add('is-ready');
+      }
 
       if (isNew) {
         setTimeout(function() {
@@ -4247,6 +4857,11 @@
         return;
       }
       showJobsMessage(null, '');
+      if (hxQuery) {
+        hxQuery = '';
+        if (hxSearch) hxSearch.value = '';
+        if (hxSearchClear) hxSearchClear.hidden = true;
+      }
 
       const known = new Set(allJobs.map(resolveJobKey));
       const added = new Set();
@@ -4467,10 +5082,7 @@
       if (!parsedJobId) return;
       const parsedSource = source === 'demo' ? 'demo' : 'audio';
 
-      if (!window.confirm(i18n.confirm_delete)) {
-        return;
-      }
-
+      // Asked first in the row's own menu ("Delete this voice?"), never in the browser's box.
       if (triggerBtn instanceof HTMLButtonElement) {
         triggerBtn.disabled = true;
       }
@@ -4498,12 +5110,24 @@
         }
 
         const deletedId = Number(data?.deleted_id || parsedJobId);
+        const deletedKey = (parsedSource === 'demo' ? 'demo:' : 'audio:') + deletedId;
+        const leaving = jobsTableBody?.querySelector('.hx-card[data-job-key="' + escapeCss(deletedKey) + '"]');
+        const rowsBefore = jobsTableBody ? Array.from(jobsTableBody.querySelectorAll('.hx-card')) : [];
+        const place = leaving ? rowsBefore.indexOf(leaving) : -1;
+        closeHxMenu(false);
+        await hxRemoveRow(leaving);
         allJobs = allJobs.filter((job) => !(isDemoHistoryJob(job) === (parsedSource === 'demo') && Number(job?.id || 0) === deletedId));
         if (data?.stats) updateStats(data.stats);
-        const totalPages = Math.ceil(allJobs.length / jobsPerPage) || 1;
+        const totalPages = Math.ceil(hxVisibleJobs().length / jobsPerPage) || 1;
         jobsCurrentPage = Math.min(jobsCurrentPage, totalPages);
         renderJobsPage();
         showJobsMessage(null, '');
+        hxToast(i18n.history_deleted);
+        // Focus goes to the row that took its place, so the keyboard is not sent back to the top.
+        const rowsAfter = jobsTableBody ? jobsTableBody.querySelectorAll('.hx-card') : [];
+        const next = place >= 0 && rowsAfter.length ? rowsAfter[Math.min(place, rowsAfter.length - 1)] : null;
+        const target = next && next.querySelector('[data-hx-play], [data-hx-more], .job-delete-btn');
+        if (target) target.focus({ preventScroll: true });
       } catch (error) {
         showJobsMessage('error', replyStatus ? String(error?.message || i18n.unable_delete_voice) : extractErrorMessage(null, i18n.unable_delete_voice));
       } finally {
@@ -4519,8 +5143,8 @@
       goToPage(btn.getAttribute('data-page'));
     });
     jobsOlderBtn?.addEventListener('click', loadOlderJobs);
-    jobsTableBody?.addEventListener('click', function(e) {
-      const reuseLink = e.target.closest('.job-reuse-btn');
+    // A "use these settings again" link to this same page only opens the studio's form; any other loads it.
+    function handleReuseLink(reuseLink, e) {
       if (reuseLink instanceof HTMLAnchorElement) {
         let parsedUrl = null;
         try {
@@ -4547,13 +5171,32 @@
             const section = document.getElementById(targetId);
             section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
-          return;
+          return true;
         }
       }
+      return false;
+    }
 
+    jobsTableBody?.addEventListener('click', function(e) {
+      const reuseLink = e.target.closest('.job-reuse-btn');
+      if (reuseLink) { handleReuseLink(reuseLink, e); return; }
+
+      const playBtn = e.target.closest('[data-hx-play]');
+      if (playBtn) {
+        const inner = playBtn.closest('.hx-card')?.querySelector('.hx-player .custom-audio-play');
+        if (inner) inner.click();
+        return;
+      }
+
+      const moreBtn = e.target.closest('[data-hx-more]');
+      if (moreBtn) { openHxMenu(moreBtn.closest('.hx-card'), moreBtn, 'menu'); return; }
+
+      if (e.target.closest('[data-hx-clear]')) { hxApplySearch('', true); return; }
+
+      // A voice that failed: its bin asks first, in the same small panel as the ⋯ menu.
       const deleteBtn = e.target.closest('[data-action="delete-job"]');
       if (!deleteBtn || deleteBtn.disabled) return;
-      deleteJob(deleteBtn.getAttribute('data-job-id'), deleteBtn.getAttribute('data-job-source'), deleteBtn);
+      openHxMenu(deleteBtn.closest('.hx-card'), deleteBtn, 'ask');
     });
 
     // What a refused request tells the member, decided by the reply and never by its

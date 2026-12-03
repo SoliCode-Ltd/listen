@@ -259,6 +259,29 @@
     backdrop.addEventListener('click', () => closePanel(true));
     refresh();
 
+    // On a phone the sheet goes down with a swipe, or springs back when the swipe was short.
+    if (sheet) {
+      let startY = null, moved = 0;
+      el.addEventListener('pointerdown', (e) => { if (e.target.closest('textarea')) return; startY = e.clientY; moved = 0; });
+      el.addEventListener('pointermove', (e) => {
+        if (startY === null) return;
+        moved = Math.max(0, e.clientY - startY);
+        if (moved < 6) return;
+        el.dataset.dragged = '1';
+        el.style.transition = 'none';
+        el.style.transform = 'translateY(' + moved + 'px)';
+      });
+      const end = () => {
+        if (startY === null) return;
+        startY = null;
+        el.style.transition = '';
+        if (moved > 80) { closePanel(true); return; }
+        if (moved > 0) { el.style.transform = ''; delete el.dataset.dragged; }
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    }
+
     panel = { el, backdrop, widget, onKey: null, onMove: null };
     panel.onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closePanel(true); } else if (e.key === 'Tab') trap(e, el); };
     panel.onMove = () => place(el, widget.down);
@@ -301,9 +324,17 @@
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onMove);
     window.removeEventListener('scroll', onMove, true);
+    if (el.dataset.dragged) el.style.transform = '';
     el.classList.remove('is-open');
     backdrop.classList.remove('is-open');
-    setTimeout(() => { el.remove(); backdrop.remove(); }, reduced() ? 0 : 180);
+    // Removed once it has slid away (the sheet takes longer than the small panel), or at once without motion.
+    let gone = false;
+    const remove = () => { if (!gone) { gone = true; el.remove(); backdrop.remove(); } };
+    if (reduced()) remove();
+    else {
+      el.addEventListener('transitionend', (e) => { if (e.target === el && e.propertyName === 'transform') remove(); });
+      setTimeout(remove, 320);
+    }
     if (returnFocus && widget.down.isConnected) widget.down.focus({ preventScroll: true });
   }
 

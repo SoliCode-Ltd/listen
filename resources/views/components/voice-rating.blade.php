@@ -1,8 +1,7 @@
 {{-- "Did this sound right?" on a voice the member made (public/js/voice-rating.js): its look and its
      words, once per page. The studio and the free demo draw it where their voices play. --}}
 <style>
-  /* The question and two thumbs: on a History card, the studio's player and the demo's. */
-  .hx-card .hx-rating { padding-top: .7rem; border-top: 1px solid var(--line); }
+  /* The question and two thumbs: on the studio's player and the demo's (History rows style their own). */
   .rt-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; }
   .rt-msg { min-width: 0; overflow: hidden; color: var(--muted); font-size: .88rem; line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; transition: opacity .14s ease, color .14s ease; }
   .rt-msg.is-swap { opacity: 0; }
@@ -46,9 +45,11 @@
     position: fixed; z-index: 1201; width: min(340px, calc(100vw - 24px)); padding: 14px 14px 12px; border: 1px solid var(--line); border-radius: 16px;
     background: var(--surface); color: var(--text); box-shadow: 0 18px 48px -12px rgba(17, 15, 26, .32);
     display: flex; flex-direction: column; gap: 10px;
-    opacity: 0; transform: translateY(-4px) scale(.98); transform-origin: top; transition: opacity .16s ease, transform .18s cubic-bezier(.2, .8, .2, 1);
+    opacity: 0; transform: translateY(-4px) scale(.98); transform-origin: top right; transition: opacity .16s ease, transform .18s cubic-bezier(.2, .8, .2, 1);
   }
-  .rt-pop.is-above { transform-origin: bottom; transform: translateY(4px) scale(.98); }
+  .rt-pop[dir="rtl"] { transform-origin: top left; }
+  .rt-pop.is-above { transform-origin: bottom right; transform: translateY(4px) scale(.98); }
+  .rt-pop.is-above[dir="rtl"] { transform-origin: bottom left; }
   .rt-pop.is-open { opacity: 1; transform: none; }
   html[data-theme="dark"] .rt-pop { box-shadow: 0 22px 56px -12px rgba(0, 0, 0, .7); }
   .rt-pop.is-sheet {
@@ -56,6 +57,8 @@
     border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(100%); transition: transform .26s cubic-bezier(.2, .8, .2, 1), opacity .2s ease;
   }
   .rt-pop.is-sheet.is-open { transform: none; }
+  .rt-pop.is-sheet { touch-action: pan-x; }
+  .rt-pop.is-sheet .rt-note { touch-action: auto; }
   .rt-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .rt-pop-head b { font-size: .95rem; font-weight: 700; }
   .rt-pop-x { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
