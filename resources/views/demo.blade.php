@@ -250,9 +250,14 @@
       <div class="demo-output" data-studio-pane="tts">
 
         <div class="s-card output-panel" id="audioWrap" style="display:none;">
-          <div class="panel-title">
-            <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            {{ __('ui.demo.hero_point_4') }}
+          {{-- As in the studio's player: "Did this sound right?" at the end of this line once the
+               voice has been heard, and "What was off?" under it (public/js/voice-rating.js). --}}
+          <div class="output-dock-head demo-rating-head">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              {{ __('ui.demo.hero_point_4') }}
+            </div>
+            <div class="rt-slot" id="demoRating"></div>
           </div>
           <audio
             id="previewAudio"
@@ -426,6 +431,7 @@
       'quota_sync_failed' => __('ui.demo.quota_sync_failed'),
     ];
   @endphp
+  <x-voice-rating />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script>
     const voiceCatalogByTier = @json($voiceCatalog);
@@ -706,8 +712,36 @@
       preferredVoiceKeyByLanguageAndTier[voicePreferenceBucket(language, tier)] = selectedVoiceKey;
     }
 
+    // "Did this sound right?", as in the studio's player: the thumbs come once the voice has
+    // been heard (a few seconds of it, or to its end), "What was off?" opens under the line.
+    const demoRatingSlot = document.getElementById('demoRating');
+    let demoRatingHeard = null;
+    function clearDemoRating() {
+      if (demoRatingHeard && previewAudio) {
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+      }
+      demoRatingHeard = null;
+      if (demoRatingSlot) { window.ListenRating?.hide(demoRatingSlot); demoRatingSlot.innerHTML = ''; }
+    }
+    function mountDemoRating(id) {
+      clearDemoRating();
+      if (!window.ListenRating || !id || !demoRatingSlot || !previewAudio) return;
+      window.ListenRating.mount(demoRatingSlot, { kind: 'demo', id: id, rating: null });
+      demoRatingHeard = function(event) {
+        if (event.type !== 'ended' && previewAudio.currentTime < 3) return;
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+        demoRatingHeard = null;
+        window.ListenRating.reveal(demoRatingSlot);
+      };
+      previewAudio.addEventListener('timeupdate', demoRatingHeard);
+      previewAudio.addEventListener('ended', demoRatingHeard);
+    }
+
     function hideAudioPreview() {
       audioWrap.style.display = 'none';
+      clearDemoRating();
       if (outputPlaceholder) outputPlaceholder.style.display = '';
       previewAudio.pause();
       previewAudio.removeAttribute('src');
@@ -1450,6 +1484,7 @@
         const label = voiceDisplayLabel(voiceData || { label: i18n.selected_speaker, label_ar: i18n.selected_speaker });
         const quality = data?.voice_tier_label ? ` - ${formatTierLabel(data.voice_tier_label)}` : '';
         audioMeta.textContent = `${i18n.speaker_prefix} ${label}${quality} - ${data.translate_note}`;
+        mountDemoRating(Number(data?.rating_id || 0));
         // Start cooldown after successful generation
         startCooldownCountdown(COOLDOWN_SECONDS);
         // Celebrate-and-share: after a successful generation, softly invite the

@@ -2,27 +2,10 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Placeholder;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Toggle;
-use Filament\Forms\Components\Textarea;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\IconColumn;
-use Filament\Tables\Filters\SelectFilter;
-use Filament\Tables\Filters\TernaryFilter;
-use Filament\Actions\Action;
-use Filament\Actions\ViewAction;
-use Filament\Actions\EditAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\AudioGenerationResource\Pages\ListAudioGenerations;
 use App\Filament\Resources\AudioGenerationResource\Pages\CreateAudioGeneration;
-use App\Filament\Resources\AudioGenerationResource\Pages\ViewAudioGeneration;
 use App\Filament\Resources\AudioGenerationResource\Pages\EditAudioGeneration;
-use App\Filament\Resources\AudioGenerationResource\Pages;
+use App\Filament\Resources\AudioGenerationResource\Pages\ListAudioGenerations;
+use App\Filament\Resources\AudioGenerationResource\Pages\ViewAudioGeneration;
 use App\Models\AudioGeneration;
 use App\Models\GenerationError;
 use App\Models\TtsLog;
@@ -30,18 +13,33 @@ use App\Models\User;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Support\AudioDuration;
 use App\Support\AudioUrl;
-use App\Support\Tashkeel\AutoReadings;
 use App\Support\GenerationChoiceLabels;
 use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
+use App\Support\Tashkeel\AutoReadings;
+use App\Support\VoiceRatingLabels;
 use App\Support\VoiceTier;
+use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
-use Filament\Forms;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
-use Filament\Tables;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -52,9 +50,9 @@ class AudioGenerationResource extends Resource
 {
     protected static ?string $model = AudioGeneration::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-musical-note';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-musical-note';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Content';
+    protected static string|\UnitEnum|null $navigationGroup = 'Content';
 
     protected static ?int $navigationSort = 5;
 
@@ -105,6 +103,14 @@ class AudioGenerationResource extends Resource
                             ->dehydrated(false)
                             ->columnSpanFull(),
                     ]),
+                // "Did this sound right?": what the member said about this voice (Content → Voice ratings).
+                Section::make("Member's rating")
+                    ->schema([
+                        Placeholder::make('voice_rating_view')->hiddenLabel()
+                            ->content(fn (?AudioGeneration $record): HtmlString => VoiceRatingLabels::summaryHtml($record?->voiceRating)),
+                    ])
+                    ->visible(fn (?AudioGeneration $record): bool => $record !== null && VoiceRatingLabels::ready() && $record->voiceRating?->rating !== null)
+                    ->columnSpanFull(),
                 Section::make('Studio Choices')
                     ->description(fn (?AudioGeneration $record): string => VoiceTier::normalize((string) $record?->voice_tier) === VoiceTier::STANDARD
                         ? 'A Standard voice: no accent, style, emotion, speed or pitch is applied.'
@@ -217,7 +223,7 @@ class AudioGenerationResource extends Resource
             ->description(fn (HasTable $livewire): string => 'Total audio length for these filters: '
                 .self::totalLengthLabel((int) $livewire->getFilteredTableQuery()->toBase()->reorder()->sum('duration_seconds')))
             // Where each one was asked for, and with which key, without a query per row.
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['textItem:id,source_type', 'apiKey:id,name,oauth_client_id']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(array_merge(['textItem:id,source_type', 'apiKey:id,name,oauth_client_id'], VoiceRatingLabels::ready() ? ['voiceRating'] : [])))
             ->columns([
                 TextColumn::make('id')
                     ->sortable(),
@@ -226,6 +232,13 @@ class AudioGenerationResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->placeholder('-'),
+                // The member's "Did this sound right?" on it.
+                TextColumn::make('member_rating')
+                    ->label('Rating')
+                    ->state(fn (AudioGeneration $record): ?\Illuminate\Support\HtmlString => VoiceRatingLabels::ready() ? VoiceRatingLabels::ratingHtml($record->voiceRating) : null)
+                    ->html()
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('source')
                     ->label('Source')
                     ->state(fn (AudioGeneration $record): string => GenerationSource::label($record->textItem?->source_type))
@@ -313,6 +326,10 @@ class AudioGenerationResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('member_rating')
+                    ->label('Rating')
+                    ->options(['up' => 'Sounds right', 'down' => "Doesn't sound right", 'none' => 'Not rated'])
+                    ->query(fn (Builder $query, array $data): Builder => VoiceRatingLabels::filter($query, $data['value'] ?? null)),
                 SelectFilter::make('source')
                     ->label('Source')
                     ->options(GenerationSource::labels())
@@ -585,11 +602,11 @@ class AudioGenerationResource extends Resource
             return 'N/A';
         }
 
-        $relativePath = 'storage/' . ltrim($record->audio_path, '/');
+        $relativePath = 'storage/'.ltrim($record->audio_path, '/');
         $request = request();
 
         if ($request) {
-            return $request->getSchemeAndHttpHost() . '/' . ltrim($relativePath, '/');
+            return $request->getSchemeAndHttpHost().'/'.ltrim($relativePath, '/');
         }
 
         return url($relativePath);

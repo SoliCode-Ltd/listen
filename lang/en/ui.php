@@ -697,6 +697,27 @@ return [
     ],
 
     // ===== MANAGE SUBSCRIPTION PAGE =====
+    // "Did this sound right?" on a voice a member made (public/js/voice-rating.js).
+    'rating' => [
+        'question' => 'Did this sound right?',
+        'up' => 'Sounds right',
+        'down' => "Doesn't sound right",
+        'thanks' => 'Thanks, noted.',
+        'what_off' => 'What was off?',
+        'reasons' => [
+            'wrong_dialect' => 'Wrong dialect',
+            'mispronounced' => 'Mispronounced word',
+            'robotic' => 'Sounds robotic',
+            'other' => 'Something else',
+        ],
+        'note_placeholder' => 'Add a note (optional)',
+        'note_label' => 'Your note',
+        'send' => 'Send',
+        'sent' => 'Thanks, that helps us fix it.',
+        'save_failed' => "Couldn't save. Tap to try again.",
+        'close' => 'Close',
+    ],
+
     'manage_subscription' => [
         'title' => 'Manage Subscription',
         'subtitle' => 'Review your subscription, payment method, and billing history.',

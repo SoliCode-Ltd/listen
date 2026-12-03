@@ -607,6 +607,8 @@ Route::group([
         Route::post('/dashboard/queue', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.queue');
         // The member's pronunciations, from the studio's panel.
         Route::post('/dashboard/pronunciations', [PronunciationController::class, 'store'])->middleware('throttle:60,1')->name('dashboard.pronunciations.save');
+        // "Did this sound right?" on a voice the member made, in the studio or the free demo.
+        Route::post('/voice-ratings', [\App\Http\Controllers\VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');

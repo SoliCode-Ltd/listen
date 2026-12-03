@@ -45,7 +45,7 @@ class Income extends Page
                 ->color('gray')
                 ->tooltip('This year\'s months as a CSV file, for Excel or Google Sheets.')
                 ->action(fn () => response()->streamDownload(
-                    fn () => print(MonthlyIncome::csv((int) $this->year)),
+                    fn () => print (MonthlyIncome::csv((int) $this->year)),
                     'listen-income-'.$this->year.'.csv',
                     ['Content-Type' => 'text/csv']
                 )),
@@ -54,7 +54,7 @@ class Income extends Page
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
                 ->action(fn () => response()->streamDownload(
-                    fn () => print(MonthlyIncome::csv()),
+                    fn () => print (MonthlyIncome::csv()),
                     'listen-income-all-'.now()->format('Y-m-d').'.csv',
                     ['Content-Type' => 'text/csv']
                 )),

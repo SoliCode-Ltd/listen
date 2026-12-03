@@ -87,6 +87,10 @@ These are the owner's standing instructions. Follow them in every session.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.
+  One exception the owner approved (2 December 2026): the voice-ratings check
+  that runs every two days (10:00 Saudi time) sends its report to the owner's
+  own inbox, help@listenai.studio, and to no one else. Every other email stays
+  a draft.
 
 ## Servers and money
 - Staging and live are plain file uploads on Cloudways, not git checkouts.

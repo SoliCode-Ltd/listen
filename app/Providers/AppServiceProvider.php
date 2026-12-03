@@ -41,6 +41,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         Cashier::ignoreRoutes();
+        // One per request: it remembers the ratings it has read, so a page of voices reads them once.
+        $this->app->scoped(\App\Services\Ratings\VoiceRatings::class);
         \App\Mcp\SignInWithListen::register();
         $this->app->bind(StripeTrialGateway::class, CashierStripeTrialGateway::class);
         $this->app->bind(\App\Services\Billing\StripePackGateway::class, \App\Services\Billing\CashierStripePackGateway::class);

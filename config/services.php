@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\User;
+
 return [
 
     /*
@@ -190,7 +192,7 @@ return [
     ],
 
     'stripe' => [
-        'model' => App\Models\User::class,
+        'model' => User::class,
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
@@ -216,6 +218,12 @@ return [
                 'yearly' => env('STRIPE_PRICE_STUDIO_MAX_YEARLY'),
             ],
         ],
+    ],
+
+    // "Did this sound right?" (App\Support\VoiceRatingStats): test members whose ratings are
+    // listed but never counted (admin accounts are left out too). Live's test member is 8215.
+    'voice_ratings' => [
+        'test_members' => env('VOICE_RATINGS_TEST_MEMBERS', '8215'),
     ],
 
 ];

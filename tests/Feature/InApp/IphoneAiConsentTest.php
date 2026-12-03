@@ -28,7 +28,7 @@ class IphoneAiConsentTest extends InAppTestCase
         'developers', 'developers.*', 'favicon', 'filament.*', 'home', 'indexnow.key', 'landed', 'legal.*', 'livewire.*', 'llms',
         'login', 'login.submit', 'logout', 'manage-subscription.page', 'mcp', 'mcp.*', 'media.file',
         'newsletter.unsubscribe', 'pack.start', 'passport.*', 'password.*', 'pricing', 'referral.*', 'register',
-        'register.submit', 'robots', 'samples', 'seo.*', 'site.webmanifest', 'sitemap', 'storage.*', 'trial.start',
+        'register.submit', 'robots', 'samples', 'voice-ratings.store', 'seo.*', 'site.webmanifest', 'sitemap', 'storage.*', 'trial.start',
         'v1.*', 'verification.*', 'visit-check',
     ];
 

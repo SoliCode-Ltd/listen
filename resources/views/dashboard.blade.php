@@ -2407,6 +2407,7 @@
               {{ __('ui.dashboard.output_title') }}
             </div>
             <div class="audio-meta" id="generatedAudioMeta" role="status"></div>
+            <div class="rt-slot" id="generatedAudioRating"></div>
           </div>
           <audio id="generatedPreviewAudio" controls preload="none"></audio>
         </div>
@@ -2552,6 +2553,7 @@
                   'can_reuse_settings' => $job->hasReusableSettings(),
                   'reuse_url' => $job->hasReusableSettings() ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection' : null,
                   'is_demo_history' => false,
+                  'rating' => $jobRatings[$job->id] ?? null,
                 ]) }}">
                   @if($hxWhole)
                   <div class="hx-top">
@@ -3063,6 +3065,7 @@
       'reload_page' => __('ui.dashboard.reload_page'),
     ];
   @endphp
+  <x-voice-rating />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>
@@ -3496,7 +3499,33 @@
       }
       if (generatedAudioMeta) generatedAudioMeta.textContent = '';
       if (generatedAudioWrap) generatedAudioWrap.style.display = 'none';
+      const ratingHead = document.getElementById('generatedAudioRating');
+      if (ratingHead) { window.ListenRating?.hide(ratingHead); ratingHead.innerHTML = ''; }
       if (generatedOutputPlaceholder) generatedOutputPlaceholder.style.display = '';
+    }
+
+    // "Did this sound right?" on the voice just made: its thumbs come once it has been heard
+    // (a few seconds of it, or to its end), and follow its card in History (public/js/voice-rating.js).
+    const dockRating = document.getElementById('generatedAudioRating');
+    let dockRatingHeard = null;
+    function mountDockRating(job) {
+      if (!window.ListenRating || !dockRating) return;
+      window.ListenRating.hide(dockRating);
+      if (dockRatingHeard) generatedPreviewAudio.removeEventListener('timeupdate', dockRatingHeard);
+      if (dockRatingHeard) generatedPreviewAudio.removeEventListener('ended', dockRatingHeard);
+      dockRatingHeard = null;
+      const id = Number(job?.id || 0);
+      if (!id || isDemoHistoryJob(job)) { dockRating.innerHTML = ''; return; }
+      window.ListenRating.mount(dockRating, { kind: 'audio', id: id, rating: job?.rating || null });
+      dockRatingHeard = function(event) {
+        if (event.type !== 'ended' && generatedPreviewAudio.currentTime < 3) return;
+        generatedPreviewAudio.removeEventListener('timeupdate', dockRatingHeard);
+        generatedPreviewAudio.removeEventListener('ended', dockRatingHeard);
+        dockRatingHeard = null;
+        window.ListenRating.reveal(dockRating);
+      };
+      generatedPreviewAudio.addEventListener('timeupdate', dockRatingHeard);
+      generatedPreviewAudio.addEventListener('ended', dockRatingHeard);
     }
 
     function showGeneratedPreview(job) {
@@ -3518,6 +3547,7 @@
       generatedPreviewAudio.dataset.downloadQuality = voiceTier;
       generatedPreviewAudio.src = audioUrl;
       generatedPreviewAudio.load();
+      mountDockRating(job);
       generatedPreviewAudio.addEventListener('canplaythrough', function autoPlayHandler() {
         generatedPreviewAudio.removeEventListener('canplaythrough', autoPlayHandler);
         generatedPreviewAudio.play().catch(() => {});
@@ -3983,6 +4013,10 @@
       if (audioUrl) body = '<div class="hx-player">' + '<audio controls preload="' + (preloadAudio ? 'auto' : 'none') + '" src="' + audioUrl + '" data-download-language="' + escapeHtml(targetLanguageCode) + '" data-download-text="' + textExcerpt + '" data-download-speaker="' + voiceLabel + '" data-download-quality="' + voiceTier + '"></audio>' + '</div>';
       else if (statusClass === 'failed') body = '<p class="hx-state is-failed" dir="auto">' + errorMessage + '</p>';
 
+      // "Did this sound right?": on every voice that plays, not on one being made or one that failed.
+      const ratingSlot = audioUrl && statusClass !== 'failed' && statusClass !== 'processing' && statusClass !== 'queued'
+        ? '<div class="hx-rating" data-rating-slot></div>' : '';
+
       const actions = [];
       // The player's own download button is moved here once the player is built (placeHistoryDownloads).
       if (audioUrl) actions.push('<span class="hx-download" data-hx-download></span>');
@@ -3996,6 +4030,7 @@
         '<div class="hx-top"><h2 class="hx-title" dir="auto">' + cardTitle + '</h2><span class="hx-num">#' + displayNumber + '</span></div>' +
         '<p class="hx-meta"><b>' + voiceLabel + '</b><i aria-hidden="true"></i><span>' + languageLine + '</span><i aria-hidden="true"></i><span>' + created + '</span></p>' +
         body +
+        ratingSlot +
         '<div class="hx-actions job-actions">' + actions.join('') + '</div>' +
       '</li>';
     }
@@ -4093,6 +4128,28 @@
       renderPagination(totalPages);
       if (window.initCustomAudioPlayers) window.initCustomAudioPlayers();
       placeHistoryDownloads();
+      mountHistoryRatings();
+    }
+
+    function mountHistoryRatings() {
+      if (!jobsTableBody || !window.ListenRating) return;
+      jobsTableBody.querySelectorAll('.hx-card [data-rating-slot]').forEach(function(slot) {
+        if (slot.firstElementChild) return;
+        let job = null;
+        try { job = JSON.parse(slot.closest('.hx-card').getAttribute('data-job-data')); } catch (e) {}
+        if (!job || !job.id) return;
+        window.ListenRating.mount(slot, { kind: isDemoHistoryJob(job) ? 'demo' : 'audio', id: Number(job.id), rating: job.rating || null });
+      });
+    }
+
+    // A rating, from the player or a card, is kept with its voice: History redraws from allJobs.
+    if (window.ListenRating) {
+      window.ListenRating.onChange = function(key, rating) {
+        const index = allJobs.findIndex(function(job) { return resolveJobKey(job) === key; });
+        if (index !== -1) allJobs[index] = { ...allJobs[index], rating: rating };
+        const card = jobsTableBody && jobsTableBody.querySelector('[data-job-key="' + escapeCss(key) + '"]');
+        if (card && index !== -1) card.setAttribute('data-job-data', JSON.stringify(allJobs[index]));
+      };
     }
 
     function renderPagination(totalPages) {

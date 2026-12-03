@@ -696,6 +696,27 @@ return [
     ],
 
     // ===== MANAGE SUBSCRIPTION PAGE =====
+    // "Did this sound right?" on a voice a member made (public/js/voice-rating.js).
+    'rating' => [
+        'question' => 'هل الصوت كما أردت؟',
+        'up' => 'نعم، مضبوط',
+        'down' => 'لا، فيه مشكلة',
+        'thanks' => 'شكراً، سجّلنا رأيك.',
+        'what_off' => 'ما المشكلة؟',
+        'reasons' => [
+            'wrong_dialect' => 'اللهجة غير صحيحة',
+            'mispronounced' => 'كلمة نُطقت خطأ',
+            'robotic' => 'الصوت آلي',
+            'other' => 'شيء آخر',
+        ],
+        'note_placeholder' => 'أضف ملاحظة (اختياري)',
+        'note_label' => 'ملاحظتك',
+        'send' => 'إرسال',
+        'sent' => 'شكراً، هذا يساعدنا على إصلاحه.',
+        'save_failed' => 'تعذّر الحفظ. اضغط للمحاولة مجدداً.',
+        'close' => 'إغلاق',
+    ],
+
     'manage_subscription' => [
         'title' => 'إدارة الاشتراك',
         'subtitle' => 'راجع اشتراكك وطريقة الدفع وسجل الفوترة.',

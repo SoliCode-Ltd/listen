@@ -141,6 +141,12 @@ name: Server deploy
 #            added, what it took the texts to be written in, and how many texts
 #            taken for Fusha use a common colloquial word. Counts and member
 #            ids only, never a text (scripts/support/auto_readings_check.php).
+#   ratings-check: read-only. What members said with "Did this sound right?"
+#            over the last days (input "member": empty for 7, or a number of
+#            days): how many sounded right, each dialect and voice from the worst,
+#            what was off, where the voices were made, paid against free, and
+#            every voice rated down by id. Counts and ids only, never a member's
+#            note or text (scripts/support/voice_ratings_check.php).
 #   content-check: makes no audio and changes nothing. Asks the reading of a
 #            text's meaning (the content check that refuses sexual content before
 #            a voice is made) for real, on the server's own text model. Input
@@ -297,7 +303,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -308,7 +314,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check: empty, or a number of days. content-check: empty, a member id, or sample:300"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check and ratings-check: empty, or a number of days. content-check: empty, a member id, or sample:300"
         type: string
         default: ""
       dub:
@@ -767,6 +773,13 @@ jobs:
             [ "$TARGET" = staging ] || { echo "upgrade-test runs on staging only"; exit 1; }
             failed=0
             for B in classic flexible; do $S "$FIND; BILLING_MODE=$B php" < scripts/support/upgrade_stripe_test.php || failed=1; done
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = ratings-check ]; then
+            case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
+            failed=0
+            tool voice_ratings_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi

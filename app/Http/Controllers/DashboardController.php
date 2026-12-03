@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\VoiceRating;
+use App\Services\Ratings\VoiceRatings;
 use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\ClonedVoice;
@@ -81,6 +83,13 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(self::HISTORY_PAGE)
             ->get();
+        // The member's ratings of these voices, read once for the page ("Did this sound right?").
+        $ratings = app(VoiceRatings::class);
+        $jobRatings = $ratings->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
+        $demoRatings = $ratings->forPage(VoiceRating::KIND_DEMO, array_column($demoHistoryJobs, 'id'));
+        foreach ($demoHistoryJobs as $i => $demoJob) {
+            $demoHistoryJobs[$i]['rating'] = $demoRatings[(int) $demoJob['id']] ?? null;
+        }
 
         $reusePreset = null;
         $reuseDisplayNumber = (int) $request->integer('reuse');
@@ -247,6 +256,7 @@ class DashboardController extends Controller
                 fn (array $line): bool => $line['label'] !== __('ui.pricing.lines.label_card_needed'),
             )),
             'jobs' => $jobs,
+            'jobRatings' => $jobRatings,
             // Where "Show older voices" goes on from, while there are older ones.
             'olderJobsBefore' => $stats['total'] > $jobs->count() ? (int) $jobs->min('id') : null,
             'stats' => $stats,
@@ -621,6 +631,7 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(5)
             ->get()
+            ->tap(fn ($found) => app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $found->pluck('id')->all()))
             ->map(fn (AudioGeneration $job): array => $this->buildJobPayload($job, $voiceNameMap))
             ->values()
             ->all();
@@ -648,6 +659,7 @@ class DashboardController extends Controller
             ->get();
         $hasMore = $jobs->count() > self::HISTORY_PAGE;
         $jobs = $jobs->take(self::HISTORY_PAGE);
+        app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
 
         return response()->json([
             'ok' => true,
@@ -932,6 +944,8 @@ class DashboardController extends Controller
                 : null,
             'is_demo_history' => false,
             'row_key' => 'audio:'.$job->id,
+            // The member's "Did this sound right?" on it, if any.
+            'rating' => app(VoiceRatings::class)->forClip(VoiceRating::KIND_AUDIO, (int) $job->id),
         ];
     }
 
