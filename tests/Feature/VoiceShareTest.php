@@ -48,6 +48,8 @@ class VoiceShareTest extends TestCase
     {
         parent::setUp();
         VoiceShares::forgetReady();
+        VoiceRatingStats::forget();
+        VoiceShareResource::forgetSales();
         Storage::fake('public');
     }
 
