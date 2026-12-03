@@ -6,15 +6,19 @@
  * @example.com account, never a real member's voice: staging holds a copy of live members),
  * and prints its addresses, so the workflow can open the page, its card picture and its
  * audio from outside the server, the way chat apps do. No speech is made; nothing is paid.
- * With SHARE_STOP=1 it stops that member's links instead.
+ * The member is lent the dearest plan while the link is made (its voices are past the free
+ * plan's history days), then given back its own. With SHARE_STOP=1 it stops that member's links instead.
  *
  *   ssh user@host 'cd ~/public_html && php' < scripts/support/staging_share_check.php
  */
 
 use App\Http\Controllers\MediaController;
 use App\Models\AudioGeneration;
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Models\VoiceShare;
+use App\Services\PlanAccessService;
 use App\Services\Sharing\VoiceShares;
 use App\Support\HiddenAudio;
 use App\Support\ShareCard;
@@ -66,6 +70,25 @@ if (getenv('SHARE_STOP') === '1') {
     echo "Stopped links: {$n}\n";
     exit(0);
 }
+
+// The test member is on the free plan between checks, whose short history days end the voices'
+// sharing; for the moment the link is made it is lent the dearest plan on sale (no events, so no
+// email; no Stripe customer), then given back the plan it had. The link keeps the end it was made with.
+$access = app(PlanAccessService::class);
+$before = $access->resolveActivePlanForUserId((int) $member->id);
+$paidPlan = Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->orderByDesc('price_cents')->first();
+$lent = false;
+if ($paidPlan !== null && (int) ($before?->id ?? 0) !== (int) $paidPlan->id && trim((string) $member->stripe_id) === '') {
+    Subscription::withoutEvents(fn () => $access->assignPlan($member, $paidPlan));
+    $lent = true;
+}
+$giveBack = function () use ($access, $member, $before, $lent): void {
+    if ($lent && $before !== null) {
+        Subscription::withoutEvents(fn () => $access->assignPlan($member, $before));
+        echo 'Plan given back: '.$before->slug."\n";
+    }
+};
+register_shutdown_function($giveBack);
 
 $voices = HiddenAudio::visible(AudioGeneration::query())
     ->where('user_id', $member->id)->where('status', 'done')->whereNotNull('audio_path')
