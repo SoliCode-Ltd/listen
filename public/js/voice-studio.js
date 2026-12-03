@@ -74,7 +74,9 @@
   var openMenu = null;
   function closeOpenMenu() { if (openMenu) openMenu(false); }
   document.addEventListener('click', function (e) {
-    if (openMenu && !(e.target.closest && e.target.closest('.vs-select'))) closeOpenMenu();
+    // A phone's list is in a sheet at the foot of the screen (components/scripts: ListenSheet): a tap in
+    // it is a tap in the list.
+    if (openMenu && !(e.target.closest && e.target.closest('.vs-select, .ls-sheet'))) closeOpenMenu();
   });
 
   function enhanceSelect(select) {
@@ -270,11 +272,39 @@
       toggle(false);
       button.focus();
     }
+    var sheet = null;
+    function sheetTitle() {
+      var named = button.getAttribute('aria-labelledby');
+      var label = named && document.getElementById(named.split(' ')[0]);
+      var text = label ? label.textContent : (select.getAttribute('aria-label') || '');
+      return String(text || '').replace(/\s+/g, ' ').trim();
+    }
     function toggle(open) {
       if (open && button.disabled) return;
       if (open) {
         closeOpenMenu();
         list.hidden = false;
+        // A phone: the list opens as a sheet from the foot of the screen, the whole width, as every
+        // list to choose from does there. Its search box waits for a tap, so no keyboard covers it.
+        if (window.ListenSheet && window.ListenSheet.isPhone()) {
+          wrap.classList.remove('is-up');
+          if (search) { search.value = ''; narrow(''); }
+          setActive(items.findIndex(function (it) { return it.__opt === select.options[select.selectedIndex]; }));
+          openMenu = toggle;
+          sheet = window.ListenSheet.open({
+            content: list,
+            title: sheetTitle(),
+            returnFocus: button,
+            onClose: function () { sheet = null; if (openMenu === toggle) toggle(false); }
+          });
+          if (items[active]) {
+            var body = sheet.body;
+            body.scrollTop = Math.max(0, items[active].offsetTop - body.offsetTop - body.clientHeight / 2 + items[active].offsetHeight / 2);
+          }
+          wrap.classList.add('is-open');
+          button.setAttribute('aria-expanded', 'true');
+          return;
+        }
         // Open upward when the list does not fit below.
         var r = button.getBoundingClientRect();
         var below = window.innerHeight - r.bottom;
@@ -284,8 +314,9 @@
         openMenu = toggle;
         if (search) setTimeout(function () { search.focus(); }, 0);
       } else {
-        list.hidden = true;
         if (openMenu === toggle) openMenu = null;
+        if (sheet) { var closing = sheet; sheet = null; closing.close(); }
+        list.hidden = true;
       }
       wrap.classList.toggle('is-open', open);
       button.setAttribute('aria-expanded', open ? 'true' : 'false');
