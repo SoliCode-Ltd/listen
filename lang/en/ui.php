@@ -753,7 +753,6 @@ return [
         'og_title' => 'Listen to this voice: :about',
         'og_description' => 'Made from text with Listen. Make your own voice free.',
         // The page a link opens.
-        'eyebrow' => 'A voice made with Listen',
         'play' => 'Play',
         'pause' => 'Pause',
         'replay' => 'Replay',

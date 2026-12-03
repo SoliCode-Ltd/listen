@@ -34,8 +34,6 @@
     main.s2 { display: grid; justify-items: center; gap: 2.4rem; padding: 1.1rem max(16px, env(safe-area-inset-right, 0px)) 3.2rem max(16px, env(safe-area-inset-left, 0px)); }
     .s2-hero { position: relative; width: 100%; max-width: 640px; overflow: hidden; display: grid; justify-items: center; gap: 1rem; padding: 1.4rem 1.25rem 1.3rem; border-radius: 28px; isolation: isolate;
       background: var(--s2-bg); border: 1px solid var(--s2-line); color: var(--s2-fg); }
-    .s2-eyebrow { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .8rem; border-radius: 999px; background: var(--s2-chip); border: 1px solid var(--s2-line); color: var(--s2-muted); font-size: .8rem; font-weight: 600; }
-    .s2-eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #7659FA; box-shadow: 0 0 0 3px rgba(118,89,250,.22); }
     .s2-stage { position: relative; width: 260px; max-width: 100%; height: 230px; display: grid; place-items: center; }
     .s2-stage .ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
     .s2-stage .r1 { width: 196px; height: 196px; border: 1.5px solid var(--s2-ring); transition: box-shadow .4s ease; }
@@ -51,14 +49,14 @@
     .s2-orb { display: grid; place-items: center; border: 0; color: #fff; background: radial-gradient(circle at 34% 28%, #efe9ff 0%, #b7a6ff 18%, #8a6eff 42%, #6343f0 70%, #3f1fc4 100%); box-shadow: 0 0 0 4px rgba(118,89,250,.55), 0 0 50px 8px rgba(118,89,250,.55); }
     .s2-orb svg { width: 56px; height: 56px; }
     .s2-orb.is-gone { filter: grayscale(.55); opacity: .85; }
-    .s2-play { position: absolute; z-index: 2; left: calc(50% + 34px); top: calc(50% + 30px); display: grid; place-items: center; width: 76px; height: 76px; padding: 0; border-radius: 50%; border: 5px solid #fff; background: #7659FA; color: #fff;
-      box-shadow: 0 12px 30px rgba(76,45,235,.5); cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s ease; -webkit-tap-highlight-color: transparent; }
-    [dir=rtl] .s2-play { left: auto; right: calc(50% + 34px); }
-    .s2-play svg { width: 30px; height: 30px; }
+    .s2-play { position: absolute; z-index: 2; left: calc(50% + 28px); top: calc(50% + 28px); display: grid; place-items: center; width: 58px; height: 58px; padding: 0; border-radius: 50%; border: 4px solid #fff; background: #7659FA; color: #fff;
+      box-shadow: 0 8px 22px rgba(76,45,235,.45); cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s ease; -webkit-tap-highlight-color: transparent; }
+    [dir=rtl] .s2-play { left: auto; right: calc(50% + 28px); }
+    .s2-play svg { width: 22px; height: 22px; }
     .s2-play:active { transform: scale(.94); }
     @media (hover: hover) { .s2-play:hover { background: #6247EE; } }
     .s2-play:focus-visible { outline: 3px solid #b9acff; outline-offset: 3px; }
-    .s2-play.is-loading::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid transparent; border-top-color: #b9acff; animation: s2-spin .8s linear infinite; }
+    .s2-play.is-loading::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2.5px solid transparent; border-top-color: #b9acff; animation: s2-spin .8s linear infinite; }
     @keyframes s2-spin { to { transform: rotate(360deg); } }
     .s2-name { display: grid; justify-items: center; gap: .15rem; text-align: center; }
     .s2-name b { font-size: 1.6rem; line-height: 1.2; }
@@ -134,7 +132,6 @@
   <main class="s2" id="sharePage">
     @if($voice)
       <section class="s2-hero" id="shareHero" aria-labelledby="shareName">
-        <span class="s2-eyebrow">{{ __('ui.share.eyebrow') }}</span>
         <div class="s2-stage">
           <div class="ring r3"></div><div class="ring r2"></div><div class="ring r1"></div>
           @foreach($nodes as [$a, $r])

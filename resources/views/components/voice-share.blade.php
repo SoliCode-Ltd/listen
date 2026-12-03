@@ -86,6 +86,7 @@
   window.ListenShare && window.ListenShare.setup({
     store: @json(\App\Services\Sharing\VoiceShares::ready() ? route('voice-shares.store') : ''),
     stop: @json(route('voice-shares.stop')),
+    sent: @json(\App\Services\Sharing\VoiceShares::statsReady() ? route('voice-shares.sent') : ''),
     csrf: @json(csrf_token()),
     i18n: @json($shareWords)
   });

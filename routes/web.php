@@ -38,9 +38,10 @@ use App\Http\Controllers\TranscribeController;
 use App\Http\Controllers\TrialBillingController;
 use App\Http\Controllers\VideoDubController;
 use App\Http\Controllers\VisitCheckController;
-use App\Http\Controllers\VoiceShareController;
 use App\Http\Controllers\VoiceCloningController;
 use App\Http\Controllers\VoiceDesignController;
+use App\Http\Controllers\VoiceRatingController;
+use App\Http\Controllers\VoiceShareController;
 use App\Http\Middleware\CaptureAdClickId;
 use App\Http\Middleware\EnsureAgentsOpen;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
@@ -652,7 +653,8 @@ Route::group([
         // "Share this voice": a voice's link, made or stopped from the member's Share panel.
         Route::post('/voice-shares', [VoiceShareController::class, 'store'])->middleware('throttle:30,1,voice-shares')->name('voice-shares.store');
         Route::post('/voice-shares/stop', [VoiceShareController::class, 'stop'])->middleware('throttle:30,1,voice-shares-stop')->name('voice-shares.stop');
-        Route::post('/voice-ratings', [\App\Http\Controllers\VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
+        Route::post('/voice-shares/sent', [VoiceShareController::class, 'sent'])->middleware('throttle:60,1,voice-shares-sent')->name('voice-shares.sent');
+        Route::post('/voice-ratings', [VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');

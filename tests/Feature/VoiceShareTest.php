@@ -2,19 +2,31 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\VoiceShareResource;
+use App\Filament\Resources\VoiceShareResource\Pages\ListVoiceShares;
+use App\Filament\Widgets\VoiceShareSummary;
 use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
+use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\VoiceShare;
+use App\Models\VoiceShareListener;
+use App\Models\VoiceShareSignup;
+use App\Services\Acquisition\VisitSources;
 use App\Services\Sharing\VoiceShares;
+use App\Support\Acquisition\Channels;
 use App\Support\PublicPageCache;
+use App\Support\VoiceRatingStats;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
 use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
@@ -139,8 +151,7 @@ class VoiceShareTest extends TestCase
 
         $page = $this->page($token)->assertOk();
         $html = $page->getContent();
-        $page->assertSee('صوت صُنع في إسمع')
-            ->assertSee('/s/'.$token.'/audio', false)
+        $page->assertSee('/s/'.$token.'/audio', false)
             ->assertSee('<meta name="robots" content="noindex,nofollow">', false)
             ->assertSee('<meta property="og:image:width" content="1200">', false)
             ->assertSee('<meta property="og:image:height" content="630">', false)
@@ -285,16 +296,194 @@ class VoiceShareTest extends TestCase
         $this->share($member, 'audio', $voice->id)->assertJson(['played' => 'شُغِّل مرتين']);
     }
 
-    public function test_an_account_made_after_opening_a_link_counts_for_it(): void
+    public function test_an_account_made_after_opening_a_link_counts_for_it_once(): void
     {
         [$member, $voice] = $this->paidMemberWithVoice();
         $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
         $shares = app(VoiceShares::class);
+        $newcomer = User::factory()->create();
 
-        $shares->signedUp($token, User::factory()->create());
+        $shares->signedUp($token, $newcomer);
+        $shares->signedUp($token, $newcomer);
         $shares->signedUp($token, $member);
         $shares->signedUp('not a token', User::factory()->create());
         $this->assertSame(1, VoiceShare::query()->value('signups'));
+        $this->assertSame([$newcomer->id], VoiceShareSignup::query()->pluck('user_id')->all());
+    }
+
+    // ── What happens to a link (Content → Shared voices) ───────────────────────
+
+    public function test_signing_up_after_opening_a_link_counts_for_it_and_for_where_members_come_from(): void
+    {
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        auth()->logout();
+
+        // Found the site on Google first, then a friend's voice came through WhatsApp (which hides the link).
+        $visits = json_encode([
+            'f' => ['h' => 'google.com', 'p' => '/en', 'u' => [], 'k' => [], 't' => now()->subDays(5)->timestamp],
+            'l' => ['h' => '', 'p' => '/ar/s/'.$token, 'u' => [], 'k' => [], 't' => now()->subHour()->timestamp],
+        ]);
+        $this->withCookie(VisitSources::COOKIE, $visits)->postLocalizedRoute('register.submit', [
+            'name' => 'Friend', 'email' => 'friend@example.test', 'password' => 'password123', 'password_confirmation' => 'password123',
+        ]);
+
+        $friend = User::query()->where('email', 'friend@example.test')->firstOrFail();
+        $this->assertSame(1, VoiceShare::query()->value('signups'));
+        $this->assertSame([$friend->id], VoiceShareSignup::query()->pluck('user_id')->all());
+        $this->assertSame(Channels::SHARED_VOICE, $friend->memberSource?->channel);
+        $this->assertSame('/ar/s/'.$token, $friend->memberSource?->landing_path);
+        $this->assertSame(Channels::SEARCH, $friend->memberSource?->first_channel);
+    }
+
+    public function test_a_link_opened_where_the_consent_rules_apply_does_not_follow_the_account(): void
+    {
+        SiteSetting::set('pricing_forced_country_code', 'DE', 'billing');
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        auth()->logout();
+
+        $visits = json_encode(['f' => ['h' => '', 'p' => '/ar/s/'.$token, 'u' => [], 'k' => [], 't' => now()->timestamp]]);
+        $this->withCookie(VisitSources::COOKIE, $visits)->postLocalizedRoute('register.submit', [
+            'name' => 'Friend', 'email' => 'friend-de@example.test', 'password' => 'password123', 'password_confirmation' => 'password123',
+        ]);
+
+        $this->assertTrue(User::query()->where('email', 'friend-de@example.test')->exists());
+        $this->assertSame(0, VoiceShare::query()->value('signups'));
+        $this->assertSame(0, VoiceShareSignup::query()->count());
+    }
+
+    public function test_opening_counts_people_not_chat_apps_previews_or_the_member(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        auth()->logout();
+        $phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+        $this->withHeader('User-Agent', $phone)->get($this->pageUrl($token))->assertOk();
+        foreach (['WhatsApp/2.24.1.6 A', 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'TelegramBot (like TwitterBot)', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', ''] as $reader) {
+            $this->withHeader('User-Agent', $reader)->get($this->pageUrl($token))->assertOk();
+        }
+        $this->withHeaders(['User-Agent' => $phone, 'Sec-Purpose' => 'prefetch'])->get($this->pageUrl($token))->assertOk();
+        $this->actingAs($member)->withHeader('User-Agent', $phone)->get($this->pageUrl($token))->assertOk();
+
+        $this->assertSame(1, VoiceShare::query()->value('opens'));
+        $this->assertNotNull(VoiceShare::query()->value('last_opened_at'));
+        // A phone in a chat app's own browser is a person.
+        $this->assertFalse(VoiceShares::isReader('Mozilla/5.0 (Linux; Android 14; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 Telegram-Android/11.5.3'));
+        $this->assertFalse(VoiceShares::isReader('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/490.0]'));
+    }
+
+    public function test_each_person_who_plays_is_kept_once_and_never_by_their_address(): void
+    {
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        auth()->logout();
+        $play = fn (string $ip, string $agent) => $this->withoutMiddleware([ValidateCsrfToken::class])
+            ->withServerVariables(['REMOTE_ADDR' => $ip])->withHeader('User-Agent', $agent)->post('/s/'.$token.'/played')->assertNoContent();
+
+        $play('203.0.113.7', 'Phone A');
+        $play('203.0.113.7', 'Phone A');
+        $play('203.0.113.7', 'Laptop B');
+        $friend = User::factory()->create();
+        $this->actingAs($friend);
+        $play('198.51.100.2', 'Phone C');
+        $play('198.51.100.9', 'Phone C');
+        auth()->logout();
+
+        $this->assertSame(5, VoiceShare::query()->value('plays'));
+        $listeners = VoiceShareListener::query()->orderBy('id')->get();
+        $this->assertSame([2, 1, 2], $listeners->pluck('plays')->all());
+        $this->assertSame('u:'.$friend->id, $listeners[2]->listener);
+        $this->assertSame($friend->id, $listeners[2]->user_id);
+        foreach ($listeners as $listener) {
+            $this->assertStringNotContainsString('203.0.113', $listener->listener);
+        }
+
+        // Where the consent rules apply: the play counts, who played does not.
+        SiteSetting::set('pricing_forced_country_code', 'FR', 'billing');
+        $play('192.0.2.44', 'Phone D');
+        $this->assertSame(6, VoiceShare::query()->value('plays'));
+        $this->assertSame(3, VoiceShareListener::query()->count());
+    }
+
+    public function test_the_member_tells_how_they_sent_it_and_only_for_their_own_live_link(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $this->share($member, 'audio', $voice->id);
+        $sent = fn (User $who, string $how) => $this->actingAs($who)->withoutMiddleware(self::LOCALIZED)
+            ->postJson($this->localizedRoute('voice-shares.sent'), ['kind' => 'audio', 'id' => $voice->id, 'how' => $how]);
+
+        $sent($member, 'copy')->assertNoContent();
+        $sent($member, 'copy')->assertNoContent();
+        $sent($member, 'sheet')->assertNoContent();
+        $sent($member, 'file')->assertNoContent();
+        $sent($member, 'print')->assertUnprocessable();
+        $sent(User::factory()->create(), 'copy')->assertNoContent();
+
+        $share = VoiceShare::query()->firstOrFail();
+        $this->assertSame([2, 1, 1], [$share->copies, $share->sheet_shares, $share->file_sends]);
+    }
+
+    public function test_sharing_again_after_a_stop_keeps_the_voices_counts(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $old = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        auth()->logout();
+        $this->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$old.'/played')->assertNoContent();
+        app(VoiceShares::class)->signedUp($old, User::factory()->create());
+        app(VoiceShares::class)->stop($member, 'audio', $voice->id);
+
+        $this->share($member, 'audio', $voice->id)->assertJson(['existed' => false, 'plays' => 1]);
+        $this->assertSame(1, VoiceShare::query()->value('signups'));
+    }
+
+    public function test_the_admin_lists_every_link_with_its_numbers_and_what_its_accounts_paid(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        $this->actingAs($member)->withoutMiddleware(self::LOCALIZED)
+            ->postJson($this->localizedRoute('voice-shares.sent'), ['kind' => 'audio', 'id' => $voice->id, 'how' => 'sheet'])->assertNoContent();
+        auth()->logout();
+        $this->withHeader('User-Agent', 'Mozilla/5.0 (iPhone) Safari/604.1')->get($this->pageUrl($token))->assertOk();
+        $this->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$token.'/played')->assertNoContent();
+        $buyer = User::factory()->create(['name' => 'Buyer Friend']);
+        $browser = User::factory()->create(['name' => 'Free Friend']);
+        app(VoiceShares::class)->signedUp($token, $buyer);
+        app(VoiceShares::class)->signedUp($token, $browser);
+        foreach ([[2200, 0], [2200, 2200], [900, 0]] as $i => [$amount, $refunded]) {
+            Payment::query()->create(['user_id' => $buyer->id, 'reference' => 'test:'.$i, 'method' => Payment::METHOD_CARD,
+                'amount_minor' => $amount, 'refunded_minor' => $refunded, 'currency' => 'USD', 'paid_at' => now()]);
+        }
+        // Someone else's link with nothing from it, and staff's own test link, left out of the totals.
+        [$other, $otherVoice] = $this->paidMemberWithVoice();
+        $this->share($other, 'audio', $otherVoice->id);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->share($admin, 'audio', $this->voiceFor($admin)->id);
+        VoiceRatingStats::forget();
+        VoiceShareResource::forgetSales();
+
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $share = VoiceShare::query()->where('token', $token)->firstOrFail();
+
+        Livewire::test(VoiceShareSummary::class)->assertOk()
+            ->assertSee('2 by 2 members')
+            ->assertSee('Copied 0 · Sheet 1 · File 0')
+            ->assertSee('1 account · USD 31.00');
+        Livewire::test(ListVoiceShares::class)->assertOk()
+            ->assertCanSeeTableRecords([$share])
+            ->assertSee('Share sheet 1')
+            ->assertSee('1 · USD 31.00')
+            ->assertCanNotSeeTableRecords(VoiceShare::query()->where('user_id', $admin->id)->get())
+            ->set('activeTab', 'signups')
+            ->assertCanSeeTableRecords([$share])
+            ->assertCountTableRecords(1);
+        $this->get(VoiceShareResource::getUrl('view', ['record' => $share]))->assertOk()
+            ->assertSee('Buyer Friend')->assertSee('Free Friend')->assertSee('USD 31.00')
+            ->assertSee('Accounts made after opening it (2)');
     }
 
     // ── Where members find it ───────────────────────────────────────────────────
@@ -339,6 +528,14 @@ class VoiceShareTest extends TestCase
 
         return $this->actingAs($member)->withoutMiddleware(self::LOCALIZED)
             ->postJson($this->localizedRoute('voice-shares.store'), ['kind' => $kind, 'id' => $id]);
+    }
+
+    private function pageUrl(string $token): string
+    {
+        app()->setLocale('ar');
+        $this->withoutMiddleware(self::LOCALIZED);
+
+        return $this->localizedRoute('share.show', ['token' => $token]);
     }
 
     private function page(string $token, string $locale = 'ar'): TestResponse

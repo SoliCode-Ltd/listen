@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Middleware\CaptureAdClickId;
 use App\Services\Sharing\VoiceShares;
 use App\Support\InApp\InApp;
 use App\Support\SeoHelper;
@@ -10,7 +9,6 @@ use App\Support\ShareCard;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
@@ -49,6 +47,19 @@ class VoiceShareController extends Controller
         }
 
         return response()->json(['ok' => true, 'existed' => $made['existed']] + $this->shares->panel($made['share'], $locale));
+    }
+
+    /** The member sent their link (copied it, the share sheet, the file): counted for Content → Shared voices. */
+    public function sent(Request $request): Response
+    {
+        $data = $request->validate([
+            'kind' => ['required', Rule::in(VoiceShares::KINDS)],
+            'id' => ['required', 'integer', 'min:1'],
+            'how' => ['required', Rule::in(array_keys(VoiceShares::SENT))],
+        ]);
+        $this->shares->sent($request->user(), (string) $data['kind'], (int) $data['id'], (string) $data['how']);
+
+        return response()->noContent();
     }
 
     /** Ends the voice's link for good. */
@@ -109,9 +120,9 @@ class VoiceShareController extends Controller
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->set('Cache-Control', 'no-store, private');
 
-        // An account made after opening it counts for the link (User::created), when the visitor may be followed.
-        if ($voice !== null && $user === null && CaptureAdClickId::mayTrack($request)) {
-            $response->headers->setCookie(Cookie::make(VoiceShares::VIA_COOKIE, $voice['token'], 60 * 24 * 30, '/', null, null, true, false, 'lax'));
+        // Opened by a person (an account made after it counts too: User::created reads the visit's page).
+        if ($open !== null) {
+            $this->shares->opened($open['share'], $request);
         }
 
         return $response;
@@ -137,7 +148,7 @@ class VoiceShareController extends Controller
     {
         $open = $this->shares->open($token);
         if ($open !== null) {
-            $this->shares->played($open['share'], $request->user());
+            $this->shares->played($open['share'], $request);
         }
 
         return response()->noContent();

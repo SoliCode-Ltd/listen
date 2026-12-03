@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  var cfg = { store: '', stop: '', csrf: '', i18n: {} };
+  var cfg = { store: '', stop: '', sent: '', csrf: '', i18n: {} };
   var current = null;
   var FILE_LIMIT = 25 * 1024 * 1024;
   var MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac' };
@@ -93,6 +93,12 @@
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data || {} }; });
     });
+  }
+
+  // How the member sent the link (copy, sheet, file), for the site's own counts. Never in the way.
+  function sent(p, how) {
+    if (!cfg.sent || !p || !p.kind || !p.id) return;
+    try { post(cfg.sent, { kind: p.kind, id: p.id, how: how }).catch(function () {}); } catch (e) {}
   }
 
   // ── The panel ──
@@ -216,7 +222,7 @@
     var d = p.link || {};
     if (what === 'retry') { load(p); return; }
     if (what === 'copy') {
-      copy(d.url).then(function () { toast(t('copied'), true); close(false); }, function () {
+      copy(d.url).then(function () { sent(p, 'copy'); toast(t('copied'), true); close(false); }, function () {
         toast(t('copy_failed'));
         var field = p.body.querySelector('.shr-field input');
         if (field) { field.focus(); field.select(); }
@@ -226,16 +232,16 @@
     if (what === 'share') {
       var go = null;
       try { go = navigator.share({ title: t('share_text'), text: t('share_text'), url: d.url }); } catch (e) { go = Promise.reject(e); }
-      Promise.resolve(go).then(function () { close(false); }, function (e) {
+      Promise.resolve(go).then(function () { sent(p, 'sheet'); close(false); }, function (e) {
         if (e && e.name === 'AbortError') return;
         // The phone would not open its sheet: the link is copied instead.
-        copy(d.url).then(function () { toast(t('copied'), true); close(false); }, function () { toast(t('copy_failed')); });
+        copy(d.url).then(function () { sent(p, 'copy'); toast(t('copied'), true); close(false); }, function () { toast(t('copy_failed')); });
       });
       return;
     }
     if (what === 'file') {
       if (appFiles()) {
-        Promise.resolve(window.ListenApp.shareFile({ url: p.file.url, fileName: p.file.fileName, mimeType: p.file.mimeType })).then(function () { close(false); }, function (e) {
+        Promise.resolve(window.ListenApp.shareFile({ url: p.file.url, fileName: p.file.fileName, mimeType: p.file.mimeType })).then(function () { sent(p, 'file'); close(false); }, function (e) {
           if (e && /cancel/i.test(String(e.code || '') + ' ' + String(e.message || e))) return;
           toast(t('file_failed'));
         });
@@ -244,7 +250,7 @@
       if (!p.blob) return;
       var shared = null;
       try { shared = navigator.share({ files: [p.blob], title: t('share_text') }); } catch (e) { shared = Promise.reject(e); }
-      Promise.resolve(shared).then(function () { close(false); }, function (e) { if (!e || e.name !== 'AbortError') toast(t('file_failed')); });
+      Promise.resolve(shared).then(function () { sent(p, 'file'); close(false); }, function (e) { if (!e || e.name !== 'AbortError') toast(t('file_failed')); });
       return;
     }
     if (what === 'stop') {

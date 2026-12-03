@@ -2,17 +2,22 @@
 
 namespace App\Services\Sharing;
 
+use App\Http\Middleware\CaptureAdClickId;
 use App\Mcp\SpeechLinks;
 use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
 use App\Models\User;
 use App\Models\VoiceShare;
+use App\Models\VoiceShareListener;
+use App\Models\VoiceShareSignup;
+use App\Services\LocalizedPricingService;
 use App\Support\HiddenAudio;
 use App\Support\SpeakerAvatar;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceFlag;
 use Carbon\CarbonInterface;
 use DomainException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -33,15 +38,28 @@ use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
  *
  * The page never shows the member's text, their name or a voice they made of a person
  * (a cloned or designed voice is "Custom voice" with the orb, never its own label).
+ *
+ * What happens to it is kept for Content → Shared voices: how the member sent it (copied, the
+ * phone's share sheet, the file), the page opened by people (not chat apps reading the link),
+ * who played it (VoiceShareListener) and the accounts made after opening it (VoiceShareSignup).
+ * The counts belong to the voice: sharing it again after a stop keeps them.
  */
 final class VoiceShares
 {
     public const KINDS = [VoiceShare::KIND_AUDIO, VoiceShare::KIND_DEMO];
 
-    /** The cookie that remembers which link a visitor came from, so an account made after it counts. */
-    public const VIA_COOKIE = 'listen_via_share';
+    /** How a member sent the link (the Share panel tells): the column each one counts in. */
+    public const SENT = ['copy' => 'copies', 'sheet' => 'sheet_shares', 'file' => 'file_sends'];
+
+    /** A link's page: /ar/s/{token} (the language may be left out). */
+    private const PAGE_PATH = '#^(?:/(?:ar|en))?/s/([A-Za-z0-9]{10,16})/?$#';
+
+    /** Programs that read a link to show its card, not people: chat apps, search engines, previews, scripts. */
+    private const READERS = '/(?<!cu)bot\b|bot\/|crawl|spider|slurp|facebookexternalhit|facebookcatalog|meta-externalagent|whatsapp\/|snap url preview|slack-imgproxy|preview|embedly|headless|lighthouse|curl\/|wget|python|go-http|okhttp|java\/|httpclient|axios|node-fetch|guzzle/i';
 
     private static ?bool $ready = null;
+
+    private static ?bool $statsReady = null;
 
     public static function ready(): bool
     {
@@ -52,6 +70,30 @@ final class VoiceShares
     public static function forgetReady(): void
     {
         self::$ready = null;
+        self::$statsReady = null;
+    }
+
+    /** Whether what happens to the links can be kept (the stats migration has run). */
+    public static function statsReady(): bool
+    {
+        return self::$statsReady ??= self::ready()
+            && Schema::hasTable('voice_share_listeners')
+            && Schema::hasTable('voice_share_signups')
+            && Schema::hasColumn('voice_shares', 'opens');
+    }
+
+    /** The link a page address is for (/ar/s/{token}), or null. */
+    public static function tokenFromPath(?string $path): ?string
+    {
+        return is_string($path) && preg_match(self::PAGE_PATH, $path, $m) === 1 ? $m[1] : null;
+    }
+
+    /** Whether the page is being read by a program (a chat app making the link's card, a search engine), not a person. */
+    public static function isReader(?string $userAgent): bool
+    {
+        $userAgent = trim((string) $userAgent);
+
+        return $userAgent === '' || preg_match(self::READERS, $userAgent) === 1;
     }
 
     /**
@@ -80,16 +122,13 @@ final class VoiceShares
                 'locale' => $locale === 'en' ? 'en' : 'ar',
                 'expires_at' => $expires,
                 'stopped_at' => null,
-                'plays' => 0,
-                'signups' => 0,
-                'last_played_at' => null,
                 'token' => $this->newToken(),
             ];
 
             if ($share === null) {
                 $share = VoiceShare::query()->create($attributes + ['clip_kind' => $kind, 'clip_id' => $clipId]);
             } else {
-                // Shared again after it was stopped: a new address, so the old one stays dead.
+                // Shared again after it was stopped: a new address, so the old one stays dead. Its counts stay.
                 $share->fill($attributes)->save();
             }
 
@@ -142,29 +181,120 @@ final class VoiceShares
         return $path === null ? null : ['share' => $share, 'audio_path' => $path];
     }
 
-    /** One real play of the link (the page tells once a visitor has listened). Never the member's own. */
-    public function played(VoiceShare $share, ?User $visitor): void
+    /** The page opened by a person (not a chat app reading the link, not its own member). */
+    public function opened(VoiceShare $share, Request $request): void
     {
-        if ($visitor !== null && (int) $visitor->id === (int) $share->user_id) {
+        try {
+            if (! self::statsReady() || $this->isOwner($share, $request->user()) || self::isReader($request->userAgent())) {
+                return;
+            }
+            // A browser fetching the page ahead, in case it is opened.
+            if (str_contains(strtolower((string) ($request->header('Sec-Purpose') ?? $request->header('Purpose', ''))), 'prefetch')) {
+                return;
+            }
+            VoiceShare::query()->whereKey($share->id)->update(['opens' => DB::raw('opens + 1'), 'last_opened_at' => now()]);
+        } catch (\Throwable) {
+            // Counting never stands in the way of the page.
+        }
+    }
+
+    /**
+     * One real play of the link (the page tells once a visitor has listened). Never the member's own.
+     * Who played it: a member by their account; a visitor by a keyed hash of their connection and
+     * browser (never kept as such), only where the visitor may be followed; else the play alone.
+     */
+    public function played(VoiceShare $share, Request $request): void
+    {
+        $visitor = $request->user();
+        if ($this->isOwner($share, $visitor)) {
             return;
         }
         VoiceShare::query()->whereKey($share->id)->update([
             'plays' => DB::raw('plays + 1'),
             'last_played_at' => now(),
         ]);
+
+        try {
+            $listener = self::statsReady() ? $this->listenerKey($share, $request) : null;
+            if ($listener === null) {
+                return;
+            }
+            $now = now();
+            VoiceShareListener::query()->upsert(
+                [[
+                    'voice_share_id' => (int) $share->id,
+                    'listener' => $listener,
+                    'user_id' => $visitor?->id,
+                    'plays' => 1,
+                    'first_played_at' => $now,
+                    'last_played_at' => $now,
+                ]],
+                ['voice_share_id', 'listener'],
+                ['plays' => DB::raw('plays + 1'), 'last_played_at' => $now],
+            );
+        } catch (\Throwable) {
+            // The play is counted; who played it is not essential.
+        }
     }
 
-    /** An account made by a visitor who opened this link (User::created, via the visitor's cookie). */
+    /** The member sent their link: copied it, the phone's share sheet, or the audio file. False: not their live link. */
+    public function sent(User $user, string $kind, int $clipId, string $how): bool
+    {
+        $column = self::SENT[$how] ?? null;
+        if ($column === null || ! self::statsReady() || ! in_array($kind, self::KINDS, true)) {
+            return false;
+        }
+        $share = $this->liveFor($user, $kind, $clipId);
+
+        return $share !== null && VoiceShare::query()->whereKey($share->id)->update([$column => DB::raw($column.' + 1')]) > 0;
+    }
+
+    /**
+     * An account made by a visitor who opened a link (User::created: the link's page among the
+     * pages the visitor's sources kept, VisitSources). Never the link's own member.
+     */
     public function signedUp(?string $token, User $user): void
     {
         try {
             if (! self::ready() || ! is_string($token) || preg_match('/^[A-Za-z0-9]{10,16}$/', $token) !== 1) {
                 return;
             }
-            VoiceShare::query()->where('token', $token)->where('user_id', '!=', $user->id)->increment('signups');
+            $share = VoiceShare::query()->where('token', $token)->where('user_id', '!=', $user->id)->first();
+            if ($share === null) {
+                return;
+            }
+            if (self::statsReady()) {
+                $kept = VoiceShareSignup::query()->insertOrIgnore([
+                    'voice_share_id' => (int) $share->id,
+                    'user_id' => (int) $user->id,
+                    'created_at' => now(),
+                ]);
+                if ($kept === 0) {
+                    return;
+                }
+            }
+            VoiceShare::query()->whereKey($share->id)->increment('signups');
         } catch (\Throwable) {
             // Counting never stands in the way of an account.
         }
+    }
+
+    /**
+     * The link a new account came from, out of the visits its sources kept (VisitSources::read):
+     * the latest arrival with a source, then the first.
+     *
+     * @param  array{f?: array<string, mixed>, l?: array<string, mixed>}|null  $visits
+     */
+    public static function tokenFromVisits(?array $visits): ?string
+    {
+        foreach (['l', 'f'] as $which) {
+            $token = self::tokenFromPath(is_array($visits[$which] ?? null) ? ($visits[$which]['p'] ?? null) : null);
+            if ($token !== null) {
+                return $token;
+            }
+        }
+
+        return null;
     }
 
     /** The link's address, in the language it was shared in. */
@@ -292,6 +422,29 @@ final class VoiceShares
     }
 
     /** Whether the voice's file is where History plays it from (MediaController: the public disk, then public/). */
+    private function isOwner(VoiceShare $share, ?User $visitor): bool
+    {
+        return $visitor !== null && (int) $visitor->id === (int) $share->user_id;
+    }
+
+    /** "u:<id>" for a member; for a visitor who may be followed, a keyed hash (this link only); else null. */
+    private function listenerKey(VoiceShare $share, Request $request): ?string
+    {
+        $visitor = $request->user();
+        if ($visitor !== null) {
+            return 'u:'.$visitor->id;
+        }
+        if (! CaptureAdClickId::mayTrack($request)) {
+            return null;
+        }
+        $ip = (string) (app(LocalizedPricingService::class)->clientIp($request) ?? $request->ip());
+        if ($ip === '') {
+            return null;
+        }
+
+        return 'v:'.substr(hash_hmac('sha256', $share->id.'|'.$ip.'|'.(string) $request->userAgent(), (string) config('app.key')), 0, 40);
+    }
+
     private function fileThere(string $path): bool
     {
         $path = ltrim(str_replace('\\', '/', trim($path)), '/');
