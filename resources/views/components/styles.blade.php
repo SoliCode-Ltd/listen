@@ -1552,6 +1552,36 @@ html[data-theme="light"] .app-footer {
 .audio-format-menu button:focus-visible {
   background: color-mix(in oklab, var(--a) 12%, transparent);
 }
+
+/* Phones: every list to choose from opens as this sheet from the foot of the screen (components/scripts:
+   ListenSheet), the same as History's ⋯ menu (dashboard .hx-menu.is-sheet): the page dimmed behind it,
+   a handle, 50px rows, up with a slide and down with a swipe. */
+.ls-backdrop { position: fixed; inset: 0; z-index: 10000; background: rgb(0 0 0 / .4); opacity: 0; transition: opacity .2s ease; }
+.ls-backdrop.is-in { opacity: 1; }
+.ls-sheet {
+  position: fixed; inset: auto 0 0 0; z-index: 10001; display: flex; flex-direction: column; max-height: min(78vh, calc(100dvh - 56px));
+  padding: 6px 10px calc(14px + env(safe-area-inset-bottom, 0px)); border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 18px 18px 0 0;
+  background: var(--surface, #fff); color: var(--text); box-shadow: 0 -12px 32px rgb(0 0 0 / .2);
+  transform: translateY(100%); transition: transform .22s ease;
+}
+.ls-sheet.is-in { transform: none; transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
+.ls-sheet.is-dragging { transition: none; }
+.ls-sheet::before { content: ""; flex: none; display: block; width: 40px; height: 4px; margin: 4px auto 8px; border-radius: 2px; background: color-mix(in oklab, var(--muted) 45%, transparent); }
+.ls-sheet-title { flex: none; padding: .1rem .8rem .5rem; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.ls-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* The download formats inside it. */
+.ls-sheet .audio-format-menu { position: static; display: grid; gap: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.ls-sheet .audio-format-menu button {
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 50px; padding: 0 .8rem; border-radius: 8px;
+  font-size: 1rem; font-weight: 500; direction: inherit; text-align: start;
+}
+/* No hover on a touch screen: a finger's last place would light the row that slides in under it. */
+.ls-sheet .audio-format-menu button:hover { background: transparent; }
+@media (hover: hover) { .ls-sheet .audio-format-menu button:hover { background: var(--surface2); } }
+.ls-sheet .audio-format-menu button:focus-visible { background: var(--surface2); outline: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .ls-sheet, .ls-sheet.is-in, .ls-backdrop { transition: none; }
+}
 .custom-audio-menu svg {
   width: 15px;
   height: 15px;

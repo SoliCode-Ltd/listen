@@ -1260,9 +1260,12 @@
     .hx-menu-item { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 40px; padding: 0 .7rem; border: 0; border-radius: 8px; background: transparent;
       color: var(--text); font: inherit; font-size: .93rem; font-weight: 500; text-align: start; text-decoration: none; cursor: pointer; justify-content: flex-start; box-shadow: none; }
     .hx-menu-item svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .hx-menu-item:hover, .hx-menu-item:focus-visible { background: var(--surface2); outline: 0; }
+    /* No hover on a touch screen: a finger's last place would light the row that slides in under it. */
+    @media (hover: hover) { .hx-menu-item:hover { background: var(--surface2); } }
+    .hx-menu-item:focus-visible { background: var(--surface2); outline: 0; }
     .hx-menu-item.is-danger { color: var(--danger); }
     .hx-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+    .hx-menu-title { padding: .1rem .8rem .5rem; color: var(--muted); font-size: .8rem; font-weight: 700; }
     .hx-menu-body { transition: opacity .12s ease; }
     .hx-menu-body.is-swap { opacity: 0; }
     .hx-ask { display: grid; gap: .8rem; padding: .55rem .6rem .35rem; }
@@ -4529,14 +4532,31 @@
         + '<button type="button" class="is-go" data-hx-m="confirm">' + escapeHtml(i18n.delete) + '</button></div></div>';
     }
 
+    // The file types, in the same sheet as the ⋯ menu, its heading as the player's own list has it.
+    function hxMenuFormats(m) {
+      const choice = m.formats;
+      let html = '<div class="hx-menu-title" id="hxFormatsTitle">' + escapeHtml(choice.title) + '</div>';
+      choice.formats.forEach(function(f) {
+        html += '<button type="button" class="hx-menu-item" role="menuitem" data-hx-m="format" data-format="' + escapeHtml(f.key) + '"><span dir="ltr">' + escapeHtml(f.label) + '</span></button>';
+      });
+      return html;
+    }
+
     function hxMenuShow(m, what, animate) {
       const fill = function() {
+        // A sheet grows or shrinks smoothly to what it now holds, its top edge never jumping.
+        const from = m.sheet && animate ? m.el.offsetHeight : 0;
         m.what = what;
-        m.body.innerHTML = what === 'ask' ? hxMenuAsk() : hxMenuItems(m);
+        m.body.innerHTML = what === 'ask' ? hxMenuAsk() : (what === 'formats' ? hxMenuFormats(m) : hxMenuItems(m));
         if (what === 'ask') {
           m.el.setAttribute('role', 'alertdialog');
           m.el.setAttribute('aria-labelledby', 'hxAskTitle');
           m.el.setAttribute('aria-describedby', 'hxAskText');
+        } else if (what === 'formats') {
+          m.el.setAttribute('role', 'menu');
+          m.el.removeAttribute('aria-label');
+          m.el.setAttribute('aria-labelledby', 'hxFormatsTitle');
+          m.el.removeAttribute('aria-describedby');
         } else {
           m.el.setAttribute('role', 'menu');
           m.el.setAttribute('aria-label', i18n.history_more);
@@ -4544,6 +4564,10 @@
           m.el.removeAttribute('aria-describedby');
         }
         hxPlaceMenu(m);
+        if (from && !hxCalm() && m.el.animate) {
+          const to = m.el.offsetHeight;
+          if (to !== from) m.el.animate([{ height: from + 'px', overflow: 'hidden' }, { height: to + 'px', overflow: 'hidden' }], { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+        }
         m.body.classList.remove('is-swap');
         const first = m.body.querySelector(what === 'ask' ? '[data-hx-m="cancel"]' : '.hx-menu-item:not([disabled])');
         if (first) first.focus({ preventScroll: true });
@@ -4607,17 +4631,26 @@
         else if (action === 'cancel') closeHxMenu(true);
         else if (action === 'download') {
           const download = row.querySelector('[data-hx-download] .custom-audio-menu');
+          if (!download) { closeHxMenu(false); return; }
+          // More than one file type: the list takes the menu's place in the same sheet, as the
+          // delete question does.
+          const choice = typeof download.listenFormatChoice === 'function' ? download.listenFormatChoice() : null;
+          if (choice) { m.formats = choice; hxMenuShow(m, 'formats', true); return; }
           closeHxMenu(false, true);
-          if (!download) return;
           download.click();
-          // Its list of file types opens where the ⋯ was, not at the hidden button.
-          const formats = document.querySelector('.audio-format-menu');
-          if (formats && btn.isConnected) {
+          // Its list of file types opens where the ⋯ was, not at the hidden button (a phone's opens as a sheet).
+          const formats = document.querySelector('.audio-format-menu:not([aria-hidden="true"])');
+          if (formats && btn.isConnected && !formats.closest('.ls-sheet')) {
             const a = btn.getBoundingClientRect();
             const w = formats.offsetWidth, h = formats.offsetHeight;
             formats.style.left = Math.max(8, Math.min(a.right - w, window.innerWidth - w - 8)) + 'px';
             formats.style.top = (a.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, a.top - h - 6) : a.bottom + 6) + 'px';
           }
+        } else if (action === 'format') {
+          const key = item.getAttribute('data-format');
+          const choice = m.formats;
+          closeHxMenu(false);
+          if (choice && key) choice.pick(key);
         } else if (action === 'confirm') {
           el.querySelectorAll('.hx-ask-btns button').forEach((b) => { b.disabled = true; });
           const source = isDemoHistoryJob(job) ? 'demo' : 'audio';

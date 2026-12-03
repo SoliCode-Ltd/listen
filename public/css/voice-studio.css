@@ -418,6 +418,14 @@ html[lang="ar"] .vs-select-group { letter-spacing: 0; font-size: .84rem; }
 @media (prefers-reduced-motion: reduce) {
   .vs-select-list, .vs-select-chevron { animation: none; transition: none; }
 }
+/* A phone: the list sits in the sheet at the foot of the screen (components/scripts: ListenSheet),
+   rows as tall as History's ⋯ menu, its search box held at the sheet's top. */
+.ls-sheet .vs-select-list { position: static; max-height: none; overflow: visible; padding: 0; border: 0; border-radius: 0; background: transparent; animation: none; }
+.ls-sheet .vs-select-option { min-height: 50px; padding: .5rem .8rem; font-size: 1rem; }
+.ls-sheet .vs-select-group { padding: .7rem .8rem .35rem; }
+.ls-sheet .vs-select-list input.vs-select-search,
+.ls-sheet .vs-select-list input.vs-select-search:focus,
+.ls-sheet .vs-select-list input.vs-select-search:hover { width: 100%; margin: 0 0 6px; font-size: 1rem; }
 
 @media (max-width: 480px) {
   .vs-panel-head { padding: 1.1rem 1rem .5rem; }

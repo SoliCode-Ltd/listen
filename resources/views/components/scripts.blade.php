@@ -45,6 +45,162 @@
     savedTheme || serverDefault
   );
 
+  // ── Phones: one sheet from the bottom of the screen for every list to choose from ──
+  // The download formats, the studio's dropdowns and speech to text's menus open in it on a phone,
+  // the same as History's ⋯ (dashboard .hx-menu.is-sheet): the page dimmed behind, a handle, up with
+  // a slide, down with a swipe, a tap outside or Escape. The list itself is moved into the sheet while
+  // it is open, so its own code keeps working on it, and goes back where it was when the sheet closes.
+  window.ListenSheet = window.ListenSheet || (function() {
+    var current = null;
+    function isPhone() { return Boolean(window.matchMedia && window.matchMedia('(max-width: 640px)').matches); }
+    function calm() { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+    // opts: content (the list), title (optional heading), label (its name for screen readers),
+    // onClose(why) when the sheet closes itself (a tap outside, a swipe, Escape), returnFocus.
+    function open(opts) {
+      if (current) current.close(true, 'replaced');
+      var content = opts.content;
+      var home = content.parentNode;
+      var next = content.nextSibling;
+      var backdrop = document.createElement('div');
+      backdrop.className = 'ls-backdrop';
+      var sheet = document.createElement('div');
+      sheet.className = 'ls-sheet';
+      sheet.dir = document.documentElement.dir || 'ltr';
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-modal', 'true');
+      if (opts.label || opts.title) sheet.setAttribute('aria-label', opts.label || opts.title);
+      if (opts.title) {
+        var title = document.createElement('div');
+        title.className = 'ls-sheet-title';
+        title.textContent = opts.title;
+        sheet.appendChild(title);
+      }
+      var body = document.createElement('div');
+      body.className = 'ls-sheet-body';
+      sheet.appendChild(body);
+      body.appendChild(content);
+      document.body.appendChild(backdrop);
+      document.body.appendChild(sheet);
+
+      var handle = { el: sheet, body: body, closed: false };
+      current = handle;
+
+      var onKey = function(e) {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        handle.close(false, 'escape');
+      };
+      var lastWidth = window.innerWidth;
+      var onResize = function() {
+        if (window.innerWidth === lastWidth) return;
+        lastWidth = window.innerWidth;
+        if (!isPhone()) handle.close(true, 'resize');
+      };
+      var stop = function(e) { e.preventDefault(); };
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('resize', onResize);
+      backdrop.addEventListener('click', function() { handle.close(false, 'outside'); });
+      backdrop.addEventListener('touchmove', stop, { passive: false });
+
+      // Down with a swipe: from anywhere on it while its list is at the top; back up when the swipe was short.
+      var startY = null, moved = 0, dragging = false, atTop = true;
+      var onStart = function(e) {
+        if (e.touches.length !== 1) return;
+        startY = e.touches[0].clientY;
+        moved = 0;
+        dragging = false;
+        atTop = body.scrollTop <= 0 || !body.contains(e.target);
+      };
+      var onMove = function(e) {
+        if (startY === null) return;
+        var dy = e.touches[0].clientY - startY;
+        if (!dragging) {
+          if (!atTop || dy <= 6 || body.scrollTop > 0) { if (dy < -2) startY = null; return; }
+          dragging = true;
+          sheet.classList.add('is-dragging');
+        }
+        e.preventDefault();
+        moved = Math.max(0, dy - 6);
+        sheet.style.transform = 'translateY(' + moved + 'px)';
+        backdrop.style.opacity = String(Math.max(0, 1 - moved / 320));
+      };
+      var onEnd = function() {
+        if (startY === null) return;
+        startY = null;
+        if (!dragging) return;
+        dragging = false;
+        sheet.classList.remove('is-dragging');
+        backdrop.style.opacity = '';
+        if (moved > 80) { handle.close(false, 'swipe'); return; }
+        sheet.style.transition = 'transform .18s cubic-bezier(.2, .8, .2, 1)';
+        sheet.style.transform = '';
+        window.setTimeout(function() { sheet.style.transition = ''; }, 200);
+      };
+      sheet.addEventListener('touchstart', onStart, { passive: true });
+      sheet.addEventListener('touchmove', onMove, { passive: false });
+      sheet.addEventListener('touchend', onEnd);
+      sheet.addEventListener('touchcancel', onEnd);
+
+      // instant: no slide (another sheet takes its place, or the screen grew past a phone's).
+      handle.close = function(instant, why) {
+        if (handle.closed) return;
+        handle.closed = true;
+        if (current === handle) current = null;
+        document.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('resize', onResize);
+        // The list goes home at once, so its own code finds it where it always is; a still copy of
+        // it slides down in its place.
+        var still = content.cloneNode(true);
+        still.removeAttribute('hidden');
+        still.removeAttribute('id');
+        still.querySelectorAll('[id]').forEach(function(n) { n.removeAttribute('id'); });
+        still.setAttribute('aria-hidden', 'true');
+        var scrolled = body.scrollTop;
+        body.replaceChild(still, content);
+        body.scrollTop = scrolled;
+        if (home) {
+          if (next && next.parentNode === home) home.insertBefore(content, next);
+          else home.appendChild(content);
+        } else {
+          content.remove();
+        }
+        var gone = function() { sheet.remove(); backdrop.remove(); };
+        if (instant || calm()) {
+          gone();
+        } else {
+          sheet.classList.remove('is-in');
+          backdrop.classList.remove('is-in');
+          var done = false;
+          var finish = function() { if (!done) { done = true; gone(); } };
+          sheet.addEventListener('transitionend', function(e) { if (e.target === sheet && e.propertyName === 'transform') finish(); });
+          window.setTimeout(finish, 320);
+        }
+        if (why !== 'replaced' && opts.onClose) opts.onClose(why || 'closed');
+        if ((why === 'escape' || why === 'outside' || why === 'swipe') && opts.returnFocus && opts.returnFocus.isConnected) {
+          opts.returnFocus.focus({ preventScroll: true });
+        }
+      };
+
+      if (calm()) {
+        sheet.classList.add('is-in');
+        backdrop.classList.add('is-in');
+      } else {
+        requestAnimationFrame(function() {
+          requestAnimationFrame(function() {
+            if (handle.closed) return;
+            sheet.classList.add('is-in');
+            backdrop.classList.add('is-in');
+          });
+        });
+      }
+      return handle;
+    }
+
+    return { isPhone: isPhone, open: open, current: function() { return current; } };
+  })();
+
   function initThemeToggle() {
     var themeToggles = document.querySelectorAll('[data-theme-toggle]');
     if (!themeToggles.length) return;
@@ -790,27 +946,37 @@
               menuBtn.disabled = false;
             });
         };
+        var formatSheet = null;
         var closeFormatMenu = function() {
-          var open = document.querySelector('.audio-format-menu');
+          // On a phone the list is in a sheet: the sheet slides down with it.
+          if (formatSheet) { var sheet = formatSheet; formatSheet = null; sheet.close(); }
+          var open = document.querySelector('.audio-format-menu:not([aria-hidden="true"])');
           if (open) open.remove();
           document.removeEventListener('click', closeFormatMenu, true);
           window.removeEventListener('scroll', closeFormatMenu, true);
         };
         var openFormatMenu = function() {
           closeFormatMenu();
+          var phone = window.ListenSheet && window.ListenSheet.isPhone();
           var menu = document.createElement('div');
           menu.className = 'audio-format-menu';
           menu.setAttribute('role', 'menu');
-          var title = document.createElement('div');
-          title.className = 'audio-format-title';
-          title.textContent = i18n.audio_download_as || 'Download as';
-          menu.appendChild(title);
+          menu.setAttribute('aria-label', i18n.audio_download_as || 'Download as');
+          if (!phone) {
+            var title = document.createElement('div');
+            title.className = 'audio-format-title';
+            title.textContent = i18n.audio_download_as || 'Download as';
+            menu.appendChild(title);
+          }
           downloadFormats.forEach(function(f) {
             var item = document.createElement('button');
             item.type = 'button';
             item.setAttribute('role', 'menuitem');
             item.dataset.format = f.key;
-            item.textContent = f.label;
+            var name = document.createElement('span');
+            name.dir = 'ltr';
+            name.textContent = f.label;
+            item.appendChild(name);
             item.addEventListener('click', function(ev) {
               ev.preventDefault();
               ev.stopPropagation();
@@ -826,6 +992,18 @@
             closeFormatMenu();
             menuBtn.focus();
           });
+          if (phone) {
+            // The sheet takes the whole width at the foot of the screen; it stays put while the page scrolls.
+            formatSheet = window.ListenSheet.open({
+              content: menu,
+              title: i18n.audio_download_as || 'Download as',
+              returnFocus: menuBtn,
+              onClose: function() { formatSheet = null; menu.remove(); }
+            });
+            var firstItem = menu.querySelector('button');
+            if (firstItem) firstItem.focus({ preventScroll: true });
+            return;
+          }
           document.body.appendChild(menu);
           var rect = menuBtn.getBoundingClientRect();
           var width = menu.offsetWidth;
@@ -840,6 +1018,18 @@
             document.addEventListener('click', closeFormatMenu, true);
             window.addEventListener('scroll', closeFormatMenu, true);
           }, 0);
+        };
+        // History's ⋯ sheet on a phone offers the file types itself, in the same sheet (dashboard:
+        // hxMenuShow 'formats'). Nothing to offer where this button does something else: one file
+        // type, a note that downloading needs a plan, or a page to go to.
+        menuBtn.listenFormatChoice = function() {
+          if (menuBtn.disabled || downloadFormats.length < 2) return null;
+          if (audio.dataset.downloadNotice || String(audio.dataset.downloadRedirectUrl || audio.dataset.downloadRedirect || '').trim()) return null;
+          return {
+            title: i18n.audio_download_as || 'Download as',
+            formats: downloadFormats.map(function(f) { return { key: f.key, label: f.label }; }),
+            pick: function(key) { downloadAs(key); }
+          };
         };
         menuBtn.addEventListener('click', function(e) {
           e.preventDefault();
@@ -893,7 +1083,7 @@
             return;
           }
           if (downloadFormats.length > 1) {
-            if (document.querySelector('.audio-format-menu')) { closeFormatMenu(); return; }
+            if (document.querySelector('.audio-format-menu:not([aria-hidden="true"])')) { closeFormatMenu(); return; }
             openFormatMenu();
             return;
           }
