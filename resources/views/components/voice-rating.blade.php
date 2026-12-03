@@ -1,7 +1,7 @@
 {{-- "Did this sound right?" on a voice the member made (public/js/voice-rating.js): its look and its
      words, once per page. The studio and the free demo draw it where their voices play. --}}
 <style>
-  /* The question and two thumbs: on the studio's player and the demo's (History rows style their own). */
+  /* The question and two thumbs: one design wherever a voice plays (the studio's player, History, the demo). */
   .rt-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; }
   .rt-msg { min-width: 0; overflow: hidden; color: var(--muted); font-size: .88rem; line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; transition: opacity .14s ease, color .14s ease; }
   .rt-msg.is-swap { opacity: 0; }
@@ -9,11 +9,11 @@
   .rt-msg.is-err { color: color-mix(in oklab, var(--danger) 85%, var(--text)); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .rt-btns { display: flex; flex: none; gap: .4rem; }
   .rt-b {
-    display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 999px;
+    display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 999px;
     background: transparent; color: var(--muted); cursor: pointer;
     transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s cubic-bezier(.2, .8, .2, 1);
   }
-  .rt-b svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rt-b svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .rt-b:active { transform: scale(.92); }
   .rt-b:focus-visible, .rt-chip:focus-visible, .rt-send:focus-visible, .rt-msg:focus-visible, .rt-pop-x:focus-visible { outline: 2px solid var(--brand-accent, #7659FA); outline-offset: 3px; }
   @media (hover: hover) { .rt-b:not(.is-on):hover { border-color: color-mix(in oklab, var(--brand-accent, #7659FA) 45%, var(--line)); color: var(--text); } }
@@ -25,13 +25,14 @@
   /* The players: the thumbs at the end of the top line, once the voice has been heard. */
   .output-dock-head .rt-slot { display: flex; flex: 0 1 auto; min-width: 0; margin-inline-start: auto; opacity: 0; visibility: hidden; transform: translateY(2px); transition: opacity .25s ease, transform .25s ease, visibility 0s linear .25s; }
   .output-dock-head .rt-slot.is-shown { opacity: 1; visibility: visible; transform: none; transition: opacity .25s ease, transform .25s ease, visibility 0s; }
-  .output-dock-head .rt-slot .rt-b { width: 34px; height: 34px; }
-  .output-dock-head .rt-slot .rt-b svg { width: 16px; height: 16px; }
   .output-dock-head .rt-slot .rt-msg { font-size: .8rem; }
   .output-dock-head .rt-slot .rt-row { gap: .6rem; }
   .demo-rating-head { display: flex; align-items: center; gap: .35rem .9rem; min-width: 0; margin-bottom: .6rem; }
   .demo-rating-head .panel-title { margin-bottom: 0 !important; min-width: 0; flex: none; }
   @media (max-width: 640px) {
+    /* One size for a finger, in the studio, History and the demo alike. */
+    .rt-b { width: 40px; height: 40px; }
+    .rt-b svg { width: 18px; height: 18px; }
     /* No room for the question beside the player's title: the thumbs alone, the thank-you in their place for a moment. */
     .output-dock-head .rt-slot .rt-msg { display: none; }
     .output-dock-head .rt-slot.has-msg .rt-msg { display: block; }

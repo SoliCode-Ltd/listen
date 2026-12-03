@@ -1222,16 +1222,11 @@
     .hx-retry svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     @media (hover: hover) { .hx-retry:hover { background: color-mix(in oklab, var(--a) 9%, transparent); } }
 
-    /* The thumbs: quiet until the row is pointed at; a given thumb keeps its colour. */
+    /* The thumbs in a row: the two buttons alone, without the question beside them. */
     .hx-rating .rt-row { justify-content: flex-start; gap: 0; }
     .hx-rating .rt-msg:not(.is-err) { display: none; }
     .hx-rating .rt-msg.is-err { font-size: .78rem; white-space: normal; }
-    .hx-rating .rt-btns { gap: 2px; }
-    .hx-rating .rt-b { width: 34px; height: 34px; border-color: transparent; background: transparent; opacity: .6; }
-    .hx-rating .rt-b svg { width: 16px; height: 16px; }
-    .hx-card:hover .hx-rating .rt-b, .hx-card:focus-within .hx-rating .rt-b, .hx-rating .rt-b.is-on { opacity: 1; }
-    .hx-rating .rt-b.is-up.is-on { border-color: transparent; background: color-mix(in oklab, var(--a) 14%, var(--surface)); color: var(--accent-text, var(--brand-accent)); }
-    .hx-rating .rt-b.is-down.is-on { border-color: transparent; background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger); }
+    /* The thumbs themselves look exactly as on the studio's player and the demo's (components/voice-rating). */
     .hx-rating-open { display: none; }
 
     /* The studio's own player opens under the words of the row that plays; the row's button plays it. */
@@ -1314,7 +1309,6 @@
       .hx-card > .hx-rating .rt-b:not(.is-on) { display: none; }
       .hx-card.is-open > .hx-rating { visibility: hidden; }
       .hx-rating-open { display: block; flex: none; }
-      .hx-rating-open .rt-b { opacity: 1; }
       .hx-rc { grid-column: auto; justify-self: end; }
       .hx-retry { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
       .hx-retry span { display: none; }
