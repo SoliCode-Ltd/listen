@@ -830,5 +830,8 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
-  window.ListenApp = { toast: toast, offerNotifications: offerNotifications };
+  // A voice's file into the phone's share sheet (the Share panel, public/js/voice-share.js).
+  function shareFile(file) { return shell('shareAudio', Object.assign({ title: file.fileName }, file)); }
+
+  window.ListenApp = { toast: toast, offerNotifications: offerNotifications, shareFile: shareFile };
 })();

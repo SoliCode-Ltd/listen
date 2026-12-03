@@ -3200,6 +3200,7 @@
       'history_no_results' => __('ui.dashboard.history_no_results'),
       'history_clear_search' => __('ui.dashboard.history_clear_search'),
       'history_more' => __('ui.dashboard.history_more'),
+      'share' => __('ui.share.menu'),
       'history_use_settings' => __('ui.dashboard.history_use_settings'),
       'history_delete_title' => __('ui.dashboard.history_delete_title'),
       'history_delete_text' => __('ui.dashboard.history_delete_text'),
@@ -3236,6 +3237,7 @@
     ];
   @endphp
   <x-voice-rating />
+  <x-voice-share />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>
@@ -4162,6 +4164,7 @@
       retry: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg>',
       sliders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
       download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+      share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
     };
     const hxLocale = String(i18n.history_locale || 'en') + '-u-nu-latn';
     const hxCalm = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -4517,6 +4520,10 @@
       if (m.job.can_reuse_settings && m.job.reuse_url) {
         html += '<a class="hx-menu-item job-reuse-btn" role="menuitem" href="' + escapeHtml(m.job.reuse_url) + '">' + HX_ICON.sliders + '<span>' + escapeHtml(i18n.history_use_settings) + '</span></a>';
       }
+      // "Share": a link to a voice that plays (public/js/voice-share.js).
+      if (hxShareable(m.job)) {
+        html += '<button type="button" class="hx-menu-item" role="menuitem" data-hx-m="share">' + HX_ICON.share + '<span>' + escapeHtml(i18n.share) + '</span></button>';
+      }
       const download = m.row.querySelector('[data-hx-download] .custom-audio-menu');
       if (m.sheet && download) {
         html += '<button type="button" class="hx-menu-item" role="menuitem" data-hx-m="download"' + (download.disabled ? ' disabled' : '') + '>' + HX_ICON.download + '<span>' + escapeHtml(i18n.history_download) + '</span></button>';
@@ -4524,6 +4531,29 @@
       if (html) html += '<hr>';
       html += '<button type="button" class="hx-menu-item is-danger" role="menuitem" data-hx-m="delete">' + HX_ICON.bin + '<span>' + escapeHtml(i18n.delete) + '</span></button>';
       return html;
+    }
+
+    function hxShareable(job) {
+      const status = String(job?.status || '').toLowerCase();
+      return Boolean(window.ListenShare && window.ListenShare.available() && job?.audio_url && Number(job?.id) > 0 && (status === 'done' || status === 'completed'));
+    }
+
+    function hxOpenShare(m) {
+      const job = m.job;
+      const download = m.row.querySelector('[data-hx-download] .custom-audio-menu');
+      const seconds = Number(job?.duration_seconds || 0);
+      const length = seconds > 0 ? Math.floor(seconds / 60) + ':' + String(Math.round(seconds) % 60).padStart(2, '0') : '';
+      const anchor = m.btn;
+      closeHxMenu(false, true);
+      window.ListenShare.open({
+        anchor: anchor,
+        kind: isDemoHistoryJob(job) ? 'demo' : 'audio',
+        id: Number(job.id),
+        text: String(job?.title || job?.text_preview || ''),
+        meta: [String(job?.voice_label || ''), length].filter(Boolean).join(' · '),
+        // The file too, where the member may download it.
+        file: download && !download.disabled ? { url: job.audio_url, fileName: 'listen-voice-' + String(job?.display_number || job.id) } : null,
+      });
     }
 
     function hxMenuAsk() {
@@ -4627,6 +4657,7 @@
         if (!item || item.disabled) return;
         if (item.matches('a.hx-menu-item')) { closeHxMenu(false, true); handleReuseLink(item, e); return; }
         const action = item.getAttribute('data-hx-m');
+        if (action === 'share') { hxOpenShare(m); return; }
         if (action === 'delete') hxMenuShow(m, 'ask', true);
         else if (action === 'cancel') closeHxMenu(true);
         else if (action === 'download') {

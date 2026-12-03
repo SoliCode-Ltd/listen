@@ -22,6 +22,37 @@ class MediaController extends Controller
         }
 
         $absolutePath = $this->resolveAbsolutePath($normalized);
+        if ($absolutePath === null) {
+            abort(404);
+        }
+
+        return $this->fileResponse($request, $absolutePath);
+    }
+
+    /**
+     * A file from the public disk (or public/), streamed with seeking (Range) as /media serves it.
+     * $headers are added to the reply and win over its own (a shared voice's page says inline
+     * and noindex, and keeps it shorter in caches).
+     *
+     * @param  array<string, string>  $headers
+     */
+    public function stream(Request $request, string $normalized, array $headers = [])
+    {
+        $normalized = ltrim(str_replace('\\', '/', trim($normalized)), '/');
+        if ($normalized === '' || str_contains($normalized, '..') || str_contains($normalized, "\0") || preg_match('#(^|/)\.#', $normalized) === 1) {
+            abort(404);
+        }
+        $absolutePath = $this->resolveAbsolutePath($normalized);
+        if ($absolutePath === null) {
+            abort(404);
+        }
+
+        return $this->fileResponse($request, $absolutePath, $headers);
+    }
+
+    /** @param  array<string, string>  $extraHeaders */
+    private function fileResponse(Request $request, string $absolutePath, array $extraHeaders = [])
+    {
         if (! is_file($absolutePath)) {
             abort(404);
         }
@@ -40,7 +71,7 @@ class MediaController extends Controller
         ];
 
         // Set proper Content-Type for audio files
-        $extension = strtolower(pathinfo($normalized, PATHINFO_EXTENSION));
+        $extension = strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION));
         if ($extension === 'mp3') {
             $headers['Content-Type'] = 'audio/mpeg';
         } elseif ($extension === 'wav') {
@@ -48,6 +79,8 @@ class MediaController extends Controller
         } elseif ($extension === 'ogg') {
             $headers['Content-Type'] = 'audio/ogg';
         }
+
+        $headers = $extraHeaders + $headers;
 
         $rangeHeader = trim((string) $request->headers->get('Range', ''));
         if ($rangeHeader !== '' && preg_match('/bytes=(\d+)-(\d*)/i', $rangeHeader, $matches) === 1) {
@@ -95,7 +128,13 @@ class MediaController extends Controller
 
         $headers['Content-Length'] = (string) $fileSize;
 
-        return response()->file($absolutePath, $headers);
+        $response = response()->file($absolutePath, $headers);
+        // A file reply marks itself public: the caller's own caching rule wins.
+        if (isset($extraHeaders['Cache-Control'])) {
+            $response->headers->set('Cache-Control', $extraHeaders['Cache-Control']);
+        }
+
+        return $response;
     }
 
     private function resolveAbsolutePath(string $normalized): ?string

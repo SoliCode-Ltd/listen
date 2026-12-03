@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Services\Acquisition\VisitSources;
 use App\Services\PlanAccessService;
+use App\Services\Sharing\VoiceShares;
 use App\Support\MailboxKey;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -16,7 +17,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -60,6 +63,20 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             // How the member found the site, when they made the account themselves (every way of
             // signing up passes here: email, Google, Apple, phone, the app). Never fails the sign-up.
             app(VisitSources::class)->recordSignUp($user);
+
+            // Made after opening a shared voice's link (its cookie, set only where the visitor may be followed).
+            try {
+                $request = request();
+                $token = $request->route() !== null && ! Auth::guard('web')->check()
+                    ? $request->cookie(VoiceShares::VIA_COOKIE)
+                    : null;
+                if (is_string($token) && $token !== '') {
+                    app(VoiceShares::class)->signedUp($token, $user);
+                    Cookie::queue(Cookie::forget(VoiceShares::VIA_COOKIE));
+                }
+            } catch (\Throwable) {
+                // Counting never stands in the way of an account.
+            }
         });
     }
 

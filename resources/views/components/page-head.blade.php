@@ -26,7 +26,7 @@
   @if($clarityProject !== null)
   @include('components.clarity', ['projectId' => $clarityProject])
   @endif
-  @include('components.seo', ['pageTitle' => $pageTitle, 'page' => $page, 'faqItems' => $faqItems])
+  @include('components.seo', ['pageTitle' => $pageTitle, 'page' => $page, 'faqItems' => $faqItems, 'shareSeo' => $shareSeo ?? null])
   @include('components.site-fonts')
   @include('components.styles')
   @include('components.in-app-head')

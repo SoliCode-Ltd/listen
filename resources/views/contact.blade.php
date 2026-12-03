@@ -9,6 +9,11 @@
     : ['billing', 'voices', 'account', 'delete', 'other'];
   // A link can pick the topic for the visitor (the pricing page's "Contact us" picks plans and billing).
   $contactTopic = in_array(request()->query('topic'), $contactTopics, true) ? __('ui.contact.topic_'.request()->query('topic')) : '';
+  // "Report this voice" on a shared voice's page names the link in the message.
+  $reportToken = (string) request()->query('report', '');
+  $contactMessage = preg_match('/^[A-Za-z0-9]{10,16}$/', $reportToken) === 1
+    ? __('ui.share.report_message', ['link' => route('share.show', ['token' => $reportToken])])
+    : '';
   // The wave's resting shape: tall in the middle, like the Listen mark, with some life in it.
   $contactBars = [];
   for ($i = 0; $i < 44; $i++) {
@@ -269,7 +274,7 @@
 
             <div class="contact-field">
               <label for="message">{{ __('ui.contact.message') }}</label>
-              <textarea toolparamdescription="The message." id="message" name="message" rows="6" required placeholder="{{ __('ui.contact.message_placeholder') }}">{{ old('message') }}</textarea>
+              <textarea toolparamdescription="The message." id="message" name="message" rows="6" required placeholder="{{ __('ui.contact.message_placeholder') }}">{{ old('message', $contactMessage) }}</textarea>
               <span class="text-danger" data-error-for="message" @unless($errors->has('message')) style="display: none;" @endunless>{{ $errors->first('message') }}</span>
             </div>
 

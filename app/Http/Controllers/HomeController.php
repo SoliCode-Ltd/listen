@@ -261,12 +261,35 @@ class HomeController extends Controller
      */
     public function samplesPage()
     {
-        $isArabicLocale = app()->getLocale() === 'ar';
-        $language = $isArabicLocale ? 'ar' : 'en';
+        $language = app()->getLocale() === 'ar' ? 'ar' : 'en';
+        $data = $this->samplesPageData($language);
+
+        return view('samples', $data + [
+            'environments' => $this->environmentSamples($language),
+            'longReads' => LongFormSamples::forPage($language),
+            'designedVoices' => $this->designedVoices($language),
+        ]);
+    }
+
+    /**
+     * The samples page's voices in one language (each speaker once, in their own dialect or
+     * accent), for the page a shared voice's link opens ("More voices").
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function sampleVoices(string $language): array
+    {
+        return $this->samplesPageData($language === 'ar' ? 'ar' : 'en')['voices'];
+    }
+
+    /** @return array{voices: array, moodVoices: array, dialogues: array, stageCast: array} */
+    private function samplesPageData(string $language): array
+    {
+        $isArabicLocale = $language === 'ar';
 
         // Each page holds its own language: Arabic samples on the Arabic page, English on the English one.
         // The key names the data's shape, so a deploy never reads a copy cached by older code.
-        $data = Cache::remember('samples_page:v4:'.$language, 300, function () use ($isArabicLocale, $language): array {
+        return Cache::remember('samples_page:v4:'.$language, 300, function () use ($isArabicLocale, $language): array {
             $cards = VoiceSample::query()
                 ->active()
                 ->whereIn('category', ['hero', 'dialogue'])
@@ -288,12 +311,6 @@ class HomeController extends Controller
                 'stageCast' => $this->samplesStageCast($showcase, $language),
             ];
         });
-
-        return view('samples', $data + [
-            'environments' => $this->environmentSamples($language),
-            'longReads' => LongFormSamples::forPage($language),
-            'designedVoices' => $this->designedVoices($language),
-        ]);
     }
 
     /**
