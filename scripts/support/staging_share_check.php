@@ -22,6 +22,7 @@ use App\Services\PlanAccessService;
 use App\Services\Sharing\VoiceShares;
 use App\Support\HiddenAudio;
 use App\Support\ShareCard;
+use App\Support\VoiceShareStats;
 use Illuminate\Http\Request;
 
 ini_set('display_errors', 'stderr');
@@ -121,6 +122,15 @@ foreach ($voices as $voice) {
     $panel = $shares->panel($share, 'ar');
     echo 'Voice: '.$voice->id.', '.($share->avatar ?: 'orb').', '.(int) $share->duration_seconds.' s, '.($made['existed'] ? 'link already there' : 'new link')."\n";
     echo 'Plays so far: '.(int) $share->plays."\n";
+    if (VoiceShares::statsReady()) {
+        // Runs the admin page's own queries on this database (Content → Shared voices).
+        $share->refresh()->loadCount(['listeners', 'signupRows']);
+        echo 'Opened: '.(int) $share->opens.', people who played: '.(int) $share->listeners_count.', accounts made: '.(int) $share->signup_rows_count."\n";
+        echo 'Totals: '.json_encode(VoiceShareStats::totals())."\n";
+        echo 'Sales: '.json_encode(VoiceShareStats::sales([(int) $share->id]))."\n";
+    } else {
+        echo "Stats tables missing: run mode migrate.\n";
+    }
     echo 'Until: '.($panel['until'] ?? 'no end')."\n";
     echo 'LINK_AR='.url('/ar/s/'.$share->token)."\n";
     echo 'LINK_EN='.url('/en/s/'.$share->token)."\n";

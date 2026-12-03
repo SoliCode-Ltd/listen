@@ -478,6 +478,11 @@ class VoiceShareTest extends TestCase
             ->assertSee('Share sheet 1')
             ->assertSee('1 · USD 31.00')
             ->assertCanNotSeeTableRecords(VoiceShare::query()->where('user_id', $admin->id)->get())
+            ->searchTable((string) $other->email)
+            ->assertCanNotSeeTableRecords([$share])
+            ->searchTable((string) $member->email)
+            ->assertCanSeeTableRecords([$share])
+            ->searchTable('')
             ->set('activeTab', 'signups')
             ->assertCanSeeTableRecords([$share])
             ->assertCountTableRecords(1);
