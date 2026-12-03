@@ -123,6 +123,18 @@ foreach ($voices as $voice) {
     echo 'Voice: '.$voice->id.', '.($share->avatar ?: 'orb').', '.(int) $share->duration_seconds.' s, '.($made['existed'] ? 'link already there' : 'new link')."\n";
     echo 'Plays so far: '.(int) $share->plays."\n";
     if (VoiceShares::statsReady()) {
+        // One open and one play of the test link, as another staging test member on a phone (the
+        // site's bot check stops outside fetches that look like phones): the counts' writes run here.
+        $listener = User::query()->where('email', 'like', '%@example.com')->where('id', '!=', $member->id)->orderBy('id')->first();
+        if ($listener !== null) {
+            $visit = Request::create('/ar/s/'.$share->token, 'GET', [], [], [], [
+                'HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1 ShareCheck',
+            ]);
+            $visit->setUserResolver(fn () => $listener);
+            $shares->opened($share, $visit);
+            $shares->played($share, $visit);
+            echo 'Counted one open and one play as test member '.$listener->id."\n";
+        }
         // Runs the admin page's own queries on this database (Content → Shared voices).
         $share->refresh()->loadCount(['listeners', 'signupRows']);
         echo 'Opened: '.(int) $share->opens.', people who played: '.(int) $share->listeners_count.', accounts made: '.(int) $share->signup_rows_count."\n";
