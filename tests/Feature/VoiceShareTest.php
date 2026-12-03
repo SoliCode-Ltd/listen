@@ -55,6 +55,9 @@ class VoiceShareTest extends TestCase
     {
         Carbon::setTestNow();
         VoiceShares::forgetReady();
+        // Kept for the request in the app; tests reuse ids, so none may outlive its test.
+        VoiceRatingStats::forget();
+        VoiceShareResource::forgetSales();
 
         parent::tearDown();
     }
