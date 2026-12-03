@@ -817,23 +817,23 @@ jobs:
             base="${link%/ar/s/*}"
             failed=0
             for ua in "WhatsApp/2.23.20.0 A" "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)" "TelegramBot (like TwitterBot)"; do
-              page="$(curl -s --max-time 30 -A "$ua" -D head.txt "$link" || true)"
+              page="$(curl -s --retry 3 --retry-all-errors --max-time 30 -A "$ua" -D head.txt "$link" || true)"
               code="$(head -1 head.txt | awk '{print $2}')"
               echo "== Page as ${ua%% *}: HTTP $code"
               printf '%s' "$page" | grep -oE '<meta (property|name)="(og:(title|description|image|image:width|image:height|url)|twitter:card)" content="[^"]*"' | sed 's/^/  /'
-              grep -iE '^(x-robots-tag|cache-control):' head.txt | sed 's/^/  /'
+              grep -iE '^(x-robots-tag|cache-control):' head.txt | sort -u | sed 's/^/  /' || true
               [ "$code" = 200 ] || failed=1
-              printf '%s' "$page" | grep -q "/s/$token/card" || { echo "::error::The page does not name its card picture."; failed=1; }
+              grep -q "/s/$token/card" <<< "$page" || { echo "::error::The page does not name its card picture."; failed=1; }
             done
-            card_code="$(curl -s --max-time 60 -A "WhatsApp/2.23.20.0 A" -D card-head.txt -o card.jpg -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/card?l=ar&v=$v")"
+            card_code="$(curl -s --retry 3 --retry-all-errors --max-time 60 -A "WhatsApp/2.23.20.0 A" -D card-head.txt -o card.jpg -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/card?l=ar&v=$v" || true)"
             echo "== Card picture: $card_code bytes; $(grep -i '^x-share-card:' card-head.txt | tr -d '\r')"
             grep -qi '^x-share-card: built' card-head.txt || { echo "::error::The card picture was not built (the site's own picture was sent instead)."; failed=1; }
-            file card.jpg | sed 's/^/  /'
-            audio="$(curl -s --max-time 60 -r 0-1023 -o /dev/null -D audio-head.txt -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/audio")"
+            file card.jpg | sed 's/^/  /' || true
+            audio="$(curl -s --retry 3 --retry-all-errors --max-time 60 -r 0-1023 -o /dev/null -D audio-head.txt -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/audio" || true)"
             echo "== Audio (first 1 KB): $audio bytes"
-            grep -iE '^(cache-control|content-range|x-robots-tag):' audio-head.txt | sed 's/^/  /'
+            grep -iE '^(cache-control|content-range|x-robots-tag):' audio-head.txt | sed 's/^/  /' || true
             echo "$audio" | grep -qE '^206 audio/' || failed=1
-            gone="$(curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$base/ar/s/AAAAAAAAAA")"
+            gone="$(curl -s --retry 3 --retry-all-errors -o /dev/null --max-time 30 -w '%{http_code}' "$base/ar/s/AAAAAAAAAA" || true)"
             echo "== An unknown link: HTTP $gone (expected 404)"; [ "$gone" = 404 ] || failed=1
             echo "Link: $link"
             exit "$failed"
