@@ -2,19 +2,30 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\BillingController;
 use App\Models\BillingSubscription;
 use App\Models\BillingTrial;
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Billing\CashierStripeTrialGateway;
 use App\Services\BillingSyncService;
+use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralQualificationService;
+use App\Support\CreditPeriod;
+use App\Support\UsageSnapshot;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Cashier\Exceptions\IncompletePayment;
+use Laravel\Cashier\Payment;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Mockery;
 use Stripe\ApiRequestor;
 use Stripe\HttpClient\ClientInterface;
+use Stripe\PaymentIntent;
 use Tests\TestCase;
 
 class BillingEdgeCasesTest extends TestCase
@@ -62,7 +73,7 @@ class BillingEdgeCasesTest extends TestCase
         $this->app->instance(ReferralQualificationService::class, $referrals);
 
         // Credits follow the plan's dates, as on the site: a move up is counted in credits.
-        \App\Models\SiteSetting::set(\App\Support\CreditPeriod::SWITCH_SETTING, '2026-01-01 00:00:00', 'billing');
+        SiteSetting::set(CreditPeriod::SWITCH_SETTING, '2026-01-01 00:00:00', 'billing');
 
         $this->stripe = new ScriptedStripeClient;
         ApiRequestor::setHttpClient($this->stripe);
@@ -124,9 +135,9 @@ class BillingEdgeCasesTest extends TestCase
         return $this->actingAs($user)
             ->withoutMiddleware([
                 ValidateCsrfToken::class,
-                \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+                LocaleSessionRedirect::class,
+                LaravelLocalizationRedirectFilter::class,
+                LaravelLocalizationViewPath::class,
             ])
             ->postJson($this->localizedRoute('billing.subscribe'), $body + ['billing_cycle' => 'monthly']);
     }
@@ -226,7 +237,7 @@ class BillingEdgeCasesTest extends TestCase
         $this->stripe->failSubscriptionCreate = true;
 
         $cases = [
-            'insufficient_funds' => ['no_funds', "Your card doesn't have enough money for this payment"],
+            'insufficient_funds' => ['no_funds', "Your bank says this card doesn't have enough money or has reached its limit"],
             'do_not_honor' => ['refused', "Your bank didn't allow this payment"],
             'expired_card' => ['card_details', "The card details don't match your bank's records"],
             'try_again_later' => ['try_again', "Your bank couldn't confirm the payment just now"],
@@ -282,11 +293,11 @@ class BillingEdgeCasesTest extends TestCase
         $this->stripe->cardError = ['code' => 'card_declined', 'decline_code' => 'insufficient_funds'];
 
         // Cashier keeps the payment as it was before its confirmation failed: no reason on it.
-        $stale = \Stripe\PaymentIntent::constructFrom(['id' => 'pi_edge', 'object' => 'payment_intent', 'customer' => 'cus_edge', 'status' => 'requires_confirmation']);
-        $exception = new \Laravel\Cashier\Exceptions\IncompletePayment(new \Laravel\Cashier\Payment($stale), 'declined');
+        $stale = PaymentIntent::constructFrom(['id' => 'pi_edge', 'object' => 'payment_intent', 'customer' => 'cus_edge', 'status' => 'requires_confirmation']);
+        $exception = new IncompletePayment(new Payment($stale), 'declined');
 
-        $kind = (new \ReflectionMethod(\App\Http\Controllers\BillingController::class, 'declineKind'))
-            ->invoke(app(\App\Http\Controllers\BillingController::class), $exception);
+        $kind = (new \ReflectionMethod(BillingController::class, 'declineKind'))
+            ->invoke(app(BillingController::class), $exception);
 
         $this->assertSame('no_funds', $kind);
         $this->assertNotNull($this->stripe->last('get', '/v1/payment_intents/pi_edge'), 'Stripe was not asked why the card was declined.');
@@ -315,14 +326,14 @@ class BillingEdgeCasesTest extends TestCase
         app(PlanAccessService::class)->assignPlan($user, $this->starter, 'active', now()->addDays(20), now()->subDays(10));
         $this->stripe->periodStart = now()->subDays(10)->getTimestamp();
         $this->stripe->paidForPeriod = $paid;
-        \App\Support\CreditPeriod::counter((int) $user->id)->forceFill(['total_chars' => $chars, 'total_requests' => 12, 'total_seconds' => 600])->save();
+        CreditPeriod::counter((int) $user->id)->forceFill(['total_chars' => $chars, 'total_requests' => 12, 'total_seconds' => 600])->save();
 
         return $user;
     }
 
     private function usage(User $user): array
     {
-        return \App\Support\UsageSnapshot::for((int) $user->id, app(PlanAccessService::class)->resolveQuotaPlanForUserId((int) $user->id), \App\Support\CreditPeriod::counter((int) $user->id));
+        return UsageSnapshot::for((int) $user->id, app(PlanAccessService::class)->resolveQuotaPlanForUserId((int) $user->id), CreditPeriod::counter((int) $user->id));
     }
 
     public function test_a_move_up_gives_back_the_unused_credits_and_the_new_plan_starts_full(): void
@@ -392,7 +403,7 @@ class BillingEdgeCasesTest extends TestCase
     {
         // 500,000 plan credits and a 40,000 gift; 510,000 used, so 10,000 of the gift is gone.
         $user = $this->starterMemberWhoUsed(510000);
-        \App\Support\CreditPeriod::counter((int) $user->id)->forceFill(['bonus_chars' => 40000])->save();
+        CreditPeriod::counter((int) $user->id)->forceFill(['bonus_chars' => 40000])->save();
         $this->planFollowsStripe($user);
 
         $this->subscribe($user, ['plan' => 'creator'])->assertOk();
@@ -417,7 +428,7 @@ class BillingEdgeCasesTest extends TestCase
         $shown = $this->preview($user, 'creator')->assertOk()->json('proration_date');
 
         // More is used after the price was shown (a voice that was being made).
-        \App\Support\CreditPeriod::counter((int) $user->id)->increment('total_chars', 20000);
+        CreditPeriod::counter((int) $user->id)->increment('total_chars', 20000);
 
         $this->subscribe($user, ['plan' => 'creator', 'proration_date' => $shown])->assertOk();
 
@@ -431,7 +442,7 @@ class BillingEdgeCasesTest extends TestCase
     {
         // Before credits followed the plan's dates a change of plan starts no period of its
         // own, so there is no full allowance to give: Stripe gives back the time left, as before.
-        \App\Models\SiteSetting::set(\App\Support\CreditPeriod::SWITCH_SETTING, '', 'billing');
+        SiteSetting::set(CreditPeriod::SWITCH_SETTING, '', 'billing');
         $user = $this->userWithSubscription('active', 'price_starter_m');
         $this->planFollowsStripe($user);
         $previewedAt = time() - 60;
@@ -457,7 +468,7 @@ class BillingEdgeCasesTest extends TestCase
             ->assertStatus(422)
             ->assertJsonMissingPath('requires_action')
             ->assertJsonPath('decline', 'no_funds')
-            ->assertJsonPath('message', "Your card doesn't have enough money for this payment, so nothing was charged. Top up the card and try again, or choose another option below. You're still on Starter.");
+            ->assertJsonPath('message', "Your bank says this card doesn't have enough money or has reached its limit, so nothing was charged. If the card has money, ask your bank to allow online and international payments on it, then try again. Or choose another option below. You're still on Starter.");
 
         $this->assertNotNull($this->stripe->last('post', '/v1/invoices/in_edge/void'), 'The unpaid plan change could still go through.');
         $this->assertSame('starter', app(PlanAccessService::class)->resolveActivePlanForUserId((int) $user->id)?->slug);
@@ -474,7 +485,7 @@ class BillingEdgeCasesTest extends TestCase
 
         // Nothing marks the period as settled, so a later change by the team carries the
         // usage on as it always did.
-        $counter = \App\Support\CreditPeriod::counter((int) $user->id);
+        $counter = CreditPeriod::counter((int) $user->id);
         $this->assertNull($counter->credited_at);
         $this->assertNull($counter->credited_chars);
         $this->assertSame(125000, (int) $counter->total_chars);
@@ -491,7 +502,7 @@ class BillingEdgeCasesTest extends TestCase
         $this->subscribe($user, ['plan' => 'creator'])->assertStatus(402)->assertJsonPath('requires_action', true);
 
         // The member passes the bank's check, Stripe applies the change, and the site hears of it.
-        $this->assertSame(125000, \App\Support\CreditPeriod::counter((int) $user->id)->credited_chars);
+        $this->assertSame(125000, CreditPeriod::counter((int) $user->id)->credited_chars);
         app(PlanAccessService::class)->assignPlan($user, $this->creator, 'active', now()->addMonth(), now());
         $this->assertSame(1500000, $this->usage($user)['remaining_chars']);
     }
@@ -515,7 +526,7 @@ class BillingEdgeCasesTest extends TestCase
     public function test_only_a_recent_proration_date_inside_the_period_is_used(): void
     {
         // Counted in time (a plan still on calendar months): the moment the price was shown at.
-        \App\Models\SiteSetting::set(\App\Support\CreditPeriod::SWITCH_SETTING, '', 'billing');
+        SiteSetting::set(CreditPeriod::SWITCH_SETTING, '', 'billing');
         $user = $this->userWithSubscription('active', 'price_starter_m');
         $this->subscribe($user, ['plan' => 'creator', 'proration_date' => time() - 60]);
         $this->assertArrayHasKey('proration_date', $this->stripe->last('post', '/v1/subscriptions/sub_edge'));
@@ -531,16 +542,16 @@ class BillingEdgeCasesTest extends TestCase
         return $this->actingAs($user)
             ->withoutMiddleware([
                 ValidateCsrfToken::class,
-                \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+                LocaleSessionRedirect::class,
+                LaravelLocalizationRedirectFilter::class,
+                LaravelLocalizationViewPath::class,
             ])
             ->postJson($this->localizedRoute('billing.plan-change.preview'), ['plan' => $plan, 'billing_cycle' => $cycle]);
     }
 
     public function test_order_details_show_the_new_plan_the_unused_credits_and_the_total_due_today(): void
     {
-        \App\Models\SiteSetting::set('pricing_forced_country_code', 'US', 'billing');
+        SiteSetting::set('pricing_forced_country_code', 'US', 'billing');
         $user = $this->starterMemberWhoUsed(250000);
         $renews = strtotime('2026-12-20 10:00:00 UTC');
         $this->stripe->preview = [
@@ -578,7 +589,7 @@ class BillingEdgeCasesTest extends TestCase
         $this->assertSame(-450, (int) $request['invoice_items'][0]['amount']);
         $this->assertSame('usd', $request['invoice_items'][0]['currency']);
         $this->assertNull($this->stripe->last('post', '/v1/subscriptions/sub_edge'), 'A preview changed the subscription.');
-        $this->assertNull(\App\Support\CreditPeriod::counter((int) $user->id)->credited_at, 'A preview settled the credits.');
+        $this->assertNull(CreditPeriod::counter((int) $user->id)->credited_at, 'A preview settled the credits.');
         $this->assertGreaterThan(0, (int) $response->json('proration_date'));
     }
 
@@ -586,8 +597,8 @@ class BillingEdgeCasesTest extends TestCase
     {
         // A plan still counted by calendar month: Stripe's own credit for the time left, and
         // the note that the credits used carry on.
-        \App\Models\SiteSetting::set(\App\Support\CreditPeriod::SWITCH_SETTING, '', 'billing');
-        \App\Models\SiteSetting::set('pricing_forced_country_code', 'US', 'billing');
+        SiteSetting::set(CreditPeriod::SWITCH_SETTING, '', 'billing');
+        SiteSetting::set('pricing_forced_country_code', 'US', 'billing');
         $user = $this->userWithSubscription('active', 'price_starter_m');
         $this->stripe->preview = ['total' => 1750, 'amount_due' => 1750, 'lines' => ['object' => 'list', 'data' => [
             ['object' => 'line_item', 'amount' => -450, 'period' => ['start' => time(), 'end' => time() + 86400]],
@@ -606,10 +617,10 @@ class BillingEdgeCasesTest extends TestCase
 
     public function test_a_past_payment_reads_in_local_money_with_the_dollars_in_brackets(): void
     {
-        \App\Models\SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
-        \App\Models\SiteSetting::set('pricing_exchange_rate_EGP', '50', 'billing');
-        $controller = app(\App\Http\Controllers\BillingController::class);
-        $context = app(\App\Services\LocalizedPricingService::class)->resolveCountryContext(request());
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        SiteSetting::set('pricing_exchange_rate_EGP', '50', 'billing');
+        $controller = app(BillingController::class);
+        $context = app(LocalizedPricingService::class)->resolveCountryContext(request());
         $format = new \ReflectionMethod($controller, 'formatChargedAmount');
 
         $shown = str_replace(["\u{2066}", "\u{2069}", "\u{a0}"], ['', '', ' '], $format->invoke($controller, 1980, 'USD', $context, 'en'));
@@ -618,7 +629,7 @@ class BillingEdgeCasesTest extends TestCase
 
     public function test_order_details_are_in_local_money_only(): void
     {
-        \App\Models\SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
         $user = $this->userWithSubscription('active', 'price_starter_m');
         $this->stripe->preview = [
             'total' => 1750, 'amount_due' => 1750,

@@ -679,7 +679,7 @@ return [
         'card_form_unavailable' => "The card payment form couldn't load. Check your connection, then reload the page to try again.",
 
         // A card the bank refused (App\Services\Billing\CardDecline): what happened, then what to do.
-        'decline_no_funds' => "Your card doesn't have enough money for this payment, so nothing was charged. Top up the card and try again, or choose another option below.",
+        'decline_no_funds' => "Your bank says this card doesn't have enough money or has reached its limit, so nothing was charged. If the card has money, ask your bank to allow online and international payments on it, then try again. Or choose another option below.",
         'decline_card_details' => "The card details don't match your bank's records, so nothing was charged. Check the card number, expiry date and CVC, then try again.",
         'decline_try_again' => "Your bank couldn't confirm the payment just now, so nothing was charged. Wait a minute, then try again.",
         'decline_refused' => "Your bank didn't allow this payment, so nothing was charged. Many banks block international online payments: ask your bank to allow them, or choose another option below.",
