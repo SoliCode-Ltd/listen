@@ -96,15 +96,21 @@ class UnpaidRenewalOffers
             || (string) ($invoice->collection_method ?? 'charge_automatically') !== 'charge_automatically'
             || (int) ($invoice->amount_paid ?? 0) !== 0
             || ! empty($invoice->discounts) || (array) ($invoice->total_discount_amounts ?? []) !== []
-            || count($lines) !== 1 || trim((string) ($lines[0]->id ?? '')) === '' || $due <= 0) {
+            || count($lines) !== 1 || trim((string) ($lines[0]->id ?? '')) === '' || $due <= 0
+            // Only the plan's month on it: no tax and no account balance, so the share taken off
+            // the line is the share taken off what is owed.
+            || (array) ($invoice->total_taxes ?? []) !== [] || (int) ($invoice->starting_balance ?? 0) !== 0
+            || (int) ($invoice->total ?? 0) !== (int) ($lines[0]->amount ?? -1)
+            || $due + $credited !== (int) ($invoice->total ?? 0)) {
             return null;
         }
 
         $invoiceId = (string) $invoice->id;
         $mine = $this->offerOnInvoice($user, $invoiceId);
-        // Lowered by this member's own offer: only the payment is left. Lowered by anything
-        // else (a credit note made by hand): no offer.
-        $retry = $mine !== null && $mine->accepted_at !== null && $mine->paid_at === null
+        // Lowered by this member's own offer: only the payment is left (also when Stripe made
+        // the credit note but its answer was lost). Lowered by anything else (a credit note
+        // made by hand): no offer.
+        $retry = $mine !== null && $mine->paid_at === null
             && $credited > 0 && $credited === (int) $mine->off_cents;
         if ($credited > 0 && ! $retry) {
             return null;
@@ -170,6 +176,9 @@ class UnpaidRenewalOffers
                         'accepted_at' => now(),
                         'stripe_credit_note_id' => $creditNote,
                     ]);
+                } elseif ($offer->accepted_at === null) {
+                    // The invoice was lowered on an earlier press whose answer from Stripe was lost.
+                    $offer->update(['accepted_at' => now()]);
                 }
 
                 $invoice = $this->chargeInvoice($user, $terms['invoice_id']);

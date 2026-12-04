@@ -162,6 +162,8 @@ class UnpaidRenewalOfferTest extends TestCase
             'a discount on the invoice' => [['discounts' => ['di_1']]],
             'the invoice no longer open' => [['status' => 'void']],
             'more than the plan on the invoice' => [['lines' => 2]],
+            'tax on the invoice' => [['total' => 2640, 'amount_due' => 2640, 'total_taxes' => [['amount' => 440]]]],
+            'an account balance applied to it' => [['starting_balance' => -500, 'amount_due' => 1700]],
             'yearly billing' => [[], ['interval' => 'year', 'unit_amount' => 13200]],
             'already set to end' => [[], ['cancel_at_period_end' => true]],
             'Stripe says it is paid already' => [[], ['status' => 'active']],
@@ -337,6 +339,28 @@ class UnpaidRenewalOfferTest extends TestCase
         $this->assertNotNull(app(UnpaidRenewalOffers::class)->termsFor($member), 'They can still take it once Stripe answers.');
     }
 
+    public function test_a_credit_note_made_but_its_answer_lost_is_never_made_twice(): void
+    {
+        $member = $this->member();
+        // Stripe lowers the invoice, but its answer never reaches the site.
+        $this->stripe->loseCreditNoteAnswer = true;
+
+        $this->pay($member)->assertStatus(422);
+        $this->assertSame(1540, $this->stripe->invoice['amount_due']);
+        $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_up/pay'));
+
+        // The next press only charges the lower amount.
+        $this->stripe->loseCreditNoteAnswer = false;
+        $this->assertTrue(app(UnpaidRenewalOffers::class)->termsFor($member)['retry']);
+        $this->pay($member)->assertOk()->assertJsonPath('paid', true);
+
+        $this->assertCount(1, $this->stripe->all('post', '/v1/credit_notes'));
+        $this->assertSame(1540, $this->stripe->invoice['amount_paid']);
+        $offer = CancelOffer::query()->sole();
+        $this->assertNotNull($offer->accepted_at);
+        $this->assertSame(CancelOffer::OUTCOME_ACCEPTED, $offer->outcome());
+    }
+
     // ── Cancelling anyway ────────────────────────────────────────────────────
 
     public function test_seeing_it_is_noted_once_and_cancelling_anyway_marks_it(): void
@@ -491,6 +515,9 @@ class UnpaidOfferStripeFake implements ClientInterface
 
     public bool $failCreditNote = false;
 
+    /** The credit note is made, and then Stripe's answer is lost. */
+    public bool $loseCreditNoteAnswer = false;
+
     /** @var array<string, array> the credit note made for each idempotency key */
     private array $creditNotes = [];
 
@@ -524,6 +551,10 @@ class UnpaidOfferStripeFake implements ClientInterface
                 $this->invoice['credited'] += $amount;
                 $this->invoice['amount_due'] -= $amount;
                 $this->creditNotes[$key] = ['id' => 'cn_'.(count($this->creditNotes) + 1), 'object' => 'credit_note', 'amount' => $amount, 'invoice' => 'in_up'];
+            }
+
+            if ($this->loseCreditNoteAnswer) {
+                return [json_encode(['error' => ['type' => 'api_error', 'message' => 'Connection lost.']]), 500, []];
             }
 
             return $this->json($this->creditNotes[$key]);
@@ -596,6 +627,7 @@ class UnpaidOfferStripeFake implements ClientInterface
             'status' => $i['status'], 'billing_reason' => $i['billing_reason'], 'collection_method' => 'charge_automatically',
             'total' => $i['total'], 'amount_due' => $i['amount_due'], 'amount_paid' => $i['amount_paid'],
             'pre_payment_credit_notes_amount' => $i['credited'], 'discounts' => $i['discounts'], 'total_discount_amounts' => [],
+            'total_taxes' => $i['total_taxes'] ?? [], 'starting_balance' => $i['starting_balance'] ?? 0,
             'hosted_invoice_url' => 'https://invoice.stripe.com/i/acct_test/in_up',
             'lines' => ['object' => 'list', 'data' => $lines, 'has_more' => false],
         ];
