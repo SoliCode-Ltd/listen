@@ -51,7 +51,7 @@ final class VoiceShareStats
     }
 
     /**
-     * Every link's numbers added up, staff and test members' own links left out.
+     * Every link's numbers added up, staff and test members' own links and links made by admins left out.
      *
      * @return array{links: int, live: int, members: int, opens: int, plays: int, listeners: int, signups: int, paying: int, money: string, sent: array{copy: int, sheet: int, file: int}}
      */
@@ -63,7 +63,7 @@ final class VoiceShareStats
         }
 
         $staff = VoiceRatingStats::staffIds() ?: [0];
-        $links = VoiceShare::query()->whereNotIn('user_id', $staff);
+        $links = self::membersOwn(VoiceShare::query()->whereNotIn('user_id', $staff));
         $stats = VoiceShares::statsReady();
 
         $row = (clone $links)->selectRaw('COUNT(*) as links, COUNT(DISTINCT user_id) as members, COALESCE(SUM(plays), 0) as plays, COALESCE(SUM(signups), 0) as signups'
@@ -102,6 +102,18 @@ final class VoiceShareStats
     }
 
     /** The voice as its page names it, in English: "Karim · Arabic · Saudi (Najdi)", "Custom voice", "Dialogue". */
+    /** Only the links members made themselves (not those an admin made from Audio Generations). */
+    public static function membersOwn(Builder $query): Builder
+    {
+        return VoiceShares::adminReady() ? $query->whereNull('voice_shares.made_by') : $query;
+    }
+
+    /** Only the links admins made. */
+    public static function adminMade(Builder $query): Builder
+    {
+        return VoiceShares::adminReady() ? $query->whereNotNull('voice_shares.made_by') : $query->whereRaw('1 = 0');
+    }
+
     public static function voiceLabel(VoiceShare $share): string
     {
         try {

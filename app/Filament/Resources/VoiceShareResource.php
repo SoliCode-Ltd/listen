@@ -64,7 +64,7 @@ class VoiceShareResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = VoiceShare::query()->with('user:id,name,email');
+        $query = VoiceShare::query()->with(VoiceShares::adminReady() ? ['user:id,name,email', 'maker:id,name,email'] : ['user:id,name,email']);
         if (! VoiceShares::ready()) {
             return $query->whereRaw('1 = 0');
         }
@@ -80,7 +80,7 @@ class VoiceShareResource extends Resource
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('user.name')->label('Member')->searchable(['name', 'email'])
-                    ->description(fn (VoiceShare $record): string => (string) $record->user?->email.(VoiceRatingStats::isStaff((int) $record->user_id) ? ' · staff / test' : '')),
+                    ->description(fn (VoiceShare $record): string => (string) $record->user?->email.(VoiceRatingStats::isStaff((int) $record->user_id) ? ' · staff / test' : '').self::madeByText($record)),
                 TextColumn::make('voice')->label('Voice')
                     ->state(fn (VoiceShare $record): string => VoiceShareStats::voiceLabel($record))
                     ->description(fn (VoiceShare $record): string => ($record->clip_kind === VoiceShare::KIND_DEMO ? 'Free demo' : 'Studio')
@@ -118,6 +118,16 @@ class VoiceShareResource extends Resource
                 ViewEntry::make('voice_share')->hiddenLabel()->view('filament.voice-shares.link'),
             ])->columnSpanFull(),
         ]);
+    }
+
+    /** " · link by admin@example.com" for a link an admin made, else "". */
+    public static function madeByText(VoiceShare $share): string
+    {
+        if ($share->made_by === null) {
+            return '';
+        }
+
+        return ' · link by '.($share->maker?->email ?? 'an admin');
     }
 
     /** "Copied 2 · Share sheet 1 · File 1", or "—" when nothing was counted. */
