@@ -160,8 +160,9 @@
               <div>
                 <label class="vs-field-label" for="target_language">{{ __('ui.dashboard.voice_language') }}</label>
                 <select id="target_language" name="target_language">
-                  <option value="ar">{{ __('ui.dashboard.arabic') }}</option>
-                  <option value="en">{{ __('ui.dashboard.english') }}</option>
+                  {{-- The demo starts in the page's language: English on the English site. --}}
+                  <option value="ar" @selected(app()->getLocale() === 'ar')>{{ __('ui.dashboard.arabic') }}</option>
+                  <option value="en" @selected(app()->getLocale() !== 'ar')>{{ __('ui.dashboard.english') }}</option>
                 </select>
               </div>
             </x-voice-studio.setbar>
