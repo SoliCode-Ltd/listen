@@ -27,6 +27,23 @@
       .trim();
   }
 
+  // A search finds a choice when every word typed is somewhere in its text, in any order:
+  // "Ghanaian English" finds the Ghanaian accent, whose text is "ghanaian accra en-gh ghana english".
+  // An Arabic word typed in the feminine also finds the masculine name ("مصرية" finds "مصري").
+  function hasWords(key, q) {
+    return q.split(' ').every(function (word) {
+      return key.indexOf(word) !== -1
+        || (word.length > 3 && word.slice(-1) === 'ه' && key.indexOf(word.slice(0, -1)) !== -1);
+    });
+  }
+
+  // What people add to an accent's or a dialect's name when they search for it.
+  function languageWords(value) {
+    if (value.indexOf('en-') === 0) return ' english accent انجليزي انجليزيه لكنه';
+    if (value.indexOf('ar-') === 0) return ' arabic dialect عربي عربيه لهجه';
+    return '';
+  }
+
   function esc(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
@@ -154,7 +171,7 @@
     function narrow(query) {
       var q = fold(query), first = -1;
       items.forEach(function (item, i) {
-        var on = q === '' || fold(item.textContent + ' ' + (item.__opt.getAttribute('data-search') || '')).indexOf(q) !== -1;
+        var on = q === '' || hasWords(fold(item.textContent + ' ' + (item.__opt.getAttribute('data-search') || '') + languageWords(item.__opt.value || '')), q);
         item.hidden = !on;
         if (on && first === -1) first = i;
       });
@@ -416,7 +433,7 @@
         item.section = item.group;
         item.icon = icon(row.i || (kind === 'emotion' ? 'f-neutral' : 'g-wave'));
       }
-      item.key = fold(item.label + ' ' + item.desc + ' ' + opt.value + ' ' + (isDialect ? (meta.countries || {})[item.section] || '' : ''));
+      item.key = fold(item.label + ' ' + item.desc + ' ' + opt.value + ' ' + (isDialect ? ((meta.countries || {})[item.section] || '') + languageWords(opt.value) : ''));
       return item;
     });
   }
@@ -556,7 +573,7 @@
       body.innerHTML = '';
       var q = fold(query);
       var shown = choices.filter(function (it) {
-        return (!filter || it.group === filter) && (!q || it.key.indexOf(q) !== -1);
+        return (!filter || it.group === filter) && (!q || hasWords(it.key, q));
       });
       if (!q && !filter) {
         // The automatic / default choice, then what was picked lately.
