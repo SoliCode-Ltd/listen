@@ -350,6 +350,7 @@
     .cx-btns { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; }
     /* Side by side when both labels fit on one line, one above the other when not. */
     .cx-btns .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+    .cx-btns .btn[hidden] { display: none; }
     @media (max-width: 420px) { .cx-btns { flex-direction: column; } }
     .message {
       margin-top: .85rem;
