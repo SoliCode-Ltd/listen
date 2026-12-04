@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\AudioGenerationResource\Pages\ListAudioGenerations;
+use App\Filament\Resources\AudioGenerationResource\Pages\ViewAudioGeneration;
 use App\Filament\Resources\VoiceShareResource;
 use App\Filament\Resources\VoiceShareResource\Pages\ListVoiceShares;
+use App\Filament\Resources\VoiceShareResource\Pages\ViewVoiceShare;
 use App\Filament\Widgets\VoiceShareSummary;
 use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
@@ -18,8 +21,11 @@ use App\Models\VoiceShareSignup;
 use App\Services\Acquisition\VisitSources;
 use App\Services\Sharing\VoiceShares;
 use App\Support\Acquisition\Channels;
+use App\Support\HiddenAudio;
 use App\Support\PublicPageCache;
 use App\Support\VoiceRatingStats;
+use App\Support\VoiceShareStats;
+use DomainException;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -496,6 +502,146 @@ class VoiceShareTest extends TestCase
             ->assertSee('Accounts made after opening it (2)');
     }
 
+    // ── An admin sharing any voice (Audio Generations → Share link) ─────────────
+
+    public function test_an_admin_makes_a_link_for_any_members_voice_with_no_end(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice(voice: ['target_language' => 'en']);
+        // Past the member's history days: an admin's link still works.
+        $voice->forceFill(['created_at' => now()->subDays(40)])->save();
+        $admin = $this->admin();
+
+        Livewire::test(ListAudioGenerations::class)
+            ->assertTableActionVisible('shareLink', $voice)
+            ->callTableAction('shareLink', $voice, ['locale' => 'en'])
+            ->assertHasNoTableActionErrors()
+            ->assertNotified('Link ready');
+
+        $share = VoiceShare::query()->firstOrFail();
+        $this->assertSame([$member->id, $admin->id, 'en', VoiceShare::KIND_AUDIO, $voice->id], [$share->user_id, $share->made_by, $share->locale, $share->clip_kind, $share->clip_id]);
+        $this->assertNull($share->expires_at);
+
+        auth()->logout();
+        $this->page($share->token, 'en')->assertOk()->assertSee('/s/'.$share->token.'/audio', false)
+            ->assertDontSee('هلا والله، حياكم')->assertDontSee($member->name);
+        $this->get('/s/'.$share->token.'/audio')->assertSuccessful();
+
+        // For a voice still in their history, the member sees the admin's link in their own Share panel.
+        $recent = $this->voiceFor($member);
+        $made = app(VoiceShares::class)->shareAsAdmin($admin, $recent, 'en')['share'];
+        $this->share($member, 'audio', $recent->id, 'en')->assertOk()->assertJson(['existed' => true, 'until' => 'The link has no end date.'])
+            ->assertJsonPath('url', app(VoiceShares::class)->url($made));
+        $this->assertSame(2, VoiceShare::query()->count());
+    }
+
+    public function test_an_admin_gets_the_members_own_link_when_it_works(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        $admin = $this->admin();
+
+        $made = app(VoiceShares::class)->shareAsAdmin($admin, $voice, 'en');
+        $this->assertTrue($made['existed']);
+        $this->assertSame($token, $made['share']->token);
+        $this->assertNull($made['share']->made_by);
+        // A member's own link is theirs to stop.
+        $this->assertFalse(app(VoiceShares::class)->stopAsAdmin($made['share']));
+        $this->assertTrue(VoiceShare::query()->firstOrFail()->isLive());
+        Livewire::test(ViewAudioGeneration::class, ['record' => $voice->getRouteKey()])
+            ->assertActionVisible('shareLink')->assertActionHidden('stopShareLink')
+            ->assertSee('Made by the member');
+    }
+
+    public function test_a_hidden_unfinished_or_missing_voice_gets_no_link(): void
+    {
+        [, $hidden] = $this->paidMemberWithVoice();
+        [, $making] = $this->paidMemberWithVoice(voice: ['status' => 'processing']);
+        [, $gone] = $this->paidMemberWithVoice();
+        Storage::disk('public')->delete((string) $gone->audio_path);
+        $admin = $this->admin();
+        HiddenAudio::hide($hidden, (int) $admin->id, 'test');
+        $hidden->refresh();
+
+        Livewire::test(ListAudioGenerations::class)
+            ->assertTableActionHidden('shareLink', $hidden)
+            ->assertTableActionHidden('shareLink', $making);
+        foreach ([$hidden, $making, $gone] as $voice) {
+            try {
+                app(VoiceShares::class)->shareAsAdmin($admin, $voice, 'ar');
+                $this->fail('A link was made for voice '.$voice->id);
+            } catch (DomainException) {
+            }
+        }
+        $this->assertSame(0, VoiceShare::query()->count());
+    }
+
+    public function test_an_admin_stops_their_link_and_hiding_the_voice_ends_it_too(): void
+    {
+        [, $voice] = $this->paidMemberWithVoice();
+        [, $other] = $this->paidMemberWithVoice();
+        $admin = $this->admin();
+        $shares = app(VoiceShares::class);
+        $first = $shares->shareAsAdmin($admin, $voice, 'ar')['share'];
+        $second = $shares->shareAsAdmin($admin, $other, 'ar')['share'];
+
+        Livewire::test(ViewAudioGeneration::class, ['record' => $voice->getRouteKey()])
+            ->assertSee($first->token)->assertSee('Made by '.$admin->email)
+            ->assertActionVisible('stopShareLink')
+            ->callAction('stopShareLink')
+            ->assertNotified('The link no longer opens');
+        $this->assertFalse($first->fresh()->isLive());
+        auth()->logout();
+        $this->page($first->token)->assertNotFound();
+
+        // Hiding the voice ends its link at once.
+        HiddenAudio::hide($other, (int) $admin->id, 'test');
+        $this->page($second->token)->assertNotFound();
+
+        // And from Shared voices.
+        $third = $shares->shareAsAdmin($admin, $this->voiceFor(User::query()->findOrFail($voice->user_id)), 'ar')['share'];
+        $this->actingAs($admin);
+        Livewire::test(ViewVoiceShare::class, ['record' => $third->getRouteKey()])->callAction('stopLink');
+        $this->assertNotNull($third->fresh()->stopped_at);
+    }
+
+    public function test_admin_links_are_kept_apart_from_members_numbers_and_the_admins_visits_do_not_count(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        [$other, $otherVoice] = $this->paidMemberWithVoice();
+        $token = $this->tokenOf($this->share($other, 'audio', $otherVoice->id));
+        $admin = $this->admin();
+        $adminLink = app(VoiceShares::class)->shareAsAdmin($admin, $voice, 'ar')['share'];
+
+        // The admin opening and playing it is not counted; a visitor is.
+        $this->actingAs($admin)->withHeader('User-Agent', 'Mozilla/5.0 (iPhone) Safari/604.1')->get($this->pageUrl($adminLink->token))->assertOk();
+        $this->actingAs($admin)->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$adminLink->token.'/played')->assertNoContent();
+        $this->assertSame([0, 0], [(int) $adminLink->fresh()->opens, (int) $adminLink->fresh()->plays]);
+        auth()->logout();
+        $this->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$adminLink->token.'/played')->assertNoContent();
+        $this->assertSame(1, (int) $adminLink->fresh()->plays);
+
+        $totals = VoiceShareStats::totals();
+        $this->assertSame([1, 1, 0], [$totals['links'], $totals['members'], $totals['plays']]);
+
+        $this->actingAs($admin);
+        $memberLink = VoiceShare::query()->where('token', $token)->firstOrFail();
+        Livewire::test(ListVoiceShares::class)->assertOk()
+            ->assertCanSeeTableRecords([$memberLink])->assertCanNotSeeTableRecords([$adminLink])
+            ->set('activeTab', 'admins')
+            ->assertCanSeeTableRecords([$adminLink])->assertCanNotSeeTableRecords([$memberLink])
+            ->assertSee('link by '.$admin->email);
+        $this->assertSame((int) $member->id, (int) $adminLink->user_id);
+    }
+
+    public function test_an_admins_link_to_a_cloned_voice_shows_no_name(): void
+    {
+        [, $own] = $this->paidMemberWithVoice(voice: ['voice_name' => 'cloned_12']);
+        $share = app(VoiceShares::class)->shareAsAdmin($this->admin(), $own, 'en')['share'];
+        auth()->logout();
+
+        $this->page($share->token, 'en')->assertOk()->assertSee('Custom voice')->assertDontSee('cloned_12');
+    }
+
     // ── Where members find it ───────────────────────────────────────────────────
 
     public function test_the_studio_and_the_demo_offer_share(): void
@@ -507,6 +653,16 @@ class VoiceShareTest extends TestCase
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────
+
+    private function admin(): User
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'email' => 'boss@example.com']);
+        VoiceRatingStats::forget();
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        return $admin;
+    }
 
     private function paidMemberWithVoice(array $voice = [], int $days = 30): array
     {

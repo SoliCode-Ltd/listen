@@ -10,7 +10,9 @@ use App\Models\AudioGeneration;
 use App\Models\GenerationError;
 use App\Models\TtsLog;
 use App\Models\User;
+use App\Models\VoiceShare;
 use App\Services\ContentSafety\TextContentCheck;
+use App\Services\Sharing\VoiceShares;
 use App\Support\AudioDuration;
 use App\Support\AudioUrl;
 use App\Support\GenerationChoiceLabels;
@@ -18,7 +20,9 @@ use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
 use App\Support\Tashkeel\AutoReadings;
 use App\Support\VoiceRatingLabels;
+use App\Support\VoiceShareStats;
 use App\Support\VoiceTier;
+use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -180,6 +184,16 @@ class AudioGenerationResource extends Resource
                         Placeholder::make('tts_cost_label')
                             ->label('Estimated cost')
                             ->content(fn (?AudioGeneration $record): string => $record?->tts_cost_estimate_usd !== null ? '$'.number_format((float) $record->tts_cost_estimate_usd, 4) : '—'),
+                    ]),
+                Section::make('Public link')
+                    ->description('The page anyone with the link can open to play this voice (Content → Shared voices has its numbers).')
+                    ->visibleOn(['view', 'edit'])
+                    ->visible(fn (?AudioGeneration $record): bool => $record !== null && self::shareLink($record) !== null)
+                    ->schema([
+                        Placeholder::make('share_link_label')
+                            ->hiddenLabel()
+                            ->content(fn (?AudioGeneration $record): HtmlString => self::shareSummary($record))
+                            ->columnSpanFull(),
                     ]),
                 Section::make('Hidden from the member')
                     ->description('The member no longer sees or plays this voice, anywhere. Its text and its file are kept here.')
@@ -366,6 +380,7 @@ class AudioGenerationResource extends Resource
                     ->url(fn (AudioGeneration $record): ?string => self::audioUrl($record))
                     ->openUrlInNewTab()
                     ->visible(fn (AudioGeneration $record): bool => filled($record->audio_path)),
+                self::shareAction(),
                 self::hideAction(),
                 self::showAction(),
                 ViewAction::make(),
@@ -397,6 +412,114 @@ class AudioGenerationResource extends Resource
     }
 
     private const HIDE_EXPLAINED = 'The member will no longer see or play it: not in their history, the app, the extension or the developer API, and its link stops working. The text and the audio file stay here in the admin. Credits are not given back, and you can show it again at any time.';
+
+    /**
+     * "Share link": the same public page a member's Share makes, for any member's voice that is
+     * made and not hidden. On the list's rows and on the voice's own page.
+     */
+    public static function shareAction(): Action
+    {
+        return Action::make('shareLink')
+            ->label('Share link')
+            ->icon('heroicon-o-link')
+            ->color('gray')
+            ->visible(fn (AudioGeneration $record): bool => self::canShare($record))
+            ->modalHeading('Make a link anyone can open?')
+            ->modalDescription('Anyone with the link can play this voice on the same page a member\'s Share makes. The page never shows the text, the member\'s name or the name of a cloned voice, but the voice speaks the text, so listen to it first. The link has no end date: it ends when you stop it, when the member deletes the voice or when it is hidden. The member also sees it, with its plays, in their own Share panel and can stop it there. If the voice already has a link that works, you get that one.')
+            ->modalSubmitActionLabel('Make the link')
+            ->schema([
+                Select::make('locale')
+                    ->label('Page language')
+                    ->options(['ar' => 'Arabic', 'en' => 'English'])
+                    ->default(fn (AudioGeneration $record): string => str_starts_with((string) $record->target_language, 'en') ? 'en' : 'ar')
+                    ->selectablePlaceholder(false)
+                    ->required(),
+            ])
+            ->action(function (AudioGeneration $record, array $data): void {
+                $shares = app(VoiceShares::class);
+                try {
+                    $made = $shares->shareAsAdmin(Auth::user(), $record, (string) ($data['locale'] ?? 'ar'));
+                } catch (DomainException) {
+                    Notification::make()->danger()->title('No link was made')
+                        ->body('The voice is hidden, not finished, or its audio file is missing.')->send();
+
+                    return;
+                }
+                $url = $shares->url($made['share']);
+                Notification::make()->success()->persistent()
+                    ->title($made['existed'] ? 'This voice already has a link' : 'Link ready')
+                    ->body(new HtmlString('<span style="user-select:all;word-break:break-all">'.e($url).'</span>'))
+                    ->actions([
+                        Action::make('openSharePage')->label('Open the page')->url($url, shouldOpenInNewTab: true),
+                        Action::make('shareNumbers')->label('Its numbers')->color('gray')
+                            ->url(VoiceShareResource::getUrl('view', ['record' => $made['share']])),
+                    ])
+                    ->send();
+            });
+    }
+
+    /** "Stop link": ends a link an admin made (a member's own link is theirs to stop). On the voice's page. */
+    public static function stopShareAction(): Action
+    {
+        return Action::make('stopShareLink')
+            ->label('Stop link')
+            ->icon('heroicon-o-link-slash')
+            ->color('danger')
+            ->visible(function (AudioGeneration $record): bool {
+                $share = self::shareLink($record);
+
+                return $share !== null && $share->made_by !== null && $share->isLive();
+            })
+            ->requiresConfirmation()
+            ->modalHeading('Stop this voice\'s link?')
+            ->modalDescription('The page stops opening for everyone, for good. Making a link again gives a new address.')
+            ->modalSubmitActionLabel('Stop it')
+            ->action(function (AudioGeneration $record): void {
+                $share = self::shareLink($record);
+                $stopped = $share !== null && app(VoiceShares::class)->stopAsAdmin($share);
+                $stopped
+                    ? Notification::make()->success()->title('The link no longer opens')->send()
+                    : Notification::make()->warning()->title('That link was already stopped, or the member made it')->send();
+            });
+    }
+
+    private static function canShare(AudioGeneration $record): bool
+    {
+        return VoiceShares::adminReady()
+            && $record->user_id !== null
+            && strtolower((string) $record->status) === 'done'
+            && filled($record->audio_path)
+            && ! HiddenAudio::isHidden($record);
+    }
+
+    private static function shareLink(AudioGeneration $record): ?VoiceShare
+    {
+        return app(VoiceShares::class)->linkFor($record);
+    }
+
+    /** The voice's link on its page: the address, whether it opens, who made it and its numbers. */
+    private static function shareSummary(?AudioGeneration $record): HtmlString
+    {
+        $share = $record !== null ? self::shareLink($record) : null;
+        if ($share === null) {
+            return new HtmlString('—');
+        }
+        $shares = app(VoiceShares::class);
+        $url = e($shares->url($share));
+        $works = $shares->works($share);
+        $by = $share->made_by !== null
+            ? 'Made by '.e((string) (User::query()->whereKey($share->made_by)->value('email') ?? 'an admin'))
+            : 'Made by the member';
+
+        return new HtmlString(
+            ($works
+                ? '<a href="'.$url.'" target="_blank" rel="noopener" class="text-primary-600 underline" style="word-break:break-all">'.$url.'</a>'
+                : '<span class="text-gray-500" style="word-break:break-all">'.$url.' (no longer opens)</span>')
+            .'<br><span class="text-sm text-gray-500">'.e(VoiceShareStats::state($share)).' · '.$by
+            .' · opened '.(int) $share->opens.' · played '.(int) $share->plays
+            .' · <a class="underline" href="'.e(VoiceShareResource::getUrl('view', ['record' => $share])).'">all its numbers</a></span>'
+        );
+    }
 
     /** "Hide from member": on the list's rows and on the voice's own page. */
     public static function hideAction(): Action

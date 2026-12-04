@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A link to one voice a member made, which anyone holding it can open and play
- * (App\Services\Sharing\VoiceShares). /{locale}/s/{token}.
+ * (App\Services\Sharing\VoiceShares). /{locale}/s/{token}. Made by the member, or by an admin
+ * from Audio Generations (made_by).
  */
 class VoiceShare extends Model
 {
@@ -17,7 +18,7 @@ class VoiceShare extends Model
     public const KIND_DEMO = 'demo';
 
     protected $fillable = [
-        'token', 'clip_kind', 'clip_id', 'user_id', 'locale',
+        'token', 'clip_kind', 'clip_id', 'user_id', 'made_by', 'locale',
         'voice_name', 'language', 'dialect', 'avatar', 'is_own_voice', 'is_dialogue', 'duration_seconds',
         'plays', 'signups', 'last_played_at', 'expires_at', 'stopped_at',
         'opens', 'last_opened_at', 'copies', 'sheet_shares', 'file_sends',
@@ -28,6 +29,7 @@ class VoiceShare extends Model
         return [
             'clip_id' => 'integer',
             'user_id' => 'integer',
+            'made_by' => 'integer',
             'is_own_voice' => 'boolean',
             'is_dialogue' => 'boolean',
             'duration_seconds' => 'integer',
@@ -47,6 +49,12 @@ class VoiceShare extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The admin who made the link (Audio Generations → Share link); null when the member made it. */
+    public function maker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'made_by');
     }
 
     public function listeners(): HasMany

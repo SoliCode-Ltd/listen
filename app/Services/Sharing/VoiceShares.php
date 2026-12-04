@@ -61,6 +61,8 @@ final class VoiceShares
 
     private static ?bool $statsReady = null;
 
+    private static ?bool $adminReady = null;
+
     public static function ready(): bool
     {
         return self::$ready ??= Schema::hasTable('voice_shares');
@@ -71,6 +73,7 @@ final class VoiceShares
     {
         self::$ready = null;
         self::$statsReady = null;
+        self::$adminReady = null;
     }
 
     /** Whether what happens to the links can be kept (the stats migration has run). */
@@ -80,6 +83,12 @@ final class VoiceShares
             && Schema::hasTable('voice_share_listeners')
             && Schema::hasTable('voice_share_signups')
             && Schema::hasColumn('voice_shares', 'opens');
+    }
+
+    /** Whether admins can make links (the made_by migration has run). */
+    public static function adminReady(): bool
+    {
+        return self::$adminReady ??= self::ready() && Schema::hasColumn('voice_shares', 'made_by');
     }
 
     /** The link a page address is for (/ar/s/{token}), or null. */
@@ -147,6 +156,81 @@ final class VoiceShares
             ->where('clip_kind', $kind)->where('clip_id', $clipId)->where('user_id', $user->id)
             ->whereNull('stopped_at')
             ->update(['stopped_at' => now(), 'updated_at' => now()]) > 0;
+    }
+
+    /**
+     * An admin's link to any member's voice (Audio Generations → Share link). The voice keeps one
+     * link: one that works now is given back, whoever made it. A new one is the member's voice
+     * marked with the admin who made it, has no end date, and ends when it is stopped, when the
+     * member deletes the voice or when an admin hides it. The member sees it in their own Share
+     * panel and can stop it there.
+     *
+     * @return array{share: VoiceShare, existed: bool}
+     *
+     * @throws DomainException when the voice is hidden, not made, or its file is gone
+     */
+    public function shareAsAdmin(User $admin, AudioGeneration $voice, string $locale): array
+    {
+        if (! self::adminReady()) {
+            throw new DomainException('missing');
+        }
+        $clip = HiddenAudio::visible(AudioGeneration::query())->whereKey($voice->getKey())->first();
+        if ($clip === null || $clip->user_id === null || strtolower((string) $clip->status) !== 'done' || ! $this->fileThere((string) $clip->audio_path)) {
+            throw new DomainException('missing');
+        }
+        $kind = VoiceShare::KIND_AUDIO;
+        $clipId = (int) $clip->id;
+
+        return Cache::lock("voice-share:{$kind}:{$clipId}", 10)->block(5, function () use ($admin, $kind, $clipId, $clip, $locale): array {
+            $share = VoiceShare::query()->where('clip_kind', $kind)->where('clip_id', $clipId)->first();
+            if ($share !== null && $share->isLive()) {
+                return ['share' => $share, 'existed' => true];
+            }
+
+            $attributes = $this->snapshot($clip) + [
+                'user_id' => (int) $clip->user_id,
+                'made_by' => (int) $admin->id,
+                'locale' => $locale === 'en' ? 'en' : 'ar',
+                'expires_at' => null,
+                'stopped_at' => null,
+                'token' => $this->newToken(),
+            ];
+
+            if ($share === null) {
+                $share = VoiceShare::query()->create($attributes + ['clip_kind' => $kind, 'clip_id' => $clipId]);
+            } else {
+                $share->fill($attributes)->save();
+            }
+
+            return ['share' => $share, 'existed' => false];
+        });
+    }
+
+    /** Ends a link an admin made. False: it was a member's own, or already ended. */
+    public function stopAsAdmin(VoiceShare $share): bool
+    {
+        if (! self::adminReady() || $share->made_by === null) {
+            return false;
+        }
+
+        return VoiceShare::query()->whereKey($share->id)->whereNotNull('made_by')->whereNull('stopped_at')
+            ->update(['stopped_at' => now(), 'updated_at' => now()]) > 0;
+    }
+
+    /** A voice's link, in whatever state, for the admin's view of the voice. */
+    public function linkFor(AudioGeneration $voice): ?VoiceShare
+    {
+        if (! self::ready()) {
+            return null;
+        }
+
+        return VoiceShare::query()->where('clip_kind', VoiceShare::KIND_AUDIO)->where('clip_id', $voice->getKey())->first();
+    }
+
+    /** Whether the link works now: not stopped or past its end, and its voice still there to play. */
+    public function works(VoiceShare $share): bool
+    {
+        return $share->isLive() && $this->audioPath($share) !== null;
     }
 
     /** The voice's link while it works, for its member (the Share panel). */
@@ -421,10 +505,11 @@ final class VoiceShares
         return $path !== '' && (int) $clip->user_id === (int) $share->user_id && $this->fileThere($path) ? $path : null;
     }
 
-    /** Whether the voice's file is where History plays it from (MediaController: the public disk, then public/). */
+    /** Whether the visitor is the voice's member, or the admin who made its link: their own visits are not counted. */
     private function isOwner(VoiceShare $share, ?User $visitor): bool
     {
-        return $visitor !== null && (int) $visitor->id === (int) $share->user_id;
+        return $visitor !== null
+            && ((int) $visitor->id === (int) $share->user_id || ($share->made_by !== null && (int) $visitor->id === (int) $share->made_by));
     }
 
     /** "u:<id>" for a member; for a visitor who may be followed, a keyed hash (this link only); else null. */
@@ -445,6 +530,7 @@ final class VoiceShares
         return 'v:'.substr(hash_hmac('sha256', $share->id.'|'.$ip.'|'.(string) $request->userAgent(), (string) config('app.key')), 0, 40);
     }
 
+    /** Whether the voice's file is where History plays it from (MediaController: the public disk, then public/). */
     private function fileThere(string $path): bool
     {
         $path = ltrim(str_replace('\\', '/', trim($path)), '/');
