@@ -125,7 +125,7 @@ $usd = fn (int $cents): string => '$'.number_format($cents / 100, 2);
 
 $clock = null;
 $product = null;
-DB::beginTransaction();
+$inTransaction = false;
 
 try {
     // ---------- a $22 monthly renewal that did not go through
@@ -149,21 +149,47 @@ try {
     ]);
     $check('the first month is paid', (string) $sub->status === 'active', (string) $sub->status);
 
-    // The card now fails; a month and a few hours later Stripe tries the renewal.
+    // The card now fails. The clock moves to the renewal (Stripe drafts its invoice), then on
+    // a few hours (Stripe finalises it and tries the card), as a real renewal goes.
     $useCard($card('pm_card_chargeCustomerFail'));
-    $stripe->testHelpers->testClocks->advance($clock->id, ['frozen_time' => Carbon::createFromTimestamp($start)->addMonth()->addHours(3)->getTimestamp()]);
-    $waited = 0;
-    do {
-        sleep(3);
-        $waited += 3;
-        $ready = (string) $stripe->testHelpers->testClocks->retrieve($clock->id)->status === 'ready';
-        $sub = $stripe->subscriptions->retrieve($sub->id, ['expand' => ['latest_invoice']]);
-    } while ((! $ready || (string) $sub->status !== 'past_due') && $waited < 120);
+    $advance = function (int $to) use ($stripe, $clock): void {
+        $stripe->testHelpers->testClocks->advance($clock->id, ['frozen_time' => $to]);
+        for ($waited = 0; $waited < 120; $waited += 3) {
+            sleep(3);
+            if ((string) $stripe->testHelpers->testClocks->retrieve($clock->id)->status === 'ready') {
+                return;
+            }
+        }
+    };
+    $renewal = Carbon::createFromTimestamp($start)->addMonth();
+    $advance($renewal->copy()->addMinutes(5)->getTimestamp());
+    $advance($renewal->copy()->addHours(3)->getTimestamp());
+    $sub = $stripe->subscriptions->retrieve($sub->id, ['expand' => ['latest_invoice']]);
     $invoice = $sub->latest_invoice;
+    if ((string) ($invoice->status ?? '') === 'draft') {
+        // Still a draft: finalised and tried now, as Stripe's own schedule would.
+        $stripe->invoices->finalizeInvoice((string) $invoice->id, []);
+        try {
+            $stripe->invoices->pay((string) $invoice->id, []);
+        } catch (Throwable) {
+            // The failing card: expected.
+        }
+        $sub = $stripe->subscriptions->retrieve($sub->id, ['expand' => ['latest_invoice']]);
+        $invoice = $sub->latest_invoice;
+    }
     $check('Stripe has the subscription past due, its renewal open and unpaid',
         (string) $sub->status === 'past_due' && (string) ($invoice->status ?? '') === 'open' && (string) ($invoice->billing_reason ?? '') === 'subscription_cycle'
-        && (int) ($invoice->amount_due ?? 0) === 2200, $sub->status.', '.($invoice->status ?? '?').', '.($invoice->billing_reason ?? '?').' after '.$waited.'s');
+        && (int) ($invoice->amount_due ?? 0) === 2200, $sub->status.', '.($invoice->status ?? '?').', '.($invoice->billing_reason ?? '?'));
+    if ((string) $sub->status !== 'past_due' || (string) ($invoice->status ?? '') !== 'open') {
+        throw new RuntimeException('The sandbox renewal did not fail as a real one does: nothing more to test.');
+    }
     $invoiceId = (string) $invoice->id;
+
+    // The site's writes from here on are undone at the end (opened after the waits at
+    // Stripe, so the database connection is not left idle).
+    DB::reconnect();
+    DB::beginTransaction();
+    $inTransaction = true;
 
     // The member, in the grace days, on the site's Creator plan (as a failed renewal leaves it).
     $item = $sub->items->data[0];
@@ -241,7 +267,9 @@ try {
     fwrite(STDERR, "\nThe check stopped on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
 } finally {
     // Staging keeps nothing: the member and the offer written above are undone.
-    DB::rollBack();
+    if ($inTransaction) {
+        DB::rollBack();
+    }
     try {
         if ($clock) {
             // Deleting the clock deletes its customer and subscription.
