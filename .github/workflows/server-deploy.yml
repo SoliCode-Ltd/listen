@@ -193,6 +193,15 @@ name: Server deploy
 #            for a browser check; input "extra_credits" is empty, a bcrypt hash
 #            for that member's password, or clean to remove it. Needs mode
 #            migrate first.
+#   unpaid-offer-test: staging only, and only with Stripe TEST keys (the ones in
+#            use, or sandbox keys kept beside live ones in .env, used for the run
+#            only). The cancel dialog's offer for a renewal that did not go
+#            through, through the app's own code: a sandbox test clock makes a
+#            $22 renewal fail, then the invoice is lowered by 30% and paid with a
+#            declined card, a card whose bank asks to confirm, and a card that
+#            works (scripts/support/unpaid_offer_stripe_test.php). Staging keeps
+#            no trace: what it writes is rolled back, and the test clock is
+#            deleted at Stripe. Needs mode migrate first.
 #   stt-test: staging only. Speech to text from start to end with the branch's
 #            code, for a throwaway member made for the run and removed after it:
 #            two short recordings of the studio's voice samples written out the
@@ -309,7 +318,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -889,6 +898,13 @@ jobs:
             if [ "$XC" = clean ]; then A=clean; H=; else A=; H="$XC"; fi
             failed=0
             $S "$FIND; ACTION='$A' MEMBER_PASSWORD_HASH='$H' php" < scripts/support/extra_credits_stripe_test.php || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = unpaid-offer-test ]; then
+            [ "$TARGET" = staging ] || { echo "unpaid-offer-test runs on staging only"; exit 1; }
+            failed=0
+            $S "$FIND; php" < scripts/support/unpaid_offer_stripe_test.php || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
