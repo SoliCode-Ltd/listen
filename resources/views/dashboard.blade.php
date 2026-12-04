@@ -2419,6 +2419,9 @@
           $prefillValue = fn (string $key, mixed $default = null) => old($key, data_get($reusePreset ?? [], $key, $default));
           $prefillTranslate = (string) old('translate', data_get($reusePreset ?? [], 'translate') ? '1' : '0');
           $prefillDialogue = (string) old('is_dialogue', data_get($reusePreset ?? [], 'is_dialogue') ? '1' : '0');
+          // The studio starts in the page's language (English on the English site),
+          // unless a reused voice or a form sent back says otherwise.
+          $startLanguage = (string) $prefillValue('target_language', app()->getLocale() === 'ar' ? 'ar' : 'en');
         @endphp
         @if($reusePreset)
           <div class="note">{{ __('ui.dashboard.reusing_settings_notice', ['number' => $reusePreset['display_number'] ?? $reusePreset['job_id']]) }}@if($reusePreset['plan_left_out'] ?? false) {{ __('ui.dashboard.reusing_settings_plan_note') }}@endif</div>
@@ -2442,8 +2445,8 @@
                 <div>
                   <label class="vs-field-label" for="target_language">{{ __('ui.dashboard.voice_language') }}</label>
                   <select name="target_language" id="target_language">
-                    <option value="ar" {{ $prefillValue('target_language', 'ar') === 'ar' ? 'selected' : '' }}>{{ __('ui.dashboard.arabic') }}</option>
-                    <option value="en" {{ $prefillValue('target_language', 'ar') === 'en' ? 'selected' : '' }}>{{ __('ui.dashboard.english') }}</option>
+                    <option value="ar" {{ $startLanguage === 'ar' ? 'selected' : '' }}>{{ __('ui.dashboard.arabic') }}</option>
+                    <option value="en" {{ $startLanguage === 'en' ? 'selected' : '' }}>{{ __('ui.dashboard.english') }}</option>
                   </select>
                 </div>
               </x-voice-studio.setbar>
