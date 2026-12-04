@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\SubscriptionStillLiveException;
 use App\Models\BillingSubscription;
 use App\Models\BillingTrial;
+use App\Models\CancelOffer;
 use App\Models\Plan;
 use App\Models\PlanChange;
 use App\Models\SiteSetting;
@@ -20,6 +21,7 @@ use App\Services\Billing\SavedPaymentMethodRecorder;
 use App\Services\Billing\StripePricePlans;
 use App\Services\Billing\TrialEligibilityService;
 use App\Services\Billing\TrialOutcomeService;
+use App\Services\Billing\UnpaidRenewalOffers;
 use App\Services\Billing\UnusedCredits;
 use App\Services\BillingLifecycleService;
 use App\Services\BillingSyncService;
@@ -159,7 +161,7 @@ class BillingController extends Controller
         return __('ui.billing.pay_overdue_first', ['date' => $this->formatCarbonDate($plan->billing_grace_ends_at)]);
     }
 
-    public function manage(Request $request, CancelOffers $cancelOffers)
+    public function manage(Request $request, CancelOffers $cancelOffers, UnpaidRenewalOffers $unpaidOffers)
     {
         $user = $request->user();
         $userId = (int) $user->id;
@@ -241,7 +243,12 @@ class BillingController extends Controller
             'cancelOffer' => $stripeReady && $stripeValid && ! $onGracePeriod && ! $cancelEndsNow
                 ? rescue(fn () => $this->cancelOfferForPage($cancelOffers->termsFor($user), $countryContext, $locale,
                     $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale)))
-                : null,
+                // A renewal still unpaid in its grace days: the share off what is owed, paid now
+                // (UnpaidRenewalOffers). Cancelling ends the plan today, and the page says so.
+                : ($stripeReady && $cancelEndsNow
+                    ? rescue(fn () => $this->cancelOfferForPage($unpaidOffers->termsFor($user), $countryContext, $locale,
+                        $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale), CancelOffer::KIND_UNPAID))
+                    : null),
             'isCancellationScheduled' => $onGracePeriod,
             'billingProfileRemoved' => $billingProfileRemoved,
             'subscriptionStatus' => $manual['status'] ?? $this->subscriptionStatusLabel($subscription, $hasStripeCustomer),
@@ -947,6 +954,8 @@ class BillingController extends Controller
                 ], 422);
             }
             $record->update(['cancelled_at' => now(), 'ends_at' => now()]);
+            // The offer to pay the renewal for less, if they saw it, is marked as declined.
+            rescue(fn () => app(UnpaidRenewalOffers::class)->declined($user, (string) $subscription?->stripe_id, $record));
 
             return response()->json([
                 'ok' => true,
@@ -1018,9 +1027,10 @@ class BillingController extends Controller
     }
 
     /** The cancel dialog opened on its offer: noted, so the admin sees how many took it. */
-    public function cancelOfferShown(Request $request, CancelOffers $cancelOffers)
+    public function cancelOfferShown(Request $request, CancelOffers $cancelOffers, UnpaidRenewalOffers $unpaidOffers)
     {
-        rescue(fn () => $cancelOffers->shown($request->user()));
+        // The offer before the renewal, or, with the renewal unpaid, the one to pay it for less.
+        rescue(fn () => $cancelOffers->shown($request->user()) ?? $unpaidOffers->shown($request->user()));
 
         return response()->json(['ok' => true]);
     }
@@ -1061,26 +1071,80 @@ class BillingController extends Controller
     }
 
     /**
+     * "Pay … and keep my plan" in the cancel dialog, with the renewal unpaid in its grace days:
+     * the amount owed is lowered by the share and paid now with the card on file. Declined
+     * again, the member is given the invoice's payment page, at the lower amount.
+     */
+    public function payUnpaidOffer(Request $request, UnpaidRenewalOffers $unpaidOffers)
+    {
+        $user = $request->user();
+        try {
+            $result = $unpaidOffers->pay($user);
+        } catch (\DomainException) {
+            return response()->json(['ok' => false, 'gone' => true, 'message' => __('ui.backend.billing_cancel_offer_gone')], 409);
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to take the unpaid renewal offer.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['ok' => false, 'message' => __('ui.backend.billing_cancel_offer_failed')], 422);
+        }
+
+        $terms = $result['terms'];
+        if (! $result['paid']) {
+            $payUrl = (string) ($result['invoice']->hosted_invoice_url ?? $terms['pay_url'] ?? '');
+
+            return response()->json([
+                'ok' => false,
+                'declined' => true,
+                'message' => __('ui.backend.billing_unpaid_offer_declined'),
+                'pay_url' => str_starts_with($payUrl, 'https://') ? $payUrl : null,
+            ], 402);
+        }
+
+        $locale = (string) app()->getLocale();
+        $countryContext = $this->localizedPricingService->resolveCountryContext($request);
+        $currency = strtoupper((string) $terms['currency']);
+        $plan = $result['offer']->plan_id ? Plan::query()->find($result['offer']->plan_id) : null;
+
+        return response()->json([
+            'ok' => true,
+            'paid' => true,
+            'message' => __('ui.backend.billing_unpaid_offer_done', [
+                'plan' => $plan ? ($plan->getLocalizedName($locale) ?: $plan->name) : (string) $result['offer']->plan_name,
+                'date' => $this->formatCarbonDate($terms['renews_at']),
+                // Each amount kept in its own order inside an Arabic sentence.
+                'pay' => "\u{2066}".$this->formatLocalizedInvoiceAmount((int) $terms['pay_cents'], $currency, $countryContext, $locale)."\u{2069}",
+                'price' => "\u{2066}".$this->formatLocalizedInvoiceAmount((int) $terms['price_cents'], $currency, $countryContext, $locale)."\u{2069}",
+            ]),
+        ]);
+    }
+
+    /**
      * The cancel offer as the dialog words it: the share, the renewal's date, and the price
-     * before and after, in the money the page shows everything else in.
+     * before and after, in the money the page shows everything else in. For an unpaid renewal
+     * (KIND_UNPAID), the price is what is owed and the share comes off it now.
      *
      * @param  array<string, mixed>|null  $terms
      * @param  list<array{label:string, stay:string, leave:?string}>  $keeps  what staying keeps (CancelOffers::keeps)
-     * @return array{percent:int, date:string, price:string, pay:string, keeps:array}|null
+     * @return array{kind:string, percent:int, day:string, price:string, pay:string, keeps:array}|null
      */
-    private function cancelOfferForPage(?array $terms, array $countryContext, string $locale, array $keeps = []): ?array
+    private function cancelOfferForPage(?array $terms, array $countryContext, string $locale, array $keeps = [], string $kind = CancelOffer::KIND_RENEWAL): ?array
     {
         if (! $terms) {
             return null;
         }
         $currency = strtoupper((string) $terms['currency']);
+        $unpaid = $kind === CancelOffer::KIND_UNPAID;
 
         return [
+            'kind' => $kind,
             'percent' => (int) $terms['percent'],
             // The renewal's day, without the year: it sits in the comparison's narrow column.
             'day' => Carbon::parse($terms['renews_at'])->setTimezone('UTC')->locale($locale)->translatedFormat('j M'),
             'pay' => $this->formatLocalizedInvoiceAmount((int) $terms['pay_cents'], $currency, $countryContext, $locale),
-            'price' => $this->formatLocalizedInvoiceAmount((int) $terms['price_cents'], $currency, $countryContext, $locale),
+            'price' => $this->formatLocalizedInvoiceAmount((int) ($unpaid ? $terms['due_cents'] : $terms['price_cents']), $currency, $countryContext, $locale),
             'keeps' => $keeps,
         ];
     }
