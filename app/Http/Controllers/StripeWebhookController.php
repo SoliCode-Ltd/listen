@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Billing\CharPackCardPayment;
 use App\Services\Billing\TrialOutcomeService;
+use App\Services\Billing\UnpaidRenewalOffers;
 use App\Services\BillingLifecycleService;
 use App\Services\StripeWebhookEmailService;
 use Illuminate\Http\Request;
@@ -77,7 +78,7 @@ class StripeWebhookController extends Controller
             match ($type) {
                 'checkout.session.completed' => $billingLifecycleService->syncUserByStripeCustomerId($customerId),
                 'invoice.payment_failed' => $billingLifecycleService->handlePaymentFailed($event->data->object),
-                'invoice.paid', 'invoice.payment_succeeded' => $billingLifecycleService->handlePaymentRecovered($event->data->object),
+                'invoice.paid', 'invoice.payment_succeeded' => $this->invoicePaid($event->data->object, $billingLifecycleService),
                 'customer.subscription.created',
                 'customer.subscription.updated',
                 'customer.subscription.deleted',
@@ -139,6 +140,16 @@ class StripeWebhookController extends Controller
         }
 
         return response('Webhook Handled', 200);
+    }
+
+    /**
+     * A paid invoice: the plan is settled as before. A renewal lowered by the cancel dialog's
+     * offer and paid later (on its payment page, or by Stripe's retry) marks that offer taken.
+     */
+    private function invoicePaid(object $invoice, BillingLifecycleService $billingLifecycleService): void
+    {
+        $billingLifecycleService->handlePaymentRecovered($invoice);
+        rescue(fn () => app(UnpaidRenewalOffers::class)->invoicePaid($invoice), null, false);
     }
 
     private function scheduleEnded(object $schedule, BillingLifecycleService $billingLifecycleService, string $customerId): void

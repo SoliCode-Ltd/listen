@@ -200,7 +200,7 @@ class CancelOffers
     /** The member cancelled all the same: the offer they saw is marked with that cancellation. */
     public function declined(User $user, string $stripeSubscriptionId, ?SubscriptionCancellation $cancellation = null): void
     {
-        CancelOffer::query()->open()
+        CancelOffer::query()->open()->renewalOffers()
             ->where('user_id', $user->id)
             ->where('stripe_subscription_id', $stripeSubscriptionId)
             ->update([
@@ -210,7 +210,7 @@ class CancelOffers
             ]);
     }
 
-    /** Took the offer within the last ONCE_EVERY_MONTHS. */
+    /** Took an offer, of either kind, within the last ONCE_EVERY_MONTHS. */
     public function usedLately(User $user): bool
     {
         return CancelOffer::query()
@@ -274,7 +274,7 @@ class CancelOffers
      */
     private function record(User $user, array $terms): CancelOffer
     {
-        $offer = CancelOffer::query()->open()
+        $offer = CancelOffer::query()->open()->renewalOffers()
             ->where('user_id', $user->id)
             ->where('stripe_subscription_id', $terms['stripe_subscription_id'])
             ->latest('id')

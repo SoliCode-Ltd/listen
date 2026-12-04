@@ -350,6 +350,7 @@
     .cx-btns { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; }
     /* Side by side when both labels fit on one line, one above the other when not. */
     .cx-btns .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+    .cx-btns .btn[hidden] { display: none; }
     @media (max-width: 420px) { .cx-btns { flex-direction: column; } }
     .message {
       margin-top: .85rem;
@@ -883,7 +884,12 @@
     {{-- Cancelling. For a member it is for, one offer to stay comes first (CancelOffers), with
          "Cancel anyway" beside it. Then what happens and why (Billing → Cancellations): a reason
          is required to cancel, the note is optional. "Keep my plan" is always one tap away. --}}
-    @php $cancelOffer = $cancelOffer ?? null; @endphp
+    @php
+      $cancelOffer = $cancelOffer ?? null;
+      // A renewal still unpaid in its grace days: the share comes off what is owed, paid now,
+      // and cancelling ends the plan today (UnpaidRenewalOffers).
+      $cxUnpaid = ($cancelOffer['kind'] ?? null) === \App\Models\CancelOffer::KIND_UNPAID;
+    @endphp
     <dialog @class(['cx', 'has-offer' => $cancelOffer]) id="cancelDialog" aria-labelledby="{{ $cancelOffer ? 'cancelOfferTitle' : 'cancelDialogTitle' }}">
      <div class="cx-steps" id="cancelSteps">
       @if($cancelOffer)
@@ -891,7 +897,7 @@
           <h2 class="cx-title" id="cancelOfferTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_offer_title', ['plan' => $activePlanName]) }}</h2>
           {{-- The price, under the title: what the month cost, struck through in red, then what it costs now. --}}
           <p class="cx-price"><s><bdi>{{ $cancelOffer['price'] }}</bdi></s><strong><bdi>{{ $cancelOffer['pay'] }}</bdi></strong></p>
-          <p class="cx-lead">{{ __('ui.manage_subscription.cancel_offer_lead', ['percent' => $cancelOffer['percent']]) }}</p>
+          <p class="cx-lead">{{ __($cxUnpaid ? 'ui.manage_subscription.cancel_offer_unpaid_lead' : 'ui.manage_subscription.cancel_offer_lead', ['percent' => $cancelOffer['percent']]) }}</p>
           {{-- Staying, next to cancelling: only what this plan has and the free plan has not, so a
                member is never told they would lose what their plan never had. A tick for what
                stays; a cross for what goes on the renewal day, or for the less the free plan gives. --}}
@@ -913,7 +919,7 @@
                   <tr>
                     <th scope="row">{{ $row['label'] }}</th>
                     <td class="is-stay"><span>{!! $cxYes !!}{{ $row['stay'] }}</span></td>
-                    <td class="is-leave"><span>{!! $cxNo !!}{{ $row['leave'] ?? __('ui.manage_subscription.cancel_offer_lost', ['date' => $cancelOffer['day']]) }}</span></td>
+                    <td class="is-leave"><span>{!! $cxNo !!}{{ $row['leave'] ?? ($cxUnpaid ? __('ui.manage_subscription.cancel_offer_ends_today') : __('ui.manage_subscription.cancel_offer_lost', ['date' => $cancelOffer['day']])) }}</span></td>
                   </tr>
                 @endforeach
               </tbody>
@@ -921,14 +927,22 @@
           @endif
           <div class="cx-error-wrap" id="cancelOfferErrorWrap"><p class="cx-error" id="cancelOfferError" role="alert"></p></div>
           <div class="cx-btns">
-            <button class="btn btn-primary" type="button" id="cancelOfferAccept" autofocus>{{ __('ui.manage_subscription.cancel_offer_accept', ['percent' => $cancelOffer['percent']]) }}</button>
+            <button class="btn btn-primary" type="button" id="cancelOfferAccept" autofocus
+              data-url="{{ $cxUnpaid ? route('billing.cancel-offer.pay') : route('billing.cancel-offer.accept') }}"
+              data-busy="{{ $cxUnpaid ? __('ui.manage_subscription.cancel_offer_paying') : __('ui.manage_subscription.cancel_offer_saving') }}">{{ $cxUnpaid
+                ? __('ui.manage_subscription.cancel_offer_unpaid_accept', ['pay' => "\u{2066}".$cancelOffer['pay']."\u{2069}"])
+                : __('ui.manage_subscription.cancel_offer_accept', ['percent' => $cancelOffer['percent']]) }}</button>
+            @if($cxUnpaid)
+              {{-- Declined again: the renewal's own payment page, at the lower amount, for another card. --}}
+              <a class="btn btn-primary" id="cancelOfferPayLink" href="#" target="_blank" rel="noopener" hidden>{{ __('ui.manage_subscription.cancel_offer_another_card') }}</a>
+            @endif
             <button class="btn cx-quiet" type="button" id="cancelOfferDecline">{{ __('ui.manage_subscription.cancel_offer_decline') }}</button>
           </div>
         </section>
         {{-- Taken: said here, in the dialog, before the page shows the lower charge. --}}
         <section class="cx-body cx-step cx-done" data-cx-step="done" hidden>
           <span class="cx-done-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
-          <h2 class="cx-title" id="cancelOfferDoneTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_offer_done_title') }}</h2>
+          <h2 class="cx-title" id="cancelOfferDoneTitle" tabindex="-1">{{ __($cxUnpaid ? 'ui.manage_subscription.cancel_offer_unpaid_done_title' : 'ui.manage_subscription.cancel_offer_done_title') }}</h2>
           <p class="cx-lead" id="cancelOfferDoneText" role="status"></p>
           <div class="cx-btns">
             <button class="btn btn-primary" type="button" id="cancelOfferDoneBtn">{{ __('ui.manage_subscription.cancel_offer_done_btn') }}</button>
@@ -1312,10 +1326,19 @@
       if (offerInFlight) return;
       offerInFlight = true;
       const acceptText = cancelOfferAccept.textContent.trim();
-      setButtonBusy(cancelOfferAccept, true, i18n.cancel_offer_saving, acceptText);
+      setButtonBusy(cancelOfferAccept, true, cancelOfferAccept.dataset.busy || i18n.cancel_offer_saving, acceptText);
       showOfferError('');
       try {
-        const response = await post('{{ route('billing.cancel-offer.accept') }}');
+        const response = await post(cancelOfferAccept.dataset.url);
+        // An unpaid renewal declined again: nothing was charged. Its payment page, at the lower
+        // amount, takes another card; pressing the button again only tries the card once more.
+        const payLink = document.getElementById('cancelOfferPayLink');
+        if (response.data?.declined && payLink && response.data?.pay_url) {
+          payLink.href = response.data.pay_url;
+          payLink.hidden = false;
+          cancelOfferAccept.classList.remove('btn-primary');
+          cancelOfferAccept.classList.add('cx-quiet');
+        }
         if (!response.ok || response.data?.ok === false) {
           throw new Error(response.data?.message || i18n.cancel_offer_failed);
         }

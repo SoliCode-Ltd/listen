@@ -838,6 +838,13 @@ return [
         'cancel_offer_accept' => 'Keep my plan with :percent% off',
         'cancel_offer_decline' => 'Cancel anyway',
         'cancel_offer_saving' => 'Saving…',
+        // A renewal still unpaid in its grace days: the share comes off what is owed, paid now.
+        'cancel_offer_unpaid_lead' => "Your last payment didn't go through. Pay :percent% less for this month and keep your plan.",
+        'cancel_offer_unpaid_accept' => 'Pay :pay and keep my plan',
+        'cancel_offer_ends_today' => 'Ends today',
+        'cancel_offer_unpaid_done_title' => "You're all set",
+        'cancel_offer_another_card' => 'Pay with another card',
+        'cancel_offer_paying' => 'Paying…',
         'cancel_back' => 'Back',
         // The note's question, when the reason is the voices or a technical problem.
         'cancel_note_label_quality' => "Which dialect or voice wasn't right?",
@@ -2056,6 +2063,10 @@ return [
         'billing_cancel_offer_done' => 'Your next renewal on :date will be :pay instead of :price.',
         'billing_cancel_offer_failed' => "We couldn't apply the discount. Please try again, or contact us.",
         'billing_cancel_offer_gone' => 'This offer is no longer available.',
+        'billing_unpaid_offer_done' => 'We took :pay and your :plan plan is on again. Your next payment is :price on :date.',
+        'billing_unpaid_offer_declined' => 'Your card was declined again, so nothing was charged.',
+        // On the credit note that lowers the renewal (seen on the invoice), never emailed on its own.
+        'billing_unpaid_offer_memo' => ':percent% off this renewal, to keep the plan.',
         'billing_cancellation_scheduled' => 'Cancellation scheduled. Your plan stays active until the end of the billing period.',
         'billing_canceled_unpaid' => 'Your subscription is canceled. Your account is on the free plan now, and nothing more will be charged.',
         'billing_invalid_payment_method' => 'Invalid payment method.',
