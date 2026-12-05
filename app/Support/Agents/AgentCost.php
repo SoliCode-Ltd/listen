@@ -2,8 +2,11 @@
 
 namespace App\Support\Agents;
 
+use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Models\Plan;
+use App\Support\Credits;
+use Illuminate\Support\Carbon;
 
 /**
  * What a call minute costs Listen on the live voice, and what each plan earns
@@ -79,7 +82,11 @@ final class AgentCost
             $plans = rescue(fn () => Plan::query()->where('is_active', true)->where('price_cents', '>', 0)->where('monthly_chars', '>', 0)->get(), collect(), false);
             $yearly = max(0, min(90, (int) AgentAccess::setting('billing_yearly_discount_percentage', 0)));
             $cheapest = $plans->map(function (Plan $plan) use ($yearly): float {
-                $price = ((int) $plan->price_cents) / 100;
+                // What members pay for a month: the price, less its standing offer when it is
+                // sold with one ("$12.86 less 30% every month" is $9.00). The yearly discount
+                // counts on that too: whoever pays yearly since before the price was raised
+                // for the offer pays that much, and theirs are the credits that cost least.
+                $price = $plan->getSoldPriceCents() / 100;
                 if (filled($plan->stripe_price_yearly ?? null) && $yearly > 0) {
                     $price *= 1 - $yearly / 100;
                 }
@@ -92,7 +99,7 @@ final class AgentCost
     }
 
     /** Tokens of an agent's instructions, as its calls are set up (cached for the request). */
-    public static function instructionTokens(\App\Models\Agent $agent): int
+    public static function instructionTokens(Agent $agent): int
     {
         return once(fn (): int => self::tokensIn(AgentInstructions::build($agent)));
     }
@@ -101,7 +108,7 @@ final class AgentCost
      * Credits a call minute of this agent uses for a call this long: the site's rate, or more for
      * an agent with a great deal to know on a long call, so that no call earns less than MARGIN.
      */
-    public static function rateFor(\App\Models\Agent $agent, int $seconds): int
+    public static function rateFor(Agent $agent, int $seconds): int
     {
         $base = AgentAccess::creditsPerMinute();
         $perDollar = self::creditsPerDollar();
@@ -126,7 +133,7 @@ final class AgentCost
             return null;
         }
 
-        return max(\App\Support\Credits::PER_MINUTE, (int) (ceil(self::typical() * $perDollar / 100) * 100));
+        return max(Credits::PER_MINUTE, (int) (ceil(self::typical() * $perDollar / 100) * 100));
     }
 
     public static function typical(): float
@@ -164,7 +171,7 @@ final class AgentCost
         $in = (float) ($price['in'] ?? 0.75);
         $out = (float) ($price['out'] ?? 3.75);
         $cached = (float) ($price['cached'] ?? $in / 10);
-        $day = \Illuminate\Support\Carbon::instance($on ?? now())->utc()->toDateString();
+        $day = Carbon::instance($on ?? now())->utc()->toDateString();
         $changes = array_values(array_filter((array) config('listen.agents.chat_price_changes', []), fn ($c): bool => is_array($c) && isset($c['from'])));
         usort($changes, fn (array $a, array $b): int => strcmp((string) $a['from'], (string) $b['from']));
         foreach ($changes as $change) {
@@ -181,12 +188,12 @@ final class AgentCost
     /** The next dated change of the text model's prices, if one is announced: ['from' => '2027-01-01', 'in' => …]. */
     public static function nextChatPriceChange(?\DateTimeInterface $on = null): ?array
     {
-        $day = \Illuminate\Support\Carbon::instance($on ?? now())->utc()->toDateString();
+        $day = Carbon::instance($on ?? now())->utc()->toDateString();
         $next = collect((array) config('listen.agents.chat_price_changes', []))
             ->filter(fn ($c): bool => is_array($c) && isset($c['from']) && (string) $c['from'] > $day)
             ->sortBy('from')->first();
 
-        return $next ? ['from' => (string) $next['from']] + self::chatPrices(\Illuminate\Support\Carbon::parse((string) $next['from'], 'UTC')) : null;
+        return $next ? ['from' => (string) $next['from']] + self::chatPrices(Carbon::parse((string) $next['from'], 'UTC')) : null;
     }
 
     /** Dollars one written reply is expected to cost, for instructions this big. */
@@ -221,7 +228,7 @@ final class AgentCost
     }
 
     /** Tokens of an agent's instructions for a written chat (cached for the request). */
-    public static function chatInstructionTokens(\App\Models\Agent $agent): int
+    public static function chatInstructionTokens(Agent $agent): int
     {
         return once(fn (): int => self::tokensIn(AgentInstructions::build($agent, true)));
     }
@@ -242,7 +249,7 @@ final class AgentCost
      * great deal to know (every reply reads all of it), so that no reply earns less than MARGIN.
      * One fixed number per agent, so its owner always knows what a reply costs.
      */
-    public static function chatRateFor(\App\Models\Agent $agent): int
+    public static function chatRateFor(Agent $agent): int
     {
         $base = AgentAccess::chatCreditsPerReply();
         $perDollar = self::creditsPerDollar();
@@ -314,12 +321,17 @@ final class AgentCost
 
         return $plans->map(function (Plan $plan) use ($rate, $typical, $heavy, $yearlyOff): array {
             $credits = max(0, (int) $plan->monthly_chars);
-            $price = ((int) $plan->price_cents) / 100;
+            // What members pay each month: the price, less its standing offer when it is sold
+            // with one ("$12.86 less 30% every month" is $9.00), never the price that is taken off.
+            $price = $plan->getSoldPriceCents() / 100;
             $minutes = intdiv($credits, $rate);
             $earns = $minutes > 0 ? $price / ($credits / $rate) : 0.0;
-            // The same minute on the yearly price (its discount), where the plan has one.
+            // The same minute on the yearly price (its discount), where the plan has one: the
+            // least a yearly member pays, as in creditsPerDollar().
             $yearly = filled($plan->stripe_price_yearly ?? null) && $yearlyOff > 0 && $earns > 0 ? $earns * (1 - $yearlyOff / 100) : null;
-            $offer = $plan->hasActiveDiscount() ? ($plan->getDiscountedPriceCents() / 100) / max(1, $credits / $rate) : null;
+            // A month in an offer that ends for the member (a first month, first months): the standing offer is the price above.
+            $offer = $plan->hasActiveDiscount() && $plan->getDiscountedPriceCents() < $plan->getSoldPriceCents()
+                ? ($plan->getDiscountedPriceCents() / 100) / max(1, $credits / $rate) : null;
             $margin = fn (float $cost, ?float $on = null): ?int => ($on ??= $earns) > 0 ? (int) round(($on - $cost) / $on * 100) : null;
 
             return [

@@ -3,9 +3,25 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\Dashboard;
+use App\Filament\Widgets\ApiCostChart;
+use App\Filament\Widgets\ApiUsageBreakdown;
+use App\Filament\Widgets\ApiUsageKpis;
+use App\Filament\Widgets\BusinessBreakdowns;
+use App\Filament\Widgets\BusinessGrowthChart;
+use App\Filament\Widgets\BusinessGrowthKpis;
+use App\Filament\Widgets\BusinessProductKpis;
+use App\Filament\Widgets\BusinessRevenueChart;
+use App\Filament\Widgets\BusinessRevenueKpis;
+use App\Filament\Widgets\BusinessSources;
+use App\Filament\Widgets\BusinessUsageChart;
+use App\Filament\Widgets\ExpectedIncome;
+use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\User;
+use App\Services\Analytics\BusinessReportPdf;
 use App\Services\Analytics\BusinessStatsExporter;
 use App\Services\Analytics\BusinessStatsService;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -104,6 +120,31 @@ class BusinessStatsDashboardTest extends TestCase
         $this->assertSame(3, $s['providers'][0]['generations']);
     }
 
+    public function test_a_plan_sold_with_a_standing_offer_counts_at_what_its_members_pay(): void
+    {
+        $this->seedBusinessData();
+        // "$12.86 less 30% for as long as they stay subscribed": the member pays $9.00 a month.
+        $starter = Plan::query()->where('slug', 'starter-test')->sole();
+        $starter->forceFill(['price_cents' => 1286, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5)])->save();
+        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['starter-test' => 1286]), 'billing');
+
+        $s = app(BusinessStatsService::class)->build(12);
+        $row = collect($s['plans'])->firstWhere('plan', 'Starter Test');
+
+        // Stripe is not read in tests: the estimate, never the $12.86 nobody pays.
+        $this->assertSame('list_price', $s['revenue']['mrr_source']);
+        $this->assertSame(900, $s['revenue']['mrr_cents']);
+        $this->assertSame(9.0, (float) $row['price_monthly_usd']);
+        $this->assertSame(9.0, (float) $row['mrr_usd']);
+
+        // The offer run out: its holders still pay $9.00, and a new buyer pays $12.86.
+        $starter->forceFill(['discount_ends_at' => now()->subDay()])->save();
+        $s = app(BusinessStatsService::class)->build(12);
+        $this->assertSame(900, $s['revenue']['mrr_cents']);
+        $this->assertSame(12.86, (float) collect($s['plans'])->firstWhere('plan', 'Starter Test')['price_monthly_usd']);
+    }
+
     public function test_api_usage_includes_demo_and_admins_and_estimates_missing_costs(): void
     {
         $this->seedBusinessData();
@@ -180,7 +221,7 @@ class BusinessStatsDashboardTest extends TestCase
         $this->actingAs($admin)->get('/admin')->assertOk()->assertSee('Investor report (PDF)')->assertSee('Raw data (Excel)');
         $this->assertSame(
             ['ApiCostChart', 'ApiUsageBreakdown', 'ApiUsageKpis', 'BusinessBreakdowns', 'BusinessGrowthChart', 'BusinessGrowthKpis', 'BusinessPaymentMethods', 'BusinessProductKpis', 'BusinessRevenueChart', 'BusinessRevenueKpis', 'BusinessSources', 'BusinessUsageChart', 'ExpectedIncome'],
-            collect(\Filament\Facades\Filament::getPanel('admin')->getWidgets())->map(fn ($w) => class_basename($w))->sort()->values()->all(),
+            collect(Filament::getPanel('admin')->getWidgets())->map(fn ($w) => class_basename($w))->sort()->values()->all(),
             'Only the business widgets should be on the dashboard.'
         );
 
@@ -199,7 +240,7 @@ class BusinessStatsDashboardTest extends TestCase
     {
         $this->seedBusinessData();
         $snapshot = app(BusinessStatsService::class)->build(6);
-        $report = app(\App\Services\Analytics\BusinessReportPdf::class);
+        $report = app(BusinessReportPdf::class);
 
         $pdf = $report->render($snapshot);
         $this->assertStringStartsWith('%PDF-', $pdf);
@@ -216,7 +257,7 @@ class BusinessStatsDashboardTest extends TestCase
 
     public function test_investor_pdf_renders_for_a_brand_new_site(): void
     {
-        $pdf = app(\App\Services\Analytics\BusinessReportPdf::class)->render(app(BusinessStatsService::class)->build(3));
+        $pdf = app(BusinessReportPdf::class)->render(app(BusinessStatsService::class)->build(3));
 
         $this->assertStringStartsWith('%PDF-', $pdf);
     }
@@ -227,18 +268,18 @@ class BusinessStatsDashboardTest extends TestCase
         $this->actingAs($admin);
 
         foreach ([
-            \App\Filament\Widgets\BusinessGrowthKpis::class => 'Members',
-            \App\Filament\Widgets\BusinessRevenueKpis::class => 'MRR (estimate)',
-            \App\Filament\Widgets\ExpectedIncome::class => 'Expected monthly income',
-            \App\Filament\Widgets\BusinessProductKpis::class => 'Failure rate',
-            \App\Filament\Widgets\BusinessBreakdowns::class => 'Signup cohorts',
-            \App\Filament\Widgets\BusinessSources::class => 'Where members come from',
-            \App\Filament\Widgets\BusinessGrowthChart::class => 'Growth',
-            \App\Filament\Widgets\BusinessUsageChart::class => 'Usage',
-            \App\Filament\Widgets\BusinessRevenueChart::class => 'Monetisation',
-            \App\Filament\Widgets\ApiUsageKpis::class => 'Gross margin',
-            \App\Filament\Widgets\ApiCostChart::class => 'API cost',
-            \App\Filament\Widgets\ApiUsageBreakdown::class => 'Gemini · gemini-2.5-flash-preview-tts',
+            BusinessGrowthKpis::class => 'Members',
+            BusinessRevenueKpis::class => 'MRR (estimate)',
+            ExpectedIncome::class => 'Expected monthly income',
+            BusinessProductKpis::class => 'Failure rate',
+            BusinessBreakdowns::class => 'Signup cohorts',
+            BusinessSources::class => 'Where members come from',
+            BusinessGrowthChart::class => 'Growth',
+            BusinessUsageChart::class => 'Usage',
+            BusinessRevenueChart::class => 'Monetisation',
+            ApiUsageKpis::class => 'Gross margin',
+            ApiCostChart::class => 'API cost',
+            ApiUsageBreakdown::class => 'Gemini · gemini-2.5-flash-preview-tts',
         ] as $widget => $text) {
             Livewire::test($widget, ['filters' => ['months' => 6]])->assertSee($text);
         }
