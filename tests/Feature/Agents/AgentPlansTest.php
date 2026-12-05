@@ -514,32 +514,33 @@ class AgentPlansTest extends TestCase
     {
         SiteSetting::set('agents_credits_per_minute', '', 'agents');
         SiteSetting::set('billing_yearly_discount_percentage', '50', 'billing');
-        // Before its price was raised for the offer: $49.00 a month, $24.50 a month by the year.
-        $plan = Plan::factory()->create(['slug' => 'pro-s', 'name' => 'Pro S', 'price_cents' => 4900, 'monthly_chars' => 4000000, 'is_active' => true,
-            'agents_enabled' => true, 'stripe_price_yearly' => 'price_pro_s_y']);
-        $perDollar = (int) ceil(1 / (0.6 * 24.5 / 4000000));
-        $this->assertSame($perDollar, AgentCost::creditsPerDollar());
-        Once::flush();
-
-        // "$70.00 less 30% for as long as they stay subscribed": members still pay $49.00 a month.
-        $plan->forceFill(['price_cents' => 7000, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
-            'discount_ends_at' => now()->addDays(5)])->save();
+        // "$70.00 less 30% for as long as they stay subscribed": members pay $49.00 a month, or
+        // $35.00 a month by the year (50% off $70.00, with no 30% on top).
+        $plan = Plan::factory()->create(['slug' => 'pro-s', 'name' => 'Pro S', 'price_cents' => 7000, 'monthly_chars' => 4000000, 'is_active' => true,
+            'agents_enabled' => true, 'stripe_price_yearly' => 'price_pro_s_y', 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)]);
         SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['pro-s' => 7000]), 'billing');
 
-        // Nothing a call or a reply takes moves with the price that is only taken off.
-        $this->assertSame($perDollar, AgentCost::creditsPerDollar());
+        // The cheapest credits are the yearly price's.
+        $this->assertSame((int) ceil(1 / (0.6 * 35 / 4000000)), AgentCost::creditsPerDollar());
 
         $rate = 2000;
         $row = collect(AgentCost::plans($rate))->firstWhere('plan', 'Pro S');
         $this->assertEqualsWithDelta(49.0, $row['price'], 0.0001);
         $this->assertSame(round(49 / (4000000 / $rate), 3), $row['earns']);
-        $this->assertSame(round(24.5 / (4000000 / $rate), 3), $row['earns_yearly']);
+        $this->assertSame(round(35 / (4000000 / $rate), 3), $row['earns_yearly']);
         $this->assertNull($row['earns_offer'], 'The standing offer is the price itself, not an offer month.');
 
-        // The offer run out: its holders still pay $49.00, so the figures stay on it.
+        // A yearly discount smaller than the standing offer: the monthly $49.00 is the least paid
+        // then, not the $70.00 less 20% of a year.
+        SiteSetting::set('billing_yearly_discount_percentage', '20', 'billing');
+        Once::flush();
+        $this->assertSame((int) ceil(1 / (0.6 * 49 / 4000000)), AgentCost::creditsPerDollar());
+
+        // The offer run out: its holders still pay $49.00.
         $plan->forceFill(['discount_ends_at' => now()->subDay()])->save();
         Once::flush();
-        $this->assertSame($perDollar, AgentCost::creditsPerDollar());
+        $this->assertSame((int) ceil(1 / (0.6 * 49 / 4000000)), AgentCost::creditsPerDollar());
     }
 
     public function test_no_call_earns_less_than_forty_percent_on_the_cheapest_plan(): void

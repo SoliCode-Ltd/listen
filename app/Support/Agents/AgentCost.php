@@ -82,13 +82,12 @@ final class AgentCost
             $plans = rescue(fn () => Plan::query()->where('is_active', true)->where('price_cents', '>', 0)->where('monthly_chars', '>', 0)->get(), collect(), false);
             $yearly = max(0, min(90, (int) AgentAccess::setting('billing_yearly_discount_percentage', 0)));
             $cheapest = $plans->map(function (Plan $plan) use ($yearly): float {
-                // What members pay for a month: the price, less its standing offer when it is
-                // sold with one ("$12.86 less 30% every month" is $9.00). The yearly discount
-                // counts on that too: whoever pays yearly since before the price was raised
-                // for the offer pays that much, and theirs are the credits that cost least.
+                // The least members pay for a month: the price less its standing offer when it
+                // is sold with one ("$12.86 less 30% every month" is $9.00), or a month of the
+                // yearly price (its discount is off the plan's price, with no offer on top).
                 $price = $plan->getSoldPriceCents() / 100;
                 if (filled($plan->stripe_price_yearly ?? null) && $yearly > 0) {
-                    $price *= 1 - $yearly / 100;
+                    $price = min($price, ((int) $plan->price_cents) / 100 * (1 - $yearly / 100));
                 }
 
                 return $price / max(1, (int) $plan->monthly_chars);
@@ -326,9 +325,10 @@ final class AgentCost
             $price = $plan->getSoldPriceCents() / 100;
             $minutes = intdiv($credits, $rate);
             $earns = $minutes > 0 ? $price / ($credits / $rate) : 0.0;
-            // The same minute on the yearly price (its discount), where the plan has one: the
-            // least a yearly member pays, as in creditsPerDollar().
-            $yearly = filled($plan->stripe_price_yearly ?? null) && $yearlyOff > 0 && $earns > 0 ? $earns * (1 - $yearlyOff / 100) : null;
+            // The same minute on the yearly price, where the plan has one: its discount is off
+            // the plan's price, with no standing offer on top.
+            $yearly = filled($plan->stripe_price_yearly ?? null) && $yearlyOff > 0 && $earns > 0
+                ? (((int) $plan->price_cents) / 100 * (1 - $yearlyOff / 100)) / ($credits / $rate) : null;
             // A month in an offer that ends for the member (a first month, first months): the standing offer is the price above.
             $offer = $plan->hasActiveDiscount() && $plan->getDiscountedPriceCents() < $plan->getSoldPriceCents()
                 ? ($plan->getDiscountedPriceCents() / 100) / max(1, $credits / $rate) : null;
