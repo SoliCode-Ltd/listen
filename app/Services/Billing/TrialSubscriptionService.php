@@ -172,7 +172,9 @@ class TrialSubscriptionService
                         'listen_billing_cycle' => $cycle,
                         'listen_user_id' => (string) $locked->id,
                         'listen_admin_test' => $locked->is_admin ? '1' : '0',
-                    ]
+                    ],
+                    // A standing offer is the plan's monthly price: the trial's first payment is it too.
+                    $creator->standingCouponId($cycle)
                 );
             } catch (TrialStartException $exception) {
                 throw $exception;
@@ -631,7 +633,7 @@ class TrialSubscriptionService
     {
         return $cycle === 'yearly'
             ? $plan->getEffectiveYearlyPriceCents()
-            : (int) $plan->price_cents;
+            : $plan->getStandingPriceCents();
     }
 
     private function blankToNull(mixed $value): ?string

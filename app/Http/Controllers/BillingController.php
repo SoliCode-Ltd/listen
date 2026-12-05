@@ -1290,8 +1290,9 @@ class BillingController extends Controller
             'payment_behavior' => 'pending_if_incomplete',
             'expand' => ['latest_invoice.payments'],
         ];
-        if ($couponId) {
-            $payload['discounts'] = [['coupon' => $couponId]];
+        $discounts = $this->planChangeDiscounts($current, $priceId, $couponId);
+        if ($discounts !== null) {
+            $payload['discounts'] = $discounts;
         }
         if ($credit !== null && $credit['minor'] > 0) {
             // The same request as the change itself, so the money back is on this invoice or on none.
@@ -1458,7 +1459,7 @@ class BillingController extends Controller
     /**
      * A lower plan on a free trial: the trial moves to it right away, nothing is
      * charged and the trial ends on the same day; its first payment is the lower
-     * plan's full price (a move down has no offer).
+     * plan's full price (a move down has no welcome offer; a standing one is its price).
      */
     private function moveTrialDown(User $user, BillingSubscription $subscription, Plan $plan, string $cycle, string $priceId, string $paymentMethod): \Illuminate\Http\JsonResponse
     {
@@ -1487,9 +1488,10 @@ class BillingController extends Controller
                 $stripe->subscriptions->update($stripeId, [
                     'items' => [array_filter(['id' => (string) ($item->id ?? ''), 'price' => $priceId])],
                     'proration_behavior' => 'none',
-                    // A move down pays the lower plan's full price: no offer, neither the
-                    // higher plan's nor the lower one's.
-                    'discounts' => '',
+                    // A move down pays the lower plan's full price: no welcome offer, neither
+                    // the higher plan's nor the lower one's. A standing offer on the lower
+                    // plan is its price, and comes with it.
+                    'discounts' => ($standing = $plan->standingCouponId($cycle)) !== null ? [['coupon' => $standing]] : '',
                 ]);
             } catch (\Throwable $exception) {
                 $this->trialOutcomes->followPrice($stripeId, $oldPrice);
@@ -1648,11 +1650,51 @@ class BillingController extends Controller
                 'discountable' => false,
             ]];
         }
-        if ($couponId) {
-            $params['discounts'] = [['coupon' => $couponId]];
+        $discounts = $this->planChangeDiscounts($current, $priceId, $couponId);
+        if ($discounts !== null) {
+            $params['discounts'] = $discounts;
         }
 
         return $params;
+    }
+
+    /**
+     * The discounts a move to another plan leaves on the subscription, as Stripe is sent
+     * them. With the new plan's offer: that coupon, in place of what was there. On a move
+     * to yearly billing: nothing of a plan's own offer, since an offer is for monthly
+     * billing and a standing one (kept for as long as the member stays subscribed) would
+     * otherwise come off every yearly payment too; any other discount stays. Null: the
+     * subscription's discounts are left as they are.
+     *
+     * @return list<array<string, string>>|string|null
+     */
+    private function planChangeDiscounts(object $current, string $priceId, ?string $couponId): array|string|null
+    {
+        if ($couponId) {
+            return [['coupon' => $couponId]];
+        }
+        if (empty($current->discounts) || ! Plan::query()->where('stripe_price_yearly', $priceId)->exists()) {
+            return null;
+        }
+
+        $held = Cashier::stripe()->subscriptions->retrieve((string) $current->id, ['expand' => ['discounts']]);
+        $keep = [];
+        $dropped = false;
+        foreach ($held->discounts ?? [] as $discount) {
+            $coupon = is_object($discount) ? ($discount->source->coupon ?? $discount->coupon ?? null) : null;
+            $coupon = is_object($coupon) ? (string) ($coupon->id ?? '') : (string) $coupon;
+            if ($coupon !== '' && (preg_match('/^listen_[a-z0-9_]+_discount_\d+/', $coupon) === 1
+                || Plan::query()->where('stripe_coupon_id', $coupon)->exists())) {
+                $dropped = true;
+
+                continue;
+            }
+            if (is_object($discount) && (string) ($discount->id ?? '') !== '') {
+                $keep[] = ['discount' => (string) $discount->id];
+            }
+        }
+
+        return $dropped ? ($keep !== [] ? $keep : '') : null;
     }
 
     /**

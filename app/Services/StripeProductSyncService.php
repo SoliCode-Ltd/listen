@@ -127,6 +127,19 @@ class StripeProductSyncService
 
             $plan->saveQuietly(); // Avoid triggering observer loops
 
+            // An offer the pages show with no coupon behind it would charge the full price.
+            if ($couponId === null && $plan->hasActiveDiscount()) {
+                Log::error('Plan synced with Stripe, but its offer has no coupon', ['plan_slug' => $plan->slug]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Stripe made the prices, but not the coupon of the plan\'s offer: the checkout would charge the full price. Save the plan again.',
+                    'product_id' => $productId,
+                    'price_monthly' => $monthlyPriceId,
+                    'price_yearly' => $yearlyPriceId,
+                ];
+            }
+
             Log::info('Plan synced with Stripe', [
                 'plan_slug' => $plan->slug,
                 'product_id' => $productId,
@@ -329,9 +342,10 @@ class StripeProductSyncService
             ],
         ];
 
-        if ($plan->discount_ends_at) {
-            $couponData['redeem_by'] = $plan->discount_ends_at->getTimestamp();
-        }
+        // No "redeem by" date on the coupon: the site itself stops giving an offer when it
+        // ends (Plan::hasActiveDiscount(), then plans:expire-discounts deletes the coupon).
+        // A date here would have to follow every change of the offer's end date, and an
+        // offer extended on the site would stop working at the checkout on its old date.
 
         // If existing coupon, check if it matches
         if (! empty($existingCouponId)) {
@@ -342,6 +356,8 @@ class StripeProductSyncService
                     && (string) $existing->duration === $duration['duration']
                     && (int) ($existing->duration_in_months ?? 0) === (int) ($duration['duration_in_months'] ?? 0)
                     && $existing->valid
+                    // One made with an end date would stop working on that date.
+                    && empty($existing->redeem_by)
                 ) {
                     return $existingCouponId; // No change needed
                 }

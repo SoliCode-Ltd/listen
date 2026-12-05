@@ -21,6 +21,12 @@ class FakeStripePlanSyncClient implements ClientInterface
     /** When set, every request fails with this Stripe error. */
     public ?string $failWith = null;
 
+    /** @var array<string, array<string, mixed>> Stripe's coupons by id */
+    public array $coupons = [];
+
+    /** Stripe refuses to make a coupon (prices are still made). */
+    public bool $failCoupons = false;
+
     public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
     {
         $method = strtolower((string) $method);
@@ -63,7 +69,27 @@ class FakeStripePlanSyncClient implements ClientInterface
         }
 
         if ($path === '/v1/coupons') {
-            return $this->json(['object' => 'coupon', 'valid' => true] + $params);
+            if ($this->failCoupons) {
+                return $this->json(['error' => ['type' => 'api_error', 'message' => 'Coupons are down.']], 500);
+            }
+            $id = (string) ($params['id'] ?? 'coupon_'.(count($this->coupons) + 1));
+            $this->coupons[$id] = ['id' => $id, 'object' => 'coupon', 'valid' => true, 'redeem_by' => null] + $params;
+
+            return $this->json($this->coupons[$id]);
+        }
+
+        if (preg_match('#^/v1/coupons/(\w+)$#', $path, $match)) {
+            if (! isset($this->coupons[$match[1]])) {
+                return $this->json(['error' => ['type' => 'invalid_request_error', 'message' => 'No such coupon']], 404);
+            }
+            $coupon = $this->coupons[$match[1]];
+            if ($method === 'delete') {
+                unset($this->coupons[$match[1]]);
+
+                return $this->json(['id' => $match[1], 'object' => 'coupon', 'deleted' => true]);
+            }
+
+            return $this->json($coupon);
         }
 
         return $this->json(['error' => ['type' => 'invalid_request_error', 'message' => 'No such object']], 404);

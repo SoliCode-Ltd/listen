@@ -403,7 +403,7 @@ return [
         'discount_offer_first_month' => 'خصم :percent% على أول شهر',
         'discount_offer_first_months' => '{2} خصم :percent% على أول شهرين|[3,10] خصم :percent% على أول :months أشهر|[11,*] خصم :percent% على أول :months شهراً',
         'discount_offer_first_year' => 'خصم :percent% على أول سنة',
-        'discount_offer_forever' => 'خصم :percent% طوال مدة اشتراكك',
+        'discount_offer_forever' => 'خصم :percent% كل شهر',
         'discount_then_month' => 'ثم :price شهرياً',
         'discount_then_year' => 'ثم :price سنوياً',
         'discount_terms_join' => '، ',

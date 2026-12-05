@@ -402,7 +402,7 @@ return [
         'discount_offer_first_month' => ':percent% off your first month',
         'discount_offer_first_months' => ':percent% off your first :months months',
         'discount_offer_first_year' => ':percent% off your first year',
-        'discount_offer_forever' => ':percent% off for as long as you stay subscribed',
+        'discount_offer_forever' => ':percent% off every month',
         'discount_then_month' => 'Then :price/month',
         'discount_then_year' => 'Then :price/year',
         'discount_terms_join' => ', ',

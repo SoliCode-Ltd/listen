@@ -311,11 +311,16 @@ class Plan extends Model
      * Check if this plan has an active (non-expired) discount.
      */
     /**
-     * This plan as it is charged on a move down to it: the same plan with no offer
-     * (App\Services\Billing\PlanChanges). A copy to read prices from, never saved.
+     * This plan as it is charged on a move down to it: the same plan with no welcome
+     * offer (App\Services\Billing\PlanChanges). A standing offer stays: it is the
+     * plan's price. A copy to read prices from, never saved.
      */
     public function withoutOffer(): static
     {
+        if ($this->hasStandingOffer()) {
+            return $this;
+        }
+
         $plan = clone $this;
         $plan->forceFill(['discount_percentage' => 0, 'discount_ends_at' => null]);
 
@@ -333,6 +338,32 @@ class Plan extends Model
         }
 
         return $this->discount_ends_at->isFuture();
+    }
+
+    /**
+     * A standing offer: one each buyer keeps for as long as they stay subscribed. Its
+     * price is then what the plan costs a month for everyone, not a welcome for a first
+     * payment: a move down to the plan and a free trial of it pay it too
+     * (App\Services\Billing\PlanChanges, TrialSubscriptionService). Monthly billing only,
+     * as every offer.
+     */
+    public function hasStandingOffer(): bool
+    {
+        return $this->hasActiveDiscount() && $this->discountDuration() === self::DISCOUNT_FOREVER;
+    }
+
+    /** A month of this plan for a member who gets no welcome offer: the price, less a standing offer. */
+    public function getStandingPriceCents(): int
+    {
+        return $this->hasStandingOffer() ? $this->getDiscountedPriceCents() : (int) $this->price_cents;
+    }
+
+    /** The Stripe coupon of a standing offer, for a monthly subscription that did not come through the checkout. */
+    public function standingCouponId(string $cycle): ?string
+    {
+        $coupon = trim((string) $this->stripe_coupon_id);
+
+        return $cycle !== 'yearly' && $coupon !== '' && $this->hasStandingOffer() ? $coupon : null;
     }
 
     /**

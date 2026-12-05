@@ -6,6 +6,7 @@ use App\Http\Middleware\CaptureAdClickId;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Billing\CharPackService;
+use App\Services\Billing\ChatGptAdsConversions;
 use App\Services\Billing\ManualUpgrade;
 use App\Services\Billing\PlanChanges;
 use App\Services\LocalizedPricingService;
@@ -63,7 +64,8 @@ class ManualPaymentController extends Controller
      */
     private function quote(Plan $plan, array $validated, array $countryContext, ?User $user): ?array
     {
-        // A move down pays the lower plan's full price: no offer (PlanChanges).
+        // A move down pays the lower plan's full price: no welcome offer (PlanChanges).
+        // A standing offer is the plan's price and stays (Plan::withoutOffer()).
         if ($user && ! $plan->isPack() && $this->planChanges->movesDown($user, $plan, (string) $validated['billing_cycle'])) {
             $plan = $plan->withoutOffer();
         }
@@ -247,7 +249,7 @@ class ManualPaymentController extends Controller
             );
             // Where the member is buying from, for the ChatGPT Ads event sent once the team approves it.
             rescue(function () use ($request, $manualRequest): void {
-                $adsContext = app(\App\Services\Billing\ChatGptAdsConversions::class)->context($request);
+                $adsContext = app(ChatGptAdsConversions::class)->context($request);
                 if ($adsContext !== null) {
                     $manualRequest->forceFill(['chatgpt_ads_context' => $adsContext])->save();
                 }
