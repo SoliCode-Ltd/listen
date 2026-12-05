@@ -13,6 +13,11 @@
  *      members with the most to show; a period's and a payment's own page;
  *      with how long each took and how many database queries it ran.
  *
+ * On a site that does not have the new lists yet (before the deploy), it prints
+ * what the site's payments and usage look like (counts, methods, currencies)
+ * and runs the new lists' own queries on that data: each sort, search and
+ * filter, with the time each took. Run it again after the deploy for 1 and 2.
+ *
  * In a READ ONLY database session, as the first admin account, with no email,
  * no queued work, no Stripe key and a session kept in memory: it writes
  * nothing. Prints member ids, counts and times only, never a name, an email
@@ -29,6 +34,7 @@ use App\Models\Plan;
 use App\Models\UsageCounter;
 use App\Models\User;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -70,6 +76,144 @@ $timed = function (callable $run): array {
 
     return [$value, (int) round((microtime(true) - $started) * 1000)];
 };
+
+// ── 0. Before the new lists are on this site ───────────────────────────────────────
+// The site still has the old lists (one row per period and per payment): nothing of the new
+// code can be called. What this site's data looks like, and the new lists' own queries run
+// against it, written out here so that they can run before the deploy.
+if (! method_exists(PaymentResource::class, 'members')) {
+    echo "\nThe new lists are not on this site yet: this is the check before the deploy.\n";
+
+    echo "\n== Payments: this site's data ==\n";
+    $payments = DB::table('payments')->count();
+    $orphans = DB::table('payments')->whereNull('user_id')->count();
+    $payers = DB::table('payments')->whereNotNull('user_id')->distinct()->count('user_id');
+    printf("  %s payments: %s of members, %s of deleted accounts. Members who paid: %s.\n",
+        number_format($payments), number_format($payments - $orphans), number_format($orphans), number_format($payers));
+    printf("  Most payments by one member: %s. Paid from %s to %s.\n",
+        number_format((int) (DB::table('payments')->whereNotNull('user_id')->selectRaw('count(*) as n')->groupBy('user_id')->orderByDesc('n')->value('n') ?? 0)),
+        (string) DB::table('payments')->min('paid_at'), (string) DB::table('payments')->max('paid_at'));
+    foreach (DB::table('payments')->selectRaw('method, count(*) as n')->groupBy('method')->orderByDesc('n')->get() as $line) {
+        printf("  method %-16s %6s payments%s\n", var_export($line->method, true), number_format((int) $line->n),
+            isset(Payment::METHODS[$line->method]) ? '' : '   (not one of the named methods: shown by its own name)');
+    }
+    foreach (DB::table('payments')->selectRaw('currency, count(*) as n')->groupBy('currency')->orderByDesc('n')->get() as $line) {
+        printf("  currency %-6s %6s payments\n", var_export($line->currency, true), number_format((int) $line->n));
+    }
+    printf("  Members who paid in more than one currency: %s. Payments with a refund: %s (refunded more than was paid: %s). Members who paid and are admins: %s.\n",
+        number_format(DB::query()->fromSub(DB::table('payments')->whereNotNull('user_id')->selectRaw('user_id')->groupBy('user_id')->havingRaw('count(distinct upper(currency)) > 1'), 'x')->count()),
+        number_format(DB::table('payments')->where('refunded_minor', '>', 0)->count()),
+        number_format(DB::table('payments')->whereColumn('refunded_minor', '>', 'amount_minor')->count()),
+        number_format(User::query()->where('is_admin', true)->whereIn('id', DB::table('payments')->select('user_id'))->count()));
+    $check(DB::table('payments')->where(fn ($q) => $q->whereNull('paid_at')->orWhereNull('currency')->orWhere('currency', '')->orWhereNull('method')->orWhere('method', ''))->count() === 0,
+        'every payment has a time, a currency and a method');
+
+    echo "\n== Payments: the new list's queries on this data ==\n";
+    $of = fn (string $select = '1') => Payment::query()->selectRaw($select)->whereColumn('payments.user_id', 'users.id');
+    $list = fn (): Builder => User::query()->select('users.*')
+        ->selectSub($of('count(*)'), 'payments_count')
+        ->selectSub($of('min(payments.paid_at)'), 'first_paid_at')
+        ->selectSub($of('max(payments.paid_at)'), 'last_paid_at')
+        ->whereExists($of());
+    $run = function (string $what, callable $query) use ($timed, $check): void {
+        try {
+            [$rows, $ms] = $timed($query);
+            $check(true, sprintf('%-58s %s rows, %d ms', $what, number_format(is_countable($rows) ? count($rows) : (int) $rows), $ms));
+        } catch (Throwable $e) {
+            $check(false, $what.': '.get_class($e).': '.mb_substr($e->getMessage(), 0, 300));
+        }
+    };
+    $run('every member who paid (the count the pages are made from)', fn () => $list()->count());
+    $check($list()->count() === $payers, 'one row for each member who paid');
+    $check((int) DB::query()->fromSub($list()->toBase(), 'm')->sum('payments_count') === $payments - $orphans, 'the rows\' "Times paid" add up to every member\'s payment');
+    foreach (['payments_count', 'first_paid_at', 'last_paid_at'] as $column) {
+        foreach (['asc', 'desc'] as $direction) {
+            $run("first page, sorted by {$column} {$direction}", fn () => $list()->orderBy($column, $direction)->orderBy('users.id')->limit(10)->get());
+        }
+    }
+    $run('search "a" in names and emails', fn () => $list()->where(fn ($q) => $q->where('name', 'like', '%a%')->orWhere('email', 'like', '%a%'))->orderByDesc('last_paid_at')->limit(10)->get());
+    foreach (DB::table('payments')->distinct()->pluck('method') as $method) {
+        $run('paid with '.var_export($method, true), fn () => $list()->whereExists($of()->where('payments.method', $method))->count());
+    }
+    $run('paid once', fn () => $list()->whereRaw('(select count(*) from payments where payments.user_id = users.id) = 1')->count());
+    $run('paid more than once', fn () => $list()->whereRaw('(select count(*) from payments where payments.user_id = users.id) > 1')->count());
+    $run('had a refund', fn () => $list()->whereExists($of()->where('payments.refunded_minor', '>', 0))->count());
+    $run('never refunded', fn () => $list()->whereNotExists($of()->where('payments.refunded_minor', '>', 0))->count());
+    $run('paid in the last 30 days', fn () => $list()->whereExists($of()->whereDate('payments.paid_at', '>=', now()->subDays(30)->toDateString()))->count());
+    // The first page as the list shows it: each member's payments loaded, and their totals worked out.
+    $run('first page with each member\'s payments and totals', function () use ($list) {
+        $page = $list()->orderByDesc('last_paid_at')->limit(50)->get();
+        $all = Payment::query()->whereIn('user_id', $page->pluck('id'))->orderByDesc('paid_at')
+            ->get(['id', 'user_id', 'method', 'amount_minor', 'refunded_minor', 'currency', 'paid_at'])->groupBy('user_id');
+        foreach ($page as $member) {
+            $own = $all[$member->id] ?? collect();
+            if ($own->count() !== (int) $member->payments_count || $own->pluck('currency')->map(fn ($c) => strtoupper((string) $c))->unique()->count() < 1) {
+                throw new RuntimeException('member '.$member->id.' has '.$own->count().' payments loaded for a row that says '.$member->payments_count);
+            }
+            Carbon\Carbon::parse($member->first_paid_at);
+            Carbon\Carbon::parse($member->last_paid_at);
+            foreach ($own as $payment) {
+                Payment::methodLabel($payment->method);
+                Payment::methodColor($payment->method);
+            }
+        }
+
+        return $page;
+    });
+    $top = DB::table('payments')->whereNotNull('user_id')->selectRaw('user_id, count(*) as n')->groupBy('user_id')->orderByDesc('n')->value('user_id');
+    if ($top !== null) {
+        $run('the page of the member who paid most often (member '.$top.')', function () use ($top) {
+            $own = Payment::query()->where('user_id', $top)->orderByDesc('paid_at')->get();
+            $own->each(fn (Payment $payment) => [$payment->cardLabel(), $payment->paid_at->format('j M Y, H:i'), Payment::methodLabel($payment->method)]);
+
+            return $own;
+        });
+    }
+
+    echo "\n== Monthly usage: this site's data, and the new list's queries on it ==\n";
+    $usedRows = UsageCounter::query()->where('total_requests', '>', 0)->count();
+    $usedMembers = UsageCounter::query()->where('total_requests', '>', 0)->distinct()->count('user_id');
+    $paying = User::query()->whereIn('id', UsageCounterResource::payingMemberIds())->count();
+    printf("  %s usage rows, %s with a generation, of %s members. On a paid plan now: %s. Most periods of one member: %s.\n",
+        number_format(UsageCounter::query()->count()), number_format($usedRows), number_format($usedMembers), number_format($paying),
+        number_format((int) (DB::table('usage_counters')->selectRaw('count(*) as n')->groupBy('user_id')->orderByDesc('n')->value('n') ?? 0)));
+    $usage = function (?string $ym = null): Builder {
+        $periods = fn () => UsageCounter::query()->whereColumn('usage_counters.user_id', 'users.id')
+            ->when($ym !== null, fn ($q) => $q->where('usage_counters.period_ym', 'like', $ym.'%'));
+        $used = fn () => $periods()->where('usage_counters.total_requests', '>', 0);
+
+        return User::query()->select('users.*')
+            ->selectSub($periods()->selectRaw('coalesce(sum(usage_counters.total_chars), 0)'), 'usage_chars')
+            ->selectSub($periods()->selectRaw('coalesce(sum(usage_counters.total_requests), 0)'), 'usage_requests')
+            ->selectSub($periods()->selectRaw('coalesce(sum(usage_counters.total_seconds), 0)'), 'usage_seconds')
+            ->selectSub($periods()->selectRaw('coalesce(sum(usage_counters.bonus_chars), 0)'), 'usage_gifted')
+            ->selectSub($used()->selectRaw('count(*)'), 'usage_periods')
+            ->selectSub($used()->selectRaw('max(usage_counters.updated_at)'), 'usage_last')
+            ->where(function ($query) use ($used, $ym): void {
+                $query->whereExists($used()->selectRaw('1'));
+                if ($ym === null) {
+                    $query->orWhereIn('users.id', UsageCounterResource::payingMemberIds());
+                }
+            });
+    };
+    $run('every member the list can show', fn () => $usage()->count());
+    $run('as the list opens: on a paid plan now, no admin accounts', fn () => UsageCounterResource::onPlan($usage(), 'paid', 'users.id')->where('users.is_admin', false)->count());
+    foreach (['email', 'usage_chars', 'usage_requests', 'usage_seconds', 'usage_periods', 'usage_gifted', 'usage_last'] as $column) {
+        foreach (['asc', 'desc'] as $direction) {
+            $run("every plan, first page, sorted by {$column} {$direction}", fn () => $usage()->orderBy($column, $direction)->orderBy('users.id')->limit(10)->get());
+        }
+    }
+    $run('paid plans, sorted by credits used', fn () => UsageCounterResource::onPlan($usage(), 'paid', 'users.id')->where('users.is_admin', false)->orderByDesc('usage_chars')->limit(10)->get());
+    $run('free plan, sorted by credits used', fn () => UsageCounterResource::onPlan($usage(), 'free', 'users.id')->orderByDesc('usage_chars')->limit(10)->get());
+    $run('this month picked, every plan', fn () => $usage(now()->format('Y-m'))->orderByDesc('usage_chars')->limit(10)->get());
+    $run('last month picked, every plan', fn () => $usage(now()->subMonthNoOverflow()->format('Y-m'))->orderByDesc('usage_chars')->limit(10)->get());
+    $run('search "a", every plan', fn () => $usage()->where(fn ($q) => $q->where('email', 'like', '%a%')->orWhere('name', 'like', '%a%'))->orderByDesc('usage_chars')->limit(10)->get());
+    $check((int) DB::query()->fromSub($usage()->toBase(), 'm')->sum('usage_periods') === $usedRows, 'the rows\' "Periods" add up to every period with a generation');
+    $check((int) DB::query()->fromSub($usage()->toBase(), 'm')->sum('usage_requests') === (int) UsageCounter::query()->sum('total_requests'), 'the rows\' "Generations" add up to every generation counted');
+
+    echo $failed === 0 ? "\nALL OK before the deploy: nothing failed. Run this again after the deploy to open the pages themselves.\n" : "\nFAILED: {$failed} check(s).\n";
+    exit($failed > 0 ? 1 : 0);
+}
 
 // ── 1. The rows add up ─────────────────────────────────────────────────────────────
 echo "\n== Payments: one row per member ==\n";

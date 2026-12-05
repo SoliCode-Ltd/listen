@@ -128,6 +128,8 @@ name: Server deploy
 #            period and payment, and opens the lists (each sort, search and
 #            filter), a sample of members' pages and a period's and a
 #            payment's page as the first admin, with the time each took.
+#            Before the deploy (the site still has the old lists) it runs the
+#            new lists' queries on the site's data instead.
 #            Member ids, counts and times only
 #            (scripts/support/admin_lists_check.php).
 #   email-check: read-only (READ ONLY database session). Whether the site's
