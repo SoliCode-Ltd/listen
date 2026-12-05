@@ -182,7 +182,9 @@ class CancellationEmail
             ->where('price_cents', '>', 0)->where('price_cents', '<', (int) $plan->price_cents)
             ->exists();
 
-        $percent = SiteSetting::yearlyDiscountPercent();
+        // What a year really saves them: less than the yearly discount while plans are sold
+        // with a standing offer, and nothing said when what they pay is not known.
+        $percent = $plan->soldPriceIsKnown() ? Plan::yearlySavingPercent() : 0;
         $monthly = trim((string) $plan->stripe_price_monthly);
         $paysMonthly = $user !== null && $monthly !== ''
             && BillingSubscription::query()->where('user_id', $user->id)->where('type', 'default')
@@ -203,7 +205,7 @@ class CancellationEmail
     {
         $settings ??= $this->settings();
         $sample = Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->orderBy('price_cents')->first();
-        $offers = ['smaller' => true, 'yearly_percent' => max(1, SiteSetting::yearlyDiscountPercent())];
+        $offers = ['smaller' => true, 'yearly_percent' => max(1, Plan::yearlySavingPercent())];
         $newsletter = $this->asNewsletter($settings, $sample, now()->addDays(20), $reason, $offers, '');
 
         return app(NewsletterRenderer::class)->html($newsletter, Newsletter::LANGUAGE_BOTH, ['preview' => true, 'no_greeting' => true]);

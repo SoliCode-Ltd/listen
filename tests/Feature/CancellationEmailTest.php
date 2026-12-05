@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\CancellationEmailSettings;
+use App\Filament\Resources\SubscriptionCancellationResource\Pages\ListSubscriptionCancellations;
 use App\Models\BillingSubscription;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -11,10 +13,12 @@ use App\Models\User;
 use App\Services\Newsletter\CancellationEmail;
 use App\Services\StripeWebhookEmailService;
 use App\Support\TitanMailbox;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Livewire\Livewire;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripePlanSyncClient;
 use Tests\TestCase;
@@ -156,6 +160,22 @@ class CancellationEmailTest extends TestCase
         BillingSubscription::query()->where('user_id', $this->member->id)->update(['stripe_price' => 'price_creator_legacy']);
         $html = $this->sendAgain();
         $this->assertStringNotContainsString('Yearly billing', $html);
+
+        // The plan sold with a standing offer ("$31.43 less 30% every month", so they pay $22.00):
+        // a year at 50% off $31.43 is 28% less than twelve times $22.00, and that is what it says.
+        BillingSubscription::query()->where('user_id', $this->member->id)->update(['stripe_price' => 'price_creator_m']);
+        SiteSetting::set('billing_yearly_discount_percentage', '50', 'billing');
+        $creator->forceFill(['price_cents' => 3143, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5)])->save();
+        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['creator' => 3143]), 'billing');
+        $html = $this->sendAgain();
+        $this->assertStringContainsString('Yearly billing</strong>, which saves you 28% compared with paying monthly.', $html);
+        $this->assertStringNotContainsString('50%', $html);
+
+        // That offer cleared from the plan: what they pay is no longer known, so no saving is named.
+        $creator->forceFill(['discount_percentage' => 0, 'discount_ends_at' => null])->save();
+        $html = $this->sendAgain();
+        $this->assertStringNotContainsString('Yearly billing', $html);
     }
 
     public function test_the_webhook_after_the_site_sends_nothing_more(): void
@@ -251,7 +271,7 @@ class CancellationEmailTest extends TestCase
     public function test_the_admin_sees_the_reasons_and_edits_the_email(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
-        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin);
         SubscriptionCancellation::create([
             'user_id' => $this->member->id, 'plan_name' => 'Creator', 'reason' => 'quality',
@@ -260,14 +280,14 @@ class CancellationEmailTest extends TestCase
         // One Stripe refused: not a cancellation.
         SubscriptionCancellation::create(['user_id' => $this->member->id, 'reason' => 'price']);
 
-        \Livewire\Livewire::test(\App\Filament\Resources\SubscriptionCancellationResource\Pages\ListSubscriptionCancellations::class)
+        Livewire::test(ListSubscriptionCancellations::class)
             ->assertSee('sara@example.test')
             ->assertSee('Voices or dialects not as expected')
             ->assertSee('The Gulf dialect sounded off.')
             ->assertCanSeeTableRecords(SubscriptionCancellation::query()->whereNotNull('cancelled_at')->get())
             ->assertCanNotSeeTableRecords(SubscriptionCancellation::query()->whereNull('cancelled_at')->get());
 
-        \Livewire\Livewire::test(\App\Filament\Pages\CancellationEmailSettings::class)
+        Livewire::test(CancellationEmailSettings::class)
             ->assertSee('Goes out by itself the moment a member cancels')
             // A preview for each reason, and one for a cancellation in Stripe.
             ->assertActionExists('preview_price')

@@ -4,15 +4,24 @@ namespace Tests\Feature;
 
 use App\Models\BillingSubscription;
 use App\Models\ManualPaymentRequest;
+use App\Models\Newsletter;
 use App\Models\Payment;
 use App\Models\Plan;
-use App\Models\PlanChange;
 use App\Models\SiteSetting;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\StripePricePlans;
+use App\Services\Newsletter\NewsletterAudience;
+use App\Services\Newsletter\NewsletterRenderer;
+use App\Services\Newsletter\YearlyInviteEmail;
 use App\Services\PlanAccessService;
 use App\Support\YearlyInvite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Tests\TestCase;
 
 /**
@@ -102,23 +111,87 @@ class YearlyInviteTest extends TestCase
         $this->assertNotNull(YearlyInvite::offer($this->member(subscription: ['ends_at' => now()->addDays(20)])), 'Asked to cancel: still on the plan.');
     }
 
-    public function test_a_member_on_a_price_sold_with_a_standing_offer_is_not_invited(): void
-    {
-        // $12.86 less 30% for as long as they stay subscribed: they pay $9.00 a month, so a
-        // year at 50% off $12.86 ($77.16) is not "50% less" for them.
-        $this->starter->forceFill(['price_cents' => 1286, 'discount_percentage' => 30,
-            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)])->save();
-        $member = $this->member();
-        $this->assertNull(YearlyInvite::offer($member), 'The offer is running.');
+    // ── Plans sold with a standing offer ("$12.86 less 30% every month") ────────
 
-        // The offer ran out: those who bought under it still hold it.
+    public function test_under_a_standing_offer_the_email_names_what_a_year_really_saves(): void
+    {
+        // $12.86 less 30% for as long as they stay subscribed: members pay $9.00 a month. A year
+        // at 50% off $12.86 is $77.16, which is 28% less than twelve times $9.00, not 50%.
+        $this->standingOffer();
+        $this->assertSame(900, $this->starter->fresh()->getSoldPriceCents());
+        $this->assertSame(28, Plan::yearlySavingPercent());
+
+        $member = $this->member();
+        $offer = YearlyInvite::offer($member);
+        $this->assertNotNull($offer, 'A member who holds the standing offer is invited.');
+        $this->assertSame(28, $offer['percent']);
+
+        $newsletter = Newsletter::create(app(YearlyInviteEmail::class)->content('https://listenai.studio'));
+        $renderer = app(NewsletterRenderer::class);
+        $recipient = ['email' => $member->email, 'name' => 'Sara Ali', 'user_id' => $member->id];
+        $en = $renderer->text($newsletter, 'en', $recipient);
+        $ar = $renderer->text($newsletter, 'ar', $recipient);
+        $this->assertSame('Pay yearly and save 28%', $renderer->subject($newsletter, 'en'));
+        $this->assertSame('ادفع سنوياً ووفّر 28%', $renderer->subject($newsletter, 'ar'));
+        $this->assertStringContainsString('Save 28% on Starter', $en);
+        $this->assertStringContainsString('28% less: compared with paying every month.', $en);
+        $this->assertStringContainsString('أقل بـ28%: مقارنةً بالدفع الشهري.', $ar);
+        $this->assertStringNotContainsString('50%', $en.$ar, 'Never the yearly discount itself: it is off a price they do not pay.');
+        $this->assertStringNotContainsString('6 months', $en);
+        $this->assertStringNotContainsString('6 أشهر', $ar);
+    }
+
+    public function test_a_member_on_an_older_price_is_invited_when_they_pay_what_the_saving_counts_on(): void
+    {
+        $this->standingOffer();
+        // The price the plan had before: $9.00 a month, the same as the new price less its offer.
+        app(StripePricePlans::class)->rememberPlanPrice($this->starter, 'price_starter_old', 'monthly');
+        Cache::put('yearly_invite:price:price_starter_old', ['amount' => 900, 'currency' => 'usd'], 600);
+        $this->assertSame(28, YearlyInvite::offer($this->member(price: 'price_starter_old'))['percent'] ?? null);
+
+        // An even older, lower price: a year would save them less than the email says.
+        app(StripePricePlans::class)->rememberPlanPrice($this->starter, 'price_starter_older', 'monthly');
+        Cache::put('yearly_invite:price:price_starter_older', ['amount' => 700, 'currency' => 'usd'], 600);
+        $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_older')));
+    }
+
+    public function test_the_saving_stays_true_after_the_standing_offer_ends(): void
+    {
+        $this->standingOffer();
+        $member = $this->member();
+
+        // The offer ran out on its date: those who bought under it still pay $9.00, and new
+        // buyers pay $12.86. 28% less is true for the first and understated for the second.
+        $this->starter->forceFill(['discount_ends_at' => now()->subDay()])->save();
+        $this->assertFalse($this->starter->fresh()->hasStandingOffer());
+        $this->assertSame(28, Plan::yearlySavingPercent());
+        $this->assertSame(28, YearlyInvite::offer($member->fresh())['percent'] ?? null);
+
+        // The offer cleared from the plan: what its holders pay is no longer known, so nobody
+        // on that price is told a saving.
         $this->starter->forceFill(['discount_percentage' => 0, 'discount_ends_at' => null])->save();
-        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['starter' => 1286]), 'billing');
-        $this->assertNull(YearlyInvite::offer($member->fresh()), 'The offer ran out, on the same price.');
+        $this->assertSame(50, Plan::yearlySavingPercent());
+        $this->assertNull(YearlyInvite::offer($member->fresh()), 'The offer was cleared, on the same price.');
 
         // A new price since then: nobody on it holds that offer.
         $this->starter->forceFill(['price_cents' => 1500])->save();
-        $this->assertNotNull(YearlyInvite::offer($member->fresh()));
+        $this->assertSame(50, YearlyInvite::offer($member->fresh())['percent'] ?? null);
+    }
+
+    public function test_with_no_standing_offer_the_saving_is_the_yearly_discount_itself(): void
+    {
+        $this->assertSame(50, Plan::yearlySavingPercent());
+        SiteSetting::set('billing_yearly_discount_percentage', '0', 'billing');
+        $this->assertSame(0, Plan::yearlySavingPercent());
+        $this->assertNull(YearlyInvite::offer($this->member()));
+    }
+
+    /** Starter as on live: $12.86 less 30% for as long as the buyer stays subscribed, the list kept by the price tool. */
+    private function standingOffer(): void
+    {
+        $this->starter->forceFill(['price_cents' => 1286, 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)])->save();
+        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['starter' => 1286]), 'billing');
     }
 
     public function test_nobody_without_a_monthly_card_subscription_in_stripe_is_invited(): void
@@ -127,12 +200,12 @@ class YearlyInviteTest extends TestCase
         $this->assertNull(YearlyInvite::offer($this->manualMember(method: 'vodafone_cash')), 'Paid by manual payment (Vodafone Cash).');
         $this->assertNull(YearlyInvite::offer($this->manualMember(paid: false)), 'Assigned by the team.');
         // An older monthly price whose amount cannot be read from Stripe: left out, never guessed.
-        app(\App\Services\Billing\StripePricePlans::class)->rememberPlanPrice($this->starter, 'price_starter_old_m', 'monthly');
+        app(StripePricePlans::class)->rememberPlanPrice($this->starter, 'price_starter_old_m', 'monthly');
         config(['cashier.secret' => null]);
         $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price not read from Stripe.');
-        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 700, 'currency' => 'usd'], 60);
+        Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 700, 'currency' => 'usd'], 60);
         $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price lower than today\'s ($7 against $9).');
-        \Illuminate\Support\Facades\Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 900, 'currency' => 'usd'], 60);
+        Cache::put('yearly_invite:price:price_starter_old_m', ['amount' => 900, 'currency' => 'usd'], 60);
         $this->assertNotNull(YearlyInvite::offer($this->member(price: 'price_starter_old_m')), 'An older price at today\'s amount.');
         $this->assertNull(YearlyInvite::offer($this->member(price: 'price_starter_y')), 'Already yearly by card.');
         $this->assertNull(YearlyInvite::offer($this->manualMember(cycle: 'yearly')), 'Already yearly by manual payment.');
@@ -142,13 +215,13 @@ class YearlyInviteTest extends TestCase
         $this->assertNull(YearlyInvite::offer(User::factory()->create()), 'No plan.');
 
         $ended = $this->manualMember();
-        \App\Models\Subscription::query()->where('user_id', $ended->id)->update(['current_period_end' => now()->subDay()]);
+        Subscription::query()->where('user_id', $ended->id)->update(['current_period_end' => now()->subDay()]);
         $this->assertNull(YearlyInvite::offer($ended), 'A month paid by hand that has ended.');
 
         $pack = Plan::create(['slug' => 'pack', 'name' => 'Pack', 'kind' => Plan::KIND_PACK, 'pack_days' => 30, 'price_cents' => 200,
             'monthly_chars' => 20000, 'is_active' => true, 'stripe_price_yearly' => 'price_pack_y']);
         $packMember = $this->manualMember();
-        \App\Models\Subscription::query()->where('user_id', $packMember->id)->update(['plan_id' => $pack->id]);
+        Subscription::query()->where('user_id', $packMember->id)->update(['plan_id' => $pack->id]);
         ManualPaymentRequest::query()->where('user_id', $packMember->id)->update(['plan_id' => $pack->id]);
         $this->assertNull(YearlyInvite::offer($packMember), 'A pack.');
 
@@ -183,9 +256,9 @@ class YearlyInviteTest extends TestCase
         foreach (['en' => 'Yearly (save 50%)', 'ar' => 'سنوي (توفير 50%)'] as $locale => $label) {
             app()->setLocale($locale);
             $this->withoutMiddleware([
-                \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-                \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+                LocaleSessionRedirect::class,
+                LaravelLocalizationRedirectFilter::class,
+                LaravelLocalizationViewPath::class,
             ])->actingAs(User::factory()->create(['subscription_status_checked_at' => now()]))->withHeaders(['CF-IPCountry' => 'EG'])
                 ->get($this->localizedRoute('billing.manual.instructions').'?plan=starter&billing_cycle=yearly&payment_method=instapay')
                 ->assertOk()->assertSee($label)->assertDontSee('save 20%')->assertDontSee('توفير 20%');
@@ -210,15 +283,15 @@ class YearlyInviteTest extends TestCase
         $this->manualMember(paid: false);
         $this->member(status: 'trialing', subscription: ['trial_ends_at' => now()->addDays(3)]);
 
-        $content = app(\App\Services\Newsletter\YearlyInviteEmail::class)->content('https://listenai.studio');
-        $this->assertSame(\App\Models\Newsletter::AUDIENCE_MONTHLY_CARD, $content['audience']);
+        $content = app(YearlyInviteEmail::class)->content('https://listenai.studio');
+        $this->assertSame(Newsletter::AUDIENCE_MONTHLY_CARD, $content['audience']);
         $this->assertNull($content['custom_emails'], 'No list fixed when the draft is saved.');
         $this->assertSame('https://listenai.studio/ar/billing?billing_cycle=yearly', $content['cta_url_ar']);
         $this->assertSame('https://listenai.studio/en/billing?billing_cycle=yearly', $content['cta_url_en']);
-        $newsletter = \App\Models\Newsletter::create($content);
+        $newsletter = Newsletter::create($content);
 
         // Who it reaches is worked out when it is sent.
-        $audience = app(\App\Services\Newsletter\NewsletterAudience::class);
+        $audience = app(NewsletterAudience::class);
         $emails = [];
         $audience->each($newsletter, function (array $recipient) use (&$emails): void {
             $emails[] = $recipient['email'];
@@ -229,7 +302,7 @@ class YearlyInviteTest extends TestCase
         $newsletter->forceFill(['excluded_emails' => $card->email])->save();
         $this->assertSame(1, $audience->count($newsletter->fresh()), 'A member the owner leaves out by hand is not reached.');
 
-        $renderer = app(\App\Services\Newsletter\NewsletterRenderer::class);
+        $renderer = app(NewsletterRenderer::class);
         foreach ([$card] as $who) {
             $recipient = ['email' => $who->email, 'name' => 'Sara Ali', 'user_id' => $who->id];
             $en = $renderer->text($newsletter, 'en', $recipient);
@@ -275,9 +348,9 @@ class YearlyInviteTest extends TestCase
             'stripe_price_monthly' => 'price_creator_m', 'stripe_price_yearly' => 'price_creator_y',
         ]);
         $open = fn (User $user) => $this->actingAs($user)->withHeaders(['CF-IPCountry' => 'EG'])->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($this->localizedRoute('billing.page').'?billing_cycle=yearly')->assertOk()
             ->assertSee('<option value="starter" selected>', false)
             ->assertSee('<option value="yearly" selected>', false);
@@ -286,5 +359,4 @@ class YearlyInviteTest extends TestCase
         $card->forceFill(['subscription_status_checked_at' => now()])->save();
         $open($card)->assertSee('value="stripe" checked', false);
     }
-
 }
