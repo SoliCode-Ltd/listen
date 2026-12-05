@@ -4,7 +4,6 @@ namespace App\Services\Newsletter;
 
 use App\Models\Newsletter;
 use App\Models\Plan;
-use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\SiteFont;
 use App\Support\Transcription\TranscriptionAccess;
@@ -292,7 +291,9 @@ class NewsletterRenderer
 
     /**
      * What the site's own figures become, the same for everyone, from the yearly discount set
-     * in Billing when the email is written out:
+     * in Billing when the email is written out, as what a member really saves by paying yearly
+     * (Plan::yearlySavingPercent(): less than the discount itself while plans are sold with a
+     * standing offer, since a year has no offer on top):
      * - {yearly_discount}: "50%";
      * - {yearly_saving}: what yearly saves, in months when that is a whole number ("6 months",
      *   "6 أشهر"), otherwise the percentage ("20%");
@@ -304,7 +305,7 @@ class NewsletterRenderer
     public static function siteFill(string $lang = 'en'): array
     {
         $arabic = $lang === 'ar';
-        $percent = SiteSetting::yearlyDiscountPercent();
+        $percent = Plan::yearlySavingPercent();
         $saved = 12 * $percent / 100;
         $whole = $percent > 0 && abs($saved - round($saved)) < 1e-9 && $saved >= 1 && $saved <= 11;
         $months = function (int $n) use ($arabic): string {

@@ -195,6 +195,9 @@ class CancelOfferTest extends TestCase
             'a renewal still unpaid' => [['status' => 'past_due'], ['stripe_status' => 'past_due']],
             'already set to end' => [['cancel_at_period_end' => true], ['ends_at' => '2026-12-20 08:00:00']],
             'a discount on it already' => [['discounts' => ['di_offer']]],
+            'a welcome offer still running' => [['discounts' => [self::discount('di_welcome', ['id' => 'listen_creator_discount_20_m3', 'percent_off' => 20, 'duration' => 'repeating', 'duration_in_months' => 3])]]],
+            'a discount the team gave, for good' => [['discounts' => [self::discount('di_team', ['id' => 'team_gift', 'percent_off' => 30, 'duration' => 'forever', 'metadata' => []])]]],
+            'a standing offer beside another discount' => [['discounts' => [self::discount('di_standing'), self::discount('di_team', ['id' => 'team_gift', 'metadata' => []])]]],
             'a lower plan booked through a schedule' => [['schedule' => 'sub_sched_1']],
             'renewal collection paused' => [['pause_collection' => ['behavior' => 'void']]],
         ];
@@ -303,6 +306,53 @@ class CancelOfferTest extends TestCase
         $this->accept($member)->assertOk();
 
         $this->assertEquals(780, $this->stripe->last('post', '/v1/coupons')['amount_off']);
+    }
+
+    // ── A member who holds their plan's standing offer ("30% off every month") ──
+
+    public function test_a_member_holding_the_plans_standing_offer_is_offered_30_percent_of_what_they_pay(): void
+    {
+        // The plan is $31.43 with 30% off for as long as they stay: they pay $22.00 a month.
+        $member = $this->member(['unit_amount' => 3143, 'discounts' => [self::discount('di_standing')]]);
+
+        $this->page($member)->assertOk()
+            ->assertSeeInOrder(['Keep your Creator plan', '<s><bdi>$22.00</bdi></s><strong><bdi>$15.40</bdi></strong>'], false)
+            ->assertSee('Keep my plan with 30% off');
+
+        $this->accept($member)->assertOk()->assertJson([
+            'ok' => true,
+            'message' => "Your next renewal on 20 Dec 2026 will be \u{2066}\$15.40\u{2069} instead of \u{2066}\$22.00\u{2069}.",
+        ]);
+
+        // 30% of the $22.00 they pay, not of the plan's $31.43.
+        $this->assertEquals(660, $this->stripe->last('post', '/v1/coupons')['amount_off']);
+        // Their standing offer stays on the subscription, ahead of the one-time amount.
+        $update = $this->stripe->last('post', '/v1/subscriptions/sub_co');
+        $this->assertSame([['discount' => 'di_standing'], ['coupon' => 'coupon_1']], $update['discounts']);
+        $this->assertSame('none', $update['proration_behavior']);
+
+        $offer = CancelOffer::query()->sole();
+        $this->assertSame([30, 2200, 660, 'usd'], [$offer->percent, $offer->price_cents, $offer->off_cents, $offer->currency]);
+        $this->assertSame('coupon_1', $offer->stripe_coupon_id);
+    }
+
+    public function test_the_standing_offer_is_known_when_stripe_sends_its_coupon_as_an_id(): void
+    {
+        $this->stripe->knownCoupons['listen_creator_discount_30_forever'] = self::discount('di_standing')['source']['coupon'];
+        $discount = ['source' => ['type' => 'coupon', 'coupon' => 'listen_creator_discount_30_forever']] + self::discount('di_standing');
+        $member = $this->member(['unit_amount' => 3143, 'discounts' => [$discount]]);
+
+        $terms = app(CancelOffers::class)->termsFor($member);
+
+        $this->assertSame([2200, 660, 1540, 'di_standing'], [$terms['price_cents'], $terms['off_cents'], $terms['pay_cents'], $terms['standing_discount']]);
+    }
+
+    public function test_a_member_with_no_discount_has_none_to_keep(): void
+    {
+        $terms = app(CancelOffers::class)->termsFor($this->member());
+
+        $this->assertNull($terms['standing_discount']);
+        $this->assertSame(2200, $terms['price_cents']);
     }
 
     public function test_a_second_press_lowers_nothing_more_and_the_offer_is_once_a_year(): void
@@ -481,6 +531,21 @@ class CancelOfferTest extends TestCase
         return $user;
     }
 
+    /**
+     * A discount on the subscription, as Stripe sends it expanded: by default the plan's standing
+     * offer (its own coupon, 30% off for as long as the member stays subscribed).
+     */
+    private static function discount(string $id, array $coupon = []): array
+    {
+        return [
+            'id' => $id, 'object' => 'discount', 'end' => null,
+            'source' => ['type' => 'coupon', 'coupon' => $coupon + [
+                'id' => 'listen_creator_discount_30_forever', 'object' => 'coupon', 'percent_off' => 30, 'amount_off' => null,
+                'duration' => 'forever', 'metadata' => ['listen_plan_id' => '2', 'listen_plan_slug' => 'creator'],
+            ]],
+        ];
+    }
+
     private function without(): array
     {
         return [
@@ -532,6 +597,9 @@ class CancelOfferStripeFake implements ClientInterface
     /** Stripe cannot be read at all. */
     public bool $failReads = false;
 
+    /** Coupons Stripe can be asked for by id. */
+    public array $knownCoupons = [];
+
     private int $coupons = 0;
 
     public function __construct(private int $periodStart, private int $periodEnd) {}
@@ -558,7 +626,7 @@ class CancelOfferStripeFake implements ClientInterface
                     return [json_encode(['error' => ['type' => 'api_error', 'message' => 'Try again later.']]), 500, []];
                 }
                 if (array_key_exists('discounts', $params)) {
-                    $this->subscription['discounts'] = $params['discounts'] === '' ? [] : array_map(fn ($d) => 'di_'.($d['coupon'] ?? ''), (array) $params['discounts']);
+                    $this->subscription['discounts'] = $params['discounts'] === '' ? [] : array_map(fn ($d) => $d['discount'] ?? 'di_'.($d['coupon'] ?? ''), (array) $params['discounts']);
                 }
                 if (array_key_exists('cancel_at_period_end', $params)) {
                     $this->subscription['cancel_at_period_end'] = in_array($params['cancel_at_period_end'], [true, 'true', 1, '1'], true);
@@ -574,6 +642,9 @@ class CancelOfferStripeFake implements ClientInterface
             $this->coupons++;
 
             return $this->json(['id' => 'coupon_'.$this->coupons, 'object' => 'coupon'] + $params);
+        }
+        if (str_starts_with($path, '/v1/coupons/') && $method === 'get' && isset($this->knownCoupons[substr($path, 12)])) {
+            return $this->json($this->knownCoupons[substr($path, 12)]);
         }
         if (str_starts_with($path, '/v1/coupons/') && $method === 'delete') {
             return $this->json(['id' => substr($path, 12), 'object' => 'coupon', 'deleted' => true]);

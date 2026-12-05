@@ -10,7 +10,8 @@ use App\Models\Newsletter;
  * Nothing in it is fixed when it is saved:
  * - it goes to "Members paying monthly by card" (App\Support\YearlyInvite), worked out
  *   when it is sent;
- * - {yearly_discount} is the yearly discount set in Billing when it is sent;
+ * - {yearly_discount} is the yearly discount set in Billing when it is sent, or what a year
+ *   really saves while plans are sold with a standing offer (Plan::yearlySavingPercent());
  * - each member reads their own plan ({plan}), and the button opens it, yearly.
  */
 class YearlyInviteEmail
@@ -68,7 +69,7 @@ class YearlyInviteEmail
             'from_name' => 'Listen',
             'from_address' => 'help@listenai.studio',
             'reply_to' => null,
-            'internal_notes' => 'To every member with a card subscription in Stripe on a monthly price (never manual payments or plans assigned by the team), worked out when you send. {yearly_discount}, {yearly_saving} and {yearly_year_for} follow the yearly discount set in Billing when you send. Send it whenever you like.',
+            'internal_notes' => 'To every member with a card subscription in Stripe on a monthly price (never manual payments or plans assigned by the team), worked out when you send. {yearly_discount}, {yearly_saving} and {yearly_year_for} follow the yearly discount set in Billing when you send; while plans are sold with a discount for as long as the member stays, they state what a year really saves such a member instead. Send it whenever you like.',
         ];
     }
 }

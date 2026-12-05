@@ -160,6 +160,14 @@ class UnpaidRenewalOfferTest extends TestCase
             'a plan change, not a renewal' => [['billing_reason' => 'subscription_update']],
             'something already credited on it by hand' => [['credited' => 500]],
             'a discount on the invoice' => [['discounts' => ['di_1']]],
+            'a welcome offer on the renewal' => [self::STANDING_RENEWAL, ['unit_amount' => 3143, 'discounts' => [
+                self::discount('di_standing', ['id' => 'listen_creator_discount_30_m3', 'duration' => 'repeating', 'duration_in_months' => 3]),
+            ]]],
+            'a standing offer held, but not on this renewal' => [[], ['discounts' => [self::discount('di_standing')]]],
+            'another discount beside the standing offer on the renewal' => [
+                ['discounts' => ['di_standing', 'di_other'], 'total_discount_amounts' => [['amount' => 943, 'discount' => 'di_standing'], ['amount' => 100, 'discount' => 'di_other']], 'total' => 2100, 'amount_due' => 2100] + self::STANDING_RENEWAL,
+                ['unit_amount' => 3143, 'discounts' => [self::discount('di_standing')]],
+            ],
             'the invoice no longer open' => [['status' => 'void']],
             'more than the plan on the invoice' => [['lines' => 2]],
             'tax on the invoice' => [['total' => 2640, 'amount_due' => 2640, 'total_taxes' => [['amount' => 440]]]],
@@ -263,6 +271,55 @@ class UnpaidRenewalOfferTest extends TestCase
         // A second press, or another tab: nothing more.
         $this->pay($member)->assertStatus(409)->assertJsonPath('gone', true);
         $this->assertCount(2, $this->stripe->writes());
+    }
+
+    // ── A member who holds their plan's standing offer ("30% off every month") ──
+
+    public function test_a_member_holding_the_plans_standing_offer_pays_30_percent_less_of_what_they_owe(): void
+    {
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0', 'billing');
+        // The plan is $31.43 with 30% off for as long as they stay: the renewal asks for $22.00.
+        $member = $this->member(self::STANDING_RENEWAL, ['unit_amount' => 3143, 'discounts' => [self::discount('di_standing')]]);
+
+        $this->page($member)->assertOk()
+            ->assertSeeInOrder(['Keep your Creator plan', '<s><bdi>$22.00</bdi></s><strong><bdi>$15.40</bdi></strong>'], false)
+            ->assertSee("Pay \u{2066}\$15.40\u{2069} and keep my plan", false);
+
+        $this->pay($member)->assertOk()->assertJson([
+            'ok' => true,
+            'paid' => true,
+            // The next month at their own price: the standing offer is still theirs.
+            'message' => "We took \u{2066}\$15.40\u{2069} and your Creator plan is on again. Your next payment is \u{2066}\$22.00\u{2069} on 30 Dec 2026.",
+        ]);
+
+        // A line of its own on the credit note: taken off the plan's line, Stripe would take
+        // the renewal's 30% off the credit too, and the member would pay more than they were told.
+        $note = $this->stripe->last('post', '/v1/credit_notes');
+        $this->assertSame([['type' => 'custom_line_item', 'description' => '30% off this renewal, to keep the plan.', 'quantity' => 1, 'unit_amount' => 660]], $note['lines']);
+        $this->assertSame(1540, $this->stripe->invoice['amount_paid']);
+        $this->assertCount(2, $this->stripe->writes(), 'Nothing else changes at Stripe: their standing offer is not touched.');
+
+        $offer = CancelOffer::query()->sole();
+        $this->assertSame([30, 2200, 660, 'usd'], [$offer->percent, $offer->price_cents, $offer->off_cents, $offer->currency]);
+        $this->assertNotNull($offer->paid_at);
+    }
+
+    public function test_a_standing_offer_holder_whose_card_is_declined_again_only_tries_again(): void
+    {
+        $member = $this->member(self::STANDING_RENEWAL, ['unit_amount' => 3143, 'discounts' => [self::discount('di_standing')]]);
+        $this->stripe->card = 'decline';
+
+        $this->pay($member)->assertStatus(402);
+        $this->assertSame(1540, $this->stripe->invoice['amount_due']);
+
+        // The renewal is lowered already: a second press makes no second credit note.
+        $terms = app(UnpaidRenewalOffers::class)->termsFor($member);
+        $this->assertTrue($terms['retry']);
+        $this->assertSame([2200, 660, 1540], [$terms['due_cents'], $terms['off_cents'], $terms['pay_cents']]);
+        $this->stripe->card = 'ok';
+        $this->pay($member)->assertOk()->assertJsonPath('paid', true);
+        $this->assertCount(1, $this->stripe->all('post', '/v1/credit_notes'));
+        $this->assertSame(1540, $this->stripe->invoice['amount_paid']);
     }
 
     #[DataProvider('cardsThatDoNotPay')]
@@ -433,6 +490,27 @@ class UnpaidRenewalOfferTest extends TestCase
      * @param  array<string, mixed>  $subscription  what Stripe says of the subscription
      * @param  array<string, mixed>  $plan  our own copy of the plan
      */
+    /** The renewal of a $31.43 plan for a member holding its standing 30% offer: $22.00 is owed. */
+    private const STANDING_RENEWAL = [
+        'line_amount' => 3143, 'total' => 2200, 'amount_due' => 2200, 'discounts' => ['di_standing'],
+        'total_discount_amounts' => [['amount' => 943, 'discount' => 'di_standing']],
+    ];
+
+    /**
+     * A discount on the subscription, as Stripe sends it expanded: by default the plan's standing
+     * offer (its own coupon, 30% off for as long as the member stays subscribed).
+     */
+    private static function discount(string $id, array $coupon = []): array
+    {
+        return [
+            'id' => $id, 'object' => 'discount', 'end' => null,
+            'source' => ['type' => 'coupon', 'coupon' => $coupon + [
+                'id' => 'listen_creator_discount_30_forever', 'object' => 'coupon', 'percent_off' => 30, 'amount_off' => null,
+                'duration' => 'forever', 'metadata' => ['listen_plan_id' => '2', 'listen_plan_slug' => 'creator'],
+            ]],
+        ];
+    }
+
     private function member(array $invoice = [], array $subscription = [], array $plan = []): User
     {
         $user = User::factory()->create();
@@ -547,7 +625,14 @@ class UnpaidOfferStripeFake implements ClientInterface
             }
             $key = end($this->idempotencyKeys[$path]) ?: uniqid();
             if (! isset($this->creditNotes[$key])) {
-                $amount = (int) ($params['lines'][0]['amount'] ?? 0);
+                $line = (array) ($params['lines'][0] ?? []);
+                if (($line['type'] ?? '') === 'custom_line_item') {
+                    $amount = (int) ($line['unit_amount'] ?? 0) * (int) ($line['quantity'] ?? 1);
+                } else {
+                    // As Stripe: a discount on the invoice comes off what is credited on its line too.
+                    $gross = (int) ($this->invoice['line_amount'] ?? 2200);
+                    $amount = (int) round((int) ($line['amount'] ?? 0) * (int) $this->invoice['total'] / max(1, $gross));
+                }
                 $this->invoice['credited'] += $amount;
                 $this->invoice['amount_due'] -= $amount;
                 $this->creditNotes[$key] = ['id' => 'cn_'.(count($this->creditNotes) + 1), 'object' => 'credit_note', 'amount' => $amount, 'invoice' => 'in_up'];
@@ -619,14 +704,14 @@ class UnpaidOfferStripeFake implements ClientInterface
         $i = $this->invoice;
         $lines = [];
         for ($n = 1; $n <= (int) $i['lines']; $n++) {
-            $lines[] = ['id' => $n === 1 ? 'il_up' : 'il_up_'.$n, 'object' => 'line_item', 'amount' => 2200];
+            $lines[] = ['id' => $n === 1 ? 'il_up' : 'il_up_'.$n, 'object' => 'line_item', 'amount' => (int) ($i['line_amount'] ?? 2200)];
         }
 
         return [
             'id' => 'in_up', 'object' => 'invoice', 'customer' => 'cus_up', 'subscription' => 'sub_up', 'currency' => 'usd',
             'status' => $i['status'], 'billing_reason' => $i['billing_reason'], 'collection_method' => 'charge_automatically',
             'total' => $i['total'], 'amount_due' => $i['amount_due'], 'amount_paid' => $i['amount_paid'],
-            'pre_payment_credit_notes_amount' => $i['credited'], 'discounts' => $i['discounts'], 'total_discount_amounts' => [],
+            'pre_payment_credit_notes_amount' => $i['credited'], 'discounts' => $i['discounts'], 'total_discount_amounts' => $i['total_discount_amounts'] ?? [],
             'total_taxes' => $i['total_taxes'] ?? [], 'starting_balance' => $i['starting_balance'] ?? 0,
             'hosted_invoice_url' => 'https://invoice.stripe.com/i/acct_test/in_up',
             'lines' => ['object' => 'list', 'data' => $lines, 'has_more' => false],

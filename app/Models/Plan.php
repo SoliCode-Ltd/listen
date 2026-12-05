@@ -376,6 +376,60 @@ class Plan extends Model
         return $this->hasStandingOffer() ? $this->getDiscountedPriceCents() : (int) $this->price_cents;
     }
 
+    /**
+     * A month at this plan's price today for a member who bought it with its standing offer,
+     * running or run out (they hold it for good): the lowest anyone on this price pays. The
+     * price itself for a plan never sold with one, or once the offer's share is no longer
+     * known (the offer was cleared from the plan, not left to run out).
+     */
+    public function getSoldPriceCents(): int
+    {
+        $percent = (int) $this->discount_percentage;
+
+        return $this->soldWithStandingOffer() && $percent > 0 && $percent < 100
+            && (string) $this->discount_duration === self::DISCOUNT_FOREVER
+            ? (int) round($this->price_cents * (1 - $percent / 100))
+            : (int) $this->price_cents;
+    }
+
+    /**
+     * Whether what members on this plan's price today pay each month is known: false once a
+     * standing offer it was sold with has been cleared from the plan (its holders still pay
+     * less, by a share no longer written here), so no saving is worked out for them.
+     */
+    public function soldPriceIsKnown(): bool
+    {
+        return ! $this->soldWithStandingOffer() || $this->getSoldPriceCents() < (int) $this->price_cents;
+    }
+
+    /**
+     * What paying yearly really saves, in percent, compared with twelve months at the price
+     * members pay: the yearly discount set in Billing, unless plans are sold with a standing
+     * offer. A year is the yearly discount off the plan's price with no offer on top, so beside
+     * "$12.86 less 30% every month" a year at 50% off costs 28% less than twelve months, not
+     * 50%. With such plans on sale: the lowest saving among them, rounded down, so that what
+     * an email says is true for every member it reaches.
+     */
+    public static function yearlySavingPercent(): int
+    {
+        $yearly = SiteSetting::yearlyDiscountPercent();
+        if ($yearly <= 0) {
+            return 0;
+        }
+
+        $lowest = null;
+        foreach (self::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->get() as $plan) {
+            $sold = $plan->getSoldPriceCents();
+            if ($sold <= 0 || $sold >= (int) $plan->price_cents) {
+                continue;
+            }
+            $saving = (int) floor(100 * (1 - $plan->getEffectiveYearlyPriceCents($yearly) / (12 * $sold)) + 1e-9);
+            $lowest = $lowest === null ? $saving : min($lowest, $saving);
+        }
+
+        return $lowest === null ? $yearly : max(0, min($yearly, $lowest));
+    }
+
     /** The Stripe coupon of a standing offer, for a monthly subscription that did not come through the checkout. */
     public function standingCouponId(string $cycle): ?string
     {

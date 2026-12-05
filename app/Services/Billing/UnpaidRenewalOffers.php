@@ -27,6 +27,9 @@ use Laravel\Cashier\Cashier;
  * card left to fail is never a way to a share off every month. Never from a server that is
  * not the live site (LiveServer: staging runs the live Stripe keys).
  *
+ * A plan's standing offer the member holds (StandingDiscount) is not "another discount": it is
+ * what they pay, and it is on the renewal already. The share comes off what they owe after it.
+ *
  * Taking it, at Stripe: a credit note lowers the open renewal invoice by the share (no email
  * of its own), then the invoice is paid with the card on file. Declined again, the lower
  * amount stays on the invoice: the member can pay it with another card on its payment page,
@@ -41,7 +44,8 @@ class UnpaidRenewalOffers
      *
      * @return array{percent:int, due_cents:int, off_cents:int, pay_cents:int, price_cents:int, currency:string,
      *     renews_at:Carbon, invoice_id:string, line_id:string, pay_url:string, stripe_subscription_id:string,
-     *     plan_id:?int, plan_name:?string, retry:bool}|null
+     *     plan_id:?int, plan_name:?string, retry:bool, standing:bool}|null standing: the renewal
+     *     carries the plan's standing offer the member holds
      */
     public function termsFor(User $user): ?array
     {
@@ -61,7 +65,7 @@ class UnpaidRenewalOffers
         }
 
         try {
-            $stripe = Cashier::stripe()->subscriptions->retrieve((string) $subscription->stripe_id, ['expand' => ['latest_invoice']]);
+            $stripe = Cashier::stripe()->subscriptions->retrieve((string) $subscription->stripe_id, ['expand' => ['latest_invoice', 'discounts']]);
         } catch (\Throwable $e) {
             // Stripe cannot say: the dialog is the one it always was.
             Log::warning('Unpaid renewal offer: could not read the subscription at Stripe.', [
@@ -81,8 +85,12 @@ class UnpaidRenewalOffers
         if (! in_array((string) ($stripe->status ?? ''), ['past_due', 'unpaid'], true)
             || ! empty($stripe->cancel_at_period_end) || ! empty($stripe->cancel_at)
             || ! empty($stripe->schedule) || ! empty($stripe->pause_collection)
-            || ! empty($stripe->discounts) || ! empty($stripe->discount)
             || count($items) !== 1 || ! $monthly || $priceCents <= 0 || ! $invoice) {
+            return null;
+        }
+        // Any discount but the plan's standing offer: no offer on top of it.
+        $standing = StandingDiscount::on($stripe);
+        if ($standing === false) {
             return null;
         }
 
@@ -91,16 +99,20 @@ class UnpaidRenewalOffers
         $lines = (array) ($invoice->lines->data ?? []);
         $due = (int) ($invoice->amount_due ?? 0);
         $credited = (int) ($invoice->pre_payment_credit_notes_amount ?? 0);
+        // What is off the renewal already: nothing, or the standing offer the member holds alone.
+        $offAlready = $this->standingOffInvoice($invoice, $standing);
+        if ($offAlready === null) {
+            return null;
+        }
         if ((string) ($invoice->status ?? '') !== 'open'
             || (string) ($invoice->billing_reason ?? '') !== 'subscription_cycle'
             || (string) ($invoice->collection_method ?? 'charge_automatically') !== 'charge_automatically'
             || (int) ($invoice->amount_paid ?? 0) !== 0
-            || ! empty($invoice->discounts) || (array) ($invoice->total_discount_amounts ?? []) !== []
             || count($lines) !== 1 || trim((string) ($lines[0]->id ?? '')) === '' || $due <= 0
             // Only the plan's month on it: no tax and no account balance, so the share taken off
             // the line is the share taken off what is owed.
             || (array) ($invoice->total_taxes ?? []) !== [] || (int) ($invoice->starting_balance ?? 0) !== 0
-            || (int) ($invoice->total ?? 0) !== (int) ($lines[0]->amount ?? -1)
+            || (int) ($invoice->total ?? 0) !== (int) ($lines[0]->amount ?? -1) - $offAlready
             || $due + $credited !== (int) ($invoice->total ?? 0)) {
             return null;
         }
@@ -130,7 +142,8 @@ class UnpaidRenewalOffers
             'due_cents' => $full,
             'off_cents' => $off,
             'pay_cents' => $full - $off,
-            'price_cents' => $priceCents,
+            // A month of the plan as this member pays it.
+            'price_cents' => $standing ? StandingDiscount::priceAfter($priceCents, $standing['percent']) : $priceCents,
             'currency' => strtolower((string) ($invoice->currency ?? $price->currency ?? 'usd')),
             // The month the renewal pays for ends here: the next payment, at the full price.
             'renews_at' => Carbon::createFromTimestamp((int) ($item->current_period_end ?? $stripe->current_period_end ?? 0)),
@@ -141,7 +154,34 @@ class UnpaidRenewalOffers
             'plan_id' => $plan?->plan?->id,
             'plan_name' => $plan?->plan?->name,
             'retry' => $retry,
+            'standing' => $offAlready > 0,
         ];
+    }
+
+    /**
+     * What the plan's standing offer took off this renewal, in cents: 0 for a renewal with no
+     * discount. Null when the renewal carries anything else (another discount, or the standing
+     * offer beside one), which means no offer.
+     *
+     * @param  array{id:string, coupon:string, percent:float}|null  $standing  the standing offer on the subscription
+     */
+    private function standingOffInvoice(object $invoice, ?array $standing): ?int
+    {
+        $id = static fn (mixed $value): string => is_object($value) ? (string) ($value->id ?? '') : trim((string) $value);
+        $discounts = array_values(array_filter(array_map($id, (array) ($invoice->discounts ?? []))));
+        $amounts = array_values((array) ($invoice->total_discount_amounts ?? []));
+
+        if ($discounts === [] && $amounts === []) {
+            // An invoice made before the member's standing offer could not be this renewal.
+            return $standing === null ? 0 : null;
+        }
+        if ($standing === null || $discounts !== [$standing['id']] || count($amounts) !== 1
+            || $id($amounts[0]->discount ?? null) !== $standing['id']) {
+            return null;
+        }
+        $off = (int) ($amounts[0]->amount ?? 0);
+
+        return $off > 0 ? $off : null;
     }
 
     /** The member opened the dialog and saw the offer: noted once for this renewal. */
@@ -236,19 +276,24 @@ class UnpaidRenewalOffers
      * The renewal invoice is lowered by the share: a credit note on its one line, sent to no
      * one. Keyed on the invoice, so a request sent twice lowers it once. The credit note's id.
      *
+     * On a renewal that carries a standing offer the credit note has a line of its own instead:
+     * Stripe takes the invoice's discount off whatever is credited on the plan's line too, so
+     * the share would come out smaller than the member was told.
+     *
      * @param  array<string, mixed>  $terms
      */
     protected function lowerInvoice(User $user, array $terms): string
     {
+        $memo = __('ui.backend.billing_unpaid_offer_memo', ['percent' => $terms['percent']]);
+        $line = empty($terms['standing'])
+            ? ['type' => 'invoice_line_item', 'invoice_line_item' => $terms['line_id'], 'amount' => $terms['off_cents']]
+            : ['type' => 'custom_line_item', 'description' => $memo, 'quantity' => 1, 'unit_amount' => $terms['off_cents']];
+
         $creditNote = Cashier::stripe()->creditNotes->create([
             'invoice' => $terms['invoice_id'],
-            'lines' => [[
-                'type' => 'invoice_line_item',
-                'invoice_line_item' => $terms['line_id'],
-                'amount' => $terms['off_cents'],
-            ]],
+            'lines' => [$line],
             'reason' => 'order_change',
-            'memo' => __('ui.backend.billing_unpaid_offer_memo', ['percent' => $terms['percent']]),
+            'memo' => $memo,
             'email_type' => 'none',
             'metadata' => ['listen' => 'unpaid renewal offer', 'listen_user_id' => (string) $user->id],
         ], ['idempotency_key' => 'listen-unpaid-offer-'.$terms['invoice_id']]);

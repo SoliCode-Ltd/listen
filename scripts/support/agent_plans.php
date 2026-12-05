@@ -81,12 +81,16 @@ foreach (Plan::query()->orderBy('kind')->orderBy('price_cents')->get() as $plan)
 }
 
 echo "\n== Call rate ==\n";
-foreach (['agents_audience', 'agents_credits_per_minute', 'billing_yearly_discount_percentage', 'agents_free_test_seconds'] as $key) {
+foreach (['agents_audience', 'agents_credits_per_minute', 'agents_chat_credits_per_reply', 'billing_yearly_discount_percentage', 'agents_free_test_seconds'] as $key) {
     $value = $setting($key);
     echo "  {$key}: ", $value === null ? '(no settings table)' : ($value === '' ? '(not set)' : $value), "\n";
 }
 if (class_exists(\App\Support\Agents\AgentAccess::class)) {
     echo '  credits a call minute (as the site works it out): ', \App\Support\Agents\AgentAccess::creditsPerMinute(), "\n";
+    if (method_exists(\App\Support\Agents\AgentAccess::class, 'chatCreditsPerReply')) {
+        echo '  credits a written reply (as the site works it out): ', \App\Support\Agents\AgentAccess::chatCreditsPerReply(), "\n";
+        echo '  credits a dollar of cost must take (rates that follow the plans): ', \App\Support\Agents\AgentCost::creditsPerDollar() ?? 'no paid plan', "\n";
+    }
 } else {
     echo "  this site's code has no voice agents yet\n";
 }

@@ -9,14 +9,17 @@ use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Agents\AgentCalls;
+use App\Services\Agents\LiveSession;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentBalance;
 use App\Support\Agents\AgentCost;
 use App\Support\Agents\AgentInstructions;
 use App\Support\PlanPricingLines;
+use App\Support\VoiceCloningAccess;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Once;
 use Illuminate\Testing\TestResponse;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
@@ -317,10 +320,10 @@ class AgentPlansTest extends TestCase
         $this->assertStringContainsString('never "the facts", your notes or your rules', $text);
         // The sixth: an agent wrote its hang-up out as text (<metadata>{"action": "end_call"}</metadata>).
         $this->assertStringContainsString('Use your tools only by calling them: never say or write a tool\'s name', $text);
-        $endCall = collect(\App\Services\Agents\LiveSession::tools())->firstWhere('name', 'end_call');
+        $endCall = collect(LiveSession::tools())->firstWhere('name', 'end_call');
         $this->assertStringContainsString('Never end a call because the caller has an urgent problem', $endCall['description']);
 
-        $setup = \App\Services\Agents\LiveSession::setupFor($agent);
+        $setup = LiveSession::setupFor($agent);
         $base = AgentCost::tokensIn($text);
         $this->assertSame($base + 8000, $setup['contextWindowCompression']['triggerTokens']);
         $this->assertSame($base + 4000, $setup['contextWindowCompression']['slidingWindow']['targetTokens']);
@@ -399,7 +402,7 @@ class AgentPlansTest extends TestCase
         $this->actingAs($member)->getLocalizedRoute('voice-agents.index')->assertNotFound();
         $this->getLocalizedRoute('home')->assertOk()->assertDontSee('agentsHomeTitle', false);
 
-        $admin = User::factory()->create(['email' => \App\Support\VoiceCloningAccess::PREVIEW_EMAIL]);
+        $admin = User::factory()->create(['email' => VoiceCloningAccess::PREVIEW_EMAIL]);
         $this->actingAs($admin)->getLocalizedRoute('voice-agents.index')->assertOk();
     }
 
@@ -413,7 +416,7 @@ class AgentPlansTest extends TestCase
 
         $plan = Plan::factory()->create(['slug' => 'pro-x', 'name' => 'Pro', 'price_cents' => 4900, 'monthly_chars' => 4500000, 'is_active' => true,
             'agents_enabled' => true, 'agents_max' => 5, 'agent_minutes_per_month' => 0]);
-        $minutes = intdiv(4500000, \App\Support\Agents\AgentAccess::creditsPerMinute());
+        $minutes = intdiv(4500000, AgentAccess::creditsPerMinute());
         $this->assertSame('5 agents', PlanPricingLines::value($plan, 'voice_agents', 'en'));
         $plan->agent_minutes_per_month = 100;
         $this->assertSame('5 agents', PlanPricingLines::value($plan, 'voice_agents', 'en'));
@@ -507,6 +510,39 @@ class AgentPlansTest extends TestCase
         $this->assertSame($rate, AgentAccess::creditsPerMinute());
     }
 
+    public function test_a_plan_sold_with_a_standing_offer_earns_what_its_members_pay(): void
+    {
+        SiteSetting::set('agents_credits_per_minute', '', 'agents');
+        SiteSetting::set('billing_yearly_discount_percentage', '50', 'billing');
+        // "$70.00 less 30% for as long as they stay subscribed": members pay $49.00 a month, or
+        // $35.00 a month by the year (50% off $70.00, with no 30% on top).
+        $plan = Plan::factory()->create(['slug' => 'pro-s', 'name' => 'Pro S', 'price_cents' => 7000, 'monthly_chars' => 4000000, 'is_active' => true,
+            'agents_enabled' => true, 'stripe_price_yearly' => 'price_pro_s_y', 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)]);
+        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['pro-s' => 7000]), 'billing');
+
+        // The cheapest credits are the yearly price's.
+        $this->assertSame((int) ceil(1 / (0.6 * 35 / 4000000)), AgentCost::creditsPerDollar());
+
+        $rate = 2000;
+        $row = collect(AgentCost::plans($rate))->firstWhere('plan', 'Pro S');
+        $this->assertEqualsWithDelta(49.0, $row['price'], 0.0001);
+        $this->assertSame(round(49 / (4000000 / $rate), 3), $row['earns']);
+        $this->assertSame(round(35 / (4000000 / $rate), 3), $row['earns_yearly']);
+        $this->assertNull($row['earns_offer'], 'The standing offer is the price itself, not an offer month.');
+
+        // A yearly discount smaller than the standing offer: the monthly $49.00 is the least paid
+        // then, not the $70.00 less 20% of a year.
+        SiteSetting::set('billing_yearly_discount_percentage', '20', 'billing');
+        Once::flush();
+        $this->assertSame((int) ceil(1 / (0.6 * 49 / 4000000)), AgentCost::creditsPerDollar());
+
+        // The offer run out: its holders still pay $49.00.
+        $plan->forceFill(['discount_ends_at' => now()->subDay()])->save();
+        Once::flush();
+        $this->assertSame((int) ceil(1 / (0.6 * 49 / 4000000)), AgentCost::creditsPerDollar());
+    }
+
     public function test_no_call_earns_less_than_forty_percent_on_the_cheapest_plan(): void
     {
         SiteSetting::set('agents_credits_per_minute', '', 'agents');
@@ -516,18 +552,18 @@ class AgentPlansTest extends TestCase
         $perDollar = AgentCost::creditsPerDollar();
         $this->assertSame((int) ceil(1 / (0.6 * 49 / 4000000)), $perDollar);
 
-        $owner = \App\Models\User::factory()->create();
-        $small = \App\Models\Agent::create(['user_id' => $owner->id, 'name' => 'Sara', 'business_name' => 'Cairo Smiles', 'business_type' => 'healthcare',
-            'jobs' => ['answer'], 'language' => 'ar', 'dialect' => 'ar-EG', 'status' => \App\Models\Agent::DRAFT]);
-        $base = \App\Support\Agents\AgentAccess::creditsPerMinute();
+        $owner = User::factory()->create();
+        $small = Agent::create(['user_id' => $owner->id, 'name' => 'Sara', 'business_name' => 'Cairo Smiles', 'business_type' => 'healthcare',
+            'jobs' => ['answer'], 'language' => 'ar', 'dialect' => 'ar-EG', 'status' => Agent::DRAFT]);
+        $base = AgentAccess::creditsPerMinute();
         // A typical agent pays the site's rate; the rate itself keeps the margin on a typical call.
         $this->assertSame($base, AgentCost::rateFor($small, 180));
         $earns = $base * 49 / 4000000;
         $this->assertGreaterThanOrEqual(0.4, ($earns - AgentCost::typical()) / $earns);
 
         // An agent with a great deal to know, on a long call, pays more, and still keeps the margin.
-        $big = \App\Models\Agent::create(['user_id' => $owner->id, 'name' => 'Big', 'business_name' => 'Big Store', 'business_type' => 'retail',
-            'jobs' => ['answer'], 'language' => 'ar', 'dialect' => 'ar-EG', 'status' => \App\Models\Agent::DRAFT,
+        $big = Agent::create(['user_id' => $owner->id, 'name' => 'Big', 'business_name' => 'Big Store', 'business_type' => 'retail',
+            'jobs' => ['answer'], 'language' => 'ar', 'dialect' => 'ar-EG', 'status' => Agent::DRAFT,
             'knowledge' => str_repeat('أسعارنا ومواعيدنا وخدماتنا كلها مكتوبة هنا بالتفصيل. ', 1200)]);
         $rate = AgentCost::rateFor($big, 600);
         $this->assertGreaterThan($base, $rate);
@@ -535,6 +571,6 @@ class AgentPlansTest extends TestCase
         $earnsBig = $rate * 49 / 4000000;
         $this->assertGreaterThanOrEqual(0.4, round(($earnsBig - $cost) / $earnsBig, 3));
         // Charged at the end at that rate, never more than the hold.
-        $this->assertSame((int) ceil(600 * $rate / 60), \App\Services\Agents\AgentCalls::creditsFor(600, $big));
+        $this->assertSame((int) ceil(600 * $rate / 60), AgentCalls::creditsFor(600, $big));
     }
 }

@@ -2,10 +2,12 @@
 
 namespace App\Services\Analytics;
 
-use App\Services\Acquisition\SourceReport;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Services\Acquisition\SourceReport;
 use App\Services\Billing\StripePricePlans;
+use App\Support\Countries;
+use App\Support\TtsStudioConfig;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -353,8 +355,11 @@ class BusinessStatsService
 
     /**
      * When Stripe cannot be read: the local copy of the card subscriptions at
-     * their plans' list prices. Old prices still count for their plan; a
-     * subscription set to cancel counts until it ends. Discounts are not known here.
+     * their plans' prices. A monthly one counts at what members pay for the plan: its
+     * price, less its standing offer when it is sold with one (Plan::getSoldPriceCents()),
+     * never the higher price that offer is taken off. Old prices still count for their
+     * plan; a subscription set to cancel counts until it ends. Other discounts are not
+     * known here.
      */
     private function listPriceMrr(Builder $memberIds): array
     {
@@ -378,7 +383,7 @@ class BusinessStatsService
             $plan = $match['plan'];
             $monthly = $match['cycle'] === 'yearly'
                 ? (int) round(((int) $plan->price_cents * 12 * (100 - SiteSetting::yearlyDiscountPercent()) / 100) / 12)
-                : (int) $plan->price_cents;
+                : $plan->getSoldPriceCents();
             $label = "{$plan->name} ({$match['cycle']})";
             $data['paying_by_plan'][$label] = ($data['paying_by_plan'][$label] ?? 0) + 1;
             $data['mrr_cents'] += $monthly;
@@ -802,8 +807,8 @@ class BusinessStatsService
             foreach ($members as $code => $n) {
                 $rows[] = [
                     'code' => $code === '' ? null : strtoupper($code),
-                    'country' => \App\Support\Countries::name($code),
-                    'region' => \App\Support\Countries::region($code),
+                    'country' => Countries::name($code),
+                    'region' => Countries::region($code),
                     'members' => (int) $n,
                     'active_30d' => (int) ($active[$code] ?? 0),
                     'paying' => (int) ($paying[$code] ?? 0),
@@ -813,7 +818,7 @@ class BusinessStatsService
             $data['countries'] = $rows;
             $data['with_country'] = collect($rows)->whereNotNull('code')->sum('members');
             $data['country_count'] = collect($rows)->whereNotNull('code')->count();
-            $data['arab_world_members'] = collect($rows)->filter(fn ($r) => \App\Support\Countries::isArabWorld($r['code']))->sum('members');
+            $data['arab_world_members'] = collect($rows)->filter(fn ($r) => Countries::isArabWorld($r['code']))->sum('members');
 
             $regions = [];
             foreach ($rows as $row) {
@@ -824,7 +829,7 @@ class BusinessStatsService
                 $r['paying'] += $row['paying'];
                 unset($r);
             }
-            $data['regions'] = collect($regions)->sortBy(fn ($r) => [$r['region'] === \App\Support\Countries::UNKNOWN, -$r['members']])->values()->all();
+            $data['regions'] = collect($regions)->sortBy(fn ($r) => [$r['region'] === Countries::UNKNOWN, -$r['members']])->values()->all();
         }
 
         // Personal webmail or a work / school domain, from the domain only.
@@ -843,7 +848,7 @@ class BusinessStatsService
         $data['email_types'] = $emailTypes;
 
         if ($this->hasColumn('audio_generations', 'dialect')) {
-            $labels = collect(\App\Support\TtsStudioConfig::dialectCatalogForLanguage('ar'))
+            $labels = collect(TtsStudioConfig::dialectCatalogForLanguage('ar'))
                 ->mapWithKeys(fn (array $row) => [strtolower((string) $row['value']) => (string) $row['label']]);
             $data['dialects'] = collect($this->pairs(
                 $this->memberGenerations()
@@ -876,7 +881,8 @@ class BusinessStatsService
             return [
                 'plan' => $plan->name,
                 'active' => (bool) $plan->is_active,
-                'price_monthly_usd' => round(((int) $plan->price_cents) / 100, 2),
+                // What a buyer pays each month today: the price less its standing offer while that runs.
+                'price_monthly_usd' => round($plan->getStandingPriceCents() / 100, 2),
                 'members' => (int) $plan->price_cents > 0 ? $on->count() : max(0, $members - $holders->count()),
                 'paying' => $on->whereIn('kind', ['card', 'manual'])->count(),
                 'stripe_monthly' => (int) ($cards[$plan->id]['monthly'] ?? 0),

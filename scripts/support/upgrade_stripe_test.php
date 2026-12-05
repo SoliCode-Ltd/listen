@@ -28,6 +28,8 @@
  *   C. every credit used: nothing back, the full price, a full new plan
  *   D. a declined card: nothing charged, nothing owed, the plan and credits as they were
  *   E. an offer on the new plan takes nothing off the money back
+ *   F. a standing offer on the new plan ("30% off every month"): the same, and the offer
+ *      stays on the subscription for the renewals after
  *
  * BILLING_MODE (classic or flexible) is how Stripe bills the test subscriptions.
  * The live account bills in classic mode and the sandbox, left alone, in flexible:
@@ -44,7 +46,6 @@ use App\Models\User;
 use App\Services\Billing\UnusedCredits;
 use App\Services\BillingSyncService;
 use App\Services\PlanAccessService;
-use App\Services\StripeWebhookEmailService;
 use App\Support\CreditPeriod;
 use App\Support\UsageSnapshot;
 use Illuminate\Contracts\Console\Kernel;
@@ -153,6 +154,7 @@ $private = function (object $on, string $method): ReflectionMethod {
 $customers = [];
 $product = null;
 $coupon = null;
+$standing = null;
 DB::beginTransaction();
 
 try {
@@ -260,9 +262,8 @@ try {
     $back = array_values(array_filter($lines, fn ($l) => (int) $l->amount < 0));
     $check('the invoice gives the money back as "'.UnusedCredits::STRIPE_PRODUCT_NAME.'"', count($back) === 1 && (int) $back[0]->amount === -675 && str_contains((string) $back[0]->description, UnusedCredits::STRIPE_PRODUCT_NAME), (string) ($back[0]->description ?? ''));
     $check('Stripe itself gave nothing back for the time left', count(array_filter($lines, fn ($l) => (bool) ($l->proration ?? $l->parent->subscription_item_details->proration ?? false))) === 0);
-    $invoice->lines = (object) ['data' => $lines];
-    $planLine = $private($emails = app(StripeWebhookEmailService::class), 'planLine')->invoke($emails, $invoice);
-    $check('emails and the plan sync read the plan from its own line, not the money back', (int) ($planLine->amount ?? 0) === 2200, $usd((int) ($planLine->amount ?? 0)));
+    $planLines = array_values(array_filter($lines, fn ($l) => (int) $l->amount > 0));
+    $check('the plan is a line of its own at $22.00, apart from the money back', count($planLines) === 1 && (int) $planLines[0]->amount === 2200, implode(', ', array_map(fn ($l) => $usd((int) $l->amount), $planLines)));
     $check('the month that ended is marked as settled at '.number_format($quarter).' credits', (int) CreditPeriod::counter((int) $a['user']->id)->credited_chars === $quarter);
     $siteHears($a);
     $now = $usage($a['user']);
@@ -325,6 +326,19 @@ try {
     $answer = $pay($e, $shownAt, $coupon->id);
     $invoice = $invoiceOf($e['sub']);
     $check('the card was charged the $4.25 shown', $answer === null && (int) $invoice->amount_paid === 425, $usd((int) $invoice->amount_paid));
+
+    // ---------- F. a standing offer on the new plan
+    echo "\nF. The new plan under a standing offer (30% off every month), with a quarter of the credits used\n";
+    $standing = $stripe->coupons->create(['percent_off' => 30, 'duration' => 'forever', 'name' => 'Staging upgrade test standing']);
+    $f = $member('f', $quarter);
+    $shownAt = time();
+    $order = $orderDetails($f, $shownAt, $standing->id);
+    $check('$22.00 less 30% is $15.40, less the $6.75 back: $8.65 due', ($order['credit']['minor'] ?? null) === 675 && $order['due'] === 865, 'due '.$usd($order['due']));
+    $answer = $pay($f, $shownAt, $standing->id);
+    $invoice = $invoiceOf($f['sub']);
+    $check('the card was charged the $8.65 shown', $answer === null && (int) $invoice->amount_paid === 865, $usd((int) $invoice->amount_paid));
+    $next = $stripe->invoices->createPreview(['customer' => $f['customer'], 'subscription' => $f['sub']]);
+    $check('the offer stays theirs: the next renewal is $15.40, with nothing more given back', (int) $next->total === 1540, $usd((int) $next->total));
 } catch (Throwable $e) {
     $failed++;
     fwrite(STDERR, "\nThe check stopped on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
@@ -341,6 +355,9 @@ try {
     try {
         if ($coupon) {
             $stripe->coupons->delete($coupon->id);
+        }
+        if ($standing) {
+            $stripe->coupons->delete($standing->id);
         }
         if ($product) {
             $stripe->products->update($product->id, ['active' => false]);
