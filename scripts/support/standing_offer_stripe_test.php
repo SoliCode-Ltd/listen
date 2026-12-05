@@ -13,6 +13,8 @@
  *   D. a move to yearly billing takes the plan's offer off: the year is charged once, in full
  *   E. deleting the offer's coupon (an offer that ran out) leaves those who hold it paying the
  *      offer price, and a coupon of the same name can be made again
+ *   F. a member who holds the offer takes the cancel offer (App\Services\Billing\CancelOffers):
+ *      30% of what they pay comes off the next renewal only, and the standing offer stays
  *
  * It pays only with test keys (sk_test_ / pk_test_): the keys in use when they are test keys, or
  * else sandbox keys kept beside them in .env, used for this run only. With no test keys it does
@@ -32,6 +34,7 @@ use App\Models\BillingSubscription;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\CancelOffers;
 use App\Services\Billing\CashierStripeTrialGateway;
 use App\Services\Billing\PlanChanges;
 use App\Services\BillingSyncService;
@@ -166,7 +169,8 @@ try {
     // Named as the site names a standing offer's coupon, with no "redeem by" date.
     $coupon = function (string $slug) use ($stripe, $run, &$coupons): string {
         $id = "listen_{$slug}_discount_30_forever_t{$run}";
-        $stripe->coupons->create(['id' => $id, 'percent_off' => 30, 'duration' => 'forever', 'name' => "Staging standing offer {$slug}"]);
+        // As the site makes it: named for its plan (StripeProductSyncService).
+        $stripe->coupons->create(['id' => $id, 'percent_off' => 30, 'duration' => 'forever', 'name' => "Staging standing offer {$slug}", 'metadata' => ['listen_plan_slug' => $slug]]);
         $coupons[$id] = true;
 
         return $id;
@@ -341,6 +345,59 @@ try {
     $again = $stripe->coupons->create(['id' => $starterCoupon, 'percent_off' => 30, 'duration' => 'forever', 'name' => 'Staging standing offer starter']);
     $coupons[$starterCoupon] = true;
     $check('a coupon of the same name can be made again, and works', (string) $again->id === $starterCoupon && (bool) $again->valid);
+
+    // ---------- F. the cancel offer, for a member who holds the standing offer
+    echo "\nF. A Creator member who holds the standing offer takes the cancel offer\n";
+    $keepClock = $clock('cancel offer');
+    [$keepCustomer, $keepCard] = $customer('cancel offer', $keepClock);
+    $kept = $stripe->subscriptions->create([
+        'customer' => $keepCustomer, 'items' => [['price' => $creatorM->id]], 'default_payment_method' => $keepCard,
+        'discounts' => [['coupon' => $creatorCoupon]], 'billing_mode' => ['type' => 'classic'],
+    ]);
+    $first = $latest((string) $kept->id);
+    $check('they pay $22.00 a month', (int) $first->latest_invoice->amount_paid === 2200, $usd((int) $first->latest_invoice->amount_paid));
+    $keptItem = $kept->items->data[0];
+    $keptEnd = (int) ($keptItem->current_period_end ?? $kept->current_period_end);
+    // The offer is the live site's only (LiveServer): for this step the run, on sandbox keys, acts as it.
+    config(['listen.live_actions' => true]);
+    [$terms, $taken] = $undone(function () use ($run, $keepCustomer, $kept, $keptItem, $creatorM, $creator, $keptEnd): array {
+        $user = User::withoutEvents(fn () => User::query()->create([
+            'name' => 'Staging standing offer', 'email' => 'staging-standing-keep-'.$run.'@example.com', 'password' => bcrypt(Str::random(40)),
+        ]));
+        User::withoutEvents(fn () => $user->forceFill(['stripe_id' => $keepCustomer, 'email_verified_at' => now(), 'subscription_status_checked_at' => now()])->save());
+        $local = BillingSubscription::query()->create([
+            'user_id' => $user->id, 'type' => 'default', 'stripe_id' => (string) $kept->id,
+            'stripe_status' => (string) $kept->status, 'stripe_price' => $creatorM->id, 'quantity' => 1,
+        ]);
+        $local->items()->create(['stripe_id' => $keptItem->id, 'stripe_product' => (string) $keptItem->price->product, 'stripe_price' => $creatorM->id, 'quantity' => 1]);
+        Subscription::withoutEvents(fn () => app(PlanAccessService::class)->assignPlan($user, $creator, 'active', Carbon::createFromTimestamp($keptEnd), now()));
+        $offers = app(CancelOffers::class);
+        $terms = $offers->termsFor($user);
+        $offer = $terms ? $offers->accept($user) : null;
+
+        return [$terms, $offer ? (string) $offer->stripe_coupon_id : ''];
+    });
+    config(['listen.live_actions' => false]);
+    if ($taken !== '') {
+        $coupons[$taken] = true;
+    }
+    $check('the site offers 30% of the $22.00 they pay: $6.60 off, $15.40 for the next month', $terms !== null
+        && [$terms['price_cents'], $terms['off_cents'], $terms['pay_cents']] === [2200, 660, 1540] && ! empty($terms['standing_discount']),
+        $terms ? $usd($terms['price_cents']).' - '.$usd($terms['off_cents']).' = '.$usd($terms['pay_cents']) : 'no offer');
+    $sub = $latest((string) $kept->id);
+    $check('Stripe holds both: the standing offer first, then the one-time amount', $taken !== '' && $couponsOn($sub) === [$creatorCoupon, $taken], implode(', ', $couponsOn($sub)) ?: 'none');
+    $upcoming = $stripe->invoices->createPreview(['customer' => $keepCustomer, 'subscription' => (string) $kept->id]);
+    $check('nothing was charged today, and Stripe will ask $15.40 at the renewal', (int) $upcoming->total === 1540 && (string) $sub->latest_invoice->id === (string) $first->latest_invoice->id, $usd((int) $upcoming->total));
+    $advance($keepClock, $keptEnd + 600);
+    $advance($keepClock, $keptEnd + 3 * 3600);
+    $sub = $latest((string) $kept->id);
+    $check('the renewal was charged $15.40', (int) $sub->latest_invoice->amount_paid === 1540, $paid($sub));
+    $check('the one-time amount is used up, and the standing offer is still theirs', $couponsOn($sub) === [$creatorCoupon], implode(', ', $couponsOn($sub)) ?: 'none');
+    $keptSecond = (int) ($sub->items->data[0]->current_period_end ?? $sub->current_period_end);
+    $advance($keepClock, $keptSecond + 600);
+    $advance($keepClock, $keptSecond + 3 * 3600);
+    $sub = $latest((string) $kept->id);
+    $check('the month after is their own $22.00 again', (int) $sub->latest_invoice->amount_paid === 2200 && $couponsOn($sub) === [$creatorCoupon], $paid($sub));
 } catch (Throwable $e) {
     $failed++;
     fwrite(STDERR, "\nThe check stopped on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
