@@ -26,8 +26,8 @@ class ListUsageCounters extends ListRecords
     public function getSubheading(): ?string
     {
         return 'One row per member: their credit period now and their totals. Click a member to see each of their months and what they made. '
-            .'It opens on members on a paid plan: pick another plan, or a month, in the filters. '
-            .'The numbers and charts are for the month picked (this month when none is).';
+            .'It opens on members on a paid plan: pick another plan in the filters. '
+            .'The table\'s totals are for all time until you pick a month. The boxes above and the charts below show this month until you do.';
     }
 
     protected function getHeaderActions(): array

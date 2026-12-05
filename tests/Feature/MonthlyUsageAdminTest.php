@@ -133,6 +133,31 @@ class MonthlyUsageAdminTest extends TestCase
         $this->get('/admin/usage-counters/member/abc')->assertNotFound();
     }
 
+    public function test_a_gift_from_the_member_page_is_added_and_shown_at_once(): void
+    {
+        $member = User::factory()->create(['email' => 'gifted@example.test']);
+        app(PlanAccessService::class)->assignPlan($member, $this->starter);
+        UsageCounter::query()->create(['user_id' => $member->id, 'period_ym' => CreditPeriod::current($member->id)['key'], 'total_chars' => 1000, 'total_requests' => 2, 'total_seconds' => 60]);
+
+        Livewire::test(MemberUsage::class, ['user' => $member->id])
+            ->assertSee('1,000 of 500,000')
+            ->callAction('giftChars', data: ['chars' => 2500, 'note' => 'Thank you'])
+            ->assertHasNoActionErrors()
+            ->assertNotified('2,500 characters gifted')
+            // The period now allows the gift too, and the totals count it, without a reload.
+            ->assertSee('1,000 of 502,500')
+            ->assertSee('2,500');
+
+        $this->assertSame(2500, app(CharGiftService::class)->activeGiftChars($member->id));
+        $this->assertSame(2500, (int) UsageCounter::query()->where('user_id', $member->id)->sum('bonus_chars'));
+
+        // A gift that is not a number of characters changes nothing.
+        Livewire::test(MemberUsage::class, ['user' => $member->id])
+            ->callAction('giftChars', data: ['chars' => 0])
+            ->assertHasActionErrors(['chars']);
+        $this->assertSame(2500, (int) UsageCounter::query()->where('user_id', $member->id)->sum('bonus_chars'));
+    }
+
     public function test_an_ended_month_also_shows_its_percentage(): void
     {
         $member = User::factory()->create();
