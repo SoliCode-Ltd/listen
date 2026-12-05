@@ -283,7 +283,7 @@ class NewsletterResource extends Resource
                 ->maxLength(180)
                 ->default($defaults['subject_'.$locale])
                 ->required($requiredWhen)
-                ->helperText('{yearly_discount} becomes the yearly discount set in Billing ("50%"). {name} and {plan} do not work here: the subject is the same for everyone.')
+                ->helperText('{yearly_discount} becomes what paying yearly saves ("50%": the yearly discount set in Billing, or less while plans are sold with a discount for as long as the member stays). {name} and {plan} do not work here: the subject is the same for everyone.')
                 ->columnSpanFull(),
             TextInput::make('preheader_'.$locale)
                 ->label('Inbox preview')
@@ -304,7 +304,7 @@ class NewsletterResource extends Resource
                 ->label('Opening')
                 ->rows(3)
                 ->default($defaults['intro_'.$locale])
-                ->helperText('A greeting with the person’s first name ("Hi Sara,") is added above this. {name}, {plan} and {stt_minutes} are filled in for each person: their first name, their plan, and its speech to text minutes a month. {yearly_discount} is the yearly discount set in Billing when you send ("50%").')
+                ->helperText('A greeting with the person’s first name ("Hi Sara,") is added above this. {name}, {plan} and {stt_minutes} are filled in for each person: their first name, their plan, and its speech to text minutes a month. {yearly_discount} is what paying yearly saves when you send ("50%": the yearly discount set in Billing, or less while plans are sold with a discount for as long as the member stays).')
                 ->columnSpanFull(),
             Textarea::make('body_'.$locale)
                 ->label('Body')
