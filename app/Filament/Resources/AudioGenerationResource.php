@@ -340,6 +340,13 @@ class AudioGenerationResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                // One member's generations: by their id, so another member whose email holds
+                // the same letters is never mixed in. Typed by email; "Their generations" on a
+                // member's usage page opens the list with it set (memberUrl()).
+                SelectFilter::make('user_id')
+                    ->label('Member')
+                    ->relationship('user', 'email')
+                    ->searchable(),
                 SelectFilter::make('member_rating')
                     ->label('Rating')
                     ->options(['up' => 'Sounds right', 'down' => "Doesn't sound right", 'none' => 'Not rated'])
@@ -707,6 +714,12 @@ class AudioGenerationResource extends Resource
             ->value('failure_reason');
 
         return filled($reason) ? (string) $reason : 'No technical detail was recorded.';
+    }
+
+    /** The list showing one member's generations only (its "Member" filter set to them). */
+    public static function memberUrl(int $userId): string
+    {
+        return self::getUrl('index', ['filters' => ['user_id' => ['value' => $userId]]]);
     }
 
     public static function getPages(): array

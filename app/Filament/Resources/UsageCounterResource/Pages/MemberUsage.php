@@ -87,7 +87,7 @@ class MemberUsage extends Page implements HasTable
                 ->label('Their generations')
                 ->icon('heroicon-o-musical-note')
                 ->color('gray')
-                ->url(fn (): string => AudioGenerationResource::getUrl('index', ['tableSearch' => $this->member()->email])),
+                ->url(fn (): string => AudioGenerationResource::memberUrl($this->memberId)),
             Action::make('openPayments')
                 ->label('Their payments')
                 ->icon('heroicon-o-banknotes')

@@ -52,8 +52,8 @@ class ViewUsageCounter extends ViewRecord
                 ->label('Their generations')
                 ->icon('heroicon-o-musical-note')
                 ->color('gray')
-                ->visible(fn (): bool => filled($this->record->user?->email))
-                ->url(fn (): string => AudioGenerationResource::getUrl('index', ['tableSearch' => $this->record->user->email])),
+                ->visible(fn (): bool => $this->record->user !== null)
+                ->url(fn (): string => AudioGenerationResource::memberUrl((int) $this->record->user_id)),
             Action::make('giftChars')
                 ->label('Gift characters')
                 ->icon('heroicon-o-gift')
