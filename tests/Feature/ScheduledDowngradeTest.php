@@ -930,6 +930,144 @@ class ScheduledDowngradeTest extends TestCase
         $this->assertSame([], $changes->plansWithoutOffer(User::factory()->create()), 'A free member gets every offer.');
     }
 
+    // ── A standing offer is the plan's price ─────────────────────────────────
+
+    /** Starter under a standing offer: $12.86 crossed out, $9 a month for as long as the buyer stays. */
+    private function standingStarter(): void
+    {
+        $this->starter->forceFill([
+            'price_cents' => 1286, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5), 'stripe_coupon_id' => 'listen_starter_discount_30_forever',
+        ])->save();
+    }
+
+    public function test_a_standing_offer_is_what_the_lower_plan_costs_on_a_move_down(): void
+    {
+        $this->standingStarter();
+        $this->assertTrue($this->starter->fresh()->hasStandingOffer());
+        $this->assertSame(900, $this->starter->fresh()->getStandingPriceCents());
+        $user = $this->cardMember();
+
+        $this->preview($user, 'starter')->assertOk()
+            ->assertJsonPath('note', fn (string $note) => str_contains($note, '$9.00') && ! str_contains($note, '$12.86'));
+        $this->subscribe($user, 'starter')->assertOk();
+
+        // The lower plan's phase carries the standing coupon: $12.86 less 30% is the $9 everyone pays.
+        $this->assertSame([['coupon' => 'listen_starter_discount_30_forever']],
+            $this->stripe->last('post', '/v1/subscription_schedules/sub_sched_1')['phases'][1]['discounts']);
+        $change = PlanChange::query()->sole();
+        $this->assertSame(900, $change->amount_cents);
+        $line = app(PlanChanges::class)->describe($change->fresh(['toPlan', 'fromPlan']), app(\App\Services\LocalizedPricingService::class)->resolveCountryContext(request()), 'en');
+        $this->assertSame('$9.00 a month', str_replace(["\u{2066}", "\u{2069}"], '', $line['terms']));
+    }
+
+    public function test_a_standing_offer_that_ran_out_is_no_longer_the_plans_price(): void
+    {
+        $this->standingStarter();
+        $this->starter->forceFill(['discount_ends_at' => now()->subMinute()])->save();
+        $user = $this->cardMember();
+
+        $this->assertFalse($this->starter->fresh()->hasStandingOffer());
+        $this->subscribe($user, 'starter')->assertOk();
+
+        $this->assertArrayNotHasKey('discounts', $this->stripe->last('post', '/v1/subscription_schedules/sub_sched_1')['phases'][1]);
+        $this->assertSame(1286, PlanChange::query()->sole()->amount_cents);
+    }
+
+    public function test_the_pages_show_a_lower_plan_with_its_standing_offer(): void
+    {
+        $this->standingStarter();
+        $user = $this->cardMember();
+
+        $this->assertNotContains('starter', app(PlanChanges::class)->plansWithoutOffer($user));
+        $plans = collect($this->actingAs($user)->getLocalizedRoute('billing.page')->assertOk()->viewData('plans'))->keyBy('slug');
+        $this->assertTrue($plans['starter']['has_discount']);
+        $this->assertSame(900, $plans['starter']['monthly']['amount_cents']);
+
+        $cards = collect($this->actingAs($user)->getLocalizedRoute('pricing')->assertOk()->viewData('pricingPlans'))->keyBy('slug');
+        $this->assertTrue($cards['starter']['has_discount']);
+        $this->assertSame(900, $cards['starter']['price_monthly_cents']);
+    }
+
+    public function test_a_trial_moved_to_a_lower_plan_gets_its_standing_offer(): void
+    {
+        $this->standingStarter();
+        $trialEnds = Carbon::parse('2026-11-09 08:00:00', 'UTC')->getTimestamp();
+        $user = $this->cardMember('price_creator_m', 'trialing', $trialEnds);
+        BillingTrial::query()->create([
+            'user_id' => $user->id, 'plan_id' => $this->creator->id, 'quota_plan_id' => $this->starter->id,
+            'billing_cycle' => 'monthly', 'status' => BillingTrial::STATUS_TRIALING, 'stripe_customer_id' => 'cus_dn',
+            'stripe_subscription_id' => 'sub_dn', 'amount_cents' => 2200, 'started_at' => now()->subDay(),
+            'trial_ends_at' => Carbon::createFromTimestamp($trialEnds),
+        ]);
+
+        $this->subscribe($user, 'starter')->assertOk()->assertJsonPath('trial_moved', true);
+
+        $update = $this->stripe->lastWith('post', '/v1/subscriptions/sub_dn', 'items');
+        $this->assertSame([['coupon' => 'listen_starter_discount_30_forever']], $update['discounts'],
+            'The trial\'s first payment is the $9 a new buyer pays, not the crossed-out price.');
+        $this->assertSame(900, (int) BillingTrial::query()->sole()->amount_cents);
+    }
+
+    public function test_instapay_for_a_lower_plan_with_a_standing_offer_asks_what_everyone_pays(): void
+    {
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        SiteSetting::set('manual_instapay_enabled', '1', 'billing');
+        SiteSetting::set('manual_instapay_number', '0123456789', 'billing');
+        $this->standingStarter();
+        $member = $this->handPaidMember($this->creator, Carbon::parse('2026-11-12 08:00:00', 'UTC'));
+
+        $quote = $this->actingAs($member)->withoutMiddleware($this->without())
+            ->get($this->localizedRoute('billing.manual.instructions').'?plan=starter&billing_cycle=monthly&payment_method=instapay')
+            ->assertOk()->viewData('quote');
+
+        $this->assertSame(app(\App\Services\LocalizedPricingService::class)->convertUsdMinorToCurrency(900, 'EGP'), (int) $quote['amount_minor']);
+    }
+
+    public function test_moving_to_yearly_takes_a_plans_standing_offer_off_the_subscription(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        // Bought monthly under a standing offer, with one more discount that is not a plan's offer.
+        $this->stripe->heldDiscounts = ['di_offer' => 'listen_creator_discount_30_forever', 'di_other' => 'thanks_10'];
+
+        $preview = $this->preview($user, 'creator', 'yearly')->assertOk()->assertJsonPath('change', true);
+        $this->assertSame([['discount' => 'di_other']], $this->stripe->last('post', '/v1/invoices/create_preview')['discounts'],
+            'The price shown is the one charged.');
+        $before = count($this->stripe->requests);
+        $this->subscribe($user, 'creator', 'yearly', ['proration_date' => $preview->json('proration_date')])->assertOk();
+
+        // An offer is for monthly billing: it must not come off every yearly payment too.
+        $this->assertSame([['discount' => 'di_other']], $this->theOneChangeSince($before)['discounts']);
+    }
+
+    public function test_moving_to_yearly_with_only_the_standing_offer_leaves_no_discount(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->stripe->heldDiscounts = ['di_offer' => 'listen_creator_discount_30_forever'];
+
+        $before = count($this->stripe->requests);
+        $this->subscribe($user, 'creator', 'yearly')->assertOk();
+
+        $this->assertSame('', $this->theOneChangeSince($before)['discounts']);
+    }
+
+    public function test_moving_to_yearly_leaves_other_discounts_alone(): void
+    {
+        $this->creditsFollowThePlan();
+        $user = $this->cardMember('price_creator_m');
+        $this->stripe->paidInvoices = [$this->paidPlanInvoice(2200)];
+        $this->stripe->heldDiscounts = ['di_other' => 'thanks_10'];
+
+        $before = count($this->stripe->requests);
+        $this->subscribe($user, 'creator', 'yearly')->assertOk();
+
+        $this->assertArrayNotHasKey('discounts', $this->theOneChangeSince($before));
+    }
+
     public function test_instapay_for_a_lower_plan_asks_its_full_price(): void
     {
         SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
@@ -1441,6 +1579,9 @@ class DowngradeStripeFake implements ClientInterface
     /** The card is kept on the subscription only, not as the customer's default. */
     public bool $cardOnSubscriptionOnly = false;
 
+    /** Discounts on the subscription as Stripe lists them: discount id => coupon id. */
+    public array $heldDiscounts = [];
+
     private int $coupons = 0;
 
     public function __construct(private int $periodStart, private int $periodEnd) {}
@@ -1461,7 +1602,14 @@ class DowngradeStripeFake implements ClientInterface
                 $this->updateSubscription($params);
             }
 
-            return $this->json($this->subscriptionObject());
+            $object = $this->subscriptionObject();
+            // Ids, or the discounts themselves when asked for (expand).
+            $object['discounts'] = in_array('discounts', (array) ($params['expand'] ?? []), true)
+                ? array_map(fn (string $id, string $coupon): array => ['id' => $id, 'object' => 'discount', 'source' => ['type' => 'coupon', 'coupon' => $coupon]],
+                    array_keys($this->heldDiscounts), array_values($this->heldDiscounts))
+                : array_keys($this->heldDiscounts);
+
+            return $this->json($object);
         }
         if ($path === '/v1/subscriptions' && $method === 'get') {
             return $this->json(['object' => 'list', 'data' => $this->subscription !== [] && ($this->subscription['created'] ?? true) ? [$this->subscriptionObject()] : [], 'has_more' => false, 'url' => '/v1/subscriptions']);

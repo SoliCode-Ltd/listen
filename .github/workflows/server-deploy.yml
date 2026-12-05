@@ -275,6 +275,29 @@ name: Server deploy
 #            Admin → Plans → Save does: the price, then new Stripe monthly and
 #            yearly prices (the old ones archived; members on them keep them).
 #            Live only, and only when the owner has said yes.
+#   price-offer: read-only. Every plan on sale with a higher main price and a
+#            standing offer (kept for as long as the buyer stays subscribed)
+#            that brings a month back to today's price, the yearly discount and
+#            the yearly offer bar (input "price":
+#            off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15): each
+#            plan as it is and as it would be (scripts/support/price_offer.php).
+#            price-offer-apply sets it all in one step, reads every new Stripe
+#            price and coupon back, and puts everything back if one is not as
+#            meant. A plan already under the offer keeps its main price, so the
+#            same run with later days is how the offer is extended. Live only,
+#            and only when the owner has said yes.
+#   price-offer-rehearse: staging only. The whole of price-offer-apply against
+#            the Stripe SANDBOX (sandbox keys kept in .env, used for that run
+#            only): the offer set, its last day moved on, the offer run out and
+#            on again, and everything put back, each read back from Stripe. The
+#            site's own writes are in one transaction that is rolled back.
+#   price-offer-test: staging only, and only with Stripe TEST keys (the ones in
+#            use, or sandbox keys kept in .env, used for that run only). A
+#            standing offer charged in the Stripe sandbox through the app's own
+#            code (scripts/support/standing_offer_stripe_test.php): Stripe's
+#            rounding of each planned price, a free trial, a move down, a move
+#            to yearly, and the coupon deleted and made again. Staging keeps no
+#            trace.
 #   newsletter-draft: read-only. The speech to text announcement for paid
 #            members, with the site's own figures (plans, minutes, languages),
 #            who it would reach as counts, and the whole email as text
@@ -318,7 +341,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -345,7 +368,7 @@ on:
         type: string
         default: ""
       price:
-        description: "plan-price and plan-price-apply only: the plan and its monthly price in dollars (studio_max=120)"
+        description: "plan-price and plan-price-apply: the plan and its monthly price in dollars (studio_max=120). price-offer, price-offer-apply and price-offer-rehearse: off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15"
         type: string
         default: ""
 
@@ -979,6 +1002,23 @@ jobs:
             if [ "$MODE" = plan-price-apply ] && [ "$TARGET" != live ]; then echo "plan-price-apply runs on live only (the site that makes Stripe prices)"; exit 1; fi
             failed=0
             tool plan_price.php | $S "$FIND; PLAN_PRICE='$PLAN_PRICE' APPLY=$([ "$MODE" = plan-price-apply ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = price-offer-test ]; then
+            [ "$TARGET" = staging ] || { echo "price-offer-test runs on staging only"; exit 1; }
+            failed=0
+            $S "$FIND; php" < scripts/support/standing_offer_stripe_test.php || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = price-offer ] || [ "$MODE" = price-offer-apply ] || [ "$MODE" = price-offer-rehearse ]; then
+            case "$PLAN_PRICE" in off=[0-9]*) ;; *) echo "price: off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15"; exit 1;; esac
+            case "$PLAN_PRICE" in *[!a-z0-9_=,-]*) echo "price: letters, digits, _ = , and - only"; exit 1;; esac
+            if [ "$MODE" = price-offer-apply ] && [ "$TARGET" != live ]; then echo "price-offer-apply runs on live only (the site that makes Stripe prices)"; exit 1; fi
+            if [ "$MODE" = price-offer-rehearse ] && [ "$TARGET" != staging ]; then echo "price-offer-rehearse runs on staging only (in the Stripe sandbox)"; exit 1; fi
+            failed=0
+            tool price_offer.php | $S "$FIND; PRICE_OFFER='$PLAN_PRICE' APPLY=$([ "$MODE" = price-offer-apply ] && echo 1 || echo 0) REHEARSE=$([ "$MODE" = price-offer-rehearse ] && echo 1 || echo 0) php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi

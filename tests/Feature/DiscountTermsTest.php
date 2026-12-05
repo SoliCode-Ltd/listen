@@ -56,7 +56,7 @@ class DiscountTermsTest extends TestCase
         $this->assertSame('30% off your first month, then $9.00/month', $this->plain(DiscountTerms::line($this->plan(null), 'monthly', 30, '$9.00')));
         $this->assertSame('30% off your first 3 months, then $9.00/month', $this->plain(DiscountTerms::line($this->plan('repeating', 3), 'monthly', 30, '$9.00')));
         $this->assertSame('50% off your first year, then $86.40/year', $this->plain(DiscountTerms::line($this->plan('repeating', 3), 'yearly', 50, '$86.40')));
-        $this->assertSame('30% off for as long as you stay subscribed', DiscountTerms::line($this->plan('forever'), 'monthly', 30, '$9.00'));
+        $this->assertSame('30% off every month', DiscountTerms::line($this->plan('forever'), 'monthly', 30, '$9.00'));
 
         app()->setLocale('ar');
 

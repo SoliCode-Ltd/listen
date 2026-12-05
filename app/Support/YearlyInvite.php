@@ -16,7 +16,8 @@ use App\Services\Billing\StripePricePlans;
  * Only card subscriptions in Stripe: never a plan paid by manual payment or assigned by the
  * team. Also left out: a member who already pays yearly, a free trial (nothing paid yet), a
  * card renewal still unpaid, a pack, a plan no longer on sale or without a yearly price, and a
- * member on an older monthly price lower than today's (the email's saving would not be true).
+ * member on an older monthly price lower than today's, or on a price sold with a standing offer
+ * (the email's saving would not be true).
  * A card member who has asked to cancel, or booked a lower plan for the renewal, is included:
  * paying yearly calls the cancellation or the booking off (BillingController, tested).
  */
@@ -86,7 +87,9 @@ final class YearlyInvite
     private static function paysTodaysPriceOrMore(string $price, Plan $plan): bool
     {
         if ($price === trim((string) $plan->stripe_price_monthly)) {
-            return true;
+            // A price sold with a standing offer: its buyers may hold the offer for good and
+            // pay less than the price, so the email's saving would not be true for them.
+            return ! $plan->soldWithStandingOffer();
         }
         $known = rescue(fn () => \Illuminate\Support\Facades\Cache::remember('yearly_invite:price:'.$price, now()->addHours(6), function () use ($price): array {
             $object = \Laravel\Cashier\Cashier::stripe()->prices->retrieve($price, []);

@@ -122,7 +122,7 @@ class FakeStripeTrialGateway implements StripeTrialGateway
         }
     }
 
-    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata): array
+    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata, ?string $couponId = null): array
     {
         if ($this->throwOnCreate) {
             throw new RuntimeException('Stripe rejected the subscription.');
@@ -139,6 +139,7 @@ class FakeStripeTrialGateway implements StripeTrialGateway
             'item_id' => 'si_test_'.$number,
             'product_id' => 'prod_creator',
             'metadata' => $metadata,
+            'coupon' => $couponId,
         ];
         $this->created[] = $record;
 

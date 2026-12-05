@@ -15,6 +15,7 @@ use App\Support\PlanPricingLines;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Cashier\Cashier;
+use Stripe\Exception\InvalidRequestException;
 
 /**
  * Upgrades now, downgrades at renewal.
@@ -34,10 +35,15 @@ use Laravel\Cashier\Cashier;
  *   subscription then), one paid by InstaPay or Vodafone Cash too (source "manual",
  *   applied by applyDue()).
  *
- * A move down is charged the lower plan's full price: an offer is for joining or for
- * moving up, never for moving down (the member's own offer on the plan they leave
- * ends with it too). The billing and pricing pages show those plans without their
- * offer (plansWithoutOffer()), and InstaPay asks the full price (movesDown()).
+ * A move down is charged the lower plan's full price: a welcome offer (a first payment
+ * or a few months) is for joining or for moving up, never for moving down (the member's
+ * own offer on the plan they leave ends with it too). The billing and pricing pages show
+ * those plans without their offer (plansWithoutOffer()), and InstaPay asks the full price
+ * (movesDown()).
+ *
+ * A standing offer (Plan::hasStandingOffer(): kept for as long as the buyer stays
+ * subscribed) is not a welcome: it is what the plan costs a month, for a move down too.
+ * The lower plan's phase carries its coupon, and the pages show it as everyone sees it.
  */
 final class PlanChanges
 {
@@ -86,7 +92,8 @@ final class PlanChanges
 
     /**
      * The plans whose offer this member cannot have, as an offer is for monthly billing:
-     * every plan below theirs, and their own plan when they pay yearly.
+     * every plan below theirs, and their own plan when they pay yearly. A plan with a
+     * standing offer is never one of them: that is its price.
      *
      * @return list<string>
      */
@@ -99,7 +106,7 @@ final class PlanChanges
         $cycle = $this->currentCycle($user);
 
         return Plan::query()->subscriptionPlans()->where('price_cents', '>', 0)->get()
-            ->filter(fn (Plan $plan): bool => self::direction($current, $cycle, $plan, 'monthly') === self::DOWN)
+            ->filter(fn (Plan $plan): bool => ! $plan->hasStandingOffer() && self::direction($current, $cycle, $plan, 'monthly') === self::DOWN)
             ->map(fn (Plan $plan): string => (string) $plan->slug)
             ->values()
             ->all();
@@ -348,7 +355,7 @@ final class PlanChanges
                     $stripe->subscriptionSchedules->cancel((string) $schedule->id, []);
                 }
             }
-        } catch (\Stripe\Exception\InvalidRequestException $exception) {
+        } catch (InvalidRequestException $exception) {
             // Stripe no longer has it: there is nothing left to let go.
             if ((string) $exception->getStripeCode() !== 'resource_missing') {
                 throw $exception;
@@ -420,7 +427,7 @@ final class PlanChanges
             // when the one it is booked on has really ended (its schedule ends with it).
             try {
                 $stripeSubscription = Cashier::stripe()->subscriptions->retrieve($stripeId, []);
-            } catch (\Stripe\Exception\InvalidRequestException $exception) {
+            } catch (InvalidRequestException $exception) {
                 if ((string) $exception->getStripeCode() === 'resource_missing') {
                     $this->markCancelled($change, 'subscription_ended');
                 }
@@ -725,10 +732,13 @@ final class PlanChanges
         return Carbon::instance($date)->locale($locale)->translatedFormat('j M Y');
     }
 
-    /** The plan's own price for a cycle, in US cents: monthly, or a year less the yearly saving. */
+    /**
+     * The plan's own price for a cycle, in US cents: monthly (less a standing offer,
+     * which a move down keeps), or a year less the yearly saving.
+     */
     private function fullPrice(Plan $plan, string $cycle): int
     {
-        return max(0, $cycle === 'yearly' ? $plan->getEffectiveYearlyPriceCents() : (int) $plan->price_cents);
+        return max(0, $cycle === 'yearly' ? $plan->getEffectiveYearlyPriceCents() : $plan->getStandingPriceCents());
     }
 
     private function money(int $usdCents, string $cycle, array $countryContext, string $locale): string
@@ -743,19 +753,24 @@ final class PlanChanges
 
     /**
      * The lower plan's phase, at its full price: a phase without discounts drops the
-     * offer of the plan before it (Stripe unsets what a phase leaves out).
+     * offer of the plan before it (Stripe unsets what a phase leaves out). A standing
+     * offer on the lower plan is its price, so the phase carries that coupon: it goes
+     * onto the subscription with the phase and stays when the schedule lets it go.
      *
      * @return array<string, mixed>
      */
     private function phaseFor(Plan $plan, string $cycle, string $priceId, string $paymentMethod = ''): array
     {
+        $coupon = $plan->standingCouponId($cycle);
+
         return [
             'items' => [['price' => $priceId, 'quantity' => 1]],
             'duration' => ['interval' => $cycle === 'yearly' ? 'year' : 'month', 'interval_count' => 1],
             'proration_behavior' => 'none',
             // Entering the phase writes these onto the subscription.
             'metadata' => ['listen_plan_slug' => (string) $plan->slug, 'listen_billing_cycle' => $cycle],
-        ] + ($paymentMethod !== '' ? ['default_payment_method' => $paymentMethod] : []);
+        ] + ($coupon !== null ? ['discounts' => [['coupon' => $coupon]]] : [])
+            + ($paymentMethod !== '' ? ['default_payment_method' => $paymentMethod] : []);
     }
 
     private function idOf(mixed $value): string

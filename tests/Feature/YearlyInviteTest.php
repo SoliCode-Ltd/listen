@@ -102,6 +102,25 @@ class YearlyInviteTest extends TestCase
         $this->assertNotNull(YearlyInvite::offer($this->member(subscription: ['ends_at' => now()->addDays(20)])), 'Asked to cancel: still on the plan.');
     }
 
+    public function test_a_member_on_a_price_sold_with_a_standing_offer_is_not_invited(): void
+    {
+        // $12.86 less 30% for as long as they stay subscribed: they pay $9.00 a month, so a
+        // year at 50% off $12.86 ($77.16) is not "50% less" for them.
+        $this->starter->forceFill(['price_cents' => 1286, 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)])->save();
+        $member = $this->member();
+        $this->assertNull(YearlyInvite::offer($member), 'The offer is running.');
+
+        // The offer ran out: those who bought under it still hold it.
+        $this->starter->forceFill(['discount_percentage' => 0, 'discount_ends_at' => null])->save();
+        SiteSetting::set(Plan::PRICE_OFFER_MAIN_PRICES, json_encode(['starter' => 1286]), 'billing');
+        $this->assertNull(YearlyInvite::offer($member->fresh()), 'The offer ran out, on the same price.');
+
+        // A new price since then: nobody on it holds that offer.
+        $this->starter->forceFill(['price_cents' => 1500])->save();
+        $this->assertNotNull(YearlyInvite::offer($member->fresh()));
+    }
+
     public function test_nobody_without_a_monthly_card_subscription_in_stripe_is_invited(): void
     {
         $this->assertNull(YearlyInvite::offer($this->manualMember()), 'Paid by manual payment (InstaPay).');

@@ -133,6 +133,37 @@ class CreatorTrialFlowTest extends TestCase
         ]);
     }
 
+    public function test_a_trial_of_a_plan_with_a_standing_offer_pays_what_a_new_buyer_pays(): void
+    {
+        // $31.43 crossed out, $22 a month for as long as the buyer stays subscribed.
+        Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill([
+            'price_cents' => 3143, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5), 'stripe_coupon_id' => 'listen_creator_discount_30_forever',
+        ])->save();
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $this->startTrial($user, 'pm_visa_4242', '4242', 'fp_visa_4242')->assertOk()
+            ->assertJsonPath('amount_cents', 2200);
+
+        $this->assertSame('listen_creator_discount_30_forever', $this->stripe->created[0]['coupon'],
+            'Without the coupon the trial would turn into the crossed-out price.');
+        $this->assertSame(2200, (int) BillingTrial::query()->firstOrFail()->amount_cents);
+    }
+
+    public function test_a_trial_gets_no_welcome_offer_and_none_on_a_yearly_plan(): void
+    {
+        // A first-payment offer would be spent on the trial's $0 invoice.
+        Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill([
+            'discount_percentage' => 30, 'stripe_coupon_id' => 'listen_creator_discount_30',
+        ])->save();
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $this->startTrial($user, 'pm_visa_4242', '4242', 'fp_visa_4242')->assertOk()->assertJsonPath('amount_cents', 2200);
+
+        $this->assertNull($this->stripe->created[0]['coupon']);
+        $this->assertNull(Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill(['discount_duration' => Plan::DISCOUNT_FOREVER])->standingCouponId('yearly'));
+    }
+
     public function test_a_card_from_apple_pay_or_google_pay_starts_the_trial_too(): void
     {
         // The wallet's card has no security-code check (none is run for it), which is not a failed one.
