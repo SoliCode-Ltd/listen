@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Services\StripeProductSyncService;
+use App\Support\OfferRollover;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripePlanSyncClient;
@@ -130,8 +132,10 @@ class StripePlanSyncTest extends TestCase
         ]);
         $this->assertTrue(app(StripeProductSyncService::class)->syncPlan($plan)['success']);
 
-        // The offer runs out: it is no longer given, but a move down booked at $9.00 names the
-        // coupon for a renewal still to come, so Stripe keeps it.
+        // The offer runs out (the owner switched off moving its last day on): it is no longer
+        // given, but a move down booked at $9.00 names the coupon for a renewal still to come,
+        // so Stripe keeps it.
+        SiteSetting::set(OfferRollover::ENABLED, '0', OfferRollover::GROUP);
         $this->travel(6)->days();
         $this->artisan('plans:expire-discounts')->assertSuccessful();
 
