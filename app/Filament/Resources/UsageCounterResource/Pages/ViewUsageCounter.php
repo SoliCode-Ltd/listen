@@ -19,11 +19,29 @@ class ViewUsageCounter extends ViewRecord
         return ($this->record->user?->email ?? 'Deleted account').' · '.$this->record->monthLabel();
     }
 
+    /** Monthly usage → the member → this period. */
+    public function getBreadcrumbs(): array
+    {
+        $crumbs = $this->getResourceBreadcrumbs();
+        if ($this->record->user !== null) {
+            $crumbs[UsageCounterResource::getUrl('member', ['user' => $this->record->user_id])] = (string) $this->record->user->email;
+        }
+        $crumbs[] = $this->record->monthLabel();
+
+        return $crumbs;
+    }
+
     protected function getHeaderActions(): array
     {
         $subscription = fn (): ?Subscription => Subscription::query()->where('user_id', $this->record->user_id)->latest('id')->first();
 
         return [
+            Action::make('allPeriods')
+                ->label('All their months')
+                ->icon('heroicon-o-calendar-days')
+                ->color('gray')
+                ->visible(fn (): bool => $this->record->user !== null)
+                ->url(fn (): string => UsageCounterResource::getUrl('member', ['user' => $this->record->user_id])),
             Action::make('openMember')
                 ->label('Open member')
                 ->icon('heroicon-o-user')

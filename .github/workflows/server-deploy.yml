@@ -122,6 +122,14 @@ name: Server deploy
 #            would take; the longest voices made, the long ones that failed,
 #            and how often a piece was sent again. Totals and voice ids only
 #            (scripts/support/speed_check.php).
+#   admin-lists-check: read-only (READ ONLY database session). Billing →
+#            Monthly usage and Billing → Payments show one row per member and
+#            a page for each member: checks that the rows add up to every
+#            period and payment, and opens the lists (each sort, search and
+#            filter), a sample of members' pages and a period's and a
+#            payment's page as the first admin, with the time each took.
+#            Member ids, counts and times only
+#            (scripts/support/admin_lists_check.php).
 #   email-check: read-only (READ ONLY database session). Whether the site's
 #            email goes out (the mailer in use, never a password), the sign-ups
 #            since confirmation links began and how many confirmed, log lines
@@ -341,7 +349,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -773,6 +781,12 @@ jobs:
             tool stt_preview.php | $S "$FIND; php"
             rm -f ~/.ssh/id_deploy
             exit 0
+          fi
+          if [ "$MODE" = admin-lists-check ]; then
+            failed=0
+            tool admin_lists_check.php | $S "$FIND; nice php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
           fi
           if [ "$MODE" = speed-check ]; then
             printf '%s' "$MEMBER" | grep -qE '^[A-Za-z0-9._%+@-]*$' || { echo "member must be an email or a member id"; exit 1; }

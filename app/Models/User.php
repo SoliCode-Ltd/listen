@@ -176,6 +176,12 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
         return $this->hasOne(Subscription::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('status', 'active'));
     }
 
+    /** Every payment the member made (App\Services\Billing\PaymentLedger). */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
     public function usageCounters(): HasMany
     {
         return $this->hasMany(UsageCounter::class);

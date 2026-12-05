@@ -1,0 +1,293 @@
+<?php
+
+/*
+ * For the "Server deploy" workflow's admin-lists-check mode, on either site:
+ * Billing → Monthly usage and Billing → Payments, which show one row per
+ * member and a page for each member. It checks, against this site's own data:
+ *
+ *   1. that the rows add up: every payment is on one member's row (or under
+ *      "Deleted accounts"), every generation's period is on its member's row,
+ *      and a sample of members' pages say what their rows say;
+ *   2. that each page opens (no browser): both lists as they open, with every
+ *      sortable column both ways, a search and each filter; the pages of the
+ *      members with the most to show; a period's and a payment's own page;
+ *      with how long each took and how many database queries it ran.
+ *
+ * In a READ ONLY database session, as the first admin account, with no email,
+ * no queued work, no Stripe key and a session kept in memory: it writes
+ * nothing. Prints member ids, counts and times only, never a name, an email
+ * or an amount. Exits 1 when anything fails.
+ *
+ *   ssh user@host 'cd ~/public_html && php' < scripts/support/admin_lists_check.php
+ */
+
+use App\Filament\Resources\PaymentResource;
+use App\Filament\Resources\PaymentResource\Pages\MemberPayments;
+use App\Filament\Resources\UsageCounterResource;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\UsageCounter;
+use App\Models\User;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+ini_set('display_errors', 'stderr');
+ini_set('memory_limit', '1024M');
+
+$root = getcwd();
+if (! is_file($root.'/artisan')) {
+    fwrite(STDERR, "Run this from the Laravel app root.\n");
+    exit(1);
+}
+
+require $root.'/vendor/autoload.php';
+$app = require $root.'/bootstrap/app.php';
+$kernel = $app->make(Kernel::class);
+$app->instance('request', Request::create('/admin'));
+$kernel->bootstrap();
+
+// Nothing is written: no session file or row, no email, no queued work, nothing sent to Stripe.
+config([
+    'session.driver' => 'array', 'mail.default' => 'array',
+    'queue.connections.lists-check-held' => ['driver' => 'null'], 'queue.default' => 'lists-check-held',
+    'services.stripe.secret' => '', 'services.stripe.key' => '', 'cashier.secret' => '', 'cashier.key' => '',
+]);
+$driver = DB::connection()->getDriverName();
+if (in_array($driver, ['mysql', 'mariadb'], true)) {
+    DB::statement('SET SESSION TRANSACTION READ ONLY');
+}
+echo 'Now (UTC): ', now()->utc()->toDateTimeString(), '. Database: ', $driver, ".\n";
+
+$failed = 0;
+$check = function (bool $ok, string $what) use (&$failed): void {
+    printf("  %-4s  %s\n", $ok ? 'ok' : 'FAIL', $what);
+    $failed += $ok ? 0 : 1;
+};
+$timed = function (callable $run): array {
+    $started = microtime(true);
+    $value = $run();
+
+    return [$value, (int) round((microtime(true) - $started) * 1000)];
+};
+
+// ── 1. The rows add up ─────────────────────────────────────────────────────────────
+echo "\n== Payments: one row per member ==\n";
+$payments = Payment::query()->count();
+$orphans = Payment::query()->whereNull('user_id')->count();
+$payers = Payment::query()->whereNotNull('user_id')->distinct()->count('user_id');
+[$rows, $ms] = $timed(fn () => DB::query()->fromSub(PaymentResource::members()->toBase(), 'm')
+    ->selectRaw('count(*) as members, coalesce(sum(payments_count), 0) as payments')->first());
+printf("  %s payments: %s of members, %s of deleted accounts. Members who paid: %s. (%d ms)\n",
+    number_format($payments), number_format($payments - $orphans), number_format($orphans), number_format($payers), $ms);
+$check((int) $rows->members === $payers, 'the list has one row for each member who paid: '.number_format((int) $rows->members).' rows');
+$check((int) $rows->payments === $payments - $orphans, 'the rows\' "Times paid" add up to every member\'s payment: '.number_format((int) $rows->payments));
+$check((int) $rows->payments + $orphans === $payments, 'with the deleted accounts\' payments, no payment is left out');
+
+// A sample of members: their row against their own payments, each currency apart.
+$sample = PaymentResource::members()->orderByDesc('payments_count')->orderBy('users.id')->limit(40)->get()
+    ->merge(PaymentResource::members()->inRandomOrder()->limit(40)->get())->unique('id');
+$wrong = [];
+foreach ($sample as $row) {
+    $own = Payment::query()->where('user_id', $row->id)->get();
+    $sql = DB::table('payments')->where('user_id', $row->id)
+        ->selectRaw('upper(currency) as currency, count(*) as n, sum(amount_minor) as paid, sum(case when refunded_minor > amount_minor then amount_minor else refunded_minor end) as refunded')
+        ->groupBy(DB::raw('upper(currency)'))->get()->keyBy('currency');
+    $totals = Payment::totalsByCurrency($row->payments);
+    $same = (int) $row->payments_count === $own->count() && count($totals) === $sql->count()
+        && (string) $row->first_paid_at === (string) DB::table('payments')->where('user_id', $row->id)->min('paid_at')
+        && (string) $row->last_paid_at === (string) DB::table('payments')->where('user_id', $row->id)->max('paid_at');
+    foreach ($totals as $currency => $total) {
+        $line = $sql[$currency] ?? null;
+        $same = $same && $line !== null && (int) $line->n === $total['count'] && (int) $line->paid === $total['paid'] && (int) $line->refunded === $total['refunded'];
+    }
+    if (! $same) {
+        $wrong[] = $row->id;
+    }
+}
+$check($wrong === [], number_format($sample->count()).' members\' rows (the most payments, and at random) match their own payments: times paid, each currency\'s total and refunds, first and last'
+    .($wrong === [] ? '' : '. Not matching: members '.implode(', ', array_slice($wrong, 0, 20))));
+printf("  Most payments by one member: %s. Members who paid in more than one currency: %s.\n",
+    number_format((int) ($sample->max('payments_count') ?? 0)),
+    number_format(DB::query()->fromSub(DB::table('payments')->whereNotNull('user_id')->selectRaw('user_id')->groupBy('user_id')->havingRaw('count(distinct upper(currency)) > 1'), 'x')->count()));
+
+echo "\n== Monthly usage: one row per member ==\n";
+$usageRows = UsageCounter::query()->count();
+$usedRows = UsageCounter::query()->where('total_requests', '>', 0)->count();
+$usedMembers = UsageCounter::query()->where('total_requests', '>', 0)->distinct()->count('user_id');
+$paying = User::query()->whereIn('id', UsageCounterResource::payingMemberIds())->count();
+$payingIdle = User::query()->whereIn('id', UsageCounterResource::payingMemberIds())
+    ->whereNotIn('id', UsageCounter::query()->where('total_requests', '>', 0)->select('user_id'))->count();
+[$rows, $ms] = $timed(fn () => DB::query()->fromSub(UsageCounterResource::members()->toBase(), 'm')
+    ->selectRaw('count(*) as members, coalesce(sum(usage_requests), 0) as requests, coalesce(sum(usage_periods), 0) as periods, coalesce(sum(usage_chars), 0) as chars, coalesce(sum(usage_seconds), 0) as seconds')->first());
+printf("  %s usage rows, %s with a generation, of %s members. On a paid plan now: %s (%s of them never generated). (%d ms)\n",
+    number_format($usageRows), number_format($usedRows), number_format($usedMembers), number_format($paying), number_format($payingIdle), $ms);
+$check((int) $rows->members === $usedMembers + $payingIdle, 'the list has one row for each member who generated, and each paying member who has not: '.number_format((int) $rows->members).' rows');
+$check((int) $rows->periods === $usedRows, 'the rows\' "Periods" add up to every period with a generation: '.number_format((int) $rows->periods));
+$check((int) $rows->requests === (int) UsageCounter::query()->sum('total_requests'), 'the rows\' "Generations" add up to every generation counted: '.number_format((int) $rows->requests));
+$listed = UsageCounter::query()->whereIn('user_id', UsageCounterResource::members()->select('users.id'));
+$check((int) $rows->chars === (int) (clone $listed)->sum('total_chars') && (int) $rows->seconds === (int) (clone $listed)->sum('total_seconds'),
+    'the rows\' credits and audio add up to those members\' own periods: '.number_format((int) $rows->chars).' credits');
+[$paidRows, $ms] = $timed(fn () => UsageCounterResource::onPlan(UsageCounterResource::members(), 'paid', 'users.id')->where('users.is_admin', false)->count());
+printf("  As the list opens (on a paid plan now, admin accounts left out): %s rows. (%d ms)\n", number_format($paidRows), $ms);
+$month = now()->format('Y-m');
+[$monthRows, $ms] = $timed(fn () => UsageCounterResource::members($month)->count());
+$check($monthRows === UsageCounter::query()->where('period_ym', 'like', $month.'%')->where('total_requests', '>', 0)->distinct()->count('user_id'),
+    'with this month picked: one row for each member who generated in a period that started in it: '.number_format($monthRows)." rows ({$ms} ms)");
+printf("  Members with more than one period started this month (two rows each in the old list): %s.\n",
+    number_format(DB::query()->fromSub(DB::table('usage_counters')->where('period_ym', 'like', $month.'%')->selectRaw('user_id')->groupBy('user_id')->havingRaw('count(*) > 1'), 'x')->count()));
+
+$sample = UsageCounterResource::members()->orderByDesc('usage_periods')->orderBy('users.id')->limit(40)->get()
+    ->merge(UsageCounterResource::members()->inRandomOrder()->limit(40)->get())->unique('id');
+$wrong = [];
+foreach ($sample as $row) {
+    $own = DB::table('usage_counters')->where('user_id', $row->id)
+        ->selectRaw('coalesce(sum(total_chars), 0) as chars, coalesce(sum(total_requests), 0) as requests, coalesce(sum(total_seconds), 0) as seconds, coalesce(sum(bonus_chars), 0) as gifted, sum(case when total_requests > 0 then 1 else 0 end) as periods')
+        ->first();
+    if ([(int) $row->usage_chars, (int) $row->usage_requests, (int) $row->usage_seconds, (int) $row->usage_gifted, (int) $row->usage_periods]
+        !== [(int) $own->chars, (int) $own->requests, (int) $own->seconds, (int) $own->gifted, (int) $own->periods]) {
+        $wrong[] = $row->id;
+    }
+}
+$check($wrong === [], number_format($sample->count()).' members\' rows (the most periods, and at random) match their own periods: credits, generations, audio, gifts, periods'
+    .($wrong === [] ? '' : '. Not matching: members '.implode(', ', array_slice($wrong, 0, 20))));
+printf("  Most periods of one member: %s.\n", number_format((int) ($sample->max('usage_periods') ?? 0)));
+
+// ── 2. The pages open ──────────────────────────────────────────────────────────────
+$admin = User::query()->where('is_admin', true)->orderBy('id')->first();
+if ($admin === null) {
+    echo "\nNo admin account: the pages are not opened.\n";
+    exit($failed > 0 ? 1 : 0);
+}
+
+$slowest = ['ms' => 0, 'uri' => ''];
+/** One admin page, opened as the admin: its status, size, time and database work; FAIL with the reason. */
+$open = function (string $uri, array $expected = [200], ?string $mustHold = null) use ($app, $kernel, $admin, &$failed, &$slowest): string {
+    $app['auth']->guard('web')->setUser($admin);
+    $app['session']->driver()->flush();
+    $queries = 0;
+    $sqlMs = 0.0;
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $request = Request::create($uri, 'GET', [], [], [], ['HTTP_ACCEPT' => 'text/html']);
+    $started = microtime(true);
+    try {
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  %-62s %s: %s\n", $uri, get_class($e), mb_substr($e->getMessage(), 0, 300));
+
+        return '';
+    } finally {
+        foreach (DB::getQueryLog() as $query) {
+            $queries++;
+            $sqlMs += (float) ($query['time'] ?? 0);
+        }
+        DB::disableQueryLog();
+    }
+    $ms = (int) round((microtime(true) - $started) * 1000);
+    $status = $response->getStatusCode();
+    $body = (string) $response->getContent();
+    $problem = ! in_array($status, $expected, true) ? 'answered '.$status
+        : ($status === 200 && $mustHold !== null && ! str_contains($body, $mustHold) ? 'does not show "'.$mustHold.'"' : null);
+    $error = $response->exception ?? null;
+    if ($problem !== null && $error) {
+        $problem .= ' ('.get_class($error).': '.mb_substr($error->getMessage(), 0, 300).')';
+    }
+    printf("  %-4s  %-62s %d %s, %d ms (%d queries, %d ms in the database)%s\n", $problem ? 'FAIL' : 'ok', $uri, $status,
+        $status === 200 ? number_format(strlen($body)).' bytes' : '', $ms, $queries, (int) round($sqlMs), $problem ? ': '.$problem : '');
+    $failed += $problem ? 1 : 0;
+    if ($ms > $slowest['ms']) {
+        $slowest = ['ms' => $ms, 'uri' => $uri];
+    }
+
+    return $body;
+};
+$rowsShown = fn (string $body, string $slug): int => count(array_unique(preg_match_all('#/admin/'.$slug.'/member/(\d+)#', $body, $m) ? $m[1] : []));
+
+echo "\n== Monthly usage pages ==\n";
+$body = $open('/admin/usage-counters', [200], 'Monthly usage');
+printf("        rows on the first page: %d\n", $rowsShown($body, 'usage-counters'));
+foreach (['email', 'usage_chars', 'usage_requests', 'usage_seconds', 'usage_periods', 'usage_gifted', 'usage_last'] as $column) {
+    foreach (['asc', 'desc'] as $direction) {
+        $open('/admin/usage-counters?sort='.$column.':'.$direction);
+    }
+}
+$open('/admin/usage-counters?search=a');
+$open('/admin/usage-counters?search='.rawurlencode('no-such-member-xyz'));
+$planId = (int) (Plan::query()->subscriptionPlans()->where('price_cents', '>', 0)->orderBy('price_cents')->value('id') ?? 0);
+foreach (array_filter(['free', 'paid', $planId ?: null]) as $plan) {
+    $open('/admin/usage-counters?filters[plan][value]='.$plan);
+}
+$open('/admin/usage-counters?filters[plan][value]=&filters[members_only][isActive]=0');
+$open('/admin/usage-counters?filters[plan][value]=&filters[period_ym][value]='.$month.'&sort=usage_chars:desc');
+$open('/admin/usage-counters?filters[plan][value]=&filters[period_ym][value]='.now()->subMonthNoOverflow()->format('Y-m'));
+$open('/admin/usage-counters?filters[plan][value]=&filters[gifted][isActive]=1');
+$open('/admin/usage-counters?filters[plan][value]=&page=2');
+
+$members = UsageCounterResource::members()->orderByDesc('usage_periods')->orderBy('users.id')->limit(4)->pluck('users.id')
+    ->merge(UsageCounterResource::members()->orderByDesc('usage_requests')->orderBy('users.id')->limit(4)->pluck('users.id'))
+    ->merge(UsageCounterResource::onPlan(UsageCounterResource::members(), 'paid', 'users.id')->orderBy('usage_requests')->orderBy('users.id')->limit(3)->pluck('users.id'))
+    ->merge(User::query()->whereNotIn('id', UsageCounter::query()->select('user_id'))->orderByDesc('id')->limit(1)->pluck('id'))
+    ->unique()->values();
+foreach ($members as $id) {
+    $open('/admin/usage-counters/member/'.$id, [200], 'Month by month');
+}
+$period = UsageCounter::query()->whereIn('user_id', $members)->orderByDesc('total_requests')->first();
+if ($period !== null) {
+    $open('/admin/usage-counters/'.$period->id, [200], 'All their months');
+}
+$open('/admin/usage-counters/member/0', [404]);
+
+echo "\n== Payments pages ==\n";
+$body = $open('/admin/payments', [200], 'Payments');
+printf("        rows on the first page: %d\n", $rowsShown($body, 'payments'));
+foreach (['payments_count', 'first_paid_at', 'last_paid_at'] as $column) {
+    foreach (['asc', 'desc'] as $direction) {
+        $open('/admin/payments?sort='.$column.':'.$direction);
+    }
+}
+$open('/admin/payments?search=a');
+$open('/admin/payments?search='.rawurlencode('no-such-member-xyz'));
+foreach (array_keys(Payment::METHODS) as $method) {
+    $open('/admin/payments?filters[method][value]='.$method);
+}
+$open('/admin/payments?filters[times][value]=once');
+$open('/admin/payments?filters[times][value]=repeat&sort=payments_count:desc');
+$open('/admin/payments?filters[refunded][value]=1');
+$open('/admin/payments?filters[refunded][value]=0');
+$open('/admin/payments?filters[paid_at][from]='.now()->subDays(30)->toDateString());
+$open('/admin/payments?filters[paid_at][from]='.now()->subDays(60)->toDateString().'&filters[paid_at][until]='.now()->subDays(30)->toDateString());
+$open('/admin/payments?page=2');
+
+$members = PaymentResource::members()->orderByDesc('payments_count')->orderBy('users.id')->limit(5)->pluck('users.id')
+    ->merge(PaymentResource::members()->orderByDesc('last_paid_at')->limit(3)->pluck('users.id'))
+    ->merge(Payment::query()->where('refunded_minor', '>', 0)->whereNotNull('user_id')->orderByDesc('id')->limit(2)->pluck('user_id'))
+    ->unique()->values();
+foreach ($members as $id) {
+    $open('/admin/payments/member/'.$id, [200], 'Every payment');
+}
+$payment = Payment::query()->whereIn('user_id', $members)->orderByDesc('id')->first();
+if ($payment !== null) {
+    $open('/admin/payments/'.$payment->id, [200], 'All their payments');
+}
+if ($orphans > 0) {
+    $open('/admin/payments/member/'.MemberPayments::DELETED, [200], 'Deleted accounts');
+    $open('/admin/payments/'.Payment::query()->whereNull('user_id')->orderByDesc('id')->value('id'), [200], 'All payments of deleted accounts');
+} else {
+    echo "  --    no payment of a deleted account: that page is not opened\n";
+}
+$open('/admin/payments/member/0', [404]);
+
+// A member's page from one list leads to their page in the other.
+$both = PaymentResource::members()->whereIn('users.id', UsageCounterResource::members()->select('users.id'))->orderByDesc('payments_count')->value('users.id');
+if ($both !== null) {
+    $open('/admin/usage-counters/member/'.$both, [200], '/admin/payments/member/'.$both);
+    $open('/admin/payments/member/'.$both, [200], '/admin/usage-counters/member/'.$both);
+}
+$app['auth']->guard('web')->forgetUser();
+
+printf("\nSlowest page: %d ms (%s).\n", $slowest['ms'], $slowest['uri']);
+echo $failed === 0 ? "ALL OK: nothing failed.\n" : "FAILED: {$failed} check(s) or page(s).\n";
+exit($failed > 0 ? 1 : 0);

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PaymentResource\Pages;
 
 use App\Filament\Resources\PaymentResource;
+use App\Models\Payment;
 use App\Services\Billing\PaymentLedger;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -13,9 +14,27 @@ class ListPayments extends ListRecords
 {
     protected static string $resource = PaymentResource::class;
 
+    public function getSubheading(): ?string
+    {
+        $payments = Payment::query()->count();
+        $members = Payment::query()->whereNotNull('user_id')->distinct()->count('user_id');
+
+        return 'One row per member: how many times they paid and how much. Click a member to see every payment and its details. '
+            .number_format($members).' '.($members === 1 ? 'member has' : 'members have').' made '
+            .number_format($payments).' '.($payments === 1 ? 'payment' : 'payments').' so far.';
+    }
+
     protected function getHeaderActions(): array
     {
         return [
+            // Payments kept after their accounts were deleted belong to no member's row.
+            Action::make('deletedAccounts')
+                ->label(fn (): string => 'Deleted accounts ('.number_format(Payment::query()->whereNull('user_id')->count()).')')
+                ->icon('heroicon-o-user-minus')
+                ->color('gray')
+                ->tooltip('Payments kept after the accounts that made them were deleted.')
+                ->visible(fn (): bool => Payment::query()->whereNull('user_id')->exists())
+                ->url(fn (): string => PaymentResource::getUrl('member', ['user' => MemberPayments::DELETED])),
             Action::make('importPayments')
                 ->label('Fetch past payments')
                 ->icon('heroicon-o-arrow-path')
