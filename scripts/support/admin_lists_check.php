@@ -383,6 +383,14 @@ if ($period !== null) {
     $open('/admin/usage-counters/'.$period->id, [200], 'All their months');
 }
 $open('/admin/usage-counters/member/0', [404]);
+// "Their generations" on a member's page: the generations list, on that member only.
+if ($members->isNotEmpty()) {
+    $body = $open('/admin/audio-generations?filters[user_id][value]='.$members->first(), [200], 'Member: ');
+    $shown = collect(preg_match_all('#/admin/audio-generations/(\d+)#', $body, $m) ? $m[1] : [])->unique()->values();
+    $foreign = $shown->isEmpty() ? 0 : DB::table('audio_generations')->whereIn('id', $shown)->where(fn ($q) => $q->where('user_id', '!=', $members->first())->orWhereNull('user_id'))->count();
+    $own = DB::table('audio_generations')->where('user_id', $members->first())->count();
+    $check($foreign === 0 && ($shown->isNotEmpty() || $own === 0), 'that list shows this member\'s generations and no one else\'s: '.$shown->count().' rows on the first page of '.number_format($own));
+}
 
 echo "\n== Payments pages ==\n";
 $body = $open('/admin/payments', [200], 'Payments');

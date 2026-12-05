@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\AudioGenerationResource;
+use App\Filament\Resources\AudioGenerationResource\Pages\ListAudioGenerations;
 use App\Filament\Resources\UsageCounterResource;
 use App\Filament\Resources\UsageCounterResource\Pages\ListUsageCounters;
 use App\Filament\Resources\UsageCounterResource\Pages\MemberUsage;
@@ -156,6 +158,34 @@ class MonthlyUsageAdminTest extends TestCase
             ->callAction('giftChars', data: ['chars' => 0])
             ->assertHasActionErrors(['chars']);
         $this->assertSame(2500, (int) UsageCounter::query()->where('user_id', $member->id)->sum('bonus_chars'));
+    }
+
+    public function test_their_generations_opens_the_list_on_that_member_only(): void
+    {
+        $member = User::factory()->create(['email' => 'sara@example.test']);
+        // An email that holds the member's own: a search by email would mix the two.
+        $other = User::factory()->create(['email' => 'xsara@example.test']);
+        UsageCounter::query()->create(['user_id' => $member->id, 'period_ym' => now()->format('Y-m'), 'total_chars' => 100, 'total_requests' => 2, 'total_seconds' => 6]);
+        $mine = [$this->generation($member), $this->generation($member)];
+        $theirs = $this->generation($other);
+
+        $url = AudioGenerationResource::memberUrl($member->id);
+        Livewire::test(MemberUsage::class, ['user' => $member->id])->assertActionHasUrl('openGenerations', $url);
+        $period = UsageCounter::query()->where('user_id', $member->id)->firstOrFail();
+        Livewire::test(ViewUsageCounter::class, ['record' => $period->getRouteKey()])->assertActionHasUrl('openGenerations', $url);
+
+        // The address itself, as the browser opens it: the list reads it and shows that member only.
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $this->assertSame((string) $member->id, (string) ($query['filters']['user_id']['value'] ?? ''));
+        Livewire::withQueryParams($query)
+            ->test(ListAudioGenerations::class)
+            ->assertCanSeeTableRecords($mine)
+            ->assertCanNotSeeTableRecords([$theirs])
+            ->assertCountTableRecords(2);
+        $this->get($url)->assertOk()->assertSee('sara@example.test');
+
+        // Without it, the list shows everyone's.
+        Livewire::withQueryParams([])->test(ListAudioGenerations::class)->assertCountTableRecords(3);
     }
 
     public function test_an_ended_month_also_shows_its_percentage(): void
