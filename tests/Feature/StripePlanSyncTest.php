@@ -122,6 +122,52 @@ class StripePlanSyncTest extends TestCase
         $this->assertSame('listen_starter_discount_30_forever', $plan->fresh()->stripe_coupon_id);
     }
 
+    public function test_a_standing_offer_that_ran_out_leaves_its_coupon_for_the_moves_booked_with_it(): void
+    {
+        $plan = $this->plan([
+            'price_cents' => 1286, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5),
+        ]);
+        $this->assertTrue(app(StripeProductSyncService::class)->syncPlan($plan)['success']);
+
+        // The offer runs out: it is no longer given, but a move down booked at $9.00 names the
+        // coupon for a renewal still to come, so Stripe keeps it.
+        $this->travel(6)->days();
+        $this->artisan('plans:expire-discounts')->assertSuccessful();
+
+        $plan->refresh();
+        $this->assertNull($plan->discount_percentage);
+        $this->assertNull($plan->stripe_coupon_id);
+        $this->assertFalse($plan->hasStandingOffer());
+        $this->assertArrayHasKey('listen_starter_discount_30_forever', $this->stripe->coupons);
+
+        // The offer is on again: the same coupon is used, none is deleted or made.
+        $plan->update(['discount_percentage' => 30, 'discount_ends_at' => now()->addDays(5)]);
+        $coupons = fn (): int => count(array_filter($this->stripe->writes(), fn (array $r): bool => str_starts_with($r['path'], '/v1/coupons')));
+        $before = $coupons();
+        $this->assertTrue(app(StripeProductSyncService::class)->syncPlan($plan->fresh())['success']);
+        $this->assertSame($before, $coupons());
+        $this->assertSame('listen_starter_discount_30_forever', $plan->fresh()->stripe_coupon_id);
+
+        // Another standing offer (40%): its own coupon, and the 30% one stays.
+        $plan->refresh()->update(['discount_percentage' => 40]);
+        $this->assertTrue(app(StripeProductSyncService::class)->syncPlan($plan->fresh())['success']);
+        $this->assertSame('listen_starter_discount_40_forever', $plan->fresh()->stripe_coupon_id);
+        $this->assertArrayHasKey('listen_starter_discount_30_forever', $this->stripe->coupons);
+    }
+
+    public function test_a_first_payment_offer_that_ran_out_has_its_coupon_removed(): void
+    {
+        $plan = $this->plan(['discount_percentage' => 30, 'discount_ends_at' => now()->addDays(5)]);
+        $this->assertTrue(app(StripeProductSyncService::class)->syncPlan($plan)['success']);
+        $this->assertArrayHasKey('listen_starter_discount_30', $this->stripe->coupons);
+
+        $this->travel(6)->days();
+        $this->artisan('plans:expire-discounts')->assertSuccessful();
+
+        $this->assertSame([], $this->stripe->coupons);
+    }
+
     public function test_a_coupon_made_with_an_end_date_is_replaced_by_one_without(): void
     {
         $plan = $this->plan(['discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER, 'stripe_coupon_id' => 'listen_starter_discount_30_forever']);

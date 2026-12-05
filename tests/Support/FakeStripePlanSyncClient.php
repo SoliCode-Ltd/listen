@@ -73,6 +73,9 @@ class FakeStripePlanSyncClient implements ClientInterface
                 return $this->json(['error' => ['type' => 'api_error', 'message' => 'Coupons are down.']], 500);
             }
             $id = (string) ($params['id'] ?? 'coupon_'.(count($this->coupons) + 1));
+            if (isset($this->coupons[$id])) {
+                return $this->json(['error' => ['type' => 'invalid_request_error', 'message' => 'Coupon already exists.']], 400);
+            }
             $this->coupons[$id] = ['id' => $id, 'object' => 'coupon', 'valid' => true, 'redeem_by' => null] + $params;
 
             return $this->json($this->coupons[$id]);
