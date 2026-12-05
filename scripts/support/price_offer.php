@@ -47,6 +47,11 @@ use Stripe\StripeClient;
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+// An error nothing caught ends the run as failed, never as done.
+set_exception_handler(function (Throwable $e): never {
+    fwrite(STDERR, "\nSTOPPED on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
+    exit(1);
+});
 
 $fail = function (string $why): never {
     echo "STOPPED: {$why}\n";

@@ -18,9 +18,11 @@
  * else sandbox keys kept beside them in .env, used for this run only. With no test keys it does
  * nothing. It never prints a secret key. Refuses to run on the live site.
  *
- * Staging keeps no trace: what it writes on the site (two test members, and the Starter and
- * Creator plans given sandbox prices for the run) is inside one database transaction that is
- * rolled back, and the sandbox clocks, customers, coupons and product are removed.
+ * Staging keeps no trace: the Starter and Creator plans are given the planned prices in memory
+ * only; what the site has to write (a test member and their booked move down, the yearly price
+ * the site looks up) is written inside short database transactions that are rolled back, never
+ * left open during the waits at Stripe; and the sandbox clocks, customers, coupons and product
+ * are removed.
  *
  *   ssh user@host 'cd ~/public_html && php' < scripts/support/standing_offer_stripe_test.php
  */
@@ -51,6 +53,11 @@ if (! is_file($root.'/artisan')) {
 require $root.'/vendor/autoload.php';
 $app = require $root.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+// An error nothing caught ends the run as failed, never as done.
+set_exception_handler(function (Throwable $e): never {
+    fwrite(STDERR, "\nSTOPPED on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
+    exit(1);
+});
 
 if (str_contains(strtolower((string) config('app.url')), 'listenai.studio')) {
     fwrite(STDERR, "This is the live site: the payment test runs on staging only.\n");
@@ -120,9 +127,35 @@ $clocks = [];
 $customers = [];
 $coupons = [];
 $product = null;
-DB::beginTransaction();
+// The site's own writes, undone at once: opened after the waits at Stripe and never kept open
+// through one (the database closes a connection left idle).
+$undone = function (callable $work): mixed {
+    DB::reconnect();
+    DB::beginTransaction();
+    try {
+        return $work();
+    } finally {
+        try {
+            DB::rollBack();
+        } catch (Throwable) {
+            // A lost connection has already undone it.
+        }
+    }
+};
 
 try {
+    // What an earlier run that stopped halfway left in the sandbox is removed first.
+    foreach ($stripe->testHelpers->testClocks->all(['limit' => 100])->data as $old) {
+        if (str_starts_with((string) ($old->name ?? ''), 'Staging standing offer ')) {
+            rescue(fn () => $stripe->testHelpers->testClocks->delete($old->id), null, false);
+        }
+    }
+    foreach ($stripe->coupons->all(['limit' => 100])->data as $old) {
+        if (str_starts_with((string) ($old->name ?? ''), 'Staging standing offer ')) {
+            rescue(fn () => $stripe->coupons->delete($old->id), null, false);
+        }
+    }
+
     $run = Str::lower(Str::random(6));
     $product = $stripe->products->create(['name' => 'Staging standing offer test '.gmdate('Y-m-d H:i:s')]);
     $price = fn (int $cents, string $interval) => $stripe->prices->create(['product' => $product->id, 'currency' => 'usd', 'unit_amount' => $cents, 'recurring' => ['interval' => $interval]]);
@@ -141,16 +174,17 @@ try {
     $starterCoupon = $coupon('starter');
     $creatorCoupon = $coupon('creator');
 
-    // The two plans as they would be on live, for this run only (rolled back at the end).
-    foreach ([[$starter, 1286, $starterM->id, null, $starterCoupon], [$creator, 3143, $creatorM->id, $creatorY->id, $creatorCoupon]] as [$plan, $main, $monthly, $yearly, $couponId]) {
-        $plan->forceFill([
-            'price_cents' => $main, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+    // The two plans as they would be on live, in memory only: nothing is saved.
+    $asOnLive = [
+        'starter' => ['price_cents' => 1286, 'stripe_price_monthly' => $starterM->id, 'stripe_coupon_id' => $starterCoupon],
+        'creator' => ['price_cents' => 3143, 'stripe_price_monthly' => $creatorM->id, 'stripe_price_yearly' => $creatorY->id, 'stripe_coupon_id' => $creatorCoupon],
+    ];
+    foreach ([$starter, $creator] as $plan) {
+        $plan->forceFill($asOnLive[$plan->slug] + [
+            'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
             'discount_duration_months' => null, 'discount_ends_at' => now()->addDays(5),
-            'stripe_price_monthly' => $monthly, 'stripe_price_yearly' => $yearly ?? $plan->stripe_price_yearly, 'stripe_coupon_id' => $couponId,
-        ])->saveQuietly();
+        ]);
     }
-    $starter = $starter->fresh();
-    $creator = $creator->fresh();
     $check('the site sees both plans under a standing offer: $9.00 and $22.00 a month', $starter->hasStandingOffer() && $creator->hasStandingOffer()
         && $starter->getStandingPriceCents() === 900 && $creator->getStandingPriceCents() === 2200, $usd($starter->getStandingPriceCents()).', '.$usd($creator->getStandingPriceCents()));
 
@@ -179,7 +213,18 @@ try {
 
         return [(string) $customer->id, (string) $card->id];
     };
-    $latest = fn (string $sub) => $stripe->subscriptions->retrieve($sub, ['expand' => ['latest_invoice', 'discounts']]);
+    $latest = function (string $id) use ($stripe): object {
+        $sub = $stripe->subscriptions->retrieve($id, ['expand' => ['latest_invoice', 'discounts']]);
+        if ((string) ($sub->latest_invoice->status ?? '') === 'draft') {
+            // Still a draft: finalised and paid now, as Stripe's own schedule would an hour on.
+            $stripe->invoices->finalizeInvoice((string) $sub->latest_invoice->id, []);
+            rescue(fn () => $stripe->invoices->pay((string) $sub->latest_invoice->id, []), null, false);
+            $sub = $stripe->subscriptions->retrieve($id, ['expand' => ['latest_invoice', 'discounts']]);
+        }
+
+        return $sub;
+    };
+    $paid = fn (object $sub): string => $usd((int) $sub->latest_invoice->amount_paid).' paid of '.$usd((int) $sub->latest_invoice->total).', invoice '.(string) $sub->latest_invoice->status.', '.(string) ($sub->latest_invoice->billing_reason ?? '?');
     $couponsOn = function (object $sub): array {
         $ids = [];
         foreach ($sub->discounts ?? [] as $discount) {
@@ -212,7 +257,7 @@ try {
     $advance($trialClock, Carbon::now()->addDays(7)->addHours(3)->getTimestamp());
     $sub = $latest((string) $trial['id']);
     $check('after the trial the card was charged $9.00, not the $12.86 main price', (string) $sub->status === 'active' && (int) $sub->latest_invoice->amount_paid === 900,
-        (string) $sub->status.', '.$usd((int) $sub->latest_invoice->amount_paid));
+        (string) $sub->status.', '.$paid($sub));
 
     // ---------- C. a move down at the renewal
     echo "\nC. A Creator member moves down to Starter\n";
@@ -224,22 +269,26 @@ try {
     ]);
     $first = $latest((string) $created->id);
     $check('a new Creator buyer pays $22.00 for the first month', (int) $first->latest_invoice->amount_paid === 2200, $usd((int) $first->latest_invoice->amount_paid));
-    $user = User::withoutEvents(fn () => User::query()->create([
-        'name' => 'Staging standing offer', 'email' => 'staging-standing-'.$run.'@example.com', 'password' => bcrypt(Str::random(40)),
-    ]));
-    User::withoutEvents(fn () => $user->forceFill(['stripe_id' => $downCustomer, 'email_verified_at' => now(), 'subscription_status_checked_at' => now()])->save());
-    $local = BillingSubscription::query()->create([
-        'user_id' => $user->id, 'type' => 'default', 'stripe_id' => (string) $created->id,
-        'stripe_status' => (string) $created->status, 'stripe_price' => $creatorM->id, 'quantity' => 1,
-    ]);
     $item = $created->items->data[0];
-    $local->items()->create(['stripe_id' => $item->id, 'stripe_product' => (string) $item->price->product, 'stripe_price' => $creatorM->id, 'quantity' => 1]);
     $periodEnd = (int) ($item->current_period_end ?? $created->current_period_end);
-    Subscription::withoutEvents(fn () => app(PlanAccessService::class)->assignPlan($user, $creator, 'active', Carbon::createFromTimestamp($periodEnd), now()));
+    // The member and the booking on the site, undone at once: the schedule stays at Stripe.
+    [$bookedCents, $scheduleId] = $undone(function () use ($run, $downCustomer, $created, $item, $creatorM, $starterM, $creator, $starter, $periodEnd): array {
+        $user = User::withoutEvents(fn () => User::query()->create([
+            'name' => 'Staging standing offer', 'email' => 'staging-standing-'.$run.'@example.com', 'password' => bcrypt(Str::random(40)),
+        ]));
+        User::withoutEvents(fn () => $user->forceFill(['stripe_id' => $downCustomer, 'email_verified_at' => now(), 'subscription_status_checked_at' => now()])->save());
+        $local = BillingSubscription::query()->create([
+            'user_id' => $user->id, 'type' => 'default', 'stripe_id' => (string) $created->id,
+            'stripe_status' => (string) $created->status, 'stripe_price' => $creatorM->id, 'quantity' => 1,
+        ]);
+        $local->items()->create(['stripe_id' => $item->id, 'stripe_product' => (string) $item->price->product, 'stripe_price' => $creatorM->id, 'quantity' => 1]);
+        Subscription::withoutEvents(fn () => app(PlanAccessService::class)->assignPlan($user, $creator, 'active', Carbon::createFromTimestamp($periodEnd), now()));
+        $change = app(PlanChanges::class)->scheduleOnSubscription($user, $local, $creator, $starter, 'monthly', $starterM->id);
 
-    $change = app(PlanChanges::class)->scheduleOnSubscription($user, $local, $creator, $starter, 'monthly', $starterM->id);
-    $check('the site books Starter at $9.00 a month', (int) $change->amount_cents === 900, $usd((int) $change->amount_cents));
-    $schedule = $stripe->subscriptionSchedules->retrieve((string) $change->stripe_schedule_id, []);
+        return [(int) $change->amount_cents, (string) $change->stripe_schedule_id];
+    });
+    $check('the site books Starter at $9.00 a month', $bookedCents === 900, $usd($bookedCents));
+    $schedule = $stripe->subscriptionSchedules->retrieve($scheduleId, []);
     $next = $schedule->phases[1] ?? null;
     $check('Stripe took the Starter phase with its standing coupon', $next !== null && (string) ($next->items[0]->price ?? '') === $starterM->id
         && (string) ($next->discounts[0]->coupon ?? '') === $starterCoupon, (string) ($next->discounts[0]->coupon ?? 'no coupon'));
@@ -247,14 +296,14 @@ try {
     $advance($downClock, $periodEnd + 3 * 3600);
     $sub = $latest((string) $created->id);
     $check('at the renewal the plan is Starter, and the card was charged $9.00', (string) $sub->items->data[0]->price->id === $starterM->id && (int) $sub->latest_invoice->amount_paid === 900,
-        $usd((int) $sub->latest_invoice->amount_paid));
+        $paid($sub));
     $check('the subscription holds Starter\'s coupon only', $couponsOn($sub) === [$starterCoupon], implode(', ', $couponsOn($sub)) ?: 'none');
     $secondEnd = (int) ($sub->items->data[0]->current_period_end ?? $sub->current_period_end);
     $advance($downClock, $secondEnd + 600);
     $advance($downClock, $secondEnd + 3 * 3600);
     $sub = $latest((string) $created->id);
     $check('the month after, with the schedule over, it is $9.00 again', (int) $sub->latest_invoice->amount_paid === 900 && $couponsOn($sub) === [$starterCoupon],
-        $usd((int) $sub->latest_invoice->amount_paid).', schedule '.((string) ($sub->schedule ?? '') ?: 'none'));
+        $paid($sub).', schedule '.((string) ($sub->schedule ?? '') ?: 'none'));
 
     // ---------- D. monthly to yearly
     echo "\nD. A Creator member who holds the standing offer moves to yearly billing\n";
@@ -263,20 +312,25 @@ try {
         'customer' => $yearCustomer, 'items' => [['price' => $creatorM->id]], 'default_payment_method' => $yearCard,
         'discounts' => [['coupon' => $creatorCoupon]], 'billing_mode' => ['type' => 'classic'],
     ]);
-    $controller = $app->make(BillingController::class);
-    $method = new ReflectionMethod($controller, 'planChangeDiscounts');
-    $method->setAccessible(true);
     $current = $stripe->subscriptions->retrieve((string) $monthly->id, []);
-    $discounts = $method->invoke($controller, $current, $creatorY->id, null);
+    // The site finds a yearly price among its saved plans: Creator's is saved for this one question, and undone.
+    [$discounts, $otherMonthly] = $undone(function () use ($app, $creator, $creatorY, $starterM, $current): array {
+        Plan::query()->whereKey($creator->id)->update(['stripe_price_yearly' => $creatorY->id]);
+        $controller = $app->make(BillingController::class);
+        $method = new ReflectionMethod($controller, 'planChangeDiscounts');
+        $method->setAccessible(true);
+
+        return [$method->invoke($controller, $current, $creatorY->id, null), $method->invoke($controller, $current, $starterM->id, null)];
+    });
     $check('the site reads the offer on the subscription and takes it off for the year', $discounts === '', json_encode($discounts));
-    $check('a move to another monthly plan with no offer of its own leaves the discounts alone', $method->invoke($controller, $current, $starterM->id, null) === null);
+    $check('a move to another monthly plan with no offer of its own leaves the discounts alone', $otherMonthly === null, json_encode($otherMonthly));
     $stripe->subscriptions->update((string) $monthly->id, [
         'items' => [['id' => (string) $monthly->items->data[0]->id, 'price' => $creatorY->id]],
         'proration_behavior' => 'none', 'billing_cycle_anchor' => 'now', 'discounts' => $discounts,
     ]);
     $sub = $latest((string) $monthly->id);
     $check('the year is charged $188.58: 50% off the main price, with no 30% on top', (int) $sub->latest_invoice->amount_paid === 18858 && $couponsOn($sub) === [],
-        $usd((int) $sub->latest_invoice->amount_paid));
+        $paid($sub));
 
     // ---------- E. the offer's coupon deleted, and made again
     echo "\nE. The offer runs out: its coupon is deleted, then made again\n";
@@ -291,8 +345,6 @@ try {
     $failed++;
     fwrite(STDERR, "\nThe check stopped on an error: ".$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\n");
 } finally {
-    // Staging keeps nothing: the plans and the test member are as they were.
-    DB::rollBack();
     foreach ($clocks as $id) {
         try {
             // Deleting a clock deletes its customers and their subscriptions.
@@ -319,7 +371,7 @@ try {
         }
     } catch (Throwable) {
     }
-    echo "\nThe plans and the test member were put back on the site, and the sandbox clocks, customers and coupons removed.\n";
+    echo "\nNothing was kept on the site, and the sandbox clocks, customers and coupons were removed.\n";
 }
 
 echo $failed === 0 ? "\nOK\n" : "\n{$failed} FAILED\n";
