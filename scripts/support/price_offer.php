@@ -258,6 +258,25 @@ echo "== The offer ==\n";
 printf("  %d%% off every plan, kept for as long as the buyer stays subscribed, until %s UTC\n", $off, $until->format('j F Y H:i'));
 printf("  yearly discount: %d%% now, %d%% after | yearly offer bar: on, last day %s\n", $yearlyNow, $yearly, Carbon::parse($yearlyUntil)->format('j F Y'));
 
+// The last days as they stand, and whether they move on by themselves (App\Support\OfferRollover).
+echo "\n== Offer dates now ==\n";
+if (class_exists(\App\Support\OfferRollover::class)) {
+    $on = \App\Support\OfferRollover::enabled();
+    printf("  moving on by itself: %s | plans' offer by %d days, yearly offer bar by %d days\n", $on ? 'on' : 'off',
+        \App\Support\OfferRollover::monthlyDays(), \App\Support\OfferRollover::yearlyDays());
+    foreach ($plans as $plan) {
+        $end = $plan->discount_ends_at;
+        $standing = (int) $plan->discount_percentage > 0 && $plan->discountDuration() === Plan::DISCOUNT_FOREVER;
+        printf("  %s: %s\n", $plan->slug, ! $standing ? 'no standing offer on it now' : ($end === null ? 'no last day' : sprintf('last day %s UTC%s',
+            $end->format('j F Y H:i'), $on ? ', then '.$end->copy()->addDays(\App\Support\OfferRollover::monthlyDays())->format('j F Y').' (moved in its last '.\App\Support\OfferRollover::MINUTES_BEFORE.' minutes)' : ', and it ends then')));
+    }
+    $bar = YearlyOfferBanner::endsOn();
+    printf("  yearly offer bar: %s, %s\n", YearlyOfferBanner::enabled() ? 'on' : 'off', $bar === null ? 'no last day'
+        : 'last day '.$bar->format('j F Y').($on && YearlyOfferBanner::enabled() ? ', then '.$bar->addDays(\App\Support\OfferRollover::yearlyDays())->format('j F Y') : ''));
+} else {
+    echo "  this site's code does not move them on by itself\n";
+}
+
 echo "\n== Plans on sale ==\n";
 $rows = [];
 foreach ($plans as $plan) {
