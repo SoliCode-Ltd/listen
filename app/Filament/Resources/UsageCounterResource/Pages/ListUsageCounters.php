@@ -25,10 +25,9 @@ class ListUsageCounters extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return 'One row per member per month: what they generated in the dashboard and the browser extension from their monthly allowance. '
-            .'Demo generations and premium pack characters are not counted in the rows. '
-            .'The numbers and charts count every generation made in the month and plan picked in the filters, pack characters included. '
-            .'Click a member to open their account, or Details for the month.';
+        return 'One row per member: their credit period now and their totals. Click a member to see each of their months and what they made. '
+            .'It opens on members on a paid plan: pick another plan in the filters. '
+            .'The table\'s totals are for all time until you pick a month. The boxes above and the charts below show this month until you do.';
     }
 
     protected function getHeaderActions(): array

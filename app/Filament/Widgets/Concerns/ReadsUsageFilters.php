@@ -23,15 +23,12 @@ trait ReadsUsageFilters
         return ListUsageCounters::class;
     }
 
-    /** "2026-10", or null when every month is shown. */
+    /** The month picked in the list's filters ("2026-10"); this month when none is picked. */
     protected function usageMonth(): ?string
     {
-        if ($this->tableFilters === null) {
-            return now()->format('Y-m');
-        }
         $value = $this->tableFilters['period_ym']['value'] ?? null;
 
-        return is_string($value) && preg_match('/^\d{4}-\d{2}$/', $value) ? $value : null;
+        return is_string($value) && preg_match('/^\d{4}-\d{2}$/', $value) ? $value : now()->format('Y-m');
     }
 
     protected function usageMonthLabel(?string $ym = null): string
