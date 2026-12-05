@@ -181,7 +181,7 @@ class BillingSettings extends Page implements HasForms
                     ]),
 
                 Section::make('Offer dates')
-                    ->description('Keeps the offers running until you end them. When the plans\' offer for as long as the member stays ("30% off every month") reaches its last day, that day moves on by itself, and so does the last day of the yearly offer bar below. Switch this off to let both end on their dates.')
+                    ->description('Keeps the offers running until you end them. When the plans\' offer for as long as the member stays ("30% off every month") reaches its last day, that day moves on by itself, and so does the last day of the yearly offer bar below. Switch this off to let both end on their dates: while it is on, an earlier last day you set yourself moves on again. Once the plans\' offer has ended, members who bought under it keep it, but the yearly invite and the cancellation email no longer name a yearly saving for them, and the agents margin table counts the plans\' full prices.')
                     ->columns(2)
                     ->schema([
                         Toggle::make('offer_auto_extend')
