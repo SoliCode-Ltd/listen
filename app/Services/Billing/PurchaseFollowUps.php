@@ -683,19 +683,20 @@ class PurchaseFollowUps
 
     /**
      * Asks Stripe about the subscription: whether it is still running (not ended), whether
-     * it renews every month, and whether a discount is already on its renewals.
+     * it renews every month, and whether a discount is already on its renewals. A plan's
+     * standing offer the member holds (StandingDiscount) is their price, not such a discount.
      *
      * @return array{open: bool, monthly: bool, discounted: bool}|null null when it is not there
      */
     protected function subscriptionState(string $subscriptionId): ?array
     {
-        $subscription = Cashier::stripe()->subscriptions->retrieve($subscriptionId, []);
+        $subscription = Cashier::stripe()->subscriptions->retrieve($subscriptionId, ['expand' => ['discounts']]);
         $recurring = $subscription->items->data[0]->price->recurring ?? null;
 
         return [
             'open' => in_array((string) ($subscription->status ?? ''), ['active', 'past_due', 'unpaid', 'trialing'], true),
             'monthly' => (string) ($recurring->interval ?? '') === 'month' && (int) ($recurring->interval_count ?? 1) === 1,
-            'discounted' => ! empty($subscription->discounts) || ! empty($subscription->discount),
+            'discounted' => StandingDiscount::on($subscription) === false,
         ];
     }
 
@@ -717,6 +718,8 @@ class PurchaseFollowUps
      * Puts $percent off the subscription's next $months renewals at Stripe: a coupon made
      * for this one case (it can be used once, here), on this one subscription. The payment
      * already waiting is not touched by it (lowerInvoice() lowers that one). The coupon's id.
+     * A standing offer the member holds stays on the subscription, ahead of it: the share
+     * comes off what they really pay.
      */
     protected function discountRenewals(string $subscriptionId, int $percent, int $months, string $idempotencyKey): string
     {
@@ -732,8 +735,12 @@ class PurchaseFollowUps
         $couponId = (string) $coupon->id;
 
         try {
+            $standing = StandingDiscount::on($stripe->subscriptions->retrieve($subscriptionId, ['expand' => ['discounts']]));
+            if ($standing === false) {
+                throw new RuntimeException('The subscription already has a discount on its renewals.');
+            }
             $stripe->subscriptions->update($subscriptionId, [
-                'discounts' => [['coupon' => $couponId]],
+                'discounts' => [...($standing ? [['discount' => $standing['id']]] : []), ['coupon' => $couponId]],
                 'proration_behavior' => 'none',
             ], ['idempotency_key' => $idempotencyKey.'-renewals']);
         } catch (\Throwable $e) {
@@ -745,11 +752,23 @@ class PurchaseFollowUps
         return $couponId;
     }
 
-    /** Takes the renewals' discount back off the subscription, and removes its coupon. */
+    /**
+     * Takes the renewals' discount back off the subscription, and removes its coupon. Only
+     * that discount: anything else on the subscription (a standing offer the member holds)
+     * stays as it is.
+     */
     protected function undiscountRenewals(string $subscriptionId, string $couponId): bool
     {
         $stripe = Cashier::stripe();
-        $stripe->subscriptions->update($subscriptionId, ['discounts' => '', 'proration_behavior' => 'none']);
+        $keep = [];
+        foreach ($stripe->subscriptions->retrieve($subscriptionId, ['expand' => ['discounts']])->discounts ?? [] as $discount) {
+            $coupon = is_object($discount) ? ($discount->source->coupon ?? $discount->coupon ?? null) : null;
+            $coupon = is_object($coupon) ? (string) ($coupon->id ?? '') : (string) $coupon;
+            if (is_object($discount) && (string) ($discount->id ?? '') !== '' && $coupon !== $couponId) {
+                $keep[] = ['discount' => (string) $discount->id];
+            }
+        }
+        $stripe->subscriptions->update($subscriptionId, ['discounts' => $keep !== [] ? $keep : '', 'proration_behavior' => 'none']);
         rescue(fn () => $stripe->coupons->delete($couponId, []), null, false);
 
         return true;

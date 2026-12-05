@@ -24,9 +24,15 @@ use Laravel\Cashier\Cashier;
  *
  * Who sees it: a member paying monthly by card, whose plan renews as usual. Not on yearly
  * billing (already half price), a free trial, a renewal still unpaid, a subscription already
- * set to end, one that already has a discount or an offer of its plan, or one with a lower
- * plan booked for the renewal. Once per member in ONCE_EVERY_MONTHS, and never from a server
- * that is not the live site (LiveServer: staging runs the live Stripe keys).
+ * set to end, one that already has a discount (a welcome offer still running, or one the team
+ * gave), or one with a lower plan booked for the renewal. Once per member in
+ * ONCE_EVERY_MONTHS, and never from a server that is not the live site (LiveServer: staging
+ * runs the live Stripe keys).
+ *
+ * A plan's standing offer (StandingDiscount: "30% off every month", kept for as long as the
+ * member stays subscribed) is not such a discount: it is what that member pays. They see the
+ * offer like anyone else, worked out on the price they really pay, and keep their standing
+ * offer when they take it.
  *
  * Taking it charges nothing today and cancels nothing. At Stripe it is a coupon made for this
  * one subscription, used once: a fixed amount (the share of the price the member pays now) off
@@ -43,7 +49,9 @@ class CancelOffers
      * The offer this member would see now, or null when they see none.
      *
      * @return array{percent:int, price_cents:int, off_cents:int, pay_cents:int, currency:string,
-     *     renews_at:Carbon, stripe_subscription_id:string, product:string, plan_id:?int, plan_name:?string}|null
+     *     renews_at:Carbon, stripe_subscription_id:string, product:string, plan_id:?int, plan_name:?string,
+     *     standing_discount:?string}|null standing_discount: the plan's standing offer they hold (the
+     *     Stripe discount's id), which stays on the subscription
      */
     public function termsFor(User $user): ?array
     {
@@ -80,16 +88,25 @@ class CancelOffers
         $item = $items[0] ?? null;
         $price = $item->price ?? null;
         $monthly = (string) ($price->recurring->interval ?? '') === 'month' && (int) ($price->recurring->interval_count ?? 1) === 1;
-        $amount = (int) ($price->unit_amount ?? 0) * max(1, (int) ($item->quantity ?? 1));
+        $listed = (int) ($price->unit_amount ?? 0) * max(1, (int) ($item->quantity ?? 1));
         $renewsAt = (int) ($item->current_period_end ?? $stripe->current_period_end ?? 0);
         $product = is_string($price->product ?? null) ? (string) $price->product : (string) ($price->product->id ?? '');
 
         if ((string) ($stripe->status ?? '') !== 'active'
             || ! empty($stripe->cancel_at_period_end) || ! empty($stripe->cancel_at)
             || ! empty($stripe->schedule) || ! empty($stripe->pause_collection)
-            || ! empty($stripe->discounts) || ! empty($stripe->discount)
-            || count($items) !== 1 || ! $monthly || $amount <= 0 || $product === ''
+            || count($items) !== 1 || ! $monthly || $listed <= 0 || $product === ''
             || $renewsAt <= now()->getTimestamp()) {
+            return null;
+        }
+        // Any discount but the plan's standing offer: the member already pays less for now.
+        $standing = StandingDiscount::on($stripe);
+        if ($standing === false) {
+            return null;
+        }
+        // What the member pays each month: the price, less the standing offer they hold.
+        $amount = $standing ? StandingDiscount::priceAfter($listed, $standing['percent']) : $listed;
+        if ($amount <= 0) {
             return null;
         }
 
@@ -110,6 +127,7 @@ class CancelOffers
             'product' => $product,
             'plan_id' => $plan?->id,
             'plan_name' => $plan?->name,
+            'standing_discount' => $standing ? $standing['id'] : null,
         ];
     }
 
@@ -221,6 +239,8 @@ class CancelOffers
 
     /**
      * The fixed amount comes off the subscription's next invoice at Stripe. The coupon's id.
+     * A standing offer the member holds stays on the subscription, ahead of it: Stripe takes
+     * the share off first, then this amount off what is left (what the member really pays).
      *
      * @param  array<string, mixed>  $terms
      */
@@ -239,8 +259,9 @@ class CancelOffers
         $couponId = (string) $coupon->id;
 
         try {
+            $kept = ! empty($terms['standing_discount']) ? [['discount' => (string) $terms['standing_discount']]] : [];
             $stripe->subscriptions->update($terms['stripe_subscription_id'], [
-                'discounts' => [['coupon' => $couponId]],
+                'discounts' => [...$kept, ['coupon' => $couponId]],
                 'proration_behavior' => 'none',
             ]);
         } catch (\Throwable $e) {
@@ -255,7 +276,8 @@ class CancelOffers
 
     protected function stripeSubscription(string $id): object
     {
-        return Cashier::stripe()->subscriptions->retrieve($id, []);
+        // With its discounts themselves, to tell a plan's standing offer from any other.
+        return Cashier::stripe()->subscriptions->retrieve($id, ['expand' => ['discounts']]);
     }
 
     private function subscriptionOf(User $user): ?BillingSubscription
