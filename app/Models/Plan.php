@@ -352,6 +352,24 @@ class Plan extends Model
         return $this->hasActiveDiscount() && $this->discountDuration() === self::DISCOUNT_FOREVER;
     }
 
+    /** The setting where the price offer tool keeps the main price it gave each plan (slug => cents). */
+    public const PRICE_OFFER_MAIN_PRICES = 'price_offer_main_prices';
+
+    /**
+     * Whether this plan's price today went on sale with a standing offer, running or run out
+     * (scripts/support/price_offer.php keeps the list): a member on this price may hold that
+     * offer for good, and so pay less than the price.
+     */
+    public function soldWithStandingOffer(): bool
+    {
+        if ($this->hasStandingOffer()) {
+            return true;
+        }
+        $kept = json_decode((string) SiteSetting::get(self::PRICE_OFFER_MAIN_PRICES, ''), true);
+
+        return is_array($kept) && (int) $this->price_cents > 0 && (int) ($kept[(string) $this->slug] ?? 0) === (int) $this->price_cents;
+    }
+
     /** A month of this plan for a member who gets no welcome offer: the price, less a standing offer. */
     public function getStandingPriceCents(): int
     {

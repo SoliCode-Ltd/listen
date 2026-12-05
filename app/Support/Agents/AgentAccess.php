@@ -155,7 +155,8 @@ final class AgentAccess
                 }
 
                 return ['plan' => $plan, 'name' => $plan->getLocalizedName($locale), 'slug' => (string) $plan->slug,
-                    'price_cents' => (int) $plan->price_cents, 'featured' => (bool) $plan->is_featured, 'agents' => $limits['agents'],
+                    // What a month costs a buyer: a standing offer is the plan's price.
+                    'price_cents' => $plan->getStandingPriceCents(), 'featured' => (bool) $plan->is_featured, 'agents' => $limits['agents'],
                     'minutes' => $minutes, 'concurrent' => $limits['concurrent'], 'longest' => intdiv($limits['call_seconds'], 60)];
             })->values()->all(), [], false);
     }

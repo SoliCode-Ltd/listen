@@ -28,6 +28,7 @@
 use App\Http\Controllers\BillingController;
 use App\Models\BillingSubscription;
 use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\CashierStripeTrialGateway;
 use App\Services\Billing\PlanChanges;
@@ -234,7 +235,7 @@ try {
     $item = $created->items->data[0];
     $local->items()->create(['stripe_id' => $item->id, 'stripe_product' => (string) $item->price->product, 'stripe_price' => $creatorM->id, 'quantity' => 1]);
     $periodEnd = (int) ($item->current_period_end ?? $created->current_period_end);
-    app(PlanAccessService::class)->assignPlan($user, $creator, 'active', Carbon::createFromTimestamp($periodEnd), now());
+    Subscription::withoutEvents(fn () => app(PlanAccessService::class)->assignPlan($user, $creator, 'active', Carbon::createFromTimestamp($periodEnd), now()));
 
     $change = app(PlanChanges::class)->scheduleOnSubscription($user, $local, $creator, $starter, 'monthly', $starterM->id);
     $check('the site books Starter at $9.00 a month', (int) $change->amount_cents === 900, $usd((int) $change->amount_cents));

@@ -1720,7 +1720,8 @@ class SeoHelper
             // Paid monthly plans only: a $0 plan is the demo account, and a one-off pack is not a plan.
             $prices = Plan::query()->where('is_active', true)->where('price_cents', '>', 0)
                 ->where(fn ($query) => $query->whereNull('kind')->orWhere('kind', 'subscription'))
-                ->pluck('price_cents')->map(fn ($cents) => (int) $cents)->all();
+                // What a month costs a buyer: a standing offer is the plan's price.
+                ->get()->map(fn (Plan $plan): int => $plan->getStandingPriceCents())->all();
         } catch (\Throwable) {
             return null;
         }

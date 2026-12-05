@@ -232,6 +232,11 @@
       .offer-label { gap: .3rem; padding-inline: .65rem; font-size: .78rem; }
       .offer-until { margin-inline-start: .25rem; padding-inline: .6rem; }
     }
+    /* The narrowest phones: the short offer still sits on one line. */
+    @media (max-width: 340px) {
+      .offer-label { gap: .25rem; padding-inline-start: .55rem; font-size: .72rem; }
+      .offer-until { margin-inline-start: .2rem; padding-inline: .5rem; }
+    }
 
     /* The price with "/month" beside it, the price before the offer struck through next to them
        (under them when the card is too narrow), then a short note. */

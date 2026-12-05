@@ -90,7 +90,7 @@ $mainFor = function (int $today) use ($off, $site, $stripeRounds): ?int {
 $yearlyOf = fn (int $main, int $percent): int => (int) round($main * 12 * (1 - $percent / 100));
 
 // The main prices an earlier run set (slug => cents): such a plan is never raised again.
-const REMEMBERED = 'price_offer_main_prices';
+const REMEMBERED = Plan::PRICE_OFFER_MAIN_PRICES;
 $remembered = json_decode((string) SiteSetting::query()->where('key', REMEMBERED)->value('value'), true);
 $remembered = is_array($remembered) ? $remembered : [];
 
