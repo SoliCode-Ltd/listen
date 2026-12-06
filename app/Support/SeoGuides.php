@@ -28,8 +28,8 @@ class SeoGuides
     public const PAGES = [
         'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions'], 'shots' => 'general'],
         'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'egyptian', 'dialect' => 'egyptian'],
-        'saudi-arabic-voice-over' => ['published' => '2026-12-07', 'updated' => '2026-12-07', 'samples' => ['codes'], 'shots' => 'saudi', 'dialect' => 'saudi'],
-        'moroccan-darija-voice-over' => ['published' => '2026-12-07', 'updated' => '2026-12-07', 'samples' => ['codes'], 'shots' => 'moroccan', 'dialect' => 'moroccan'],
+        'saudi-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'saudi', 'dialect' => 'saudi'],
+        'moroccan-darija-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'moroccan', 'dialect' => 'moroccan'],
     ];
 
     /** @return array<int, string> */
