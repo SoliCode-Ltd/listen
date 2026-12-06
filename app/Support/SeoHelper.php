@@ -356,7 +356,8 @@ class SeoHelper
             ],
         ] + SeoDialectPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoEnglishPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
-          + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS);
+          + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoGuides::pageDefinitions(self::DEFAULT_META_ROBOTS);
     }
 
     /**
@@ -951,6 +952,12 @@ class SeoHelper
         }
 
         $lines[] = '';
+        $lines[] = '## Guides';
+        foreach (SeoGuides::links('en') as $link) {
+            $lines[] = '- ['.$link['label']."]({$base}/en/guides/{$link['slug']}): ".$link['summary']." · [Arabic version]({$base}/ar/guides/{$link['slug']})";
+        }
+
+        $lines[] = '';
         $lines[] = '## English accents';
         $lines[] = "- [All English accents]({$base}/en/english-accents) · [Arabic version]({$base}/ar/english-accents)";
         foreach (SeoEnglishPages::PAGES as $slug => $row) {
@@ -1102,6 +1109,15 @@ class SeoHelper
         $definition = self::pageDefinitions()[$page] ?? null;
         if (! is_array($definition)) {
             return '';
+        }
+
+        if (in_array($field, ['title', 'description'], true) && ($page === SeoGuides::HUB_PAGE || SeoGuides::slugForPageKey($page) !== null)) {
+            $guide = SeoGuides::slugForPageKey($page);
+
+            return match (true) {
+                $guide === null => $field === 'title' ? SeoGuides::hubTitle($locale) : SeoGuides::hubDescription($locale),
+                default => $field === 'title' ? SeoGuides::title($guide, $locale) : SeoGuides::description($guide, $locale),
+            };
         }
 
         $dialectSlug = SeoDialectPages::slugForPageKey($page);
@@ -1488,6 +1504,28 @@ class SeoHelper
                 $webPage['primaryImageOfPage'] = ['@type' => 'ImageObject', 'url' => $image];
             }
         }
+        // A guide is an article of Listen's own, about the studio.
+        $guide = SeoGuides::slugForPageKey($page);
+        if ($guide !== null) {
+            $article = [
+                '@type' => 'Article',
+                '@id' => $url.'#article',
+                'headline' => SeoGuides::title($guide, $locale),
+                'description' => $description,
+                'inLanguage' => $language,
+                'datePublished' => SeoGuides::PAGES[$guide]['published'],
+                'dateModified' => SeoGuides::PAGES[$guide]['updated'],
+                'author' => ['@id' => $organizationId],
+                'publisher' => ['@id' => $organizationId],
+                'mainEntityOfPage' => ['@id' => $url.'#webpage'],
+                'about' => ['@id' => $appId],
+            ];
+            $image = self::shareImageUrl($locale, $page);
+            if ($image !== '') {
+                $article['image'] = $image;
+            }
+            $graph[] = $article;
+        }
         $graph[] = $webPage;
 
         $breadcrumbs = self::breadcrumbs($page, $locale);
@@ -1565,7 +1603,16 @@ class SeoHelper
             ];
         }
 
-        $name = self::localizedOverride("seo_{$page}_title", $locale, $locale === 'ar') ?: self::localizedDefault('title', $page, $locale);
+        if (SeoGuides::slugForPageKey($page) !== null) {
+            $trail[] = [
+                'name' => $locale === 'ar' ? 'الأدلة' : 'Guides',
+                'url' => self::pageUrl(SeoGuides::HUB_PAGE, $locale),
+            ];
+        }
+
+        $name = $page === SeoGuides::HUB_PAGE
+            ? ($locale === 'ar' ? 'الأدلة' : 'Guides')
+            : (self::localizedOverride("seo_{$page}_title", $locale, $locale === 'ar') ?: self::localizedDefault('title', $page, $locale));
         $trail[] = ['name' => $name, 'url' => self::pageUrl($page, $locale)];
 
         return $trail;
@@ -2611,6 +2658,7 @@ HTML;
             'upgrade' => ['resources/views/upgrade.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             default => match (true) {
                 SeoFeaturePages::slugForPageKey($page) !== null => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoFeaturePages.php', 'app/Support/StudioFacts.php'],
+                SeoGuides::slugForPageKey($page) !== null, $page === SeoGuides::HUB_PAGE => ['resources/views/seo/guide.blade.php', 'resources/views/seo/guides.blade.php', 'app/Support/SeoGuides.php', 'app/Support/StudioFacts.php'],
                 SeoDialectPages::slugForPageKey($page) !== null, SeoDialectPages::regionSlugForPageKey($page) !== null, $page === SeoDialectPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoDialectPages.php', 'app/Support/ArabicDialects.php'],
                 SeoEnglishPages::slugForPageKey($page) !== null, $page === SeoEnglishPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoEnglishPages.php', 'app/Support/EnglishAccents.php'],
                 default => [],

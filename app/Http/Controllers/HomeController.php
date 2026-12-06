@@ -45,6 +45,7 @@ use App\Support\PlanPricingLines;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
+use App\Support\SeoGuides;
 use App\Support\SeoHelper;
 use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
@@ -666,6 +667,41 @@ class HomeController extends Controller
                 default => 'emotions',
             }, $locale),
             'currentFeature' => $feature,
+        ]);
+    }
+
+    /** The list of guides (/guides). */
+    public function guidesPage(Request $request)
+    {
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+
+        return view('seo.guides', [
+            'page' => SeoGuides::HUB_PAGE,
+            'guides' => SeoGuides::links($locale),
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /** One guide (/guides/{guide}): an article with steps, the studio's own recordings and a FAQ. */
+    public function guidePage(Request $request, string $guide)
+    {
+        abort_unless(SeoGuides::exists($guide), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoGuides::content($guide, $locale);
+        $dialect = SeoGuides::PAGES[$guide]['dialect'] ?? null;
+        $kind = SeoGuides::PAGES[$guide]['samples'][0];
+
+        return view('seo.guide', [
+            'page' => SeoGuides::pageKey($guide),
+            'guide' => $guide,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'] ?? [],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+            'samples' => $this->seoSamples($kind, $locale, $kind === 'codes' && $dialect
+                ? ['language' => 'ar', 'codes' => array_column(SeoDialectPages::accents($dialect), 'code')]
+                : []),
+            'dialect' => $dialect,
+            'otherGuides' => array_values(array_filter(SeoGuides::links($locale), fn (array $l): bool => $l['slug'] !== $guide)),
         ]);
     }
 

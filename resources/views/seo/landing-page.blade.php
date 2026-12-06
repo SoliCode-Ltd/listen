@@ -58,6 +58,12 @@
           : ($isArabic ? 'واجهة برمجية لتحويل النص إلى صوت' : 'Text to speech API')],
       ];
     }
+    // Guides: how-to articles (App\Support\SeoGuides), on every search page.
+    $voiceSections[] = [
+      'title' => $isArabic ? 'أدلة' : 'Guides',
+      'links' => array_map(fn ($l) => ['url' => route('seo.guide', ['guide' => $l['slug']]), 'label' => $l['label']], \App\Support\SeoGuides::links($voiceLocale)),
+      'all' => ['url' => route('seo.guides'), 'label' => $isArabic ? 'كل الأدلة' : 'All guides'],
+    ];
       $voiceSections[] = [
       'title' => __('ui.footer.solutions'),
       'links' => array_map(fn ($l) => ['url' => $l['url'], 'label' => $l['label']], $relatedLinks),
