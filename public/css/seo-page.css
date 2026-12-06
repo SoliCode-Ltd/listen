@@ -503,7 +503,7 @@ html:not([data-theme="light"]) .gd-shot-light { display: none; }
   text-align: start;
 }
 .gd-pairs td { padding: .8rem 0; border-bottom: 1px solid var(--line); font-size: 1.12rem; line-height: 1.6; text-align: start; }
-.gd-pairs td:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 55%, transparent); }
+.gd-pairs td:first-child { color: var(--muted); }
 .gd-pairs td strong { color: var(--vs-brand-text); font-weight: 650; }
 .gd-pairs td:nth-child(3) { color: var(--muted); font-size: 1rem; }
 html[dir="ltr"] .gd-pairs td[dir="rtl"] { text-align: left; }

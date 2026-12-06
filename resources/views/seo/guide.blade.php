@@ -200,6 +200,9 @@
                 @endforeach
               </ul>
             @endif
+            @foreach(($section['note'] ?? []) as $paragraph)
+              <p>{{ $paragraph }}</p>
+            @endforeach
           </div>
         </section>
       @endforeach

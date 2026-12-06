@@ -205,7 +205,7 @@ class SeoGuides
      * A step: title, body, and optionally `image` (a screen in public/images/guides/{shots}/),
      * `caption`, `tip`, and `example` (a before and an after, shown where the screen would be).
      * A section: title, and any of `body` (paragraphs), `pairs` (a table), `rows` (a name and
-     * what to know about it), `words` and `list`.
+     * what to know about it), `words`, `list` and `note` (paragraphs that close it).
      *
      * @return array<string, mixed>
      */
@@ -335,7 +335,7 @@ class SeoGuides
                             ['الفصحى', 'للأخبار والمحتوى التعليمي والرسمي، وللجمهور الموزّع على أكثر من بلد.'],
                             ['اللهجة', 'للإعلانات ومحتوى التواصل، ولكل ما تريد أن يشعر المستمع بأنه موجّه إليه هو.'],
                         ],
-                        'body' => ['القاعدة العملية: تكلّم كما يتكلم جمهورك. إعلان لمتجر في الرياض يُكتب ويُنطق بالسعودية، وفيديو لجمهور مصري يُكتب ويُنطق بالمصرية.'],
+                        'note' => ['القاعدة العملية: تكلّم كما يتكلم جمهورك. إعلان لمتجر في الرياض يُكتب ويُنطق بالسعودية، وفيديو لجمهور مصري يُكتب ويُنطق بالمصرية.'],
                     ],
                     [
                         'title' => 'أين يُستخدم التعليق الصوتي بالذكاء الاصطناعي',
@@ -450,7 +450,7 @@ class SeoGuides
                         ['Fusha', 'Modern Standard Arabic: for news, education, formal content and audiences spread over several countries.'],
                         ['A dialect', 'For ads, social content and anything you want the listener to feel was made for them.'],
                     ],
-                    'body' => ['The working rule: speak the way your audience speaks. An ad for a shop in Riyadh is written and voiced in Saudi Arabic; a video for an Egyptian audience is written and voiced in Egyptian.'],
+                    'note' => ['The working rule: speak the way your audience speaks. An ad for a shop in Riyadh is written and voiced in Saudi Arabic; a video for an Egyptian audience is written and voiced in Egyptian.'],
                 ],
                 [
                     'title' => 'Where AI voice-overs are used',
