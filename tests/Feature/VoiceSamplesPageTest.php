@@ -36,7 +36,7 @@ class VoiceSamplesPageTest extends TestCase
         $en->assertSeeInOrder(['id="english-accents"', 'id="moods"', 'id="conversations"', 'id="sound-environments"'], false);
         $en->assertDontSee('id="arabic-dialects"', false);
         $en->assertDontSee('data-samples-lang', false);
-        $en->assertSee('<title>English AI Voice Samples: Accents, Moods, Dialogue', false);
+        $en->assertSee('<title>English AI Voice Samples: Accents, Moods and Conversations', false);
         $en->assertSee('images/speakers/en-daisy.webp', false);
         $en->assertSee('data-vp-region="uk_ie"', false);
         $en->assertDontSee('images/speakers/ar-', false);
