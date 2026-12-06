@@ -535,7 +535,7 @@ class SeoGuides
                         'title' => 'اختر الصوت',
                         'body' => "بجانب «{$l['voice']}» اضغط «{$l['change']}» واستمع. كل صوت عربي ينطق المصرية، فاختر من يشبه من تتخيله يقول نصك: شاب لمحتوى سريع، أو صوت هادئ ناضج لإعلان بنك أو عيادة.",
                         'image' => 'voice',
-                        'caption' => 'مكتبة الأصوات: صفِّ حسب الجنس والعمر ثم استمع.',
+                        'caption' => 'مكتبة الأصوات بعد البحث عن «قاهري»: الأصوات القاهرية.',
                     ],
                     [
                         'title' => 'اكتب النص بالعامية المصرية',
@@ -641,7 +641,7 @@ class SeoGuides
                     'title' => 'Choose the voice',
                     'body' => "Next to \"{$l['voice']}\" press \"{$l['change']}\" and listen. Every Arabic voice speaks Egyptian, so pick the one that sounds like the person you imagine saying your script: a young voice for fast content, a calm mature one for a bank or a clinic.",
                     'image' => 'voice',
-                    'caption' => 'The voice library: filter by gender and age, then listen.',
+                    'caption' => 'The voice library, searched for "Cairene": the voices from Cairo.',
                 ],
                 [
                     'title' => 'Write the script in Egyptian Arabic',
