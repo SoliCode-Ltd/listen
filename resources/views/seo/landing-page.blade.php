@@ -178,19 +178,18 @@
       </section>
     @endif
 
-    @if(! empty($pageContent['words_title']))
+    {{-- Only with words to show: the intro ends "for example:". --}}
+    @if(! empty($pageContent['words_title']) && ! empty($pageContent['words']))
       <section class="sp-row">
         <div class="sp-head">
           <h2>{{ $pageContent['words_title'] }}</h2>
           <p>{{ $pageContent['words_intro'] ?? '' }}</p>
         </div>
-        @if(! empty($pageContent['words']))
-          <ul class="sp-body sp-chips sp-words" lang="ar" dir="rtl">
-            @foreach($pageContent['words'] as $word)
-              <li>{{ $word }}</li>
-            @endforeach
-          </ul>
-        @endif
+        <ul class="sp-body sp-chips sp-words" lang="ar" dir="rtl">
+          @foreach($pageContent['words'] as $word)
+            <li>{{ $word }}</li>
+          @endforeach
+        </ul>
       </section>
     @endif
 

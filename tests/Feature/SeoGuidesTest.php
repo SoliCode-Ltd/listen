@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\SeoDialectPages;
 use App\Support\SeoGuides;
 use App\Support\SeoHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -97,11 +98,34 @@ class SeoGuidesTest extends TestCase
         }
         $this->assertStringContainsString(SeoHelper::pageUrl(SeoGuides::HUB_PAGE, 'ar'), $sitemap);
 
-        // The Egyptian dialect page links to its guide, and the guide back to it.
-        $this->page('ar', 'seo.dialect', ['dialect' => 'egyptian'])->assertOk()
-            ->assertSee(route('seo.guide', ['guide' => 'egyptian-arabic-voice-over']), false);
-        $this->guide('ar', 'egyptian-arabic-voice-over')
-            ->assertSee(route('seo.dialect', ['dialect' => 'egyptian']).'"', false);
+        // Each dialect guide's dialect page links to it, and the guide back to its dialect page.
+        foreach (SeoGuides::PAGES as $slug => $guide) {
+            if (! isset($guide['dialect'])) {
+                continue;
+            }
+            foreach (['en', 'ar'] as $locale) {
+                $this->page($locale, 'seo.dialect', ['dialect' => $guide['dialect']])->assertOk()
+                    ->assertSee(route('seo.guide', ['guide' => $slug]), false);
+                $this->guide($locale, $slug)
+                    ->assertSee(route('seo.dialect', ['dialect' => $guide['dialect']]).'"', false);
+            }
+        }
+    }
+
+    public function test_a_dialect_guide_counts_the_studios_own_accents_and_shows_its_search_tip(): void
+    {
+        foreach (['saudi-arabic-voice-over' => 'saudi', 'moroccan-darija-voice-over' => 'moroccan'] as $slug => $dialect) {
+            $count = count(SeoDialectPages::accents($dialect));
+            foreach (['en', 'ar'] as $locale) {
+                $content = SeoGuides::content($slug, $locale);
+                // The third fact is the number of the dialect's accents in the studio.
+                $this->assertSame((string) $count, $content['facts'][2][0], "{$locale} {$slug}");
+                $this->assertCount(9, $content['steps']);
+                $html = html_entity_decode((string) $this->guide($locale, $slug)->getContent(), ENT_QUOTES);
+                $this->assertStringContainsString((string) $content['steps'][2]['tip'], $html);
+                $this->assertStringContainsString((string) $content['steps'][3]['tip'], $html);
+            }
+        }
     }
 
     public function test_a_guide_names_no_price_and_does_not_lead_to_the_plans(): void

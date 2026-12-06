@@ -134,6 +134,50 @@
       text-wrap: pretty;
     }
 
+    /* ─── Explore: plain links to the dialect and feature pages ─── */
+    .explore-groups {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.5rem 2.5rem;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .explore-group h3 {
+      margin: 0 0 .8rem;
+      font-size: 1rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .explore-group ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .explore-group a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: .35rem 1rem;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: .95rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: border-color .15s ease, color .15s ease;
+    }
+    @media (hover: hover) {
+      .explore-group a:hover { border-color: color-mix(in oklab, var(--text) 45%, var(--line-strong)); }
+    }
+    .explore-group a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+    @media (max-width: 720px) {
+      .explore-groups { grid-template-columns: 1fr; }
+    }
+
     /* ─── Listen Anywhere Section ─── */
     .apps-shell {
       position: relative;
@@ -1357,6 +1401,9 @@
     @include('components.home.voice-gallery')
     @include('components.home.dialogues')
     @include('components.home.environments')
+
+    {{-- Plain links to the dialect and feature pages. --}}
+    @include('components.home.explore')
 
     <section class="section reveal">
       <div class="apps-shell">
