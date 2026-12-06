@@ -1,5 +1,6 @@
 {{-- The list of guides (/guides, App\Support\SeoGuides). --}}
 @include('components.page-head', ['pageTitle' => '', 'page' => $page, 'faqItems' => []])
+  <link rel="stylesheet" href="{{ asset('css/voice-showcase.css') }}?v={{ filemtime(public_path('css/voice-showcase.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/seo-page.css') }}?v={{ filemtime(public_path('css/seo-page.css')) }}">
 </head>
 <body>
