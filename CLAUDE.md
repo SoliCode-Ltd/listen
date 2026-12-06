@@ -84,6 +84,11 @@ These are the owner's standing instructions. Follow them in every session.
   unchanged, in the email's language; Apple's as PNG copies of its SVG files
   (`public/images/partners/app-store-badge-*.png`), because email programs show no
   SVG. The badges only: no trademark sentence beside them.
+  Extended at the owner's request (6 December 2026) to search engines: the home
+  page's structured data names the iPhone and Android apps (`MobileApplication`,
+  iOS and Android) with their store pages (`services.*_app.store_url`)
+  (`App\Support\SeoHelper::mobileApplicationNodes`). Structured data only, no
+  visible text; the home page only; never inside the apps; no rating or price.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.
