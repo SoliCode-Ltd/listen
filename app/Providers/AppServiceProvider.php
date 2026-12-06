@@ -94,6 +94,9 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, \App\Services\Geo\UserCountryRecorder::class);
 
+        // The server's copies of the public pages go when what they show changes.
+        \App\Support\PageCopies::watchChanges();
+
         // The Listen app (App\Support\InApp\InApp): @inapp ... @else ... @endinapp in the pages,
         // and signing out on a phone stops that phone's notifications.
         \Illuminate\Support\Facades\Blade::if('inapp', fn (): bool => \App\Support\InApp\InApp::hidesPlans());
