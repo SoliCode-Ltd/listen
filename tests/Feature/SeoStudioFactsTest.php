@@ -109,7 +109,7 @@ class SeoStudioFactsTest extends TestCase
         $countAr = StudioFacts::arabicCount($count, 'صوت', 'أصوات', 'صوتاً');
 
         $this->page('en', 'home')->assertOk()
-            ->assertSee('<meta name="description" content="Professional AI voice studio: '.$count.' natural voices, voice cloning in 140+ Arabic dialects', false);
+            ->assertSee('<meta name="description" content="Professional AI voice studio: '.$count.' natural voices and voice cloning in 140+ Arabic dialects', false);
         $this->page('ar', 'home')->assertOk()
             ->assertSee('<meta name="description" content="استوديو أصوات احترافي بالذكاء الاصطناعي: مكتبة من '.$countAr.'، واستنساخ الصوت، بـ140 لهجة عربية', false);
 
