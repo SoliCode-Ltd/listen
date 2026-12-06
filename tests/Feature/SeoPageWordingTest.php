@@ -86,6 +86,28 @@ class SeoPageWordingTest extends TestCase
         }
     }
 
+    public function test_dialect_pages_use_the_short_phrases_people_type(): void
+    {
+        $this->page('ar', 'seo.dialect', ['dialect' => 'saudi'])
+            ->assertOk()
+            ->assertSee('تعليق صوتي سعودي', false)
+            ->assertSee('استخدامات التعليق الصوتي السعودي', false)
+            ->assertSee('هل يوجد صوت سعودي رجالي ونسائي؟', false)
+            ->assertSee('كيف أحوّل الكتابة إلى صوت سعودي؟', false);
+
+        $this->assertStringContainsString('تعليق صوتي مصري', SeoDialectPages::content('egyptian', 'ar')['intro']);
+        $this->assertStringContainsString('تعليق صوتي خليجي', SeoDialectPages::regionContent('gulf', 'ar')['intro']);
+
+        // Fusha is asked about Fusha, not "Fusha or Fusha with an accent".
+        $fusha = SeoDialectPages::content('fusha', 'ar');
+        $this->assertSame('هل ينطق الصوت الفصحى نطقاً سليماً؟', $fusha['faqs'][0]['question']);
+        $this->assertStringNotContainsString('فصيح طبيعي', $fusha['intro']);
+
+        $this->page('en', 'seo.dialect', ['dialect' => 'saudi'])
+            ->assertOk()
+            ->assertSee('Are there male and female Saudi Arabic voices?', false);
+    }
+
     public function test_search_pages_name_no_video_platform_and_keep_their_arabic_right(): void
     {
         $texts = [];

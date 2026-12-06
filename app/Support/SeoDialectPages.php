@@ -103,6 +103,23 @@ final class SeoDialectPages
     ];
 
     /**
+     * The short form people type for a main dialect's voice: «تعليق صوتي سعودي», «صوت مصري».
+     * The smaller dialects keep «باللهجة …», which reads better for them.
+     *
+     * @var array<string, string>
+     */
+    private const VOICE_AR = [
+        'egyptian' => 'مصري', 'saudi' => 'سعودي', 'emirati' => 'إماراتي', 'kuwaiti' => 'كويتي',
+        'qatari' => 'قطري', 'bahraini' => 'بحريني', 'omani' => 'عُماني', 'lebanese' => 'لبناني',
+        'syrian' => 'سوري', 'jordanian' => 'أردني', 'palestinian' => 'فلسطيني', 'iraqi' => 'عراقي',
+        'yemeni' => 'يمني', 'sudanese' => 'سوداني', 'moroccan' => 'مغربي', 'algerian' => 'جزائري',
+        'tunisian' => 'تونسي', 'libyan' => 'ليبي',
+    ];
+
+    /** The same for a region page: «تعليق صوتي خليجي». */
+    private const REGION_VOICE_AR = ['gulf' => 'خليجي', 'levantine' => 'شامي', 'maghrebi' => 'مغاربي'];
+
+    /**
      * Pages for a whole region, named the way people search for them: "اللهجة الخليجية",
      * "Levantine Arabic", "Darija". Each lists the region's country pages and accents.
      *
@@ -210,14 +227,16 @@ final class SeoDialectPages
 
         if ($locale === 'ar') {
             $dialect = $slug === 'maghrebi' ? 'الدارجة واللهجات المغاربية' : 'اللهجة '.$row['ar'];
+            $voice = self::REGION_VOICE_AR[$slug];
 
             return [
                 'eyebrow' => 'صوت '.$row['aka_ar'].' بالذكاء الاصطناعي',
                 'h1' => self::regionTitle($slug, 'ar'),
-                'intro' => 'تتكلم منصة إسمع '.$dialect.' بـ'.$accents.' لكنة من '.$countries.'. اختر البلد ثم اللكنة، واكتب نصك، فتحصل على تعليق صوتي بنطق أهل البلد وإيقاعهم، جاهز للتحميل بصيغة MP3.',
+                'intro' => 'تتكلم منصة إسمع '.$dialect.' بـ'.$accents.' لكنة من '.$countries.'. اختر البلد ثم اللكنة، واكتب نصك، فتحصل على تعليق صوتي '.$voice.' بنطق أهل البلد وإيقاعهم، جاهز للتحميل بصيغة MP3.',
                 'faq_title' => 'الأسئلة الشائعة',
                 'faqs' => [
                     ['question' => 'ما الدول التي تشملها '.$dialect.' في إسمع؟', 'answer' => $countries.'، بـ'.$accents.' لكنة.'],
+                    ['question' => 'هل يوجد صوت '.$voice.' رجالي ونسائي؟', 'answer' => 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تتكلم '.$dialect.': اختر الصوت الذي يناسب عملك ثم اختر اللكنة.'],
                     ['question' => 'هل أكتب النص بالعامية؟', 'answer' => 'للحصول على نتيجة أكثر طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
                     ['question' => 'هل يمكن إضافة الضحك والمشاعر؟', 'answer' => 'نعم، اختر شعوراً وأسلوب أداء، واكتب الضحكة أو الهمسة داخل النص.'],
                     ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.'],
@@ -235,6 +254,7 @@ final class SeoDialectPages
             'faq_title' => 'Frequently asked questions',
             'faqs' => [
                 ['question' => 'Which countries does '.$row['en'].' Arabic cover in Listen?', 'answer' => $countries.', in '.$accents.' accents.'],
+                ['question' => 'Are there male and female '.$row['en'].' Arabic voices?', 'answer' => 'Yes. Every HD Arabic voice in the studio, male or female, speaks '.$row['en'].' Arabic: choose the voice that suits your work, then choose the accent.'],
                 ['question' => 'Should I write the script in dialect?', 'answer' => 'For the most natural result, write the script in the dialect itself. You can also write in Fusha and choose a dialect.'],
                 ['question' => 'Can I add laughs and emotions?', 'answer' => 'Yes. Choose an emotion and a performance style, and write a laugh or a whisper into the text.'],
                 ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices and dialects once in the demo.'],
@@ -482,11 +502,12 @@ final class SeoDialectPages
             $dialect = $fusha ? 'العربية الفصحى' : 'اللهجة '.$row['ar'];
             $with = $fusha ? 'بالعربية الفصحى' : 'باللهجة '.$row['ar'];
             $accentNames = implode('، ', array_map(fn (array $a): string => $a['ar'], $accents));
+            $voice = self::VOICE_AR[$slug] ?? null;
 
             return [
                 'eyebrow' => $fusha ? 'صوت عربي فصيح' : 'صوت '.$row['ar'].' بالذكاء الاصطناعي',
                 'h1' => self::title($slug, 'ar'),
-                'intro' => $row['about_ar'].' مع منصة إسمع تكتب نصك وتختار '.$dialect.' فتحصل على تعليق صوتي طبيعي بنطق وإيقاع '
+                'intro' => $row['about_ar'].' مع منصة إسمع تكتب نصك وتختار '.$dialect.' فتحصل على تعليق صوتي '.($voice ? $voice.' ' : '').'طبيعي بنطق وإيقاع '
                     .($fusha ? 'فصيح واضح' : 'أهل البلد')
                     .'، جاهز للتحميل بصيغة MP3 خلال ثوانٍ.',
                 'accents_title' => count($accents) > 1 ? 'اللكنات المتاحة' : 'اللكنة المتاحة',
@@ -508,7 +529,7 @@ final class SeoDialectPages
                     ['title' => 'أصوات عالية الدقة مع تحكم في الأداء', 'body' => 'اختر نبرة الصوت والمشاعر وأسلوب الأداء: إعلاني، قصصي، تعليمي، أو حواري.'],
                     ['title' => 'عربي وإنجليزي من منصة واحدة', 'body' => 'أنشئ النسخة العربية والإنجليزية من المحتوى نفسه، مع ترجمة اختيارية قبل التحويل إلى صوت.'],
                 ],
-                'use_cases_title' => 'استخدامات شائعة',
+                'use_cases_title' => $voice ? 'استخدامات التعليق الصوتي ال'.$voice : 'استخدامات شائعة',
                 'use_cases_intro' => 'تعليق صوتي '.$with.' لكل ما تنشره.',
                 'use_cases' => [
                     ['title' => 'إعلانات وفيديوهات التواصل الاجتماعي', 'body' => 'تعليق صوتي يخاطب جمهورك بلهجته فيرفع التفاعل ونسبة المشاهدة.'],
@@ -518,10 +539,14 @@ final class SeoDialectPages
                 ],
                 'faq_title' => 'الأسئلة الشائعة',
                 'faqs' => [
-                    ['question' => 'هل يتكلم الصوت '.$dialect.' فعلاً أم فصحى بلكنة؟', 'answer' => $fusha
-                        ? 'تُنطق الفصحى نطقاً كاملاً بمخارج الحروف الصحيحة ودون مفردات عامية.'
+                    ['question' => $fusha ? 'هل ينطق الصوت الفصحى نطقاً سليماً؟' : 'هل يتكلم الصوت '.$dialect.' فعلاً أم فصحى بلكنة؟', 'answer' => $fusha
+                        ? 'نعم. تُنطق الفصحى نطقاً كاملاً بمخارج الحروف الصحيحة ودون مفردات عامية.'
                         : 'عند اختيار '.$dialect.' في الاستوديو تُوجَّه الأصوات عالية الدقة لنطق الحروف وإيقاع الكلام كما يتكلم أهل البلد. للحصول على أفضل نتيجة اكتب النص نفسه بالعامية.'],
                     ['question' => 'ما اللكنات المتاحة '.$with.'؟', 'answer' => $accentNames.'.'],
+                    ['question' => $voice ? 'هل يوجد صوت '.$voice.' رجالي ونسائي؟' : 'هل توجد أصوات رجالية ونسائية '.$with.'؟', 'answer' => $fusha
+                        ? 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تقرأ بالعربية الفصحى.'
+                        : 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تتكلم '.$dialect.': اختر الصوت الذي يناسب عملك ثم اختر '.$dialect.'.'],
+                    ['question' => 'كيف أحوّل الكتابة إلى صوت '.($voice ?? $with).'؟', 'answer' => 'اكتب نصك أو الصقه في الاستوديو، واختر '.$dialect.' وصوتاً يناسبك، ثم ولّد الصوت. يصلك المقطع خلال ثوانٍ.'],
                     ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي، ثم تختار الباقة المناسبة لاستخدامك.'],
                     ['question' => 'هل يمكن تحميل الصوت واستخدامه تجارياً؟', 'answer' => 'في كل باقة مدفوعة يمكنك تحميل كل مقطع بصيغة MP3. حقوق الاستخدام التجاري تعتمد على خطتك، وتجد تفاصيلها في صفحة الأسعار.'],
                 ],
@@ -575,6 +600,8 @@ final class SeoDialectPages
                     ? 'Yes. Fusha is spoken with full, correct articulation and no colloquial words.'
                     : 'When you choose '.$dialect.' in the studio, HD voices are directed to use local pronunciation and rhythm. For the most natural result, write the script itself in the dialect.'],
                 ['question' => 'Which '.$dialect.' accents are available?', 'answer' => $accentNames.'.'],
+                ['question' => 'Are there male and female '.$dialect.' voices?', 'answer' => 'Yes. Every HD Arabic voice in the studio, male or female, '.($fusha ? 'reads Modern Standard Arabic.' : 'speaks '.$dialect.': choose the voice that suits your work, then choose '.$dialect.'.')],
+                ['question' => 'How do I turn text into '.$dialect.' speech?', 'answer' => 'Type or paste your script in the studio, choose '.$dialect.' and a voice, then generate. The clip is ready in seconds.'],
                 ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo, then you pick the plan that fits your use.'],
                 ['question' => 'Can I download the audio and use it commercially?', 'answer' => 'On every paid plan, each clip downloads as MP3. Commercial use depends on your plan; see the pricing page for details.'],
             ],
