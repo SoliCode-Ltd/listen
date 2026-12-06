@@ -52,6 +52,7 @@ use App\Support\AgentDiscovery;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
+use App\Support\SeoGuides;
 use App\Support\SeoHelper;
 use App\Support\VoiceCloningAccess;
 use Carbon\Carbon;
@@ -452,6 +453,11 @@ Route::group([
         ->whereIn('dialect', SeoDialectPages::slugs())
         ->name('seo.dialect');
     Route::get('/english-accents', [HomeController::class, 'accentHubPage'])->name('seo.english-accents');
+    // Guides: how-to articles (App\Support\SeoGuides).
+    Route::get('/guides', [HomeController::class, 'guidesPage'])->name('seo.guides');
+    Route::get('/guides/{guide}', [HomeController::class, 'guidePage'])
+        ->whereIn('guide', SeoGuides::slugs())
+        ->name('seo.guide');
     Route::get('/{feature}', [HomeController::class, 'featurePage'])
         ->whereIn('feature', SeoFeaturePages::slugs())
         ->name('seo.feature');
