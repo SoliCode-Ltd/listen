@@ -124,7 +124,12 @@ final class PageCopies
     public static function watchChanges(): void
     {
         foreach ([Plan::class, Voice::class, VoiceSample::class] as $model) {
-            $model::saved(fn () => self::forget());
+            // Only a real change: a save that changed nothing leaves the copies.
+            $model::saved(function ($saved): void {
+                if ($saved->wasRecentlyCreated || $saved->wasChanged()) {
+                    self::forget();
+                }
+            });
             $model::deleted(fn () => self::forget());
         }
 

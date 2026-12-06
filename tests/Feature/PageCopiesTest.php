@@ -190,9 +190,11 @@ class PageCopiesTest extends TestCase
         SiteSetting::set('newsletter_send_hold_reason', 'testing', 'mail');
         $this->assertSame('hit', $stored());
 
-        // A plan.
+        // A plan; saving it unchanged changes nothing.
         Plan::query()->where('slug', 'creator')->first()->update(['price_cents' => 2100]);
         $this->assertSame('stored', $stored());
+        Plan::query()->where('slug', 'creator')->first()->save();
+        $this->assertSame('hit', $stored());
 
         // The admin's button, and the deploy's last step.
         $this->artisan('pages:copies', ['action' => 'clear'])->assertSuccessful();
