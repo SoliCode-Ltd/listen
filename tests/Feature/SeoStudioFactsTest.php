@@ -23,6 +23,35 @@ class SeoStudioFactsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_the_home_page_names_the_iphone_and_android_apps_for_search_engines_only(): void
+    {
+        config(['services.ios_app.store_url' => 'https://apps.apple.com/app/id6840875093', 'services.android_app.store_url' => 'https://play.google.com/store/apps/details?id=studio.listenai.app']);
+
+        foreach (['en', 'ar'] as $locale) {
+            $apps = collect($this->jsonLd((string) $this->page($locale, 'home')->assertOk()->getContent()))->where('@type', 'MobileApplication')->keyBy('operatingSystem');
+            $this->assertSame(['iOS', 'Android'], $apps->keys()->all(), $locale);
+            $this->assertSame('https://apps.apple.com/app/id6840875093', $apps['iOS']['installUrl'], $locale);
+            $this->assertSame('https://play.google.com/store/apps/details?id=studio.listenai.app', $apps['Android']['installUrl'], $locale);
+            $this->assertArrayNotHasKey('aggregateRating', $apps['iOS'], $locale);
+            $this->assertArrayNotHasKey('offers', $apps['Android'], $locale);
+        }
+
+        // The web studio stays the one software application, and other pages name no app.
+        $home = collect($this->jsonLd((string) $this->page('en', 'home')->getContent()));
+        $this->assertCount(1, $home->where('@type', 'SoftwareApplication'));
+        $this->assertSame([], collect($this->jsonLd((string) $this->page('en', 'seo.arabic-dialects')->getContent()))->where('@type', 'MobileApplication')->all());
+
+        // An app with no store address is left out.
+        config(['services.android_app.store_url' => '']);
+        $this->assertSame(['iOS'], collect($this->jsonLd((string) $this->page('ar', 'home')->getContent()))->where('@type', 'MobileApplication')->pluck('operatingSystem')->all());
+
+        // Inside the apps, the page names no app and no store.
+        $inApp = (string) $this->withHeader('User-Agent', 'Mozilla/5.0 (iPhone) ListenApp/1.0.0 (iOS)')->get('/en')->getContent();
+        $this->assertStringNotContainsString('MobileApplication', $inApp);
+        $this->assertStringNotContainsString('apps.apple.com', $inApp);
+        $this->assertStringNotContainsString('play.google.com', $inApp);
+    }
+
     public function test_the_structured_data_describes_a_studio_and_says_which_listen_it_is(): void
     {
         $graph = $this->jsonLd((string) $this->page('en', 'home')->assertOk()->getContent());
@@ -109,7 +138,7 @@ class SeoStudioFactsTest extends TestCase
         $countAr = StudioFacts::arabicCount($count, 'صوت', 'أصوات', 'صوتاً');
 
         $this->page('en', 'home')->assertOk()
-            ->assertSee('<meta name="description" content="Professional AI voice studio: '.$count.' natural voices, voice cloning in 140+ Arabic dialects', false);
+            ->assertSee('<meta name="description" content="Professional AI voice studio: '.$count.' natural voices and voice cloning in 140+ Arabic dialects', false);
         $this->page('ar', 'home')->assertOk()
             ->assertSee('<meta name="description" content="استوديو أصوات احترافي بالذكاء الاصطناعي: مكتبة من '.$countAr.'، واستنساخ الصوت، بـ140 لهجة عربية', false);
 

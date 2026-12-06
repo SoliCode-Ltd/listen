@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
+use App\Support\InApp\InApp;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -1470,6 +1471,11 @@ class SeoHelper
         if ($isPublicProductPage) {
             $webPage['about'] = ['@id' => $appId];
             $graph[] = self::softwareApplicationNode($appId, $organizationId, $homeUrl, $locale);
+            // The iPhone and Android apps, on the home page only and never inside the apps
+            // (CLAUDE.md: the owner approved naming them in the structured data, 6 December 2026).
+            if ($page === 'home' && ! InApp::active()) {
+                array_push($graph, ...self::mobileApplicationNodes($appId, $organizationId, $locale));
+            }
             // The voice agents page is about the agents, a product of the studio's own.
             if ($page === 'agents_landing') {
                 $agentsId = $homeUrl.'#voice-agents';
@@ -1597,6 +1603,40 @@ class SeoHelper
         }
 
         return $node;
+    }
+
+    /**
+     * The Listen apps for iPhone and Android, each with its page on its store, for search
+     * engines only: the structured data names them, the page's text does not. No rating and no
+     * price: the apps show no plans. An app with no store address set is left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function mobileApplicationNodes(string $appId, string $organizationId, string $locale): array
+    {
+        $nodes = [];
+        foreach (['ios' => ['services.ios_app.store_url', 'iOS', 'iPhone'], 'android' => ['services.android_app.store_url', 'Android', 'Android']] as $key => [$config, $system, $device]) {
+            $store = trim((string) config($config, ''));
+            if (! Str::startsWith($store, 'https://')) {
+                continue;
+            }
+            $nodes[] = [
+                '@type' => 'MobileApplication',
+                '@id' => self::domainHomeUrl().'#app-'.$key,
+                'name' => self::siteName($locale),
+                'alternateName' => $locale === 'ar' ? 'تطبيق إسمع لـ'.($key === 'ios' ? 'الآيفون' : 'الأندرويد') : 'Listen for '.$device,
+                'url' => $store,
+                'installUrl' => $store,
+                'operatingSystem' => $system,
+                'applicationCategory' => 'MultimediaApplication',
+                'applicationSubCategory' => 'Text to speech',
+                'inLanguage' => ['ar', 'en'],
+                'isRelatedTo' => ['@id' => $appId],
+                'publisher' => ['@id' => $organizationId],
+            ];
+        }
+
+        return $nodes;
     }
 
     /**
