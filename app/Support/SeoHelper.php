@@ -551,7 +551,7 @@ class SeoHelper
                     'use_cases_title' => 'استخدامات تحويل النص العربي إلى صوت',
                     'use_cases_intro' => 'من المحتوى التعليمي إلى الإعلانات.',
                     'use_cases' => [
-                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي عربي لفيديوهات يوتيوب وتيك توك وإنستغرام والإعلانات.'],
+                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي عربي لفيديوهات التواصل الاجتماعي والإعلانات.'],
                         ['title' => 'الكتب الصوتية والمقالات', 'body' => 'حوّل الكتب والمقالات والقصص العربية إلى محتوى مسموع.'],
                         ['title' => 'التعليم والدورات', 'body' => 'دروس مسموعة بالفصحى أو باللهجة القريبة من الطلاب.'],
                         ['title' => 'إمكانية الوصول', 'body' => 'قراءة صفحات الويب والنصوص بصوت عالٍ لضعاف البصر ومن يفضّلون الاستماع، عبر إضافة المتصفح.'],
@@ -583,7 +583,7 @@ class SeoHelper
                     'use_cases_title' => 'What people use it for',
                     'use_cases_intro' => 'From quick listening to finished voiceovers.',
                     'use_cases' => [
-                        ['title' => 'Video voiceovers', 'body' => 'Narration for YouTube, TikTok, Reels, ads and product videos.'],
+                        ['title' => 'Video voiceovers', 'body' => 'Narration for social media videos, ads and product videos.'],
                         ['title' => 'Listening instead of reading', 'body' => 'Have articles, documents and web pages read aloud, including with the Chrome extension.'],
                         ['title' => 'E-learning and training', 'body' => 'Turn lessons and training scripts into clear spoken audio.'],
                         ['title' => 'Apps and customer service', 'body' => 'Voice prompts, IVR menus and announcements in English and Arabic.'],
@@ -613,7 +613,7 @@ class SeoHelper
                     'use_cases_title' => 'فيم يُستخدم',
                     'use_cases_intro' => 'من الاستماع السريع إلى التعليق الصوتي الجاهز للنشر.',
                     'use_cases' => [
-                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي لفيديوهات يوتيوب وتيك توك والريلز والإعلانات وفيديوهات المنتجات.'],
+                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي لفيديوهات التواصل الاجتماعي والإعلانات وفيديوهات المنتجات.'],
                         ['title' => 'الاستماع بدل القراءة', 'body' => 'استمع إلى المقالات والمستندات وصفحات الويب، مع إضافة كروم للقراءة بصوت عالٍ.'],
                         ['title' => 'التعليم والتدريب', 'body' => 'حوّل الدروس ونصوص التدريب إلى صوت واضح.'],
                         ['title' => 'التطبيقات وخدمة العملاء', 'body' => 'رسائل صوتية وقوائم رد آلي وإعلانات بالعربية والإنجليزية.'],

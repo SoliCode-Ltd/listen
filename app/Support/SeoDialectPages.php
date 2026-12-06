@@ -218,7 +218,7 @@ final class SeoDialectPages
                 'faq_title' => 'الأسئلة الشائعة',
                 'faqs' => [
                     ['question' => 'ما الدول التي تشملها '.$dialect.' في إسمع؟', 'answer' => $countries.'، بـ'.$accents.' لكنة.'],
-                    ['question' => 'هل أكتب النص بالعامية؟', 'answer' => 'للحصول على أكثر نتيجة طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
+                    ['question' => 'هل أكتب النص بالعامية؟', 'answer' => 'للحصول على نتيجة أكثر طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
                     ['question' => 'هل يمكن إضافة الضحك والمشاعر؟', 'answer' => 'نعم، اختر شعوراً وأسلوب أداء، واكتب الضحكة أو الهمسة داخل النص.'],
                     ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.'],
                 ],
@@ -440,6 +440,8 @@ final class SeoDialectPages
     {
         // Drop the words the note says not to use ("never رفيجي", "not مو").
         $markers = (string) preg_replace('/\b(?:never|not)\s+[^\s,;:)]+/u', '', $markers);
+        // And the ones it says are avoided ("(مش, هيك avoided in favour of ليس, هكذا)").
+        $markers = (string) preg_replace('/\(([^()]*?)\bavoided in favour of/u', '(', $markers);
 
         $w = '[\x{0621}-\x{064A}\x{0671}-\x{06D3}\x{0686}\x{06AF}\x{0651}\x{064B}-\x{0652}]+';
         preg_match_all('/'.$w.'(?:\s?[\/ ]\s?'.$w.')*/u', $markers, $matches);
@@ -448,7 +450,8 @@ final class SeoDialectPages
         foreach ($matches[0] as $word) {
             $word = trim($word);
             // Single letters are pronunciation notes (ق, ج), not words.
-            if (mb_strlen(preg_replace('/[\x{064B}-\x{0652}]/u', '', $word)) < 2 || in_array($word, ['ما', 'لا'], true)) {
+            // Nor the article and sound pieces a note spells out (ال as ام, ك as تس).
+            if (mb_strlen(preg_replace('/[\x{064B}-\x{0652}]/u', '', $word)) < 2 || in_array($word, ['ما', 'لا', 'ال', 'ام', 'تس'], true)) {
                 continue;
             }
             $words[$word] = true;
@@ -508,7 +511,7 @@ final class SeoDialectPages
                 'use_cases_title' => 'استخدامات شائعة',
                 'use_cases_intro' => 'تعليق صوتي '.$with.' لكل ما تنشره.',
                 'use_cases' => [
-                    ['title' => 'إعلانات وفيديوهات تيك توك ويوتيوب', 'body' => 'تعليق صوتي يخاطب جمهورك بلهجته فيرفع التفاعل ونسبة المشاهدة.'],
+                    ['title' => 'إعلانات وفيديوهات التواصل الاجتماعي', 'body' => 'تعليق صوتي يخاطب جمهورك بلهجته فيرفع التفاعل ونسبة المشاهدة.'],
                     ['title' => 'خدمة العملاء والرد الآلي', 'body' => 'رسائل ترحيب وقوائم صوتية ورسائل تنبيه بصوت مألوف لعملائك.'],
                     ['title' => 'التعليم والتدريب', 'body' => 'دروس ومواد تدريبية مسموعة يسهل فهمها ومتابعتها.'],
                     ['title' => 'البودكاست والقصص', 'body' => 'حوّل المقالات والقصص إلى محتوى مسموع بأداء طبيعي.'],
@@ -561,7 +564,7 @@ final class SeoDialectPages
             'use_cases_title' => 'Popular uses',
             'use_cases_intro' => $dialect.' voiceovers for everything you publish.',
             'use_cases' => [
-                ['title' => 'Ads, TikTok and YouTube videos', 'body' => 'Speak to your audience in their own dialect to lift engagement and watch time.'],
+                ['title' => 'Ads and social media videos', 'body' => 'Speak to your audience in their own dialect to lift engagement and watch time.'],
                 ['title' => 'Customer service and IVR', 'body' => 'Welcome messages, phone menus and notifications in a voice your customers recognise.'],
                 ['title' => 'E-learning and training', 'body' => 'Lessons and training material that are easy to follow by ear.'],
                 ['title' => 'Podcasts and stories', 'body' => 'Turn articles and stories into audio with a natural delivery.'],
@@ -600,7 +603,7 @@ final class SeoDialectPages
                 'faq_title' => 'الأسئلة الشائعة',
                 'faqs' => [
                     ['question' => 'كم لهجة عربية تدعمها منصة إسمع؟', 'answer' => $accents.' لكنة من '.$countries.' دولة، بالإضافة إلى العربية الفصحى.'],
-                    ['question' => 'هل أكتب النص بالعامية أم بالفصحى؟', 'answer' => 'للحصول على أكثر نتيجة طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
+                    ['question' => 'هل أكتب النص بالعامية أم بالفصحى؟', 'answer' => 'للحصول على نتيجة أكثر طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
                     ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.'],
                 ],
                 'cta_title' => 'اسمع نصك بلهجة جمهورك',
