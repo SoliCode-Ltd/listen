@@ -31,6 +31,10 @@ name: Server deploy
 #            composer.lock changed.
 #   indexnow: tells Bing, Yandex, Naver and Seznam about every public page
 #            (php artisan seo:indexnow). Run on live after a deploy that adds pages.
+#   page-copies-on / page-copies-off: the server's copies of the public pages
+#            (php artisan pages:copies on|off, App\Support\PageCopies), the same
+#            switch as the admin's SEO Settings → Fast public pages. deploy clears
+#            the copies last.
 #   queue:   shows how the queue workers run, then makes sure a job is never
 #            handed to a second worker while the first is still on it: sets
 #            DB_QUEUE_RETRY_AFTER=180 in .env (above the 150 s job limit; the
@@ -351,7 +355,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -498,6 +502,12 @@ jobs:
           if [ "$MODE" = house-agent ] || [ "$MODE" = house-agent-off ]; then
             # Listen's own agents on its public pages (php artisan agents:house), or off them.
             $S "$FIND; php artisan agents:house $([ "$MODE" = house-agent-off ] && echo --off)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = page-copies-on ] || [ "$MODE" = page-copies-off ]; then
+            # The server's copies of the public pages (php artisan pages:copies), on or off.
+            $S "$FIND; php artisan pages:copies $([ "$MODE" = page-copies-off ] && echo off || echo on)"
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
@@ -1106,6 +1116,9 @@ jobs:
           if [ "$r" = 1 ]; then step 1 route:trans:cache; fi
           step 1 view:cache
           php artisan queue:restart | tail -1 || true
+          # Last: the server's copies of the public pages, so none is from before this deploy
+          # (App\Support\PageCopies; only that store, never the app cache).
+          php artisan pages:copies clear 2>&1 | tail -1 || true
           md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || echo 'WARNING: some files still differ'
           REMOTE
           rm -f ~/.ssh/id_deploy

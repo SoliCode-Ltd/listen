@@ -6,6 +6,7 @@ use App\Models\ChatGptAdsEvent;
 use App\Models\SiteSetting;
 use App\Services\Billing\ChatGptAdsConversions;
 use App\Support\Clarity;
+use App\Support\PageCopies;
 use App\Support\SeoHelper;
 use App\Support\SeoSettingDefaults;
 use Filament\Actions\Action;
@@ -86,6 +87,7 @@ class SeoSettings extends Page implements HasForms
             'custom_head_code' => SiteSetting::get('custom_head_code', ''),
             Clarity::ENABLED => (string) SiteSetting::get(Clarity::ENABLED, '0') === '1',
             Clarity::PROJECT => SiteSetting::get(Clarity::PROJECT, ''),
+            PageCopies::ENABLED => PageCopies::enabled(),
             'purchase_event_code' => SiteSetting::get('purchase_event_code', ''),
             ChatGptAdsConversions::ENABLED => (string) SiteSetting::get(ChatGptAdsConversions::ENABLED, '0') === '1',
             ChatGptAdsConversions::PIXEL_ID => SiteSetting::get(ChatGptAdsConversions::PIXEL_ID, ''),
@@ -409,6 +411,24 @@ class SeoSettings extends Page implements HasForms
                             ->regex('/^[A-Za-z0-9]{6,20}$/'),
                     ]),
 
+                Section::make('Fast public pages')
+                    ->description('The server builds each public page once and gives the same copy to the visitors after it for up to 10 minutes, so the page opens faster. Only for visitors not signed in and only the pages that are the same for everyone: home, voice samples, voice agents, the dialect, accent, feature and guide pages, developers and the legal pages. Never pricing, pages with a form, the studio, account or billing, signed-in members, the apps, or a link with ad or campaign codes. The copies are cleared when you save here, when a setting, plan, voice or voice sample changes, and after every deploy.')
+                    ->schema([
+                        Toggle::make(PageCopies::ENABLED)
+                            ->label('Keep copies of the public pages')
+                            ->helperText('Turned off, every page is built for each visitor, as before.'),
+                        Actions::make([
+                            Action::make('clear_page_copies')
+                                ->label('Clear the copies now')
+                                ->icon('heroicon-o-arrow-path')
+                                ->color('gray')
+                                ->action(function (): void {
+                                    PageCopies::forget();
+                                    Notification::make()->title('Copies cleared: the next visitor of each page gets it built afresh.')->success()->send();
+                                }),
+                        ])->key('page_copies_actions'),
+                    ]),
+
                 Section::make('Crawl Controls')
                     ->columns(2)
                     ->schema([
@@ -580,6 +600,8 @@ class SeoSettings extends Page implements HasForms
         }
 
         SiteSetting::flushGroupCache('seo');
+        // Also when a field went back to the site's own text (a delete fires no event).
+        PageCopies::forget();
 
         Notification::make()
             ->title('SEO settings saved')
