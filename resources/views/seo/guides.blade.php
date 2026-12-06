@@ -11,7 +11,7 @@
   @include('components.header')
 
   <main class="sp gd container">
-    <header class="gd-hero">
+    <header class="gd-hub-hero">
       @if(count($breadcrumbs) > 1)
         <nav class="sp-crumbs" aria-label="{{ $isArabic ? 'مسار التنقل' : 'Breadcrumb' }}">
           <ol>
@@ -28,16 +28,35 @@
         </nav>
       @endif
       <h1>{{ \App\Support\SeoGuides::hubTitle($guideLocale) }}</h1>
-      <p class="gd-lead">{{ \App\Support\SeoGuides::hubDescription($guideLocale) }}</p>
+      <p class="sp-intro">{{ \App\Support\SeoGuides::hubDescription($guideLocale) }}</p>
     </header>
 
     <ul class="gd-index">
       @foreach($guides as $guide)
+        @php
+          $content = \App\Support\SeoGuides::content($guide['slug'], $guideLocale);
+          $thumbs = [];
+          foreach (['dark', 'light'] as $look) {
+            $file = 'images/guides/'.$content['shots']."/picker-{$guideLocale}-{$look}.webp";
+            if (is_file(public_path($file))) {
+              $thumbs[$look] = asset($file).'?v='.filemtime(public_path($file));
+            }
+          }
+        @endphp
         <li>
           <a href="{{ route('seo.guide', ['guide' => $guide['slug']]) }}">
-            <h2>{{ $guide['label'] }}</h2>
-            <p>{{ $guide['summary'] }}</p>
-            <span class="gd-more">{{ $isArabic ? 'اقرأ الدليل' : 'Read the guide' }}</span>
+            @if(count($thumbs) === 2)
+              <div class="gd-thumb" aria-hidden="true">
+                @foreach($thumbs as $look => $src)
+                  <img class="gd-shot-{{ $look }}" src="{{ $src }}" alt="" loading="lazy" decoding="async">
+                @endforeach
+              </div>
+            @endif
+            <div>
+              <h2>{{ $guide['label'] }}</h2>
+              <p>{{ $guide['summary'] }}</p>
+              <p class="gd-count">{{ $isArabic ? count($content['steps']).' خطوات مصوّرة' : count($content['steps']).' illustrated steps' }}</p>
+            </div>
           </a>
         </li>
       @endforeach

@@ -20,11 +20,14 @@ class SeoGuides
      * Each guide: its address, the day it was published and last revised, the recordings it
      * plays (HomeController::seoSamples) and the dialect page it belongs with, if any.
      *
-     * @var array<string, array{published: string, updated: string, samples: array{0: string, 1?: array<string, mixed>}, dialect?: string}>
+     * `shots` names the folder of its screens (public/images/guides/{shots}/): the studio set
+     * the way the guide's own script is spoken.
+     *
+     * @var array<string, array{published: string, updated: string, samples: array{0: string, 1?: array<string, mixed>}, shots: string, dialect?: string}>
      */
     public const PAGES = [
-        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions']],
-        'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'dialect' => 'egyptian'],
+        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions'], 'shots' => 'general'],
+        'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'egyptian', 'dialect' => 'egyptian'],
     ];
 
     /** @return array<int, string> */
@@ -171,30 +174,68 @@ class SeoGuides
     }
 
     /**
-     * The guide's words: the opening, the numbered steps, the sections after them, the FAQ and
-     * the closing call.
+     * The studio's labels a guide's steps name, read from the studio's own translations so
+     * that a guide never drifts from the screen.
+     *
+     * @return array<string, string>
+     */
+    private static function labels(string $locale): array
+    {
+        return [
+            'tab' => self::ui('generate_new_voice', $locale),
+            'language' => self::ui('voice_language', $locale),
+            'dialect' => self::ui('dialect', $locale),
+            'voice' => self::ui('voice_jump_label', $locale),
+            'change' => self::ui('voice_jump_change', $locale),
+            'style' => self::ui('performance_style', $locale),
+            'emotion' => self::ui('emotion', $locale),
+            'sounds' => (string) __('ui.dashboard.picker.toolbar_reactions', [], $locale),
+            'pace' => (string) __('ui.dashboard.picker.toolbar_voice', [], $locale),
+            'generate' => self::ui('generate_voice_now', $locale),
+            'history' => self::ui('recent_voices', $locale),
+            'more' => self::ui('history_more', $locale),
+            'download' => self::ui('history_download', $locale),
+        ];
+    }
+
+    /**
+     * The guide's words: the opening, the numbered steps (each with the studio's own screen),
+     * the sections after them, the FAQ and the closing call.
+     *
+     * A step: title, body, and optionally `image` (a screen in public/images/guides/{shots}/),
+     * `caption`, `tip`, and `example` (a before and an after, shown where the screen would be).
+     * A section: title, and any of `body` (paragraphs), `pairs` (a table), `rows` (a name and
+     * what to know about it), `words` and `list`.
      *
      * @return array<string, mixed>
      */
     public static function content(string $slug, string $locale): array
     {
         $ar = $locale === 'ar';
-        $common = [
-            'eyebrow' => $ar ? 'دليل' : 'Guide',
+        $guide = match ($slug) {
+            'ai-voice-over-guide' => self::voiceOverGuide($locale),
+            'egyptian-arabic-voice-over' => self::egyptianGuide($locale),
+            default => [],
+        };
+        $steps = count($guide['steps'] ?? []);
+
+        return [
             'h1' => self::title($slug, $locale),
             'steps_title' => $ar ? 'الخطوات' : 'The steps',
+            'steps_link' => $ar ? 'انتقل إلى الخطوات' : 'See the steps',
+            'contents_title' => $ar ? 'في هذا الدليل' : 'In this guide',
+            'tip_label' => $ar ? 'نصيحة' : 'Tip',
             'samples_title' => $ar ? 'اسمع النتيجة' : 'Hear the result',
             'faq_title' => $ar ? 'الأسئلة الشائعة' : 'Frequently asked questions',
             'cta_primary' => $ar ? 'افتح الاستوديو' : 'Open the studio',
             'published' => self::PAGES[$slug]['published'] ?? '',
             'updated' => self::PAGES[$slug]['updated'] ?? '',
-        ];
-
-        return $common + match ($slug) {
-            'ai-voice-over-guide' => self::voiceOverGuide($locale),
-            'egyptian-arabic-voice-over' => self::egyptianGuide($locale),
-            default => [],
-        };
+            'shots' => self::PAGES[$slug]['shots'] ?? 'general',
+            'facts' => array_merge([
+                [(string) $steps, $ar ? 'خطوات' : 'steps'],
+                [(string) ($guide['minutes'] ?? 5), $ar ? 'دقائق للتطبيق' : 'minutes to follow'],
+            ], $guide['facts'] ?? []),
+        ] + $guide;
     }
 
     /** @return array<string, mixed> */
@@ -208,32 +249,73 @@ class SeoGuides
         $sounds = StudioFacts::soundTags();
         $dialogue = StudioFacts::dialoguePlans($locale) !== [];
         $cloning = StudioFacts::cloning();
-        $tab = self::ui('generate_new_voice', $locale);
-        $language = self::ui('voice_language', $locale);
-        $dialect = self::ui('dialect', $locale);
-        $voice = self::ui('voice_jump_label', $locale);
-        $change = self::ui('voice_jump_change', $locale);
-        $style = self::ui('performance_style', $locale);
-        $emotion = self::ui('emotion', $locale);
-        $reactions = (string) __('ui.dashboard.picker.toolbar_reactions', [], $locale);
-        $pace = (string) __('ui.dashboard.picker.toolbar_voice', [], $locale);
-        $generate = self::ui('generate_voice_now', $locale);
-        $history = self::ui('tab_history', $locale);
-        $download = self::ui('history_download', $locale);
+        $l = self::labels($locale);
 
         if ($ar) {
             return [
                 'intro' => 'التعليق الصوتي بالذكاء الاصطناعي يحوّل نصك المكتوب إلى صوت طبيعي خلال ثوانٍ، دون استوديو تسجيل ولا مواعيد مع معلّق. هذا الدليل يأخذك من أول سطر في النص إلى ملف جاهز للنشر، مع ما يصنع الفرق بين صوت «مقروء» وصوت «مؤدّى».',
                 'minutes' => 6,
+                'facts' => [[(string) $dialects, 'لهجة عربية']],
                 'steps' => [
-                    ['title' => 'اكتب النص ليُسمع، لا ليُقرأ', 'body' => 'اجعل الجمل قصيرة، وفي كل جملة فكرة واحدة. اقرأ النص بصوتك مرة واحدة قبل أن تبدأ: الموضع الذي تتعثر فيه أنت سيتعثر فيه المستمع.'],
-                    ['title' => 'افتح الاستوديو والصق النص', 'body' => "من لوحة التحكم اختر «{$tab}»، ثم الصق نصك في مربع النص.", 'image' => 'script'],
-                    ['title' => 'اختر اللغة واللهجة', 'body' => "من «{$language}» اختر العربية أو الإنجليزية، ومن «{$dialect}» اختر لهجة جمهورك. في الاستوديو {$dialects} لهجة عربية إلى جانب الفصحى، و{$accents} لكنة إنجليزية.", 'image' => 'settings'],
-                    ['title' => 'اختر الصوت', 'body' => "بجانب «{$voice}» اضغط «{$change}» واستمع إلى الأصوات قبل أن تختار. الصوت الدافئ يناسب القصص والمحتوى الإنساني، والصوت الواثق يناسب الإعلانات والعروض."],
-                    ['title' => 'وجّه الأداء', 'body' => "من «{$style}» اختر أسلوباً مثل الإعلان أو السرد القصصي أو التعليم، ومن «{$emotion}» اختر الشعور العام للنص. في الاستوديو {$styles} أسلوب أداء و{$emotions} شعوراً."],
-                    ['title' => 'أضف اللمسات داخل النص', 'body' => "من «{$reactions}» أضف ضحكة أو تنهيدة أو همسة في الموضع الذي تريده، ومن «{$pace}» اطلب من الصوت أن يبطئ أو يسرع أو يخفض نبرته. في الاستوديو {$sounds} صوتاً تكتبه داخل النص."],
-                    ['title' => 'ولّد الصوت واستمع', 'body' => "اضغط «{$generate}» واستمع إلى النتيجة كاملة. إن لم يعجبك موضع، عدّل الجملة نفسها أو غيّر الأسلوب وولّد من جديد."],
-                    ['title' => 'نزّل الملف', 'body' => "تجد كل ما ولّدته في «{$history}». اضغط «{$download}» لتحصل على الملف وتضعه في الفيديو أو الإعلان أو الدرس."],
+                    [
+                        'title' => 'اكتب النص ليُسمع، لا ليُقرأ',
+                        'body' => 'اجعل الجمل قصيرة، وفي كل جملة فكرة واحدة. اقرأ النص بصوتك مرة واحدة قبل أن تبدأ: الموضع الذي تتعثر فيه أنت سيتعثر فيه المستمع.',
+                        'example' => [
+                            'before_label' => 'مكتوب للعين',
+                            'before' => 'تأسست شركتنا عام 2015، وهي تقدّم مجموعة متكاملة من حلول التوصيل لأكثر من 3000 عميل في أنحاء المنطقة.',
+                            'after_label' => 'مكتوب للأذن',
+                            'after' => 'نوصّل طلبك بسرعة. منذ عام ألفين وخمسة عشر، وثق بنا أكثر من ثلاثة آلاف عميل.',
+                        ],
+                    ],
+                    [
+                        'title' => 'افتح الاستوديو والصق النص',
+                        'body' => "من لوحة التحكم اختر «{$l['tab']}»، ثم الصق نصك في مربع النص.",
+                        'image' => 'script',
+                        'caption' => 'النص في مربع النص، وفوقه شريط الأدوات.',
+                    ],
+                    [
+                        'title' => 'اختر اللغة ثم افتح قائمة اللهجات',
+                        'body' => "من «{$l['language']}» اختر العربية أو الإنجليزية، ثم اضغط «{$l['dialect']}» بجانبها.",
+                        'image' => 'dialect',
+                        'caption' => "«{$l['dialect']}» بجانب «{$l['language']}».",
+                    ],
+                    [
+                        'title' => 'اختر لهجة جمهورك',
+                        'body' => "في القائمة {$dialects} لهجة عربية إلى جانب الفصحى، و{$accents} لكنة إنجليزية، مرتبة حسب البلد.",
+                        'tip' => 'اكتب في مربع البحث اسم لهجة أو مدينة أو دولة لتصل إليها مباشرة.',
+                        'image' => 'picker',
+                        'caption' => 'قائمة اللهجات، والفصحى في أولها.',
+                    ],
+                    [
+                        'title' => 'اختر الصوت',
+                        'body' => "بجانب «{$l['voice']}» اضغط «{$l['change']}» واستمع إلى الأصوات قبل أن تختار. كل صوت ينطق أي لهجة تختارها، فاختر بحسب الشخصية: صوت دافئ للقصص والمحتوى الإنساني، وصوت واثق للإعلانات والعروض.",
+                        'image' => 'voice',
+                        'caption' => 'مكتبة الأصوات: صفِّ حسب الجنس والعمر ثم استمع.',
+                    ],
+                    [
+                        'title' => 'وجّه الأداء',
+                        'body' => "من «{$l['style']}» اختر كيف يُؤدّى النص كله: إعلان أو سرد قصصي أو درس. ومن «{$l['emotion']}» اختر الشعور العام. في الاستوديو {$styles} أسلوب أداء و{$emotions} شعوراً.",
+                        'image' => 'style',
+                        'caption' => 'أساليب الأداء مرتبة حسب الاستخدام.',
+                    ],
+                    [
+                        'title' => 'أضف اللمسات داخل النص',
+                        'body' => "ضع المؤشر حيث تريد الصوت، وافتح «{$l['sounds']}» فوق مربع النص واختر ضحكة أو تنهيدة أو همسة: تُؤدّى مرة واحدة في ذلك الموضع. ومن «{$l['pace']}» اطلب من الصوت أن يبطئ أو يسرع أو يخفض نبرته. في الاستوديو {$sounds} صوتاً تضيفه داخل النص.",
+                        'image' => 'sounds',
+                        'caption' => "«{$l['sounds']}» مفتوحة فوق مربع النص.",
+                    ],
+                    [
+                        'title' => 'ولّد الصوت واستمع',
+                        'body' => "اضغط «{$l['generate']}» واستمع إلى النتيجة كاملة. إن لم يعجبك موضع، عدّل الجملة نفسها أو غيّر الأسلوب وولّد من جديد.",
+                        'tip' => 'عدّل النص قبل أن تغيّر الصوت: أغلب المشكلات جملة طويلة أو ترقيم ناقص.',
+                        'image' => 'generate',
+                    ],
+                    [
+                        'title' => 'نزّل الملف',
+                        'body' => "تجد كل ما ولّدته في «{$l['history']}». افتح قائمة «{$l['more']}» (⋯) بجانب الصوت واضغط «{$l['download']}»، ثم ضع الملف في الفيديو أو الإعلان أو الدرس.",
+                        'image' => 'history',
+                        'caption' => "«{$l['download']}» في القائمة بجانب كل صوت.",
+                    ],
                 ],
                 'sections' => array_values(array_filter([
                     [
@@ -249,16 +331,17 @@ class SeoGuides
                     ],
                     [
                         'title' => 'الفصحى أم اللهجة؟',
-                        'body' => [
-                            'الفصحى تناسب الأخبار والمحتوى التعليمي والرسمي والجمهور الموزّع على أكثر من بلد. اللهجة تناسب الإعلانات ومحتوى التواصل وكل ما تريد أن يشعر المستمع بأنه موجّه إليه هو.',
-                            'القاعدة العملية: تكلّم كما يتكلم جمهورك. إعلان لمتجر في الرياض يُكتب ويُنطق بالسعودية، وفيديو لجمهور مصري يُكتب ويُنطق بالمصرية.',
+                        'rows' => [
+                            ['الفصحى', 'للأخبار والمحتوى التعليمي والرسمي، وللجمهور الموزّع على أكثر من بلد.'],
+                            ['اللهجة', 'للإعلانات ومحتوى التواصل، ولكل ما تريد أن يشعر المستمع بأنه موجّه إليه هو.'],
                         ],
+                        'body' => ['القاعدة العملية: تكلّم كما يتكلم جمهورك. إعلان لمتجر في الرياض يُكتب ويُنطق بالسعودية، وفيديو لجمهور مصري يُكتب ويُنطق بالمصرية.'],
                     ],
                     [
                         'title' => 'أين يُستخدم التعليق الصوتي بالذكاء الاصطناعي',
                         'list' => [
                             'الإعلانات المسموعة والمرئية، بلهجة كل سوق.',
-                            'فيديوهات يوتيوب والمحتوى القصير.',
+                            'مقاطع الفيديو والمحتوى القصير.',
                             'الدورات والدروس والشروحات.',
                             'الكتب الصوتية والقصص.',
                             'رسائل الرد الآلي والترحيب الهاتفي.',
@@ -266,9 +349,9 @@ class SeoGuides
                     ],
                     $dialogue || $cloning ? [
                         'title' => 'ما بعد الصوت الواحد',
-                        'list' => array_values(array_filter([
-                            $dialogue ? 'حوار بصوتين: للمقابلات والبودكاست والإعلانات الحوارية، تكتب لكل متحدث سطره.' : null,
-                            $cloning ? 'استنساخ الصوت: تسجّل عينة قصيرة من صوتك وتستخدمه في أي نص.' : null,
+                        'rows' => array_values(array_filter([
+                            $dialogue ? ['حوار بصوتين', 'للمقابلات والبودكاست والإعلانات الحوارية: تكتب لكل متحدث سطره.'] : null,
+                            $cloning ? ['استنساخ الصوت', 'تسجّل عينة قصيرة من صوتك وتستخدمه في أي نص.'] : null,
                         ])),
                     ] : null,
                 ])),
@@ -287,15 +370,67 @@ class SeoGuides
         return [
             'intro' => 'An AI voice-over turns your written script into natural speech in seconds, with no recording studio and no booking a voice artist. This guide takes you from the first line of the script to a file ready to publish, and shows what separates a voice that reads from a voice that performs.',
             'minutes' => 6,
+            'facts' => [[(string) $dialects, 'Arabic dialects']],
             'steps' => [
-                ['title' => 'Write for the ear, not the eye', 'body' => 'Keep sentences short, one idea in each. Read the script aloud once before you start: where you stumble, the listener will too.'],
-                ['title' => 'Open the studio and paste the script', 'body' => "From your dashboard choose \"{$tab}\", then paste your script into the text box.", 'image' => 'script'],
-                ['title' => 'Choose the language and the dialect', 'body' => "Under \"{$language}\" pick Arabic or English, and under \"{$dialect}\" pick the dialect your audience speaks. The studio has {$dialects} Arabic dialects besides Fusha, and {$accents} English accents.", 'image' => 'settings'],
-                ['title' => 'Choose the voice', 'body' => "Next to \"{$voice}\" press \"{$change}\" and listen before you choose. A warm voice suits stories and human-interest content; a confident one suits ads and presentations."],
-                ['title' => 'Direct the performance', 'body' => "Under \"{$style}\" pick a style such as advert, storytelling or teaching, and under \"{$emotion}\" set the overall feeling. The studio has {$styles} performance styles and {$emotions} emotions."],
-                ['title' => 'Add touches inside the text', 'body' => "From \"{$reactions}\" add a laugh, a sigh or a whisper exactly where you want it, and from \"{$pace}\" ask the voice to slow down, speed up or lower its tone. The studio has {$sounds} sounds you can write into the text."],
-                ['title' => 'Generate and listen', 'body' => "Press \"{$generate}\" and listen to the whole result. If one spot is off, edit that sentence or change the style and generate again."],
-                ['title' => 'Download the file', 'body' => "Everything you generate is kept under \"{$history}\". Press \"{$download}\" to get the file and drop it into your video, ad or lesson."],
+                [
+                    'title' => 'Write for the ear, not the eye',
+                    'body' => 'Keep sentences short, one idea in each. Read the script aloud once before you start: where you stumble, the listener will too.',
+                    'example' => [
+                        'before_label' => 'Written for the eye',
+                        'before' => 'Founded in 2015, our company, which serves more than 3,000 customers across the region, offers a full range of delivery solutions.',
+                        'after_label' => 'Written for the ear',
+                        'after' => 'We deliver your order, fast. Since 2015, more than three thousand customers have trusted us.',
+                    ],
+                ],
+                [
+                    'title' => 'Open the studio and paste the script',
+                    'body' => "From your dashboard choose \"{$l['tab']}\", then paste your script into the text box.",
+                    'image' => 'script',
+                    'caption' => 'The script in the text box, under the toolbar.',
+                ],
+                [
+                    'title' => 'Choose the language, then open the dialect list',
+                    'body' => "Under \"{$l['language']}\" pick Arabic or English, then press \"{$l['dialect']}\" beside it.",
+                    'image' => 'dialect',
+                    'caption' => "\"{$l['dialect']}\", beside \"{$l['language']}\".",
+                ],
+                [
+                    'title' => 'Pick the dialect your audience speaks',
+                    'body' => "The list has {$dialects} Arabic dialects besides Fusha, and {$accents} English accents, grouped by country.",
+                    'tip' => 'Type a dialect, a city or a country in the search box to go straight to it.',
+                    'image' => 'picker',
+                    'caption' => 'The list when the language is English. With Arabic it shows the dialects.',
+                ],
+                [
+                    'title' => 'Choose the voice',
+                    'body' => "Next to \"{$l['voice']}\" press \"{$l['change']}\" and listen before you choose. Every voice speaks any dialect you pick, so choose by character: a warm voice for stories and human-interest content, a confident one for ads and presentations.",
+                    'image' => 'voice',
+                    'caption' => 'The voice library: filter by gender and age, then listen.',
+                ],
+                [
+                    'title' => 'Direct the performance',
+                    'body' => "Under \"{$l['style']}\" pick how the whole script is performed: an advert, a story, a lesson. Under \"{$l['emotion']}\" set the overall feeling. The studio has {$styles} performance styles and {$emotions} emotions.",
+                    'image' => 'style',
+                    'caption' => 'Performance styles, grouped by use.',
+                ],
+                [
+                    'title' => 'Add touches inside the text',
+                    'body' => "Put the cursor where the sound belongs, open \"{$l['sounds']}\" above the text box and choose a laugh, a sigh or a whisper: it is played once, at that spot. From \"{$l['pace']}\" ask the voice to slow down, speed up or lower its tone. The studio has {$sounds} sounds you can add inside the text.",
+                    'image' => 'sounds',
+                    'caption' => "\"{$l['sounds']}\", open above the text box.",
+                ],
+                [
+                    'title' => 'Generate and listen',
+                    'body' => "Press \"{$l['generate']}\" and listen to the whole result. If one spot is off, edit that sentence or change the style, and generate again.",
+                    'tip' => 'Fix the script before you change the voice: most problems are a long sentence or missing punctuation.',
+                    'image' => 'generate',
+                ],
+                [
+                    'title' => 'Download the file',
+                    'body' => "Everything you generate is kept under \"{$l['history']}\". Open the \"{$l['more']}\" menu (⋯) beside the voice and press \"{$l['download']}\", then drop the file into your video, ad or lesson.",
+                    'image' => 'history',
+                    'caption' => "\"{$l['download']}\", in the menu beside each voice.",
+                ],
             ],
             'sections' => array_values(array_filter([
                 [
@@ -311,16 +446,17 @@ class SeoGuides
                 ],
                 [
                     'title' => 'Fusha or a dialect?',
-                    'body' => [
-                        'Fusha (Modern Standard Arabic) suits news, education, formal content and audiences spread over several countries. A dialect suits ads, social content and anything you want the listener to feel was made for them.',
-                        'The working rule: speak the way your audience speaks. An ad for a shop in Riyadh is written and voiced in Saudi Arabic; a video for an Egyptian audience is written and voiced in Egyptian.',
+                    'rows' => [
+                        ['Fusha', 'Modern Standard Arabic: for news, education, formal content and audiences spread over several countries.'],
+                        ['A dialect', 'For ads, social content and anything you want the listener to feel was made for them.'],
                     ],
+                    'body' => ['The working rule: speak the way your audience speaks. An ad for a shop in Riyadh is written and voiced in Saudi Arabic; a video for an Egyptian audience is written and voiced in Egyptian.'],
                 ],
                 [
                     'title' => 'Where AI voice-overs are used',
                     'list' => [
                         'Audio and video ads, in each market\'s own dialect.',
-                        'YouTube videos and short-form content.',
+                        'Videos and short-form content.',
                         'Courses, lessons and explainers.',
                         'Audiobooks and stories.',
                         'Phone greetings and menu messages.',
@@ -328,9 +464,9 @@ class SeoGuides
                 ],
                 $dialogue || $cloning ? [
                     'title' => 'Beyond a single voice',
-                    'list' => array_values(array_filter([
-                        $dialogue ? 'Two-voice dialogue: for interviews, podcasts and conversational ads, you write each speaker\'s lines.' : null,
-                        $cloning ? 'Voice cloning: record a short sample of your own voice and use it for any script.' : null,
+                    'rows' => array_values(array_filter([
+                        $dialogue ? ['Two-voice dialogue', 'For interviews, podcasts and conversational ads: you write each speaker\'s lines.'] : null,
+                        $cloning ? ['Voice cloning', 'Record a short sample of your own voice and use it for any script.'] : null,
                     ])),
                 ] : null,
             ])),
@@ -352,59 +488,114 @@ class SeoGuides
         $ar = $locale === 'ar';
         $accents = SeoDialectPages::accents('egyptian');
         $count = count($accents);
-        $names = array_map(fn (array $a): string => (string) $a[$ar ? 'ar' : 'en'], $accents);
-        $firstNames = implode($ar ? '، ' : ', ', array_slice($names, 0, 4));
+        // "Egyptian (Cairene)" is "Cairene" here: every name on this page is Egyptian.
+        $names = array_map(fn (array $a): string => str_replace(', ', ' ', (string) preg_replace('/^[^(]+\((.+)\)$/u', '$1', (string) $a[$ar ? 'ar' : 'en'])), $accents);
+        $firstNames = $ar ? implode('، ', array_slice($names, 0, 3)) : "{$names[0]}, {$names[1]} and {$names[2]}";
         $emotions = StudioFacts::emotions();
         $styles = StudioFacts::styles();
-        $tab = self::ui('generate_new_voice', $locale);
-        $language = self::ui('voice_language', $locale);
-        $dialect = self::ui('dialect', $locale);
-        $voice = self::ui('voice_jump_label', $locale);
-        $change = self::ui('voice_jump_change', $locale);
-        $style = self::ui('performance_style', $locale);
-        $emotion = self::ui('emotion', $locale);
-        $reactions = (string) __('ui.dashboard.picker.toolbar_reactions', [], $locale);
-        $generate = self::ui('generate_voice_now', $locale);
-        $history = self::ui('tab_history', $locale);
-        $download = self::ui('history_download', $locale);
+        $l = self::labels($locale);
+        // Formal Arabic beside the Egyptian word people say, and what it means.
+        $pairs = [
+            ['أريد', 'عايز', 'I want'],
+            ['الآن', 'دلوقتي', 'now'],
+            ['جداً', 'أوي', 'very'],
+            ['ماذا؟', 'إيه؟', 'what?'],
+            ['لماذا؟', 'ليه؟', 'why?'],
+            ['أيضاً', 'كمان', 'also'],
+            ['جيد', 'كويس', 'good'],
+            ['كيف حالك؟', 'إزيك؟', 'how are you?'],
+        ];
 
         if ($ar) {
             return [
                 'intro' => 'اللهجة المصرية أكثر اللهجات العربية انتشاراً وفهماً، بفضل عقود من السينما والتلفزيون والأغاني. لذلك هي الاختيار الأول لإعلان أو فيديو يخاطب جمهوراً عربياً واسعاً. هذا الدليل يشرح كيف تحصل على تعليق صوتي مصري يبدو كابن البلد، لا فصحى بلكنة مصرية.',
                 'minutes' => 5,
+                'facts' => [[(string) $count, 'لكنة مصرية']],
                 'steps' => [
-                    ['title' => 'افتح الاستوديو', 'body' => "من لوحة التحكم اختر «{$tab}»."],
-                    ['title' => 'اختر العربية ثم اللكنة المصرية', 'body' => "من «{$language}» اختر العربية، ومن «{$dialect}» اختر المصرية. في الاستوديو {$count} لكنة مصرية، منها: {$firstNames}. القاهرية هي الأكثر أماناً لجمهور عام، والصعيدية أو الإسكندرانية حين تخاطب أهلها أو تريد شخصية بعينها.", 'image' => 'settings'],
-                    ['title' => 'اختر الصوت', 'body' => "بجانب «{$voice}» اضغط «{$change}» واستمع. اختر الصوت الذي يشبه من تتخيله يقول نصك: شاب لمحتوى سريع، أو صوت هادئ ناضج لإعلان بنك أو عيادة."],
-                    ['title' => 'اكتب النص بالعامية المصرية', 'body' => 'هذه أهم خطوة. اكتب كما يتكلم الناس: «عايز» لا «أريد»، و«دلوقتي» لا «الآن»، و«أوي» لا «جداً». الصوت يتبع ما تكتبه، فإن كتبت بالفصحى نطق الفصحى بنغمة مصرية.', 'image' => 'script-egyptian'],
-                    ['title' => 'اضبط الأداء', 'body' => "من «{$style}» اختر الأسلوب: إعلان، سرد قصصي، تعليم أو حوار. ومن «{$emotion}» اختر الشعور. ومن «{$reactions}» أضف ضحكة في موضعها إن كان النص خفيف الدم."],
-                    ['title' => 'ولّد واستمع ثم نزّل', 'body' => "اضغط «{$generate}». استمع إلى النتيجة كاملة، وعدّل ما يحتاج تعديلاً ثم ولّد من جديد. بعدها تجد الملف في «{$history}»، ومنه «{$download}»."],
+                    [
+                        'title' => 'افتح الاستوديو',
+                        'body' => "من لوحة التحكم اختر «{$l['tab']}». تحت العنوان ترى الصوت المستخدم الآن، وستغيّره في الخطوة الرابعة.",
+                        'image' => 'studio',
+                        'caption' => "«{$l['tab']}» والصوت المستخدم.",
+                    ],
+                    [
+                        'title' => 'اختر العربية ثم افتح قائمة اللهجات',
+                        'body' => "من «{$l['language']}» اختر العربية، ثم اضغط «{$l['dialect']}» بجانبها.",
+                        'image' => 'dialect',
+                        'caption' => "«{$l['dialect']}» بجانب «{$l['language']}».",
+                    ],
+                    [
+                        'title' => 'اختر لكنتك المصرية',
+                        'body' => "في القائمة {$count} لكنة مصرية، منها: {$firstNames}. القاهرية هي الأكثر أماناً لجمهور عام، والصعيدية أو الإسكندرانية حين تخاطب أهلها أو تريد شخصية بعينها.",
+                        'tip' => 'اكتب «مصر» في مربع البحث لتصل إليها مباشرة.',
+                        'image' => 'picker',
+                        'caption' => 'اللكنات المصرية في قائمة اللهجات.',
+                    ],
+                    [
+                        'title' => 'اختر الصوت',
+                        'body' => "بجانب «{$l['voice']}» اضغط «{$l['change']}» واستمع. كل صوت عربي ينطق المصرية، فاختر من يشبه من تتخيله يقول نصك: شاب لمحتوى سريع، أو صوت هادئ ناضج لإعلان بنك أو عيادة.",
+                        'image' => 'voice',
+                        'caption' => 'مكتبة الأصوات: صفِّ حسب الجنس والعمر ثم استمع.',
+                    ],
+                    [
+                        'title' => 'اكتب النص بالعامية المصرية',
+                        'body' => 'هذه أهم خطوة. اكتب كما يتكلم الناس: «عايز» لا «أريد»، و«دلوقتي» لا «الآن»، و«أوي» لا «جداً». الصوت يتبع ما تكتبه، فإن كتبت بالفصحى نطق الفصحى بنغمة مصرية.',
+                        'tip' => 'اقرأ الجملة بصوتك. إن لم تكن تقولها هكذا لصاحبك، فأعد كتابتها.',
+                        'image' => 'script',
+                        'caption' => 'نص مكتوب كما يُنطق.',
+                    ],
+                    [
+                        'title' => 'اضبط الأداء',
+                        'body' => "من «{$l['style']}» اختر كيف يُؤدّى النص كله: إعلان أو سرد قصصي أو درس أو حوار. ومن «{$l['emotion']}» اختر الشعور.",
+                        'image' => 'style',
+                        'caption' => 'أساليب الأداء مرتبة حسب الاستخدام.',
+                    ],
+                    [
+                        'title' => 'أضف ضحكة في موضعها',
+                        'body' => "ضع المؤشر حيث تريد الصوت، وافتح «{$l['sounds']}» فوق مربع النص واختر ضحكة أو تنهيدة أو همسة: تُؤدّى مرة واحدة في ذلك الموضع.",
+                        'image' => 'sounds',
+                        'caption' => "«{$l['sounds']}» مفتوحة فوق مربع النص.",
+                    ],
+                    [
+                        'title' => 'ولّد الصوت واستمع',
+                        'body' => "اضغط «{$l['generate']}» واستمع إلى النتيجة كاملة. عدّل ما يحتاج تعديلاً ثم ولّد من جديد.",
+                        'tip' => 'عدّل النص قبل أن تغيّر الصوت: أغلب المشكلات كلمة كُتبت بالفصحى.',
+                        'image' => 'generate',
+                    ],
+                    [
+                        'title' => 'نزّل الملف',
+                        'body' => "تجد كل ما ولّدته في «{$l['history']}». افتح قائمة «{$l['more']}» (⋯) بجانب الصوت واضغط «{$l['download']}».",
+                        'image' => 'history',
+                        'caption' => "«{$l['download']}» في القائمة بجانب كل صوت.",
+                    ],
                 ],
                 'sections' => [
                     [
                         'title' => 'اكتب كما يُنطق',
-                        'body' => ['المصري يكتشف «العامية المترجمة» من أول جملة. هذه كلمات يومية يوجَّه الصوت إلى نطقها كما تُقال:'],
+                        'body' => ['المصري يكتشف «العامية المترجمة» من أول جملة. اكتب الكلمة التي تُقال، لا مقابلها في الفصحى:'],
+                        'pairs_head' => ['بالفصحى', 'بالمصرية'],
+                        'pairs' => array_map(fn (array $p): array => [$p[0], $p[1]], $pairs),
+                        'words_title' => 'كلمات يومية يوجَّه الصوت إلى نطقها كما تُقال',
                         'words' => SeoDialectPages::content('egyptian', 'ar')['words'] ?? [],
                         'list' => [
-                            'اكتب الكلمة كما تُقال، لا كما تُكتب في الفصحى.',
                             'استخدم التعبيرات اليومية، وتجنّب الجمل الرسمية الطويلة.',
                             'إن كان في النص اسم علامة أو منتج، اكتبه كما ينطقه الناس.',
                         ],
                     ],
                     [
                         'title' => 'أي لكنة مصرية تختار؟',
-                        'list' => [
-                            'القاهرية: الاختيار العام للإعلانات والمحتوى الموجّه إلى مصر كلها وإلى العالم العربي.',
-                            'الصعيدية: حين تخاطب الصعيد، أو تريد شخصية صعيدية في قصة أو إعلان.',
-                            'الإسكندرانية: للمحتوى المحلي في الإسكندرية أو لشخصية بحرية خفيفة الظل.',
-                            'الشعبية الشبابية: لمحتوى التواصل السريع الموجّه إلى الشباب.',
+                        'rows' => [
+                            ['القاهرية', 'الاختيار العام للإعلانات والمحتوى الموجّه إلى مصر كلها وإلى العالم العربي.'],
+                            ['الصعيدية', 'حين تخاطب الصعيد، أو تريد شخصية صعيدية في قصة أو إعلان.'],
+                            ['الإسكندرانية', 'للمحتوى المحلي في الإسكندرية أو لشخصية بحرية خفيفة الظل.'],
+                            ['الشعبية الشبابية', 'لمحتوى التواصل السريع الموجّه إلى الشباب.'],
                         ],
                     ],
                     [
                         'title' => 'أين يُستخدم التعليق الصوتي المصري',
                         'list' => [
-                            'إعلانات السوشيال ميديا والراديو.',
-                            'فيديوهات يوتيوب وتيك توك.',
+                            'إعلانات منصات التواصل والراديو.',
+                            'مقاطع الفيديو والمحتوى القصير.',
                             'الدورات والشروحات الموجّهة إلى جمهور مصري.',
                             'رسائل الترحيب والرد الآلي للشركات.',
                         ],
@@ -414,7 +605,7 @@ class SeoGuides
                 'faqs' => [
                     ['question' => 'هل ينطق الصوت العامية المصرية فعلاً أم فصحى بلكنة؟', 'answer' => 'حين تختار المصرية في الاستوديو يُوجَّه الصوت إلى النطق والإيقاع المحليين. وللحصول على أفضل نتيجة اكتب النص نفسه بالعامية.'],
                     ['question' => 'كم لكنة مصرية في الاستوديو؟', 'answer' => "{$count} لكنة، منها: ".implode('، ', array_slice($names, 0, 6)).'.'],
-                    ['question' => 'هل أستطيع التحكم في المشاعر والأداء؟', 'answer' => "نعم: {$emotions} شعوراً و{$styles} أسلوب أداء، ويمكنك كتابة الضحكة أو التنهيدة داخل النص."],
+                    ['question' => 'هل أستطيع التحكم في المشاعر والأداء؟', 'answer' => "نعم: {$emotions} شعوراً و{$styles} أسلوب أداء، ويمكنك إضافة ضحكة أو تنهيدة داخل النص."],
                     ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
                 ],
                 'cta_title' => 'جرّب بنصك المصري',
@@ -425,39 +616,92 @@ class SeoGuides
         return [
             'intro' => 'Egyptian Arabic is the most widely understood Arabic dialect, thanks to decades of Egyptian film, television and music. That makes it the first choice for an ad or a video that speaks to a broad Arab audience. This guide shows how to get an Egyptian voice-over that sounds like a local, not Fusha with an Egyptian accent.',
             'minutes' => 5,
+            'facts' => [[(string) $count, 'Egyptian accents']],
             'steps' => [
-                ['title' => 'Open the studio', 'body' => "From your dashboard choose \"{$tab}\"."],
-                ['title' => 'Choose Arabic, then the Egyptian accent', 'body' => "Under \"{$language}\" pick Arabic, and under \"{$dialect}\" pick Egyptian. The studio has {$count} Egyptian accents, including {$firstNames}. Cairene is the safe choice for a general audience; Saidi or Alexandrian when you speak to those regions or want a particular character.", 'image' => 'settings'],
-                ['title' => 'Choose the voice', 'body' => "Next to \"{$voice}\" press \"{$change}\" and listen. Pick the voice that sounds like the person you imagine saying your script: a young voice for fast content, a calm mature one for a bank or a clinic."],
-                ['title' => 'Write the script in Egyptian Arabic', 'body' => 'This is the step that matters most. Write the way people talk: "عايز" for "I want", "دلوقتي" for "now", "أوي" for "very". The voice follows what you write, so a script in Fusha comes out as Fusha with an Egyptian tune.', 'image' => 'script-egyptian'],
-                ['title' => 'Direct the delivery', 'body' => "Under \"{$style}\" pick the style: advert, storytelling, teaching or conversation. Under \"{$emotion}\" set the feeling. From \"{$reactions}\" add a laugh where it belongs if the script is playful."],
-                ['title' => 'Generate, listen, then download', 'body' => "Press \"{$generate}\". Listen to the whole result, fix what needs fixing and generate again. The file is then under \"{$history}\", where you press \"{$download}\"."],
+                [
+                    'title' => 'Open the studio',
+                    'body' => "From your dashboard choose \"{$l['tab']}\". Under the title you see the voice in use; you will change it in step 4.",
+                    'image' => 'studio',
+                    'caption' => "\"{$l['tab']}\" and the voice in use.",
+                ],
+                [
+                    'title' => 'Choose Arabic, then open the dialect list',
+                    'body' => "Under \"{$l['language']}\" pick Arabic, then press \"{$l['dialect']}\" beside it.",
+                    'image' => 'dialect',
+                    'caption' => "\"{$l['dialect']}\", beside \"{$l['language']}\".",
+                ],
+                [
+                    'title' => 'Pick your Egyptian accent',
+                    'body' => "The list has {$count} Egyptian accents, including {$firstNames}. Cairene is the safe choice for a general audience; Saidi or Alexandrian when you speak to those regions or want a particular character.",
+                    'tip' => 'Type "Egypt" in the search box to go straight to them.',
+                    'image' => 'picker',
+                    'caption' => 'The Egyptian accents in the dialect list.',
+                ],
+                [
+                    'title' => 'Choose the voice',
+                    'body' => "Next to \"{$l['voice']}\" press \"{$l['change']}\" and listen. Every Arabic voice speaks Egyptian, so pick the one that sounds like the person you imagine saying your script: a young voice for fast content, a calm mature one for a bank or a clinic.",
+                    'image' => 'voice',
+                    'caption' => 'The voice library: filter by gender and age, then listen.',
+                ],
+                [
+                    'title' => 'Write the script in Egyptian Arabic',
+                    'body' => 'This is the step that matters most. Write the way people talk: "عايز" for "I want", "دلوقتي" for "now", "أوي" for "very". The voice follows what you write, so a script in Fusha comes out as Fusha with an Egyptian tune.',
+                    'tip' => 'Read the line aloud. If you would not say it that way to a friend, rewrite it.',
+                    'image' => 'script',
+                    'caption' => 'A script written the way it is spoken.',
+                ],
+                [
+                    'title' => 'Direct the delivery',
+                    'body' => "Under \"{$l['style']}\" pick how the whole script is performed: an advert, a story, a lesson or a conversation. Under \"{$l['emotion']}\" set the feeling.",
+                    'image' => 'style',
+                    'caption' => 'Performance styles, grouped by use.',
+                ],
+                [
+                    'title' => 'Add a laugh where it belongs',
+                    'body' => "Put the cursor where the sound belongs, open \"{$l['sounds']}\" above the text box and choose a laugh, a sigh or a whisper: it is played once, at that spot.",
+                    'image' => 'sounds',
+                    'caption' => "\"{$l['sounds']}\", open above the text box.",
+                ],
+                [
+                    'title' => 'Generate and listen',
+                    'body' => "Press \"{$l['generate']}\" and listen to the whole result. Fix what needs fixing and generate again.",
+                    'tip' => 'Fix the script before you change the voice: most problems are a word written the Fusha way.',
+                    'image' => 'generate',
+                ],
+                [
+                    'title' => 'Download the file',
+                    'body' => "Everything you generate is kept under \"{$l['history']}\". Open the \"{$l['more']}\" menu (⋯) beside the voice and press \"{$l['download']}\".",
+                    'image' => 'history',
+                    'caption' => "\"{$l['download']}\", in the menu beside each voice.",
+                ],
             ],
             'sections' => [
                 [
                     'title' => 'Write it the way it is said',
-                    'body' => ['An Egyptian listener spots "translated" dialect in the first sentence. These are everyday words the voices are directed to say the way they are spoken:'],
+                    'body' => ['An Egyptian listener spots "translated" dialect in the first sentence. Write the word people say, not its Fusha equivalent:'],
+                    'pairs_head' => ['In Fusha', 'In Egyptian', 'Meaning'],
+                    'pairs' => $pairs,
+                    'words_title' => 'Everyday words the voices are directed to say the way they are spoken',
                     'words' => SeoDialectPages::content('egyptian', 'en')['words'] ?? [],
                     'list' => [
-                        'Write each word as it is said, not as it is spelled in Fusha.',
                         'Use everyday expressions and avoid long formal sentences.',
                         'If the script names a brand or a product, write it the way people pronounce it.',
                     ],
                 ],
                 [
                     'title' => 'Which Egyptian accent should you choose?',
-                    'list' => [
-                        'Cairene: the general choice for ads and content aimed at all of Egypt and the wider Arab world.',
-                        'Saidi: when you speak to Upper Egypt, or want an Upper Egyptian character in a story or an ad.',
-                        'Alexandrian: for local content in Alexandria, or a light-hearted coastal character.',
-                        'Street, youth: for fast social content aimed at young people.',
+                    'rows' => [
+                        ['Cairene', 'The general choice for ads and content aimed at all of Egypt and the wider Arab world.'],
+                        ['Saidi', 'When you speak to Upper Egypt, or want an Upper Egyptian character in a story or an ad.'],
+                        ['Alexandrian', 'For local content in Alexandria, or a light-hearted coastal character.'],
+                        ['Street, youth', 'For fast social content aimed at young people.'],
                     ],
                 ],
                 [
                     'title' => 'Where Egyptian voice-overs are used',
                     'list' => [
                         'Social media and radio ads.',
-                        'YouTube and short-form videos.',
+                        'Videos and short-form content.',
                         'Courses and explainers for an Egyptian audience.',
                         'Company phone greetings and menu messages.',
                     ],
@@ -467,7 +711,7 @@ class SeoGuides
             'faqs' => [
                 ['question' => 'Does the voice really speak Egyptian Arabic, or Fusha with an accent?', 'answer' => 'When you choose Egyptian in the studio, the voice is directed to use local pronunciation and rhythm. For the most natural result, write the script itself in the dialect.'],
                 ['question' => 'How many Egyptian accents does the studio have?', 'answer' => "{$count}, including ".implode(', ', array_slice($names, 0, 6)).'.'],
-                ['question' => 'Can I control emotion and delivery?', 'answer' => "Yes: {$emotions} emotions and {$styles} performance styles, and you can write a laugh or a sigh into the text."],
+                ['question' => 'Can I control emotion and delivery?', 'answer' => "Yes: {$emotions} emotions and {$styles} performance styles, and you can add a laugh or a sigh inside the text."],
                 ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
             ],
             'cta_title' => 'Try it with your Egyptian script',

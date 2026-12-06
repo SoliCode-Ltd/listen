@@ -61,7 +61,7 @@ class SeoGuidesTest extends TestCase
         foreach (['en', 'ar'] as $locale) {
             foreach (SeoGuides::slugs() as $slug) {
                 $html = (string) $this->guide($locale, $slug)->getContent();
-                foreach (['generate_new_voice', 'voice_language', 'dialect', 'generate_voice_now', 'tab_history', 'history_download'] as $key) {
+                foreach (['generate_new_voice', 'voice_language', 'dialect', 'generate_voice_now', 'recent_voices', 'history_more', 'history_download'] as $key) {
                     $this->assertStringContainsString(e(__('ui.dashboard.'.$key, [], $locale)), $html, "{$locale} {$slug} {$key}");
                 }
             }
@@ -132,13 +132,61 @@ class SeoGuidesTest extends TestCase
         }
     }
 
-    public function test_the_pictures_of_the_studio_are_there_in_both_languages(): void
+    public function test_every_step_shows_the_studios_own_screen_in_the_pages_language_dark_and_light(): void
     {
-        foreach (['settings', 'script', 'script-egyptian'] as $name) {
-            foreach (['en', 'ar'] as $locale) {
-                $this->assertFileExists(public_path("images/guides/studio-{$name}-{$locale}.webp"));
+        foreach (['en', 'ar'] as $locale) {
+            foreach (SeoGuides::slugs() as $slug) {
+                $content = SeoGuides::content($slug, $locale);
+                $html = (string) $this->guide($locale, $slug)->getContent();
+                foreach ($content['steps'] as $number => $step) {
+                    $this->assertTrue(isset($step['image']) || isset($step['example']), "{$locale} {$slug} step {$number}");
+                    if (! isset($step['image'])) {
+                        continue;
+                    }
+                    foreach (['dark', 'light'] as $look) {
+                        $file = "images/guides/{$content['shots']}/{$step['image']}-{$locale}-{$look}.webp";
+                        $this->assertFileExists(public_path($file));
+                        [$width, $height] = getimagesize(public_path($file));
+                        // Sized in the page, so nothing jumps while it loads.
+                        $this->assertMatchesRegularExpression(
+                            '/<img class="gd-shot-'.$look.'" src="[^"]*'.preg_quote($file, '/').'[^"]*" width="'.$width.'" height="'.$height.'" loading="lazy"/',
+                            $html,
+                            "{$locale} {$slug} {$file}"
+                        );
+                    }
+                }
+                $this->assertSame(count($content['steps']), substr_count($html, 'class="gd-step"'));
             }
         }
-        $this->guide('ar', 'egyptian-arabic-voice-over')->assertSee('images/guides/studio-script-egyptian-ar.webp', false);
+    }
+
+    public function test_the_contents_lead_to_every_part_of_the_guide(): void
+    {
+        foreach (['en', 'ar'] as $locale) {
+            foreach (SeoGuides::slugs() as $slug) {
+                $html = (string) $this->guide($locale, $slug)->getContent();
+                preg_match('/<nav class="gd-contents".*?<\/nav>/s', $html, $contents);
+                preg_match_all('/href="#([^"]+)"/', $contents[0] ?? '', $anchors);
+                $this->assertGreaterThanOrEqual(4, count($anchors[1]), "{$locale} {$slug}");
+                foreach ($anchors[1] as $anchor) {
+                    $this->assertStringContainsString('id="'.$anchor.'"', $html, "{$locale} {$slug} #{$anchor}");
+                }
+            }
+        }
+    }
+
+    public function test_a_guide_names_no_other_company_or_product(): void
+    {
+        $names = ['YouTube', 'TikTok', 'Instagram', 'Facebook', 'Snapchat', 'WhatsApp', 'Google', 'Gemini', 'Apple', 'iPhone', 'Android', 'Microsoft', 'Amazon', 'Spotify', 'ElevenLabs', 'OpenAI', 'ChatGPT',
+            'يوتيوب', 'تيك توك', 'تيكتوك', 'إنستغرام', 'انستجرام', 'فيسبوك', 'سناب', 'واتساب', 'جوجل', 'غوغل', 'آبل', 'أبل', 'آيفون', 'أندرويد', 'مايكروسوفت', 'أمازون'];
+        foreach (['en', 'ar'] as $locale) {
+            foreach (SeoGuides::slugs() as $slug) {
+                preg_match('/<article\b.*?<\/article>/s', (string) $this->guide($locale, $slug)->getContent(), $article);
+                $text = strip_tags(preg_replace('/<script\b.*?<\/script>/s', '', $article[0]));
+                foreach ($names as $name) {
+                    $this->assertFalse(mb_stripos($text, $name), "{$locale} {$slug} names {$name}");
+                }
+            }
+        }
     }
 }
