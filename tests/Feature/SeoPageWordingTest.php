@@ -69,6 +69,23 @@ class SeoPageWordingTest extends TestCase
         $this->assertStringContainsString('an American accent', (string) json_encode(SeoEnglishPages::content('american', 'en')));
     }
 
+    public function test_the_home_page_body_links_the_main_dialect_and_feature_pages(): void
+    {
+        foreach (['ar' => ['moroccan', 'iraqi'], 'en' => []] as $locale => $extra) {
+            $html = (string) $this->page($locale, 'home')->assertOk()->getContent();
+            $this->assertStringContainsString('class="section explore', $html);
+            $section = substr($html, strpos($html, 'class="section explore'));
+            $section = substr($section, 0, (int) strpos($section, '</section>'));
+
+            foreach (['egyptian', 'saudi', 'fusha', ...$extra] as $dialect) {
+                $this->assertStringContainsString('href="'.route('seo.dialect', ['dialect' => $dialect]).'"', $section, "{$locale} {$dialect}");
+            }
+            $this->assertStringContainsString('href="'.route('seo.dialect-region', ['region' => 'gulf']).'"', $section);
+            $this->assertStringContainsString('href="'.route('seo.text-to-speech-arabic').'"', $section);
+            $this->assertStringContainsString('href="'.route('seo.guides').'"', $section);
+        }
+    }
+
     public function test_search_pages_name_no_video_platform_and_keep_their_arabic_right(): void
     {
         $texts = [];
