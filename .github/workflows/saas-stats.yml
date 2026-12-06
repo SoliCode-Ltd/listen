@@ -20,6 +20,14 @@ on:
       months:
         description: How many months of history to include (1-36)
         default: '12'
+      report:
+        description: "stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php)"
+        type: choice
+        options: [stats, sales-days]
+        default: stats
+      days:
+        description: "sales-days: how many days back (1-60)"
+        default: '21'
   # Also runs (both targets) when the stats script or this workflow changes on the
   # working branch, so it can be exercised before it reaches the default branch.
   push:
@@ -52,6 +60,8 @@ jobs:
           SSH_KEY: ${{ matrix.target == 'live' && secrets.LIVE_SSH_KEY || secrets.STAGING_SSH_KEY }}
           APP_PATH: ${{ matrix.target == 'live' && secrets.LIVE_APP_PATH || secrets.STAGING_APP_PATH }}
           MONTHS: ${{ inputs.months || '12' }}
+          DAYS: ${{ inputs.days || '21' }}
+          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
@@ -63,6 +73,7 @@ jobs:
           SSH_USER="$(printf '%s' "$SSH_USER" | tr -d '[:space:]')"
           echo "Connecting as a ${#SSH_USER}-character user name to a ${#SSH_HOST}-character host."
           case "$MONTHS" in ''|*[!0-9]*) echo "::error::months must be a number"; exit 1 ;; esac
+          case "$DAYS" in ''|*[!0-9]*) echo "::error::days must be a number"; exit 1 ;; esac
 
           install -m 700 -d ~/.ssh
           # Keys pasted from Windows can carry CRLF line endings, which OpenSSH rejects.
@@ -73,9 +84,9 @@ jobs:
           ssh-keyscan -T 15 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
           # Find the app root on the server, then let its PHP run the script from stdin.
-          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS php"
+          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS php"
           ssh -i ~/.ssh/id_stats -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "$remote" \
-            < scripts/stats/saas_stats.php > stats.json
+            < "$SCRIPT" > stats.json
 
           python3 -m json.tool stats.json > /dev/null
           echo "===== SAAS_STATS_JSON_BEGIN ====="
