@@ -7,6 +7,7 @@ use App\Mcp\SpeechLinks;
 use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
 use App\Models\User;
+use App\Models\VoiceSample;
 use App\Models\VoiceShare;
 use App\Models\VoiceShareListener;
 use App\Models\VoiceShareSignup;
@@ -38,6 +39,9 @@ use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
  *
  * The page never shows the member's text, their name or a voice they made of a person
  * (a cloned or designed voice is "Custom voice" with the orb, never its own label).
+ *
+ * An admin can also make a link to one of the site's own voice samples (shareSample, Voice
+ * samples → Share link): the same page, with no end date, for the site's emails and messages.
  *
  * What happens to it is kept for Content → Shared voices: how the member sent it (copied, the
  * phone's share sheet, the file), the page opened by people (not chat apps reading the link),
@@ -217,6 +221,60 @@ final class VoiceShares
             ->update(['stopped_at' => now(), 'updated_at' => now()]) > 0;
     }
 
+    /**
+     * An admin's link to one of the site's own voice samples (Voice samples → Share link, and the
+     * emails to companies): the same page a member's Share makes, playing the sample's file. The
+     * sample keeps one link: one that works now is given back. It has no end date, and ends when
+     * it is stopped, or while the sample is switched off or its file is gone. Kept under the admin
+     * who made it, whose own visits are not counted.
+     *
+     * @return array{share: VoiceShare, existed: bool}
+     *
+     * @throws DomainException when the sample is switched off or its file is gone
+     */
+    public function shareSample(User $admin, VoiceSample $sample, string $locale): array
+    {
+        if (! self::adminReady() || ! $sample->exists || ! $sample->is_active || ! $this->fileThere((string) $sample->audio_path)) {
+            throw new DomainException('missing');
+        }
+        $kind = VoiceShare::KIND_SAMPLE;
+        $clipId = (int) $sample->id;
+
+        return Cache::lock("voice-share:{$kind}:{$clipId}", 10)->block(5, function () use ($admin, $kind, $clipId, $sample, $locale): array {
+            $share = VoiceShare::query()->where('clip_kind', $kind)->where('clip_id', $clipId)->first();
+            if ($share !== null && $share->isLive()) {
+                return ['share' => $share, 'existed' => true];
+            }
+
+            $attributes = $this->sampleSnapshot($sample) + [
+                'user_id' => (int) $admin->id,
+                'made_by' => (int) $admin->id,
+                'locale' => $locale === 'en' ? 'en' : 'ar',
+                'expires_at' => null,
+                'stopped_at' => null,
+                'token' => $this->newToken(),
+            ];
+
+            if ($share === null) {
+                $share = VoiceShare::query()->create($attributes + ['clip_kind' => $kind, 'clip_id' => $clipId]);
+            } else {
+                $share->fill($attributes)->save();
+            }
+
+            return ['share' => $share, 'existed' => false];
+        });
+    }
+
+    /** A sample's link, in whatever state, for the admin's list of samples. */
+    public function sampleLink(VoiceSample $sample): ?VoiceShare
+    {
+        if (! self::ready()) {
+            return null;
+        }
+
+        return VoiceShare::query()->where('clip_kind', VoiceShare::KIND_SAMPLE)->where('clip_id', $sample->getKey())->first();
+    }
+
     /** A voice's link, in whatever state, for the admin's view of the voice. */
     public function linkFor(AudioGeneration $voice): ?VoiceShare
     {
@@ -381,10 +439,12 @@ final class VoiceShares
         return null;
     }
 
-    /** The link's address, in the language it was shared in. */
-    public function url(VoiceShare $share): string
+    /** The link's address, in the language it was shared in (or the one asked for: the page opens in either). */
+    public function url(VoiceShare $share, ?string $locale = null): string
     {
-        return LaravelLocalization::getLocalizedURL($share->locale, route('share.show', ['token' => $share->token], false), [], true);
+        $locale = in_array($locale, ['ar', 'en'], true) ? $locale : $share->locale;
+
+        return LaravelLocalization::getLocalizedURL($locale, route('share.show', ['token' => $share->token], false), [], true);
     }
 
     /** "Until 2 March" / "No end date", in the language asked for. */
@@ -407,9 +467,14 @@ final class VoiceShares
     {
         $locale = ($locale ?? $share->locale) === 'en' ? 'en' : 'ar';
         $arabic = $locale === 'ar';
-        $meta = $share->is_own_voice || $share->is_dialogue ? null : VoiceCatalog::voiceMeta($share->voice_name);
+        $sample = $share->clip_kind === VoiceShare::KIND_SAMPLE;
+        $meta = $sample || $share->is_own_voice || $share->is_dialogue ? null : VoiceCatalog::voiceMeta($share->voice_name);
 
-        if ($share->is_dialogue) {
+        if ($sample && ($speaker = $this->sampleSpeaker($share, $arabic)) !== null) {
+            // A sample of the site's own is named by its speaker ("Sultan", "Sultan & Noura").
+            $name = $speaker['name'];
+            $meta = ['gender' => $speaker['gender']];
+        } elseif ($share->is_dialogue) {
             $name = __('ui.share.dialogue', [], $locale);
         } elseif ($share->is_own_voice || $meta === null) {
             $name = __('ui.share.custom_voice', [], $locale);
@@ -493,6 +558,13 @@ final class VoiceShares
     /** Its audio, while the voice is still there and may be seen; else null. */
     private function audioPath(VoiceShare $share): ?string
     {
+        if ($share->clip_kind === VoiceShare::KIND_SAMPLE) {
+            // The site's own sample: no member's voice, so only that it is still switched on and has its file.
+            $sample = VoiceSample::query()->whereKey($share->clip_id)->where('is_active', true)->first();
+            $path = $sample !== null ? ltrim(trim((string) $sample->audio_path), '/') : '';
+
+            return $path !== '' && $this->fileThere($path) ? $path : null;
+        }
         if ($share->clip_kind === VoiceShare::KIND_DEMO) {
             $clip = DemoVoiceGeneration::query()->whereKey($share->clip_id)->first();
             $ok = $clip !== null && ! $this->demoDeleted($clip);
@@ -593,6 +665,55 @@ final class VoiceShares
             'is_dialogue' => $dialogue,
             'duration_seconds' => $clip->duration_seconds ? (int) round((float) $clip->duration_seconds) : null,
         ];
+    }
+
+    /** @return array<string, mixed> the sample as the site plays it */
+    private function sampleSnapshot(VoiceSample $sample): array
+    {
+        $metadata = is_array($sample->metadata) ? $sample->metadata : [];
+        $language = str_starts_with((string) $sample->language, 'en') ? 'en' : 'ar';
+        $dialogue = $sample->category === 'dialogue';
+        $speakers = array_values(array_filter(array_map(fn ($s): string => trim((string) ($s['name'] ?? '')), (array) ($metadata['speakers'] ?? []))));
+        $first = $speakers[0] ?? '';
+        if ($first === '') {
+            $first = trim((string) (VoiceCatalog::voiceMeta((string) $sample->voice_name)['label'] ?? ''));
+        }
+        $named = trim((string) ($metadata['speaker_name'] ?? '')) ?: $first;
+        $dialect = trim((string) $sample->dialect);
+
+        return [
+            'voice_name' => $named !== '' ? Str::limit($named, 120, '') : null,
+            'language' => $language,
+            'dialect' => $dialect !== '' ? substr($dialect, 0, 16) : null,
+            'avatar' => ! $dialogue && $first !== '' && SpeakerAvatar::url($first, $language) !== null ? SpeakerAvatar::slug($first, $language) : null,
+            'is_own_voice' => false,
+            'is_dialogue' => $dialogue,
+            'duration_seconds' => $sample->duration_seconds ? (int) $sample->duration_seconds : null,
+        ];
+    }
+
+    /**
+     * Who speaks a shared sample, as the samples page names them, in the page's language.
+     *
+     * @return array{name: string, gender: string}|null null: no name is known (the page then says "Dialogue" or "Custom voice")
+     */
+    private function sampleSpeaker(VoiceShare $share, bool $arabic): ?array
+    {
+        $sample = VoiceSample::query()->whereKey($share->clip_id)->first();
+        $metadata = $sample !== null && is_array($sample->metadata) ? $sample->metadata : [];
+        $name = trim((string) ($arabic
+            ? ($metadata['speaker_name_ar'] ?? $metadata['speaker_name'] ?? '')
+            : ($metadata['speaker_name'] ?? '')));
+        if ($name === '' && $sample !== null) {
+            $voice = VoiceCatalog::voiceMeta((string) $sample->voice_name);
+            $name = ltrim(trim((string) ($arabic ? ($voice['label_ar'] ?? $voice['label'] ?? '') : ($voice['label'] ?? ''))), '+');
+        }
+        if ($name === '') {
+            // The sample is gone: the name kept when the link was made (English), for the admin's lists.
+            $name = trim((string) $share->voice_name);
+        }
+
+        return $name === '' ? null : ['name' => $name, 'gender' => (string) ($sample->gender ?? '')];
     }
 
     private function newToken(): string

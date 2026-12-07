@@ -9,13 +9,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * A link to one voice a member made, which anyone holding it can open and play
  * (App\Services\Sharing\VoiceShares). /{locale}/s/{token}. Made by the member, or by an admin
- * from Audio Generations (made_by).
+ * from Audio Generations (made_by). An admin can also make one to a voice sample of the site's
+ * own (KIND_SAMPLE, a VoiceSample: Voice samples → Share link), for emails and messages.
  */
 class VoiceShare extends Model
 {
     public const KIND_AUDIO = 'audio';
 
     public const KIND_DEMO = 'demo';
+
+    /** One of the site's own voice samples (VoiceSample): only an admin makes its link. */
+    public const KIND_SAMPLE = 'sample';
 
     protected $fillable = [
         'token', 'clip_kind', 'clip_id', 'user_id', 'made_by', 'locale',

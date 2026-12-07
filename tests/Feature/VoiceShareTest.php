@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\AudioGenerationResource\Pages\ListAudioGenerations;
 use App\Filament\Resources\AudioGenerationResource\Pages\ViewAudioGeneration;
+use App\Filament\Resources\VoiceSampleResource\Pages\ListVoiceSamples;
 use App\Filament\Resources\VoiceShareResource;
 use App\Filament\Resources\VoiceShareResource\Pages\ListVoiceShares;
 use App\Filament\Resources\VoiceShareResource\Pages\ViewVoiceShare;
@@ -15,6 +16,7 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Models\VoiceSample;
 use App\Models\VoiceShare;
 use App\Models\VoiceShareListener;
 use App\Models\VoiceShareSignup;
@@ -644,6 +646,127 @@ class VoiceShareTest extends TestCase
 
     // ── Where members find it ───────────────────────────────────────────────────
 
+    // ── A link to one of the site's own voice samples ───────────────────────────
+
+    public function test_an_admin_makes_a_link_to_a_sample_of_the_sites_own(): void
+    {
+        $admin = $this->admin();
+        $sample = $this->sample();
+
+        Livewire::test(ListVoiceSamples::class)
+            ->assertTableActionVisible('shareLink', $sample)
+            ->callTableAction('shareLink', $sample, ['locale' => 'ar'])
+            ->assertHasNoTableActionErrors()
+            ->assertNotified('Link ready');
+
+        $share = VoiceShare::query()->firstOrFail();
+        $this->assertSame([$admin->id, $admin->id, 'ar', VoiceShare::KIND_SAMPLE, $sample->id, 17, false], [$share->user_id, $share->made_by, $share->locale, $share->clip_kind, $share->clip_id, $share->duration_seconds, $share->is_dialogue]);
+        $this->assertNull($share->expires_at);
+        $shares = app(VoiceShares::class);
+        $this->assertStringEndsWith('/en/s/'.$share->token, $shares->url($share, 'en'));
+        $this->assertStringEndsWith('/ar/s/'.$share->token, $shares->url($share));
+
+        // Asked for again: the same link.
+        $again = $shares->shareSample($admin, $sample, 'en');
+        $this->assertTrue($again['existed']);
+        $this->assertSame($share->token, $again['share']->token);
+
+        // Anyone opens it, in either language: the speaker as the samples page names them, the
+        // dialect, the sample's audio, never the name the speech provider gives the voice.
+        auth()->logout();
+        $this->page($share->token)->assertOk()->assertSee('سلطان')->assertSee('/s/'.$share->token.'/audio', false)
+            ->assertSee(__('ui.share.cta_btn', [], 'ar'))->assertDontSee('Algenib');
+        $this->page($share->token, 'en')->assertOk()->assertSee('Sultan')->assertDontSee('Algenib');
+        $this->get('/s/'.$share->token.'/audio')->assertSuccessful();
+
+        // A visitor's play is counted, the admin's own never.
+        $this->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$share->token.'/played')->assertNoContent();
+        $this->actingAs($admin)->withoutMiddleware([ValidateCsrfToken::class])->post('/s/'.$share->token.'/played')->assertNoContent();
+        $this->assertSame(1, (int) $share->fresh()->plays);
+
+        // It is listed with the links admins made, not in the members' numbers.
+        $this->assertSame(0, VoiceShareStats::totals()['links']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ListVoiceShares::class)->assertOk()->assertCanNotSeeTableRecords([$share])
+            ->set('activeTab', 'admins')->assertCanSeeTableRecords([$share])->assertSee('Site sample');
+        Livewire::test(ViewVoiceShare::class, ['record' => $share->id])->assertOk();
+
+        // A member cannot reach it through their own Share panel, even the admin.
+        $this->share($admin, VoiceShare::KIND_SAMPLE, $sample->id)->assertStatus(422);
+    }
+
+    public function test_a_shared_dialogue_sample_names_both_speakers(): void
+    {
+        $admin = $this->admin();
+        $sample = $this->sample(['category' => 'dialogue', 'gender' => null, 'voice_name' => 'Algenib,Despina', 'audio_path' => 'audio/showcase/dlg-ar-sa-podcast.mp3',
+            'metadata' => ['showcase' => true, 'speaker_name' => 'Sultan & Maha', 'speaker_name_ar' => 'سلطان ومها',
+                'speakers' => [['name' => 'Sultan', 'name_ar' => 'سلطان', 'gender' => 'male'], ['name' => 'Maha', 'name_ar' => 'مها', 'gender' => 'female']]]]);
+        $share = app(VoiceShares::class)->shareSample($admin, $sample, 'ar')['share'];
+        $this->assertTrue($share->is_dialogue);
+        $this->assertNull($share->avatar);
+
+        auth()->logout();
+        $this->page($share->token)->assertOk()->assertSee('سلطان ومها');
+        $this->page($share->token, 'en')->assertOk()->assertSee('Sultan &amp; Maha', false);
+    }
+
+    public function test_a_sample_switched_off_or_without_its_file_has_no_link_and_its_link_stops_opening(): void
+    {
+        $admin = $this->admin();
+        $shares = app(VoiceShares::class);
+        $off = $this->sample(['is_active' => false, 'audio_path' => 'audio/showcase/off.mp3']);
+        $noFile = VoiceSample::query()->create(['title' => 'No file', 'sample_text' => 'x', 'language' => 'ar', 'dialect' => 'ar-SA', 'category' => 'hero', 'provider' => 'gemini', 'is_active' => true, 'audio_path' => 'audio/showcase/none.mp3']);
+        foreach ([$off, $noFile] as $sample) {
+            try {
+                $shares->shareSample($admin, $sample, 'ar');
+                $this->fail('A link was made.');
+            } catch (DomainException $e) {
+                $this->assertSame('missing', $e->getMessage());
+            }
+        }
+        Livewire::test(ListVoiceSamples::class)->assertTableActionHidden('shareLink', $off);
+        $this->assertSame(0, VoiceShare::query()->count());
+
+        // Switched off after the link went out: the page says the voice is gone; on again, it opens again.
+        $sample = $this->sample();
+        $share = $shares->shareSample($admin, $sample, 'ar')['share'];
+        auth()->logout();
+        $this->page($share->token)->assertOk();
+        $sample->update(['is_active' => false]);
+        $this->page($share->token)->assertNotFound();
+        $this->get('/s/'.$share->token.'/audio')->assertNotFound();
+        $sample->update(['is_active' => true]);
+        $this->page($share->token)->assertOk();
+
+        // Stopped by an admin: gone for good, and a new link has a new address.
+        $this->assertTrue($shares->stopAsAdmin($share->fresh()));
+        $this->page($share->token)->assertNotFound();
+        $next = $shares->shareSample($admin, $sample, 'ar');
+        $this->assertFalse($next['existed']);
+        $this->assertNotSame($share->token, $next['share']->token);
+        $this->assertSame(1, VoiceShare::query()->count());
+    }
+
+    public function test_a_members_voice_and_a_sample_with_the_same_number_keep_their_own_links(): void
+    {
+        [$member, $voice] = $this->paidMemberWithVoice();
+        $admin = $this->admin();
+        $sample = $this->sample();
+        $sample->forceFill(['id' => $voice->id])->save();
+        $sample = VoiceSample::query()->findOrFail($voice->id);
+
+        $mine = $this->tokenOf($this->share($member, 'audio', $voice->id));
+        $sampleLink = app(VoiceShares::class)->shareSample($admin, $sample, 'ar')['share'];
+        $this->assertNotSame($mine, $sampleLink->token);
+        $this->assertSame(2, VoiceShare::query()->count());
+
+        // The member stopping their voice's link leaves the sample's alone.
+        $this->assertTrue(app(VoiceShares::class)->stop($member, 'audio', $voice->id));
+        auth()->logout();
+        $this->page($sampleLink->token)->assertOk();
+        $this->page($mine)->assertNotFound();
+    }
+
     public function test_the_studio_and_the_demo_offer_share(): void
     {
         [$member] = $this->paidMemberWithVoice();
@@ -662,6 +785,23 @@ class VoiceShareTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         return $admin;
+    }
+
+    /** One of the site's own samples, as tts:showcase imports them, with its file in public/. */
+    private function sample(array $values = []): VoiceSample
+    {
+        $values += [
+            'title' => 'Radio ad', 'title_ar' => 'إعلان إذاعي', 'language' => 'ar', 'dialect' => 'ar-SA', 'gender' => 'male',
+            'voice_name' => 'Algenib', 'provider' => 'gemini', 'category' => 'hero', 'is_active' => true, 'show_in_showcase' => true,
+            'audio_path' => 'audio/showcase/ar-sa-najdi-ad.mp3', 'duration_seconds' => 17,
+            'sample_text' => 'يا هلا والله!', 'sample_text_ar' => 'يا هلا والله!',
+            'metadata' => ['showcase' => true, 'slug' => 'ar-sa-najdi-ad', 'speaker_name' => 'Sultan', 'speaker_name_ar' => 'سلطان',
+                'speakers' => [['name' => 'Sultan', 'name_ar' => 'سلطان', 'gender' => 'male', 'dialect' => 'ar-SA']]],
+        ];
+        // The samples' files are part of the site (public/), not a member's upload.
+        Storage::disk('public')->put($values['audio_path'], str_repeat('a', 4000));
+
+        return VoiceSample::query()->create($values);
     }
 
     private function paidMemberWithVoice(array $voice = [], int $days = 30): array
