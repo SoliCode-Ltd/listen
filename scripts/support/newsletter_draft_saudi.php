@@ -150,7 +150,9 @@ foreach ($picked as $s) {
         $linksMade += $made['existed'] ? 0 : 1;
     }
     foreach (['ar', 'en'] as $lang) {
-        $pageOf[$s->id][$lang] = $link !== null && $shares->works($link) ? $shares->url($link, $lang) : $base.'/'.$lang.'/s/MadeOnSave';
+        // Written out here, not with VoiceShares::url(): run from the command line that built the
+        // address without the slash before the link's own part ("/ar/sAb12..."), which opens nothing.
+        $pageOf[$s->id][$lang] = $base.'/'.$lang.'/s/'.($link !== null && $shares->works($link) ? $link->token : 'MadeOnSave');
     }
 }
 $seconds = fn (VoiceSample $s, string $lang): string => (int) $s->duration_seconds > 0
@@ -319,6 +321,13 @@ foreach ($open as $tool => $isOpen) {
 echo "  counts: {$dialects}+ Arabic dialects from {$countries} countries, {$accents}+ English accents, {$arVoices}+ Arabic voices, {$saudiCount} Saudi dialects\n";
 echo '  samples in the email: '.count($picked).' ('.implode(', ', array_map(fn ($s) => "#{$s->id} {$s->dialect} {$s->title}", $picked)).")\n";
 echo '  sample pages: '.implode(', ', array_map(fn ($s) => "#{$s->id} ".$pageOf[$s->id]['ar'], $picked)).($apply ? " ({$linksMade} made now)" : '')."\n";
+foreach ($pageOf as $id => $pages) {
+    foreach ($pages as $lang => $page) {
+        if (preg_match('#^https?://[^/]+/'.$lang.'/s/[A-Za-z0-9]{10,16}$#', $page) !== 1) {
+            $fail("sample #{$id}'s page address is not one the site opens: {$page}");
+        }
+    }
+}
 echo '  samples left out: '.($leftOut === [] ? 'none' : implode(', ', $leftOut))."\n";
 
 $renderer = app(NewsletterRenderer::class);
