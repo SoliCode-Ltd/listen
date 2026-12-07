@@ -83,7 +83,9 @@ class VoiceShareResource extends Resource
                     ->description(fn (VoiceShare $record): string => (string) $record->user?->email.(VoiceRatingStats::isStaff((int) $record->user_id) ? ' · staff / test' : '').self::madeByText($record)),
                 TextColumn::make('voice')->label('Voice')
                     ->state(fn (VoiceShare $record): string => VoiceShareStats::voiceLabel($record))
-                    ->description(fn (VoiceShare $record): string => ($record->clip_kind === VoiceShare::KIND_DEMO ? 'Free demo' : 'Studio')
+                    ->description(fn (VoiceShare $record): string => match ($record->clip_kind) {
+                        VoiceShare::KIND_DEMO => 'Free demo', VoiceShare::KIND_SAMPLE => 'Site sample', default => 'Studio'
+                    }
                         .($record->duration_seconds ? ' · '.VoiceShares::clock((int) $record->duration_seconds) : '').' · '.strtoupper((string) $record->locale).' page'),
                 TextColumn::make('state')->label('Link')->badge()
                     ->state(fn (VoiceShare $record): string => VoiceShareStats::state($record))
@@ -127,7 +129,7 @@ class VoiceShareResource extends Resource
             return '';
         }
 
-        return ' · link by '.($share->maker?->email ?? 'an admin');
+        return ($share->clip_kind === VoiceShare::KIND_SAMPLE ? ' · a sample of the site\'s own' : '').' · link by '.($share->maker?->email ?? 'an admin');
     }
 
     /** "Copied 2 · Share sheet 1 · File 1", or "—" when nothing was counted. */

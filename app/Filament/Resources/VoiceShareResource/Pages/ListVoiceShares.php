@@ -14,7 +14,7 @@ class ListVoiceShares extends ListRecords
 {
     protected static string $resource = VoiceShareResource::class;
 
-    protected ?string $subheading = 'One row per voice a member shared; the links admins made from Audio Generations are under "Shared by admins" and left out of the numbers above. An account counts for a link when it was made after opening it (within the 90 days the site keeps where visitors came from); "Paid" is what those accounts have paid since, less refunds. Times are Saudi time.';
+    protected ?string $subheading = 'One row per voice a member shared; the links admins made (from Audio Generations, and to the site\'s own samples from Voice samples) are under "Shared by admins" and left out of the numbers above. An account counts for a link when it was made after opening it (within the 90 days the site keeps where visitors came from); "Paid" is what those accounts have paid since, less refunds. Times are Saudi time.';
 
     public function getTabs(): array
     {

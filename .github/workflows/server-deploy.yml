@@ -335,8 +335,12 @@ name: Server deploy
 #   saudi-draft: read-only. The two emails to Saudi companies (a first email
 #            with links to the site's Saudi voice samples, and one follow-up),
 #            with the site's own figures, as text
-#            (scripts/support/newsletter_draft_saudi.php). saudi-draft-save saves
-#            them in Admin -> Newsletter as drafts. Neither sends anything.
+#            (scripts/support/newsletter_draft_saudi.php). saudi-draft-save makes
+#            each sample's page on the site (a share link with no end date, kept
+#            under the first admin; a sample that has one keeps it) and saves the
+#            first email as a new draft for the next list of companies ("Saudi
+#            companies 1, list 2"); the email already sent and a follow-up already
+#            saved are left as they are. Neither sends anything.
 #   apps-draft: read-only. The email announcing the iPhone and Android apps to every
 #            member, with the site's own figures, as text
 #            (scripts/support/newsletter_draft_apps.php). apps-draft-save saves it

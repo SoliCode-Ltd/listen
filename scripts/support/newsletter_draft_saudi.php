@@ -6,9 +6,14 @@
  * drafts for the owner to read and send. It never sends anything: no example, no batch, no
  * delivery row. Sending stays in the admin.
  *
- *   "Saudi companies 1: Saudi voices"  links to the site's own Saudi voice samples, the Saudi
- *       dialects, what can be made with them, and a button to the Saudi page.
+ *   "Saudi companies 1, list 2: Saudi voices"  links to the site's own Saudi voice samples, the
+ *       Saudi dialects, what can be made with them, and a button to the Saudi page. Each sample's
+ *       link opens its page on the site (VoiceShares::shareSample: the speaker, the dialect, a
+ *       play button and a button to try Listen), which counts its plays and the accounts made
+ *       after it. The first list's email ("Saudi companies 1: Saudi voices", sent) linked to the
+ *       audio files themselves and is left as it was sent.
  *   "Saudi companies 2: follow-up"     one short follow-up, asking for a line of their own script.
+ *       Left as it is once it has been saved.
  *
  * Only what is true on this site goes in: the samples are the ones the site plays (active, with
  * their audio file here), the counts are the site's own, rounded down, and a tool is listed only
@@ -17,17 +22,19 @@
  * ("Only the addresses I list"); the drafts are saved with none.
  *
  * NL_APPLY=0 prints both emails as text, the samples chosen and what was left out, and changes
- * nothing. NL_APPLY=1 saves the drafts: new ones, or the same drafts again while they are still
- * drafts with nothing sent. Prints no member data.
+ * nothing (a sample with no link yet shows a stand-in address). NL_APPLY=1 makes the samples'
+ * links (kept under the first admin; a sample that has one keeps it) and saves the drafts: new
+ * ones, or the first email again while it is still a draft with nothing sent. Prints no member data.
  *
  *   ssh user@host 'cd ~/public_html && NL_APPLY=0 php' < scripts/support/newsletter_draft_saudi.php
  */
 
 use App\Models\Newsletter;
+use App\Models\User;
 use App\Models\VoiceSample;
 use App\Services\Newsletter\NewsletterRenderer;
+use App\Services\Sharing\VoiceShares;
 use App\Support\Agents\AgentAccess;
-use App\Support\AudioUrl;
 use App\Support\SeoDialectPages;
 use App\Support\StudioFacts;
 use App\Support\VideoDubbing;
@@ -48,7 +55,7 @@ $base = rtrim((string) config('app.url'), '/');
 $safe = function (callable $check): bool {
     try {
         return (bool) $check();
-    } catch (\Throwable) {
+    } catch (Throwable) {
         return false;
     }
 };
@@ -119,18 +126,45 @@ foreach ($samples as $s) {
 if (count($picked) < 3) {
     $fail('fewer than three Saudi voice samples with their audio file were found here, so the email would have little to play.');
 }
+// Each sample's page on the site (the one a member's Share makes), in place of the bare audio file.
+// Saving makes the links that are missing; a preview shows a stand-in for those.
+$shares = app(VoiceShares::class);
+if (! VoiceShares::adminReady()) {
+    $fail('the shared voices tables are not on this site yet.');
+}
+$admin = User::query()->where('is_admin', true)->orderBy('id')->first();
+if ($apply && $admin === null) {
+    $fail('no admin account to keep the samples\' links under.');
+}
+$pageOf = [];
+$linksMade = 0;
+foreach ($picked as $s) {
+    $link = $shares->sampleLink($s);
+    if ($apply && ($link === null || ! $shares->works($link))) {
+        try {
+            $made = $shares->shareSample($admin, $s, 'ar');
+        } catch (DomainException) {
+            $fail("no link could be made for sample #{$s->id} {$s->title}.");
+        }
+        $link = $made['share'];
+        $linksMade += $made['existed'] ? 0 : 1;
+    }
+    foreach (['ar', 'en'] as $lang) {
+        $pageOf[$s->id][$lang] = $link !== null && $shares->works($link) ? $shares->url($link, $lang) : $base.'/'.$lang.'/s/MadeOnSave';
+    }
+}
 $seconds = fn (VoiceSample $s, string $lang): string => (int) $s->duration_seconds > 0
     ? ($lang === 'ar' ? StudioFacts::arabicCount((int) $s->duration_seconds, 'ثانية', 'ثوانٍ', 'ثانية') : (int) $s->duration_seconds.' seconds')
     : '';
-// "- **Najdi**: [Radio ad](https://.../ar-sa-najdi-ad.mp3), 17 seconds"; a dialogue says it has two voices.
-$sampleLines = function (string $lang) use ($picked, $byCode, $saudiName, $seconds, $base): string {
-    return implode("\n", array_map(function (VoiceSample $s) use ($lang, $byCode, $saudiName, $seconds, $base): string {
+// "- **Najdi**: [Radio ad](https://.../en/s/Ab12Cd34Ef), 17 seconds"; a dialogue says it has two voices.
+$sampleLines = function (string $lang) use ($picked, $byCode, $saudiName, $seconds, $pageOf): string {
+    return implode("\n", array_map(function (VoiceSample $s) use ($lang, $byCode, $saudiName, $seconds, $pageOf): string {
         $dialect = $saudiName($byCode[strtoupper((string) $s->dialect)], $lang);
         $title = trim((string) ($lang === 'ar' ? ($s->title_ar ?: $s->title) : $s->title));
         $two = $s->category === 'dialogue' ? ($lang === 'ar' ? 'حوار بصوتين، ' : 'two voices, ') : '';
         $length = $seconds($s, $lang);
 
-        return '- **'.$dialect.'**: ['.$title.']('.$base.AudioUrl::fromPath($s->audio_path).')'
+        return '- **'.$dialect.'**: ['.$title.']('.$pageOf[$s->id][$lang].')'
             .(($two.$length) !== '' ? ($lang === 'ar' ? '، ' : ', ').$two.$length : '');
     }, $picked));
 };
@@ -189,7 +223,7 @@ $pageAr = $base.'/ar/arabic-dialects/saudi';
 $drafts = [];
 
 $drafts[] = array_merge($common, [
-    'name' => 'Saudi companies 1: Saudi voices',
+    'name' => 'Saudi companies 1, list 2: Saudi voices',
     'subject_en' => 'Your brand in '.$names['en'][0].', '.$names['en'][1].' and '.$others.' more Saudi dialects',
     'subject_ar' => 'علامتكم التجارية بال'.$names['ar'][0].' وال'.$names['ar'][1].' و'.$othersAr,
     'preheader_en' => 'Hear a '.$names['en'][0].' radio ad, a Saudi podcast and voices from across the Kingdom, each under half a minute.',
@@ -236,7 +270,7 @@ $drafts[] = array_merge($common, [
     'cta_url_ar' => $pageAr,
     'footer_en' => $footer['en'],
     'footer_ar' => $footer['ar'],
-    'internal_notes' => 'Saudi companies, email 1 of 2. Send Sunday to Tuesday, 09:00 to 11:00 Riyadh time (the Saudi work week is Sunday to Thursday). Recipients: paste the company addresses (published for business enquiries only) under "Only the addresses I list". Add every "stop" / «إيقاف» reply to Newsletter → Unsubscribes. Prepared from the site\'s figures and samples on '.now()->toDateString().'. Nothing has been sent.',
+    'internal_notes' => 'Saudi companies, email 1 of 2. Send Sunday to Tuesday, 09:00 to 11:00 Riyadh time (the Saudi work week is Sunday to Thursday). Recipients: paste the company addresses (published for business enquiries only) under "Only the addresses I list". Add every "stop" / «إيقاف» reply to Newsletter → Unsubscribes. Each sample links to its page on the site (Content → Shared voices → Shared by admins shows its plays): never stop those links or switch those samples off, or the links in the emails stop opening. Prepared from the site\'s figures and samples on '.now()->toDateString().'. Nothing has been sent.',
 ]);
 
 $drafts[] = array_merge($common, [
@@ -284,6 +318,7 @@ foreach ($open as $tool => $isOpen) {
 }
 echo "  counts: {$dialects}+ Arabic dialects from {$countries} countries, {$accents}+ English accents, {$arVoices}+ Arabic voices, {$saudiCount} Saudi dialects\n";
 echo '  samples in the email: '.count($picked).' ('.implode(', ', array_map(fn ($s) => "#{$s->id} {$s->dialect} {$s->title}", $picked)).")\n";
+echo '  sample pages: '.implode(', ', array_map(fn ($s) => "#{$s->id} ".$pageOf[$s->id]['ar'], $picked)).($apply ? " ({$linksMade} made now)" : '')."\n";
 echo '  samples left out: '.($leftOut === [] ? 'none' : implode(', ', $leftOut))."\n";
 
 $renderer = app(NewsletterRenderer::class);
@@ -295,6 +330,12 @@ foreach ($drafts as $content) {
         echo "--- {$lang} --- Subject: ".$renderer->subject($probe, $lang)."\n\n".$renderer->text($probe, $lang, ['preview' => true], true)."\n\n";
     }
     if (! $apply) {
+        continue;
+    }
+    // The follow-up has no sample links: once saved it is the owner's to edit.
+    if ($draft && $content['name'] === 'Saudi companies 2: follow-up') {
+        echo "  LEFT AS IT IS: \"{$draft->name}\" (#{$draft->id}) is already saved.\n";
+
         continue;
     }
     if ($draft && ($draft->status !== Newsletter::STATUS_DRAFT || (int) $draft->sent_count > 0 || $draft->deliveries()->where('is_test', false)->exists())) {
