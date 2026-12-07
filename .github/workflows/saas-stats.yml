@@ -23,13 +23,16 @@ on:
       report:
         description: "stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php)"
         type: choice
-        options: [stats, sales-days, campaign-payers]
+        options: [stats, sales-days, campaign-payers, member-profile]
         default: stats
       days:
         description: "sales-days and campaign-payers: how many days back (1-60; campaign-payers up to 90)"
         default: '21'
       campaign:
         description: "campaign-payers: the Google Ads campaign number (gad_campaignid in the ad link)"
+        default: ''
+      customer:
+        description: "member-profile: the member's Stripe customer id (cus_...)"
         default: ''
   # Also runs (both targets) when the stats script or this workflow changes on the
   # working branch, so it can be exercised before it reaches the default branch.
@@ -65,7 +68,8 @@ jobs:
           MONTHS: ${{ inputs.months || '12' }}
           DAYS: ${{ inputs.days || '21' }}
           CAMPAIGN: ${{ inputs.campaign || '0' }}
-          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || 'scripts/stats/saas_stats.php' }}
+          CUSTOMER: ${{ inputs.customer || '' }}
+          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
@@ -79,6 +83,8 @@ jobs:
           case "$MONTHS" in ''|*[!0-9]*) echo "::error::months must be a number"; exit 1 ;; esac
           case "$DAYS" in ''|*[!0-9]*) echo "::error::days must be a number"; exit 1 ;; esac
           case "$CAMPAIGN" in ''|*[!0-9]*) echo "::error::campaign must be a number"; exit 1 ;; esac
+          case "$CUSTOMER" in ''|cus_*) ;; *) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
+          case "$CUSTOMER" in *[!A-Za-z0-9_]*) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
 
           install -m 700 -d ~/.ssh
           # Keys pasted from Windows can carry CRLF line endings, which OpenSSH rejects.
@@ -89,7 +95,7 @@ jobs:
           ssh-keyscan -T 15 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
           # Find the app root on the server, then let its PHP run the script from stdin.
-          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN php"
+          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN STATS_CUSTOMER=$CUSTOMER php"
           ssh -i ~/.ssh/id_stats -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "$remote" \
             < "$SCRIPT" > stats.json
 
