@@ -23,7 +23,7 @@ on:
       report:
         description: "stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php)"
         type: choice
-        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains]
+        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains, newsletter-links]
         default: stats
       days:
         description: "sales-days and campaign-payers: how many days back (1-60; campaign-payers up to 90)"
@@ -69,7 +69,7 @@ jobs:
           DAYS: ${{ inputs.days || '21' }}
           CAMPAIGN: ${{ inputs.campaign || '0' }}
           CUSTOMER: ${{ inputs.customer || '' }}
-          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || 'scripts/stats/saas_stats.php' }}
+          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
