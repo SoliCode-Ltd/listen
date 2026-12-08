@@ -229,12 +229,12 @@ final class SeoComparePages
                 ['title' => $dialects.' لهجة عربية من '.$countries.' دولة، والفصحى', 'body' => 'اختر اللهجة باسمها، سعودية أو مصرية أو كويتية أو مغربية، فيتحدث بها الصوت.'],
                 ['title' => $emotions.' شعوراً و'.$styles.' أسلوب أداء', 'body' => 'واكتب الضحكة والهمسة والتنهيدة داخل النص، فيؤديها الصوت في مكانها.'],
                 ['title' => $accents.' لكنة إنجليزية', 'body' => 'للمحتوى الذي يجمع العربية والإنجليزية في حساب واحد.'],
-                ['title' => 'استوديو عربي', 'body' => 'واجهة عربية من اليمين إلى اليسار، وأسعار بعملة بلدك.'],
+                ['title' => 'استوديو عربي', 'body' => 'واجهة عربية من اليمين إلى اليسار، وأسعار بالعملة المحلية في كثير من الدول العربية.'],
             ] : [
                 ['title' => $dialects.' Arabic dialects from '.$countries.' countries, plus Fusha', 'body' => 'Choose the dialect by name, Saudi, Egyptian, Kuwaiti or Moroccan, and the voice speaks it.'],
                 ['title' => $emotions.' emotions and '.$styles.' performance styles', 'body' => 'And write the laugh, the whisper and the sigh into the text: the voice performs each in its place.'],
                 ['title' => $accents.' English accents', 'body' => 'For work that mixes Arabic and English in one account.'],
-                ['title' => 'An Arabic studio', 'body' => 'The studio reads right to left in Arabic, and plans are shown in your country\'s currency.'],
+                ['title' => 'An Arabic studio', 'body' => 'The studio reads right to left in Arabic, and prices are shown in local currency in many Arab countries.'],
             ],
             'faq_title' => $ar ? 'الأسئلة الشائعة' : 'Frequently asked questions',
             'faqs' => array_values(array_filter([

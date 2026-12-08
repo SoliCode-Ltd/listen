@@ -96,8 +96,12 @@ These are the owner's standing instructions. Follow them in every session.
   plain text only, no logo and no link to it; facts only: its own published
   monthly prices and minutes, with the source and the day they were read, and
   nothing about its quality or what it lacks. The page takes itself down 45
-  days after that day, until the figures are read again. Nowhere else on the
-  site: not on the pricing page, and no link whose words carry the name.
+  days after that day, until the figures are read again. So that search
+  engines and AI tools find it, the owner's request the same day: the sitemap,
+  one line in llms.txt and a link in the related pages of the search landing
+  pages, each under the label "Compare prices" (never the name). Nowhere else
+  on the site: not on the pricing page, the home page or the footer, and no
+  link whose words carry the name.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

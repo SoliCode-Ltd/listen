@@ -927,6 +927,9 @@ class SeoHelper
             "- [AI voice generator]({$base}/en/ai-voice-generator)",
             "- [Voice samples]({$base}/en/voice-samples): samples of English accents, moods, conversations and sound environments, ready to play; the Arabic page ({$base}/ar/voice-samples) has samples of Arabic dialects",
             "- [Pricing]({$base}/en/pricing): monthly plans; new members can try the voices once in the demo first",
+            SeoComparePages::available()
+                ? "- [Compare prices]({$base}/en/".SeoComparePages::SLUG."): Listen's monthly plans and minutes beside another voice platform's, with the source and date of each number · [Arabic version]({$base}/ar/".SeoComparePages::SLUG.')'
+                : null,
             "- [Developers]({$base}/en/developers): ".($speechToText ? 'the text to speech and speech to text APIs and their documentation' : 'the text to speech API and its documentation'),
             $speechToText ? "- [Speech to text]({$base}/en/speech-to-text): recordings and videos into text with speakers, times, translation and subtitles · [Arabic version]({$base}/ar/speech-to-text)" : null,
             "- [Chrome extension]({$base}/en/browsers-extension): reads selected text on any web page",

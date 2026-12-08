@@ -89,16 +89,41 @@ class SeoComparePageTest extends TestCase
         $this->assertStringNotContainsString('/'.SeoComparePages::SLUG, (string) $this->get('/sitemap.xml')->getContent());
     }
 
-    public function test_the_other_company_is_named_on_no_other_page(): void
+    public function test_the_other_company_is_named_in_no_other_pages_words(): void
     {
         foreach (['en', 'ar'] as $locale) {
             foreach (['home', 'pricing', 'seo.arabic-dialects', 'seo.english-accents', 'seo.guides'] as $route) {
                 app()->setLocale($locale);
                 $html = (string) $this->getLocalizedRoute($route)->assertOk()->getContent();
-                $this->assertDoesNotMatchRegularExpression('/eleven ?labs/i', $html, "{$route} {$locale}");
+                $words = strip_tags((string) preg_replace('#<(script|style)\b.*?</\1>#s', '', $html));
+                $this->assertDoesNotMatchRegularExpression('/eleven ?labs/i', $words, "{$route} {$locale}");
             }
         }
-        $this->assertDoesNotMatchRegularExpression('/eleven ?labs/i', (string) $this->get('/llms.txt')->getContent());
+    }
+
+    public function test_search_pages_and_the_ai_index_lead_to_it_under_a_label_that_names_no_one(): void
+    {
+        app()->setLocale('en');
+        $hub = (string) $this->getLocalizedRoute('seo.arabic-dialects')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<a href="[^"]*/'.SeoComparePages::SLUG.'">Compare prices</a>#', $hub);
+        app()->setLocale('ar');
+        $hub = (string) $this->getLocalizedRoute('seo.arabic-dialects')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<a href="[^"]*/'.SeoComparePages::SLUG.'">مقارنة الأسعار</a>#u', $hub);
+        // Not from the home page or the pricing page.
+        foreach (['home', 'pricing'] as $route) {
+            $this->assertStringNotContainsString(SeoComparePages::SLUG, (string) $this->getLocalizedRoute($route)->assertOk()->getContent(), $route);
+        }
+
+        $llms = (string) $this->get('/llms.txt')->assertOk()->getContent();
+        $this->assertStringContainsString('- [Compare prices](', $llms);
+        $this->assertStringContainsString('/ar/'.SeoComparePages::SLUG, $llms);
+        // Its address aside, the name is in none of the words.
+        $this->assertDoesNotMatchRegularExpression('/eleven ?labs/i', str_replace(SeoComparePages::SLUG, '', $llms));
+
+        // Once the figures are old, the links go with the page.
+        Carbon::setTestNow(Carbon::parse(SeoComparePages::CHECKED_ON)->addDays(SeoComparePages::FRESH_DAYS + 1));
+        $this->assertStringNotContainsString(SeoComparePages::SLUG, (string) $this->getLocalizedRoute('seo.arabic-dialects')->assertOk()->getContent());
+        $this->assertStringNotContainsString(SeoComparePages::SLUG, (string) $this->get('/llms.txt')->getContent());
     }
 
     private function page(string $locale): TestResponse

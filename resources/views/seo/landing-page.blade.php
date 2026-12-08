@@ -15,6 +15,10 @@
       ['label' => __('ui.nav.pricing'), 'url' => route('pricing'), 'page' => 'pricing'],
       ['label' => __('ui.nav.extension'), 'url' => route('browsers-extension.page'), 'page' => 'extension'],
     ];
+    // The price comparison page, under a label that names no one (App\Support\SeoComparePages).
+    if (\App\Support\SeoComparePages::available()) {
+      $relatedLinks[] = ['label' => $isArabic ? 'مقارنة الأسعار' : 'Compare prices', 'url' => route('seo.compare'), 'page' => \App\Support\SeoComparePages::PAGE];
+    }
     $relatedLinks = array_values(array_filter($relatedLinks, fn ($link) => $link['page'] !== $page));
     $breadcrumbs = \App\Support\SeoHelper::breadcrumbs($page);
     $voiceLocale = $isArabic ? 'ar' : 'en';
