@@ -54,7 +54,7 @@ on:
         type: string
         default: "ar-sa en-us"
       voices:
-        description: "voices only: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old say=en)"
+        description: "voices: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old say=en). calls: model=gemini-3.8-live takes=3"
         type: string
         default: "skip=Sadaltager"
       budget:
@@ -186,19 +186,20 @@ jobs:
           rm -f ~/.ssh/id_test
           if [ -z "$KEY" ]; then echo "No GEMINI_TTS_API_KEY on staging"; exit 1; fi
           echo "::add-mask::$KEY"
+          # Settings for the voices check, and model= and takes= for the whole calls.
+          case "$VOICES" in *[!A-Za-z0-9=,.\ -]*) echo "voices: settings such as skip=Sadaltager only=Kore,Leda"; exit 1;; esac
+          for kv in $VOICES; do
+            case "$kv" in
+              skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
+              model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";; takes=*) export TAKES="${kv#takes=}";; ask=*) export ASK="${kv#ask=}";;
+              *) echo "voices: unknown setting $kv"; exit 1;;
+            esac
+          done
           if [ "${TEST:-}" = compare ]; then
             LIVE_KEY="$KEY" node scripts/agents/live_voice_compare.mjs setup.json out
           elif [ "${TEST:-}" = lock ]; then
             LIVE_KEY="$KEY" node scripts/agents/live_lock_probe.mjs setups out
           elif [ "${TEST:-}" = voices ]; then
-            case "$VOICES" in *[!A-Za-z0-9=,.\ -]*) echo "voices: settings such as skip=Sadaltager only=Kore,Leda"; exit 1;; esac
-            for kv in $VOICES; do
-              case "$kv" in
-                skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
-                model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";; ask=*) export ASK="${kv#ask=}";;
-                *) echo "voices: unknown setting $kv"; exit 1;;
-              esac
-            done
             LIVE_KEY="$KEY" node scripts/agents/live_voices_check.mjs samples.json out
           elif [ "${TEST:-}" = calls ]; then
             # No voice probes here (PROBE_VOICES unset): only the calls named.

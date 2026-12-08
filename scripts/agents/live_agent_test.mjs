@@ -23,6 +23,9 @@ fs.mkdirSync(OUT, { recursive: true });
 // BUDGET_SECONDS: once the agents have spoken that long over the whole run, the call under way
 // stops after its answer and no other call starts (0, the default: no limit).
 const BUDGET = parseFloat(process.env.BUDGET_SECONDS || '0') || 0;
+// LIVE_MODEL: hold the calls on another live model than the setups name (to compare two models
+// on the same calls). The browser's setup names the same one.
+const MODEL = process.env.LIVE_MODEL ? `models/${process.env.LIVE_MODEL}` : null;
 let spoken = 0;
 
 // One call per sample business (php artisan agents:live-setup --sample=...): the caller's
@@ -120,7 +123,7 @@ function run(c, token, tag = c.id) {
       cur = { asked: c.turns[i], chunks: [], said: '', heard: '', first: null, usage: null, sent: performance.now(), done: null };
       ws.send(JSON.stringify({ realtimeInput: { text: c.turns[i] } }));
     };
-    ws.onopen = () => ws.send(JSON.stringify({ setup: PIRATE }));
+    ws.onopen = () => ws.send(JSON.stringify({ setup: MODEL ? { ...PIRATE, model: MODEL } : PIRATE }));
     ws.onmessage = async (ev) => {
       const raw = typeof ev.data === 'string' ? ev.data : Buffer.from(await ev.data.arrayBuffer()).toString('utf8');
       let m; try { m = JSON.parse(raw); } catch { return; }
@@ -175,7 +178,7 @@ async function probe(voice, base) {
       resolve(out);
     };
     const timer = setTimeout(() => { out.error = out.error || 'timed out'; end(); }, 30000);
-    ws.onopen = () => ws.send(JSON.stringify({ setup: PIRATE }));
+    ws.onopen = () => ws.send(JSON.stringify({ setup: MODEL ? { ...PIRATE, model: MODEL } : PIRATE }));
     ws.onmessage = async (ev) => {
       const raw = typeof ev.data === 'string' ? ev.data : Buffer.from(await ev.data.arrayBuffer()).toString('utf8');
       let m; try { m = JSON.parse(raw); } catch { return; }
@@ -205,6 +208,7 @@ for (const base of CASES.filter((x) => !picked.length || picked.includes(x.id)))
   const c = { ...base, tag: TAKES > 1 ? `${base.id}-t${k}` : base.id };
   if (BUDGET && spoken >= BUDGET) { results.cases.push({ id: c.tag, turns: [], tools: [], stopped: 'not started: the audio limit was reached' }); console.log(`${c.tag}: not started, the audio limit was reached`); continue; }
   const setup = JSON.parse(fs.readFileSync(path.join(SETUPS, c.file), 'utf8'));
+  if (MODEL) setup.model = MODEL;
   const tried = [];
   let r = null;
   for (const way of ['bidiGenerateContentSetup', 'liveConnectConstraints']) {
@@ -219,7 +223,7 @@ for (const base of CASES.filter((x) => !picked.length || picked.includes(x.id)))
     }
   }
   results.cases.push({ ...(r || { id: c.tag }), tried });
-  console.log(`${c.tag}: lock=${r?.lock} tools=${JSON.stringify(r?.tools || [])} tried=${JSON.stringify(tried)}`);
+  console.log(`${c.tag} on ${setup.model}: lock=${r?.lock} tools=${JSON.stringify(r?.tools || [])} tried=${JSON.stringify(tried)}`);
   for (const t of r?.turns || []) console.log(`  > ${t.asked}\n  < ${t.said} (${t.first_sound_ms} ms, ${t.audio_seconds} s)`);
 }
 results.audio_seconds = +spoken.toFixed(1);
