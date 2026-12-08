@@ -49,6 +49,7 @@ use App\Http\Middleware\InAppMode;
 use App\Models\SiteSetting;
 use App\Services\PlanAccessService;
 use App\Support\AgentDiscovery;
+use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
@@ -458,6 +459,7 @@ Route::group([
     Route::get('/guides/{guide}', [HomeController::class, 'guidePage'])
         ->whereIn('guide', SeoGuides::slugs())
         ->name('seo.guide');
+    Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
     Route::get('/{feature}', [HomeController::class, 'featurePage'])
         ->whereIn('feature', SeoFeaturePages::slugs())
         ->name('seo.feature');
