@@ -3,8 +3,10 @@
 namespace App\Services\Agents;
 
 use App\Models\Agent;
+use App\Support\Agents\AgentCost;
 use App\Support\Agents\AgentInstructions;
 use App\Support\Agents\AgentLinks;
+use App\Support\Agents\AgentLookup;
 
 /**
  * The live call setup of an agent, sent to Gemini inside its short-lived key
@@ -36,15 +38,16 @@ final class LiveSession
         // besides the instructions is bounded: past it, the oldest turns drop out (to half of it),
         // and a long call costs about the same each minute (App\Support\Agents\AgentCost).
         $keep = max(2000, (int) config('listen.agents.history_tokens', 8000));
-        $base = \App\Support\Agents\AgentCost::tokensIn($instructions);
+        $base = AgentCost::tokensIn($instructions);
 
         return [
             'model' => 'models/'.GeminiClient::LIVE_MODEL,
             'generationConfig' => [
                 'responseModalities' => ['AUDIO'],
-                'speechConfig' => [
+                'speechConfig' => array_filter([
                     'voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => $agent->live_voice ?: self::DEFAULT_VOICE]],
-                ],
+                    'languageCode' => self::languageCode($agent),
+                ]),
             ],
             'systemInstruction' => ['parts' => [['text' => $instructions]]],
             'tools' => [['functionDeclarations' => self::tools($agent)]],
@@ -55,6 +58,25 @@ final class LiveSession
                 'slidingWindow' => ['targetTokens' => $base + intdiv($keep, 2)],
             ],
         ];
+    }
+
+    /**
+     * The language an Arabic agent's voice is told it speaks: none, as calls have always been.
+     * "ar" was tried (8 December 2026): it raised the pitch of some women's voices (Zephyr from
+     * 182 Hz to 242 Hz on the same sentence, Gacrux from 126 to 160) while the men's stayed, so
+     * an agent would no longer sound like the speaker its owner chose. Set it to "ar" only once
+     * the owner has heard those voices and prefers them that way.
+     */
+    public const ARABIC_VOICE_LANGUAGE = null;
+
+    /**
+     * The language the voice is shaped for, or null to leave the voice its own shaping. The
+     * dialect is never set here: it stays in the instructions. An English agent has none: no
+     * English call has been heard with a code set.
+     */
+    public static function languageCode(Agent $agent): ?string
+    {
+        return $agent->language === 'en' ? null : self::ARABIC_VOICE_LANGUAGE;
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -104,7 +126,7 @@ final class LiveSession
         }
 
         // Every page of its website, for what the summary in its instructions does not say.
-        if ($agent && \App\Support\Agents\AgentLookup::available($agent)) {
+        if ($agent && AgentLookup::available($agent)) {
             $tools[] = [
                 'name' => 'look_up',
                 'description' => 'Search all the pages and PDF files of the business\'s website for what the caller asked when your instructions do not answer it (a person\'s name or role, a fee, a date, an event, a service, a rule). Use it before saying you do not have the information.',

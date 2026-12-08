@@ -9,9 +9,66 @@ name: Agent voice test
 # Uses the first Gemini key from STAGING's .env, read over SSH, masked in the
 # log and never stored. It makes about a minute of audio from the quota staging
 # shares with live: the owner approved this test (about 10 minutes at most).
+#
+# test=compare (scripts/agents/live_voice_compare.mjs) asks one agent, set up as
+# `php artisan agents:live-setup` builds it, the same two questions three ways: as today,
+# with the voice told the language it speaks, and on the newest live model. About a
+# minute of audio; the owner approved it on 8 December 2026 (about 2 minutes).
+#
+# test=lock (scripts/agents/live_lock_probe.mjs) makes no sound: it checks that calls can
+# start as the agents now set them up (the setup locked in a key, every voice by name), and
+# listens whether a clip of an earlier compare run (clips_run) is the studio's own speaker.
+#
+# test=voices (scripts/agents/live_voices_check.mjs): every agent voice says one short
+# sentence on the agents' model and is compared by ear with its studio sample (about a
+# minute and a half). test=calls (scripts/agents/live_agent_test.mjs): whole sample calls,
+# the ones named in "calls" (about twenty seconds each). The owner approved five minutes
+# for these and the safety calls on 8 December 2026.
 
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: "receptionists: four voices answer two questions. compare: one agent, three setups. lock: can calls start (no sound)"
+        type: choice
+        options: [receptionists, compare, lock, voices, calls]
+        default: receptionists
+      dialect:
+        description: "compare only: the agent's dialect"
+        type: string
+        default: ar-JO
+      voice:
+        description: "compare only: the agent's live voice"
+        type: string
+        default: Sadaltager
+      name:
+        description: "compare only: the agent's name"
+        type: string
+        default: "تميم"
+      dialect_name:
+        description: "compare only: the dialect, as the listening notes are asked for it"
+        type: string
+        default: "Jordanian Arabic (Amman)"
+      calls:
+        description: "calls only: the sample calls to make (ar-jo ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie)"
+        type: string
+        default: "ar-sa en-us"
+      voices:
+        description: "voices only: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old say=en)"
+        type: string
+        default: "skip=Sadaltager"
+      budget:
+        description: "voices and calls: the most seconds of audio to make"
+        type: string
+        default: "110"
+      clips_run:
+        description: "lock and voices: the id of an earlier run whose clips are listened to again (empty: none)"
+        type: string
+        default: ""
+      same_voice:
+        description: "lock only: clip=sample pairs to compare by ear (clips/c-1.mp3=public/audio/voice-previews/ar-tamim.mp3)"
+        type: string
+        default: ""
   push:
     branches: [claude/beautiful-sagan-df90b3]
     paths:
@@ -20,6 +77,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: agent-voice-test
@@ -36,8 +94,80 @@ jobs:
         with:
           node-version: '22'
 
+      - uses: shivammathur/setup-php@v2
+        if: inputs.test == 'compare' || inputs.test == 'lock' || inputs.test == 'calls'
+        with:
+          php-version: '8.4'
+          extensions: bcmath, intl, mbstring, pdo_sqlite, sqlite3, gd, zip
+          coverage: none
+
+      - name: Build the agent's live setup
+        if: inputs.test == 'compare'
+        env:
+          DIALECT: ${{ inputs.dialect }}
+          VOICE: ${{ inputs.voice }}
+          AGENT_NAME: ${{ inputs.name }}
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --no-progress --prefer-dist > /dev/null
+          cp .env.example .env
+          php artisan key:generate --no-interaction > /dev/null
+          php artisan agents:live-setup --dialect="$DIALECT" --voice="$VOICE" --name="$AGENT_NAME" > setup.json
+          python3 -c "import json; s=json.load(open('setup.json')); print(s['model'], s['generationConfig']['speechConfig'])"
+
+      - name: Build the agents' live setups
+        if: inputs.test == 'lock' || inputs.test == 'calls'
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --no-progress --prefer-dist > /dev/null
+          cp .env.example .env
+          php artisan key:generate --no-interaction > /dev/null
+          mkdir -p setups
+          for s in ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie; do
+            php artisan agents:live-setup --sample="$s" > "setups/$s.json"
+          done
+          php artisan agents:live-setup --dialect=ar-JO --voice=Sadaltager --name="تميم" > setups/ar-jo.json
+          python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('setups/*.json')]; print('setups ok')"
+
+      - uses: actions/download-artifact@v4
+        if: (inputs.test == 'lock' || inputs.test == 'voices') && inputs.clips_run != ''
+        with:
+          name: agent-voice-test
+          path: clips
+          run-id: ${{ inputs.clips_run }}
+          github-token: ${{ github.token }}
+
+      - name: Each voice's studio sample
+        if: inputs.test == 'voices'
+        run: |
+          set -euo pipefail
+          # The thirty live voices (GeminiTtsProvider::VOICES), each with its Arabic speaker's sample.
+          php -r '
+            $live = explode(" ", "Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Gacrux Laomedeia Achernar Achird Algenib Alnilam Pulcherrima Rasalgethi Sadachbia Sadaltager Schedar Sulafat Vindemiatrix Zubenelgenubi");
+            $out = [];
+            $all = (require "database/seeders/data/voice_previews.php")["previews"];
+            // The speakers of each voice, the Arabic ones first: the first is the sample it is compared
+            // with, the others a second opinion when the listener says it is someone else.
+            foreach ([true, false] as $arabic) {
+                foreach ($all as $p) {
+                    if (is_array($p) && in_array($p["voice"] ?? "", $live, true) && (($p["language"] ?? "") === "ar") === $arabic) {
+                        $out[$p["voice"]][] = "public/audio/voice-previews/".$p["slug"].".mp3";
+                    }
+                }
+            }
+            echo json_encode($out, JSON_PRETTY_PRINT), "\n";
+            fwrite(STDERR, count($out)." of ".count($live)." voices have a sample; without one: ".implode(", ", array_diff($live, array_keys($out)))."\n");
+          ' > samples.json
+          python3 -c "import json,os; s=json.load(open('samples.json')); print(len(s), 'voices;', sum(len(v) for v in s.values()), 'samples; missing files:', [f for v in s.values() for f in v if not os.path.exists(f)])"
+
       - name: Talk to the live voice with a staging key
         env:
+          SAME_VOICE: ${{ inputs.same_voice }}
+          CALLS: ${{ inputs.calls }}
+          VOICES: ${{ inputs.voices }}
+          BUDGET_SECONDS: ${{ inputs.budget }}
+          TEST: ${{ inputs.test }}
+          DIALECT_NAME: ${{ inputs.dialect_name }}
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
           SSH_USER: ${{ secrets.STAGING_SSH_USER }}
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -56,7 +186,26 @@ jobs:
           rm -f ~/.ssh/id_test
           if [ -z "$KEY" ]; then echo "No GEMINI_TTS_API_KEY on staging"; exit 1; fi
           echo "::add-mask::$KEY"
-          LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
+          if [ "${TEST:-}" = compare ]; then
+            LIVE_KEY="$KEY" node scripts/agents/live_voice_compare.mjs setup.json out
+          elif [ "${TEST:-}" = lock ]; then
+            LIVE_KEY="$KEY" node scripts/agents/live_lock_probe.mjs setups out
+          elif [ "${TEST:-}" = voices ]; then
+            case "$VOICES" in *[!A-Za-z0-9=,.\ -]*) echo "voices: settings such as skip=Sadaltager only=Kore,Leda"; exit 1;; esac
+            for kv in $VOICES; do
+              case "$kv" in
+                skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
+                model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";; ask=*) export ASK="${kv#ask=}";;
+                *) echo "voices: unknown setting $kv"; exit 1;;
+              esac
+            done
+            LIVE_KEY="$KEY" node scripts/agents/live_voices_check.mjs samples.json out
+          elif [ "${TEST:-}" = calls ]; then
+            # No voice probes here (PROBE_VOICES unset): only the calls named.
+            LIVE_KEY="$KEY" node scripts/agents/live_agent_test.mjs setups out $CALLS || true
+          else
+            LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
+          fi
 
       - name: Make the replies easy to play (MP3)
         if: always()
@@ -75,5 +224,7 @@ jobs:
           path: |
             out/*.mp3
             out/results.json
+            out/lock.json
+            out/voices.json
           if-no-files-found: ignore
           retention-days: 14
