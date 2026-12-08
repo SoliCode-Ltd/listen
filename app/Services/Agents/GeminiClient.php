@@ -25,10 +25,13 @@ use Illuminate\Support\Facades\Log;
 class GeminiClient
 {
     /**
-     * The live voice of every agent call. The owner's ear test (8 December 2026, a Jordanian
-     * agent asked the same questions on each): this one sounded most like a person.
+     * The live voice of every agent call: the proven one. The newer "gemini-4-live" sounded more
+     * like a person in the owner's ear test (8 December 2026), but in repeated booking calls the
+     * same day it saved the caller's details at the right moment in 1 call of 3 (once late, once
+     * it said "saved" and saved nothing), where this one did in 3 of 3. Reliable comes before
+     * new: move to the newer model only once it saves every time.
      */
-    public const LIVE_MODEL = 'gemini-4-live';
+    public const LIVE_MODEL = 'gemini-3.8-live';
 
     public const WRITER_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash'];
 

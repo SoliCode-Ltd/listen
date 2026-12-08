@@ -88,7 +88,7 @@ class AgentBrainTest extends TestCase
     {
         $setup = LiveSession::setupFor($this->agent());
 
-        $this->assertSame('models/gemini-4-live', $setup['model']);
+        $this->assertSame('models/gemini-3.8-live', $setup['model']);
         $this->assertSame(['AUDIO'], $setup['generationConfig']['responseModalities']);
         $this->assertSame('Achernar', $setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
         $this->assertStringContainsString('Riyadh Dental', $setup['systemInstruction']['parts'][0]['text']);
@@ -166,7 +166,7 @@ class AgentBrainTest extends TestCase
         Http::assertSent(function ($r) {
             return str_ends_with($r->url(), '/auth_tokens')
                 && $r['uses'] === 1
-                && $r['bidiGenerateContentSetup']['model'] === 'models/gemini-4-live'
+                && $r['bidiGenerateContentSetup']['model'] === 'models/gemini-3.8-live'
                 && str_contains($r['bidiGenerateContentSetup']['systemInstruction']['parts'][0]['text'], 'Riyadh Dental')
                 && $r->header('x-goog-api-key')[0] === 'test-key';
         });
