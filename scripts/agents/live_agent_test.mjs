@@ -209,6 +209,8 @@ for (const base of CASES.filter((x) => !picked.length || picked.includes(x.id)))
   if (BUDGET && spoken >= BUDGET) { results.cases.push({ id: c.tag, turns: [], tools: [], stopped: 'not started: the audio limit was reached' }); console.log(`${c.tag}: not started, the audio limit was reached`); continue; }
   const setup = JSON.parse(fs.readFileSync(path.join(SETUPS, c.file), 'utf8'));
   if (MODEL) setup.model = MODEL;
+  // THINKING (minimal, low ...): how much the live model thinks before it answers or uses a tool.
+  if (process.env.THINKING) setup.generationConfig = { ...(setup.generationConfig || {}), thinkingConfig: { thinkingLevel: process.env.THINKING } };
   const tried = [];
   let r = null;
   for (const way of ['bidiGenerateContentSetup', 'liveConnectConstraints']) {
@@ -223,7 +225,7 @@ for (const base of CASES.filter((x) => !picked.length || picked.includes(x.id)))
     }
   }
   results.cases.push({ ...(r || { id: c.tag }), tried });
-  console.log(`${c.tag} on ${setup.model}: lock=${r?.lock} tools=${JSON.stringify(r?.tools || [])} tried=${JSON.stringify(tried)}`);
+  console.log(`${c.tag} on ${setup.model}${process.env.THINKING ? ', thinking ' + process.env.THINKING : ''}: lock=${r?.lock} tools=${JSON.stringify(r?.tools || [])} tried=${JSON.stringify(tried)}`);
   for (const t of r?.turns || []) console.log(`  > ${t.asked}\n  < ${t.said} (${t.first_sound_ms} ms, ${t.audio_seconds} s)`);
 }
 results.audio_seconds = +spoken.toFixed(1);

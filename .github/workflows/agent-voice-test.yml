@@ -191,7 +191,7 @@ jobs:
           for kv in $VOICES; do
             case "$kv" in
               skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
-              model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";; takes=*) export TAKES="${kv#takes=}";; ask=*) export ASK="${kv#ask=}";;
+              model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";; takes=*) export TAKES="${kv#takes=}";; thinking=*) export THINKING="${kv#thinking=}";; ask=*) export ASK="${kv#ask=}";;
               *) echo "voices: unknown setting $kv"; exit 1;;
             esac
           done
