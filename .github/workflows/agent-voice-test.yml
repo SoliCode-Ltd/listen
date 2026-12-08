@@ -146,21 +146,19 @@ jobs:
             $live = explode(" ", "Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Gacrux Laomedeia Achernar Achird Algenib Alnilam Pulcherrima Rasalgethi Sadachbia Sadaltager Schedar Sulafat Vindemiatrix Zubenelgenubi");
             $out = [];
             $all = (require "database/seeders/data/voice_previews.php")["previews"];
-            foreach ($all as $p) {
-                if (is_array($p) && ($p["language"] ?? "") === "ar" && in_array($p["voice"] ?? "", $live, true) && ! isset($out[$p["voice"]])) {
-                    $out[$p["voice"]] = "public/audio/voice-previews/".$p["slug"].".mp3";
-                }
-            }
-            // A voice with no Arabic speaker: its first speaker in any language (the voice is the same).
-            foreach ($all as $p) {
-                if (is_array($p) && in_array($p["voice"] ?? "", $live, true) && ! isset($out[$p["voice"]])) {
-                    $out[$p["voice"]] = "public/audio/voice-previews/".$p["slug"].".mp3";
+            // The speakers of each voice, the Arabic ones first: the first is the sample it is compared
+            // with, the others a second opinion when the listener says it is someone else.
+            foreach ([true, false] as $arabic) {
+                foreach ($all as $p) {
+                    if (is_array($p) && in_array($p["voice"] ?? "", $live, true) && (($p["language"] ?? "") === "ar") === $arabic) {
+                        $out[$p["voice"]][] = "public/audio/voice-previews/".$p["slug"].".mp3";
+                    }
                 }
             }
             echo json_encode($out, JSON_PRETTY_PRINT), "\n";
             fwrite(STDERR, count($out)." of ".count($live)." voices have a sample; without one: ".implode(", ", array_diff($live, array_keys($out)))."\n");
           ' > samples.json
-          python3 -c "import json,os; s=json.load(open('samples.json')); print(len(s), 'samples;', 'missing files:', [v for v in s.values() if not os.path.exists(v)])"
+          python3 -c "import json,os; s=json.load(open('samples.json')); print(len(s), 'voices;', sum(len(v) for v in s.values()), 'samples; missing files:', [f for v in s.values() for f in v if not os.path.exists(f)])"
 
       - name: Talk to the live voice with a staging key
         env:

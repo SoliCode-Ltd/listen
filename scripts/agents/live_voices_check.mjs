@@ -18,7 +18,8 @@
 // listened to again and not made again, so the listening can be repeated with no new audio.
 //
 // Usage: LIVE_KEY=... node scripts/agents/live_voices_check.mjs samples.json out
-// samples.json maps a voice to its studio sample: {"Kore": "public/audio/voice-previews/ar-lamya.mp3"}.
+// samples.json maps a voice to its studio samples: {"Kore": ["public/audio/voice-previews/ar-lamya.mp3", ...]}.
+// The first is the one compared; the next two are a second opinion when the answer is no.
 // BUDGET_SECONDS (110) stops it: voices not reached are listed, never made. SKIP names voices
 // already heard. About three seconds of audio a voice.
 
@@ -38,7 +39,7 @@ const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelangu
 
 if (!KEY) { console.error('LIVE_KEY is not set'); process.exit(1); }
 fs.mkdirSync(OUT, { recursive: true });
-const samples = JSON.parse(fs.readFileSync(SAMPLES, 'utf8'));
+const samples = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(SAMPLES, 'utf8'))).map(([v, f]) => [v, [].concat(f)]));
 
 function wav(pcm, rate = 24000) {
   const h = Buffer.alloc(44);
@@ -146,15 +147,21 @@ for (const voice of names) {
   const r = await say(voice);
   results.seconds = +(results.seconds + r.audio_seconds).toFixed(2);
   if (r.clip) {
-    r.same_speaker = fs.existsSync(samples[voice]) ? await sameSpeaker(r.clip, samples[voice]) : { error: `no studio sample at ${samples[voice]}` };
+    const own = samples[voice].filter((f) => fs.existsSync(f));
+    r.same_speaker = own.length ? await sameSpeaker(r.clip, own[0]) : { error: `no studio sample at ${samples[voice][0]}` };
+    // Someone else, says the listener: what does it say of the voice's other samples?
+    if (r.same_speaker.same === false) {
+      r.second_opinion = [];
+      for (const f of own.slice(1, 3)) r.second_opinion.push({ sample: f, ...(await sameSpeaker(r.clip, f)) });
+    }
     // Another voice's sample: the right answer is no.
     const other = all[(all.indexOf(voice) + 7) % all.length];
-    r.wrong_pair = { with: other, ...(fs.existsSync(samples[other]) ? await sameSpeaker(r.clip, samples[other]) : { error: 'no sample' }) };
+    r.wrong_pair = { with: other, ...(fs.existsSync(samples[other][0]) ? await sameSpeaker(r.clip, samples[other][0]) : { error: 'no sample' }) };
     if (fb.clip) r.same_as_fallback = await sameSpeaker(r.clip, fb.clip);
-  }
-  results.voices.push({ ...r, sample: samples[voice] });
+  } else if (/No matching speaker voice/.test(r.error || '')) r.missing = true;
+  results.voices.push({ ...r, sample: samples[voice][0] });
   const s = r.same_speaker || {};
-  console.log(`${voice}: ${r.reused ? 'kept from an earlier run' : r.audio_seconds + ' s'}${r.error ? ' ERROR ' + r.error : ''}; said ${JSON.stringify(r.said.trim())}; its own sample: ${s.same === false ? 'A DIFFERENT SPEAKER' : verdict(s)}${s.why ? ': ' + s.why : ''}; ${r.wrong_pair?.with}'s sample (should be no): ${verdict(r.wrong_pair)}; the fallback: ${verdict(r.same_as_fallback)}`);
+  console.log(`${voice}: ${r.reused ? 'kept from an earlier run' : r.audio_seconds + ' s'}${r.error ? ' ERROR ' + r.error : ''}; said ${JSON.stringify(r.said.trim())}; its own sample: ${s.same === false ? 'A DIFFERENT SPEAKER' : verdict(s)}${s.why ? ': ' + s.why : ''}${r.second_opinion ? '; its other samples: ' + (r.second_opinion.map((o) => `${path.basename(o.sample)} ${verdict(o)}`).join(', ') || 'none') : ''}; ${r.wrong_pair?.with}'s sample (should be no): ${verdict(r.wrong_pair)}; the fallback: ${verdict(r.same_as_fallback)}`);
 }
 
 fs.writeFileSync(path.join(OUT, 'voices.json'), JSON.stringify(results, null, 2));
@@ -162,6 +169,7 @@ const heard = results.voices.filter((v) => v.clip);
 const names_of = (f) => heard.filter(f).map((v) => v.voice).join(', ') || 'none';
 console.log(`done: ${heard.length} voices heard, ${results.seconds} seconds of audio made in this run`);
 console.log(`  not the speaker of its own sample: ${names_of((v) => v.same_speaker?.same === false)}`);
+console.log(`  and not of its other samples either: ${names_of((v) => v.same_speaker?.same === false && !(v.second_opinion || []).some((o) => o.same === true))}`);
 console.log(`  the listener wrongly said "same" for another voice's sample: ${heard.filter((v) => v.wrong_pair?.same === true).length} of ${heard.filter((v) => typeof v.wrong_pair?.same === 'boolean').length} (${names_of((v) => v.wrong_pair?.same === true)})`);
 console.log(`  the same speaker as the fallback: ${names_of((v) => v.same_as_fallback?.same === true)}`);
 console.log(`  silent: ${results.voices.filter((v) => !v.clip).map((v) => v.voice).join(', ') || 'none'}; not reached: ${results.not_reached.join(', ') || 'none'}`);
