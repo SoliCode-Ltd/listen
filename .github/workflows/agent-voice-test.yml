@@ -9,9 +9,36 @@ name: Agent voice test
 # Uses the first Gemini key from STAGING's .env, read over SSH, masked in the
 # log and never stored. It makes about a minute of audio from the quota staging
 # shares with live: the owner approved this test (about 10 minutes at most).
+#
+# test=compare (scripts/agents/live_voice_compare.mjs) asks one agent, set up as
+# `php artisan agents:live-setup` builds it, the same two questions three ways: as today,
+# with the voice told the language it speaks, and on the newest live model. About a
+# minute of audio; the owner approved it on 8 December 2026 (about 2 minutes).
 
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: "receptionists: four voices answer two questions. compare: one agent, three setups"
+        type: choice
+        options: [receptionists, compare]
+        default: receptionists
+      dialect:
+        description: "compare only: the agent's dialect"
+        type: string
+        default: ar-JO
+      voice:
+        description: "compare only: the agent's live voice"
+        type: string
+        default: Sadaltager
+      name:
+        description: "compare only: the agent's name"
+        type: string
+        default: "تميم"
+      dialect_name:
+        description: "compare only: the dialect, as the listening notes are asked for it"
+        type: string
+        default: "Jordanian Arabic (Amman)"
   push:
     branches: [claude/beautiful-sagan-df90b3]
     paths:
@@ -36,8 +63,31 @@ jobs:
         with:
           node-version: '22'
 
+      - uses: shivammathur/setup-php@v2
+        if: inputs.test == 'compare'
+        with:
+          php-version: '8.4'
+          extensions: bcmath, intl, mbstring, pdo_sqlite, sqlite3, gd, zip
+          coverage: none
+
+      - name: Build the agent's live setup
+        if: inputs.test == 'compare'
+        env:
+          DIALECT: ${{ inputs.dialect }}
+          VOICE: ${{ inputs.voice }}
+          AGENT_NAME: ${{ inputs.name }}
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --no-progress --prefer-dist > /dev/null
+          cp .env.example .env
+          php artisan key:generate --no-interaction > /dev/null
+          php artisan agents:live-setup --dialect="$DIALECT" --voice="$VOICE" --name="$AGENT_NAME" > setup.json
+          python3 -c "import json; s=json.load(open('setup.json')); print(s['model'], s['generationConfig']['speechConfig'])"
+
       - name: Talk to the live voice with a staging key
         env:
+          TEST: ${{ inputs.test }}
+          DIALECT_NAME: ${{ inputs.dialect_name }}
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
           SSH_USER: ${{ secrets.STAGING_SSH_USER }}
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -56,7 +106,11 @@ jobs:
           rm -f ~/.ssh/id_test
           if [ -z "$KEY" ]; then echo "No GEMINI_TTS_API_KEY on staging"; exit 1; fi
           echo "::add-mask::$KEY"
-          LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
+          if [ "${TEST:-}" = compare ]; then
+            LIVE_KEY="$KEY" node scripts/agents/live_voice_compare.mjs setup.json out
+          else
+            LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
+          fi
 
       - name: Make the replies easy to play (MP3)
         if: always()
