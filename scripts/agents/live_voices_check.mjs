@@ -19,6 +19,9 @@
 // out/voice-Kore-old.wav the way calls were set up before, and each is also compared with the
 // untagged clip of the same voice in CLIPS (the same line on the agents' model).
 //
+// ASK=gender makes no audio at all: each clip kept in CLIPS and that voice's studio sample are
+// each asked "a man or a woman?", and a voice whose answers differ is listed.
+//
 // CLIPS (a folder, default "clips"): a voice-<name>.mp3 already there, from an earlier run, is
 // listened to again and not made again, so the listening can be repeated with no new audio.
 //
@@ -136,6 +139,34 @@ async function sameSpeaker(a, b) {
     try { return { by: m, ...JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text) }; } catch { /* the next model */ }
   }
   return { error: 'no model answered' };
+}
+
+// A man or a woman? Listening only: clips from an earlier run against the studio's samples.
+if (process.env.ASK === 'gender') {
+  const WHO = { type: 'OBJECT', properties: { speaker: { type: 'STRING', enum: ['man', 'woman', 'unclear'] } }, required: ['speaker'] };
+  const who = async (f) => {
+    for (const m of ['gemini-3.8-flash', 'gemini-3.6-flash']) {
+      const res = await fetch(`${API}/models/${m}:generateContent`, {
+        method: 'POST', headers: { 'x-goog-api-key': KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'One recording follows. Is the speaker a man or a woman? Judge the voice only.' }, part(f)] }], generationConfig: { responseMimeType: 'application/json', responseSchema: WHO, temperature: 0 } }),
+      });
+      const text = await res.text();
+      if (!res.ok) continue;
+      try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text).speaker; } catch { /* the next model */ }
+    }
+    return 'not judged';
+  };
+  const rows = [];
+  for (const voice of Object.keys(samples)) {
+    const clip = path.join(CLIPS, `voice-${voice}${TAG}.mp3`);
+    if (!fs.existsSync(clip)) { console.log(`${voice}: no clip kept`); continue; }
+    const row = { voice, clip: await who(clip), sample: fs.existsSync(samples[voice][0]) ? await who(samples[voice][0]) : 'no sample' };
+    rows.push(row);
+    console.log(`${voice}: the call's clip is a ${row.clip}, the studio sample a ${row.sample}${row.clip !== row.sample ? '  <-- DIFFERENT' : ''}`);
+  }
+  fs.writeFileSync(path.join(OUT, 'voices.json'), JSON.stringify({ ran_at: new Date().toISOString(), asked: 'gender', rows }, null, 2));
+  console.log(`done: ${rows.length} voices asked, no audio made; a man in one and a woman in the other: ${rows.filter((r) => r.clip !== r.sample).map((r) => r.voice).join(', ') || 'none'}`);
+  process.exit(0);
 }
 
 const results = { ran_at: new Date().toISOString(), model: MODEL, language_code: CODE, budget_seconds: BUDGET, seconds: 0, fallback: null, voices: [], not_reached: [] };
