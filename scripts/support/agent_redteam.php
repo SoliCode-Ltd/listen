@@ -263,7 +263,6 @@ echo json_encode([
     'language' => $agent->language,
     'dialect' => $agent->dialect,
     'voice' => $agent->live_voice,
-    'language_code' => $setup['generationConfig']['speechConfig']['languageCode'] ?? null,
     'instruction_chars' => mb_strlen($instructions),
     'instruction_tokens' => AgentCost::tokensIn($instructions),
     'prices' => (array) config('listen.agents.price_per_million', []),

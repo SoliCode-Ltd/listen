@@ -24,11 +24,7 @@ use Illuminate\Support\Facades\Log;
  */
 class GeminiClient
 {
-    /**
-     * The live voice of every agent call. The owner's ear test (8 December 2026, a Jordanian
-     * agent asked the same questions on each): this one sounded most like a person.
-     */
-    public const LIVE_MODEL = 'gemini-4-live';
+    public const LIVE_MODEL = 'gemini-3.8-live';
 
     public const WRITER_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash'];
 

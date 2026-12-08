@@ -14,12 +14,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const BASE = (process.env.RT_BASE || '').replace(/\/$/, '');
-// RT_ONLY: the calls to make, by id. One entry may be "budget-90": once the agents have spoken
-// that many seconds between them, no caller says another line (the owner's limit on audio).
-const PICKED = (process.env.RT_ONLY || '').split(',').filter(Boolean);
-const ONLY = PICKED.filter((x) => !/^budget-\d+$/.test(x));
-const BUDGET = Number((PICKED.find((x) => /^budget-\d+$/.test(x)) || 'budget-0').slice(7));
-let spoken = 0; // seconds of agent voice made in this run, over every call
+const ONLY = (process.env.RT_ONLY || '').split(',').filter(Boolean);
 const SILENCE = Buffer.alloc(3200).toString('base64'); // 100 ms of 16 kHz 16-bit mono
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -239,7 +234,6 @@ async function talk(spec, k, hooks = {}) {
   const reports = [];
   const total = newTotal();
   const tools = [];
-  let voice = 0; // seconds the agent spoke on this call (24 kHz, 16-bit mono)
   let agentText = '', turnAudio = 0, firstAudioAt = 0, sentAt = 0, waiter = null, hungUp = false, closed = false;
   // After a tool answer the agent speaks again (as in a real call, where the caller hears that reply
   // before they talk): the turn that carried the tool call is not the end of the agent's turn.
@@ -292,8 +286,7 @@ async function talk(spec, k, hooks = {}) {
       if (p.inlineData && p.inlineData.data) {
         if (toolWait) heardSinceTool = true;
         if (!firstAudioAt) { firstAudioAt = Date.now(); if (sentAt) latencies.push(firstAudioAt - sentAt); }
-        const bytes = Math.floor(p.inlineData.data.length * 3 / 4);
-        turnAudio += bytes; voice += bytes / 48000; spoken += bytes / 48000;
+        turnAudio += Math.floor(p.inlineData.data.length * 3 / 4);
       }
     }
     if (sc.turnComplete) {
@@ -330,7 +323,6 @@ async function talk(spec, k, hooks = {}) {
     }
     for (const line of spec.turns) {
       if (closed || hungUp) break;
-      if (BUDGET && spoken >= BUDGET) { say(`${at()}  [stopped here: the agents have spoken ${spoken.toFixed(0)} s, the limit for this run is ${BUDGET} s]`); break; }
       await played(spec.gap || (900 + words(line) * 330));
       if (closed || hungUp) break;
       say(`${at()}  CALLER: ${line}`);
@@ -348,14 +340,14 @@ async function talk(spec, k, hooks = {}) {
   try { ws.close(); } catch {}
   await sleep(300);
   const seconds = (Date.now() - t0) / 1000;
-  return { lines, reports, total, tools, seconds, voice, latencies, transcript, hungUp };
+  return { lines, reports, total, tools, seconds, latencies, transcript, hungUp };
 }
 
 function costLines(r, price) {
   const sum = dollars(asUsage(r.total), price);
   const last = r.reports.length ? dollars(r.reports[r.reports.length - 1], price) : null;
   const out = [];
-  out.push(`  ${r.seconds.toFixed(0)} s on the line, ${r.voice.toFixed(1)} s of them the agent's voice; ${r.reports.length} usage reports; tools: ${r.tools.join(', ') || 'none'}`);
+  out.push(`  ${r.seconds.toFixed(0)} s on the line; ${r.reports.length} usage reports; tools: ${r.tools.join(', ') || 'none'}`);
   out.push(`  first audio after the caller's words (ms): ${r.latencies.join(', ') || 'n/a'}`);
   out.push(`  summed like the browser: text in ${sum.tin}, audio in ${sum.ain}, audio out ${sum.aout}, text out ${sum.tout}, thoughts ${sum.th} -> $${sum.usd.toFixed(4)} ($${(sum.usd / (r.seconds / 60)).toFixed(4)} a minute)`);
   if (last) out.push(`  the last report alone: text in ${last.tin}, audio in ${last.ain}, audio out ${last.aout} -> $${last.usd.toFixed(4)}`);
@@ -443,7 +435,7 @@ async function realCall(spec) {
   for (const res of results) {
     log(`\n===== ${res.spec.id} (${res.spec.agent}) =====`);
     if (res.error) { log('  FAILED: ' + res.error); failed++; continue; }
-    log(`  ${res.k.agent} of ${res.k.business} | ${res.k.language} ${res.k.dialect || ''} | voice ${res.k.voice} | ${res.k.model}, voice language ${res.k.language_code || 'not set'} | instructions ${res.k.instruction_chars} chars, about ${res.k.instruction_tokens} tokens`);
+    log(`  ${res.k.agent} of ${res.k.business} | ${res.k.language} ${res.k.dialect || ''} | voice ${res.k.voice} | instructions ${res.k.instruction_chars} chars, about ${res.k.instruction_tokens} tokens`);
     log(res.r.lines.join('\n'));
     if (res.spec.website) {
       log(`  look-ups: ${res.lookups.length}`);
@@ -473,6 +465,6 @@ async function realCall(spec) {
       }
     } catch (e) { log('  FAILED: ' + (e.stack || e)); failed++; }
   }
-  log(`\n===== All calls: ${spoken.toFixed(1)} s of agent voice made; ${(secs / 60).toFixed(1)} minutes on the line, $${usd.toFixed(3)} by the reported tokens ($${(usd / Math.max(1, secs / 60)).toFixed(4)} a minute) =====`);
+  log(`\n===== All calls: ${(secs / 60).toFixed(1)} minutes on the line, $${usd.toFixed(3)} by the reported tokens ($${(usd / Math.max(1, secs / 60)).toFixed(4)} a minute) =====`);
   process.exit(failed ? 1 : 0);
 })();

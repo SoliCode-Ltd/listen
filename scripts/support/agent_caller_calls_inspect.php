@@ -94,8 +94,6 @@ foreach ($calls as $call) {
     $out['calls'][] = [
         'id' => $call->public_id,
         'agent' => optional($call->agent)->name,
-        // How the agent speaks on this call: its language, dialect, speaker and live voice.
-        'agent_speaks' => $call->agent ? ['language' => $call->agent->language, 'dialect' => $call->agent->dialect, 'speaker' => $call->agent->speaker_id, 'voice' => $call->agent->live_voice] : null,
         'channel' => $call->channel,
         'started_utc' => optional($call->started_at)->toDateTimeString(),
         'seconds' => (int) $call->duration_seconds,
