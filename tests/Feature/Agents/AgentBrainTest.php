@@ -138,12 +138,14 @@ class AgentBrainTest extends TestCase
         $this->assertStringContainsString('Whitening 1,500 EGP', $written['knowledge']);
     }
 
-    public function test_an_arabic_agents_voice_is_told_it_speaks_arabic_and_an_english_one_keeps_its_own_shaping(): void
+    public function test_an_agents_voice_keeps_its_own_shaping_whatever_its_language_or_dialect(): void
     {
-        // Whatever its dialect: the dialect itself stays in the instructions.
+        // No language is set on the voice (it raised the pitch of some women's voices): the
+        // dialect stays in the instructions, and the voice sounds like the speaker that was chosen.
+        $this->assertNull(LiveSession::ARABIC_VOICE_LANGUAGE);
         foreach (['ar-SA', 'ar-JO', 'ar-EG', 'ar-XA'] as $dialect) {
             $speech = LiveSession::setupFor($this->agent(['dialect' => $dialect]))['generationConfig']['speechConfig'];
-            $this->assertSame('ar', $speech['languageCode'], $dialect);
+            $this->assertArrayNotHasKey('languageCode', $speech, $dialect);
             $this->assertSame('Achernar', $speech['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
         }
 

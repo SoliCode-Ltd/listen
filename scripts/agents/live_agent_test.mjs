@@ -28,6 +28,8 @@ let spoken = 0;
 // One call per sample business (php artisan agents:live-setup --sample=...): the caller's
 // lines are typed (text), the agent answers with its live voice, and those answers are kept.
 const CASES = [
+  // The Jordanian agent of the owner's listening test (8 December 2026), its first question.
+  { id: 'ar-jo', file: 'ar-jo.json', turns: ['مرحبا، قديش الرصيد اللي ضايل بحسابي؟'] },
   { id: 'ar-sa', file: 'ar-sa.json', turns: [
     'السلام عليكم، أبي أحجز موعد تنظيف أسنان يوم الخميس العصر',
     'الساعة أربعة تناسبني، اسمي محمد ورقمي صفر خمسة صفر واحد اثنين ثلاثة أربعة خمسة ستة سبعة',

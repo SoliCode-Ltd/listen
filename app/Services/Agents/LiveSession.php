@@ -61,14 +61,22 @@ final class LiveSession
     }
 
     /**
-     * The language the voice is shaped for. Without one the voice is shaped as US English, which
-     * can override the accent its instructions ask for: an Arabic agent is told it speaks Arabic
-     * ("ar": the dialect stays the instructions' own). An English agent keeps the voice's own
-     * shaping, as before: no English call has been heard with a code set.
+     * The language an Arabic agent's voice is told it speaks: none, as calls have always been.
+     * "ar" was tried (8 December 2026): it raised the pitch of some women's voices (Zephyr from
+     * 182 Hz to 242 Hz on the same sentence, Gacrux from 126 to 160) while the men's stayed, so
+     * an agent would no longer sound like the speaker its owner chose. Set it to "ar" only once
+     * the owner has heard those voices and prefers them that way.
+     */
+    public const ARABIC_VOICE_LANGUAGE = null;
+
+    /**
+     * The language the voice is shaped for, or null to leave the voice its own shaping. The
+     * dialect is never set here: it stays in the instructions. An English agent has none: no
+     * English call has been heard with a code set.
      */
     public static function languageCode(Agent $agent): ?string
     {
-        return $agent->language === 'en' ? null : 'ar';
+        return $agent->language === 'en' ? null : self::ARABIC_VOICE_LANGUAGE;
     }
 
     /** @return array<int, array<string, mixed>> */

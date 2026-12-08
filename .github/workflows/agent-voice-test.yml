@@ -50,7 +50,7 @@ on:
         type: string
         default: "Jordanian Arabic (Amman)"
       calls:
-        description: "calls only: the sample calls to make (ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie)"
+        description: "calls only: the sample calls to make (ar-jo ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie)"
         type: string
         default: "ar-sa en-us"
       voices:
