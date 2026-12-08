@@ -103,6 +103,9 @@ class CheckoutReportScriptTest extends TestCase
         $this->assertMatchesRegularExpression('/do_not_honor\s+1\s+paid in the end: 0/', $report);
         $this->assertLine('three times or more', 1, $report);
 
+        // Opened and paid side by side: all eight opened Starter, two of them paid.
+        $this->assertMatchesRegularExpression('/starter\s+opened\s+8\s+paid\s+2\s+\(25%\)/', $report);
+
         // The check on the notes: three first-time payers, one of them never seen at the checkout.
         $this->assertLine('Members whose first payment ever is in this time', 3, $report);
         $this->assertLine('of whom have no checkout note', 1, $report);

@@ -16,7 +16,8 @@
  *     they got: paid, started a free trial, sent a transfer, were declined by
  *     their bank, pressed pay without finishing, or left without trying;
  *   - the banks' reasons, who the ones who left are, how the ones who paid
- *     paid, and one line per day;
+ *     paid, opened and paid side by side for each country and plan, and one
+ *     line per day;
  *   - how many first-time payers have no checkout note at all: when that is
  *     not near zero, the notes miss a way of paying and the shares above are
  *     too low.
@@ -390,12 +391,36 @@ if (! $inApp) {
         $printCounts($by[$key], $left);
     }
 
-    $head('5. The reminder email');
+    $head('5. Opened and paid, side by side (every member who opened the checkout)');
+    $side = ['country' => [], 'plan' => [], 'joined' => [], 'voice' => []];
+    foreach ($members as $id => $m) {
+        $joined = $ts($users[$id]->created_at);
+        $keys = [
+            'country' => strtoupper((string) ($users[$id]->country_code ?: '?')),
+            'plan' => $m['plan'],
+            'joined' => $joined !== null && $m['first'] - $joined <= 600 ? 'opened it within 10 minutes of signing up' : 'opened it later',
+            'voice' => isset($madeVoice[$id]) ? 'has made a voice (studio or free demo)' : 'never made a voice',
+        ];
+        foreach ($keys as $group => $key) {
+            $side[$group][$key] ??= ['opened' => 0, 'paid' => 0];
+            $side[$group][$key]['opened']++;
+            $side[$group][$key]['paid'] += isset($payments[$id]) ? 1 : 0;
+        }
+    }
+    foreach (['country' => 'By the member\'s country (top 20)', 'plan' => 'By the plan last opened', 'joined' => 'By when they opened it', 'voice' => 'By whether they tried the product'] as $group => $title) {
+        echo '  '.$title.":\n";
+        uasort($side[$group], fn (array $a, array $b): int => $b['opened'] <=> $a['opened']);
+        foreach (array_slice($side[$group], 0, 20, true) as $key => $counts) {
+            echo '    '.str_pad((string) $key, 44).'opened '.str_pad((string) $counts['opened'], 5, ' ', STR_PAD_LEFT).'   paid '.str_pad((string) $counts['paid'], 4, ' ', STR_PAD_LEFT).'  '.$share($counts['paid'], $counts['opened'])."\n";
+        }
+    }
+
+    $head('6. The reminder email');
     $emailed = array_filter($members, fn (array $m): bool => $m['emailed'] !== null);
     $line('Members it was sent to', count($emailed));
     $line('of whom paid after it', count(array_filter(array_keys($emailed), fn (int $id): bool => isset($payments[$id]) && $payments[$id]['at'] > $emailed[$id]['emailed'])));
 
-    $head('6. Day by day (UTC): members who first opened the checkout, and how many of them paid since');
+    $head('7. Day by day (UTC): members who first opened the checkout, and how many of them paid since');
     $perDay = [];
     foreach ($members as $id => $m) {
         $day = gmdate('Y-m-d D', $m['first']);
@@ -410,7 +435,7 @@ if (! $inApp) {
     }
 
     // From signing up to paying, for the accounts made in the same time.
-    $head('7. New accounts in this time: how far they got');
+    $head('8. New accounts in this time: how far they got');
     $new = [];
     DB::table('users')->where('created_at', '>=', $fromText)->orderBy('id')
         ->select(['id', 'email', 'is_admin', 'email_verified_at'])
@@ -433,7 +458,7 @@ if (! $inApp) {
     $line('Opened the checkout: joined before this time', $total - count($newOpened), 'older accounts');
 
     // Does the checkout note see every way of paying?
-    $head('8. A check on the notes: first-time payers in this time');
+    $head('9. A check on the notes: first-time payers in this time');
     if (Schema::hasTable('payments')) {
         $firstPaid = [];
         foreach (DB::table('payments')->whereNotNull('user_id')->selectRaw('user_id, MIN(paid_at) as first_paid')->groupBy('user_id')->get() as $row) {
