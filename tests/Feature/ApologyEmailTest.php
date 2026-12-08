@@ -511,7 +511,8 @@ class ApologyEmailTest extends TestCase
     {
         $words = implode(' ', ApologyEmail::defaults());
 
-        foreach (['Gemini', 'Google', 'ElevenLabs', 'OpenAI', 'Titan', 'جوجل', 'جيميني'] as $name) {
+        // No other company, and no signature: nobody's name, and no team line.
+        foreach (['Gemini', 'Google', 'ElevenLabs', 'OpenAI', 'Titan', 'جوجل', 'جيميني', 'Waleed', 'Founder', 'م. وليد', 'مؤسس', 'The Listen team', 'فريق'] as $name) {
             $this->assertStringNotContainsStringIgnoringCase($name, $words);
         }
     }
