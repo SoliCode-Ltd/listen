@@ -39,7 +39,6 @@ use App\Support\EmailVerification;
 use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
-use App\Support\GenerationSource;
 use App\Support\HeroCast;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
@@ -2128,7 +2127,7 @@ class HomeController extends Controller
                 'quota_remaining_chars' => isset($quota['remaining_chars']) ? (int) $quota['remaining_chars'] : null,
                 'metadata' => [
                     // The website, the Android app or the iPhone app (GenerationSource).
-                    'made_in' => GenerationSource::studio($request),
+                    'made_in' => \App\Support\GenerationSource::studio($request),
                     'on_default' => is_array($studioOptions['on_default'] ?? null) ? $studioOptions['on_default'] : null,
                     'voice_meta' => is_array($voiceMeta) ? [
                         'gender' => $voiceMeta['gender'] ?? null,
