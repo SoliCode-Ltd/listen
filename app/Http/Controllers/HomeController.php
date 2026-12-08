@@ -42,6 +42,7 @@ use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
+use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
@@ -667,6 +668,24 @@ class HomeController extends Controller
                 default => 'emotions',
             }, $locale),
             'currentFeature' => $feature,
+        ]);
+    }
+
+    /**
+     * Listen's plans beside another company's (App\Support\SeoComparePages): shown only
+     * while that company's figures were read recently.
+     */
+    public function comparePage(Request $request)
+    {
+        abort_unless(SeoComparePages::available(), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoComparePages::content($locale);
+
+        return view('seo.compare', [
+            'page' => SeoComparePages::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
         ]);
     }
 
