@@ -157,6 +157,15 @@ name: Server deploy
 #            are; how the ones who paid paid; and how many first-time payers
 #            the notes never saw. Counts only, never a name, an email or a
 #            member id (scripts/support/checkout_report.php).
+#   who-pays: read-only (READ ONLY database session). Where the sales come
+#            from, for the last days (input "member": empty for 30, or a
+#            number of days): the new accounts by where they came from and by
+#            country, with how many opened the checkout and paid, and the same
+#            for the ads alone, by country and campaign; then the members with
+#            a payment, by whether their voices are made through the developer
+#            API or in the studio, with their plans and the audio they made.
+#            Counts only, never a name, an email or a member id
+#            (scripts/support/who_pays_report.php).
 #   readings-check: read-only. What the automatic pronunciation step did on
 #            the voices of the last days (input "member": empty for 7, or a
 #            number of days): the switch and its test accounts, on how many
@@ -368,7 +377,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, checkout-report, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, checkout-report, who-pays, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -379,7 +388,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check, ratings-check and checkout-report: empty, or a number of days. content-check: empty, a member id, or sample:300"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check, ratings-check, checkout-report and who-pays: empty, or a number of days. content-check: empty, a member id, or sample:300"
         type: string
         default: ""
       dub:
@@ -857,6 +866,13 @@ jobs:
             case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
             failed=0
             tool voice_ratings_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = who-pays ]; then
+            case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
+            failed=0
+            tool who_pays_report.php | $S "$FIND; DAYS='$MEMBER' nice php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
