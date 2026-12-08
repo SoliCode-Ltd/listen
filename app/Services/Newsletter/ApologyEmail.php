@@ -26,7 +26,8 @@ use RuntimeException;
  * voices were too busy, a limit on our side held them back, or a voice took too long and
  * was stopped. Never for a text that was refused or that the voices would not read, and
  * never for a translation that could not be made: those are not ours to apologise for,
- * and the email says "it was not your text".
+ * and the email puts the failure down to how busy the voices were, which would not be true
+ * of them. Its words stay neutral: an apology, no credits used, it works again.
  *
  * It is worked out from what is already kept, every few minutes (listen:apology-emails):
  * the voices marked failed in the studio, the apps and the browser extension, with the
@@ -118,15 +119,16 @@ class ApologyEmail
             // Off until the owner has read the words and turned it on.
             'enabled' => '0',
             'order' => 'ar_en',
-            'subject_en' => "We're sorry your voice couldn't be created",
-            'subject_ar' => 'نعتذر عن تعذّر إنشاء صوتك في إسمع',
-            'headline_en' => "We're sorry. That was on us",
-            'headline_ar' => 'نعتذر، الخلل كان من جهتنا',
-            'body_en' => "Hi {name}, you tried to create a voice in Listen and it failed more than once. We're sorry.\n\nThe problem was on our side, not in your account or in the text you wrote, and no credits were used.\n\nEverything is working normally again now, so you can go back and create your voice.\n\nIf it ever happens again, just reply to this email and we will look into it ourselves.\n\nWaleed\nFounder of Listen",
-            'body_ar' => "أهلاً {name}، حاولت إنشاء صوت في «إسمع» أكثر من مرة ولم ينجح ذلك، ونعتذر لك.\n\nكان الخلل من جهتنا، وليس في حسابك ولا في النص الذي كتبته، ولم يُخصم أي رصيد من حسابك.\n\nعادت الخدمة الآن إلى العمل بشكل طبيعي، ويمكنك العودة وإنشاء صوتك.\n\nوإن تكرّر ذلك، ردّ على هذه الرسالة وسنتابع الأمر معك بأنفسنا.\n\nم. وليد\nمؤسس «إسمع»",
+            'subject_en' => "Sorry, your voice didn't come through",
+            'subject_ar' => 'نعتذر، لم يكتمل صوتك في إسمع',
+            'headline_en' => "Sorry, your voice didn't come through",
+            'headline_ar' => 'نعتذر، لم يكتمل صوتك',
+            // Formatted as a newsletter is: **bold**, and lines that start "- " are a list.
+            'body_en' => "Hi {name},\n\nYou tried to create a voice in Listen and it didn't come through. **We're sorry about that.**\n\nOur voices were in very high demand at that moment, and your request couldn't be completed in time.\n\n- **No credits were used.** Your balance is exactly as it was.\n- **Everything is running smoothly again**, and your voice is ready to be created.\n- **Need a hand?** Just reply to this email and we will help you ourselves.\n\nThank you for your patience, and for being part of Listen.\n\nWaleed\nFounder of Listen",
+            'body_ar' => "أهلاً {name}،\n\nحاولت إنشاء صوت في «إسمع» ولم يكتمل طلبك، **ونعتذر لك عن ذلك.**\n\nشهدت أصواتنا إقبالاً كبيراً في تلك اللحظة، فلم يكتمل طلبك في وقته.\n\n- **لم يُخصم أي رصيد من حسابك.** رصيدك كما هو تماماً.\n- **عادت الخدمة إلى العمل بسلاسة**، وصوتك جاهز للإنشاء الآن.\n- **تحتاج إلى مساعدة؟** ردّ على هذه الرسالة وسنساعدك بأنفسنا.\n\nشكراً لصبرك، ولكونك جزءاً من «إسمع».\n\nم. وليد\nمؤسس «إسمع»",
             'cta_label_en' => 'Create my voice',
             'cta_label_ar' => 'أنشئ صوتي',
-            'footer_en' => 'You are getting this email because a voice you tried to create in Listen failed. Questions? Just reply to this email.',
+            'footer_en' => "You are getting this email because a voice you tried to create in Listen wasn't completed. Questions? Just reply to this email.",
             'footer_ar' => 'تصلك هذه الرسالة لأن صوتاً حاولت إنشاءه في «إسمع» لم يكتمل. لديك سؤال؟ ردّ على هذه الرسالة.',
         ];
     }

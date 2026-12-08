@@ -80,7 +80,7 @@ class ApologyEmailPage extends Page implements HasForms
                     ->schema([
                         TextInput::make('subject_en')->label('Subject')->required()->maxLength(200)->columnSpan(2),
                         TextInput::make('headline_en')->label('Headline')->maxLength(200)->helperText('{name} is the member\'s first name.')->columnSpan(2),
-                        Textarea::make('body_en')->label('Message')->rows(12)->required()->helperText('A blank line starts a new paragraph. {name} works here and in the subject too. The email says the fault was ours and that everything works again: keep both true to what the rules above check.')->columnSpan(2),
+                        Textarea::make('body_en')->label('Message')->rows(16)->required()->helperText('A blank line starts a new paragraph, **two stars** make words bold, and lines that start with "- " become a list. {name} works here and in the subject too. The email says the voices were busy and that everything works again: the rules above make sure both are true before it goes.')->columnSpan(2),
                         TextInput::make('cta_label_en')->label('Button text (opens the studio)')->maxLength(80),
                         TextInput::make('footer_en')->label('Small print at the bottom')->maxLength(300),
                     ]),
@@ -89,7 +89,7 @@ class ApologyEmailPage extends Page implements HasForms
                     ->schema([
                         TextInput::make('subject_ar')->label('Subject')->required()->maxLength(200)->extraInputAttributes(['dir' => 'rtl'])->columnSpan(2),
                         TextInput::make('headline_ar')->label('Headline')->maxLength(200)->extraInputAttributes(['dir' => 'rtl'])->columnSpan(2),
-                        Textarea::make('body_ar')->label('Message')->rows(12)->required()->extraInputAttributes(['dir' => 'rtl'])->columnSpan(2),
+                        Textarea::make('body_ar')->label('Message')->rows(16)->required()->extraInputAttributes(['dir' => 'rtl'])->columnSpan(2),
                         TextInput::make('cta_label_ar')->label('Button text')->maxLength(80)->extraInputAttributes(['dir' => 'rtl']),
                         TextInput::make('footer_ar')->label('Small print at the bottom')->maxLength(300)->extraInputAttributes(['dir' => 'rtl']),
                     ]),

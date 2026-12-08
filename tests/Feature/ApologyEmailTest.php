@@ -52,12 +52,18 @@ class ApologyEmailTest extends TestCase
             $html = $mail->render();
 
             return $mail->hasTo($member->email)
-                && str_contains($mail->subjectLine, "We're sorry your voice couldn't be created")
-                && str_contains($mail->subjectLine, 'نعتذر عن تعذّر إنشاء صوتك')
+                && str_contains($mail->subjectLine, "Sorry, your voice didn't come through")
+                && str_contains($mail->subjectLine, 'نعتذر، لم يكتمل صوتك في إسمع')
                 && str_contains($html, 'Hi Huda,')
                 && str_contains($html, 'أهلاً Huda،')
-                && str_contains($html, 'The problem was on our side')
-                && str_contains($html, 'كان الخلل من جهتنا')
+                && str_contains($html, 'Our voices were in very high demand at that moment')
+                && str_contains($html, 'شهدت أصواتنا إقبالاً كبيراً في تلك اللحظة')
+                // Formatted: the bold words and the three points, never the stars or dashes themselves.
+                && str_contains($html, 'No credits were used.</strong>')
+                && str_contains($html, 'لم يُخصم أي رصيد من حسابك.</strong>')
+                && ! str_contains($html, '**')
+                && ! str_contains($html, '- <strong')
+                && str_contains($mail->textBody, '- No credits were used. Your balance is exactly as it was.')
                 && str_contains($html, '/en/dashboard')
                 && str_contains($html, '/ar/dashboard')
                 && str_contains($html, 'Create my voice')
@@ -473,6 +479,15 @@ class ApologyEmailTest extends TestCase
                 && str_contains($html, 'أهلاً،')
                 && ! str_contains($html, '{name}');
         });
+    }
+
+    public function test_the_words_are_neutral_and_blame_nobody(): void
+    {
+        $words = implode(' ', ApologyEmail::defaults());
+
+        foreach (['fault', 'our side', 'on us', 'mistake', 'error', 'problem', 'من جهتنا', 'خلل', 'خطأ', 'مشكلة', 'عطل'] as $word) {
+            $this->assertStringNotContainsStringIgnoringCase($word, $words);
+        }
     }
 
     public function test_the_words_name_no_other_company(): void
