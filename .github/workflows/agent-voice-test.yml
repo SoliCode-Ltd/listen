@@ -18,6 +18,12 @@ name: Agent voice test
 # test=lock (scripts/agents/live_lock_probe.mjs) makes no sound: it checks that calls can
 # start as the agents now set them up (the setup locked in a key, every voice by name), and
 # listens whether a clip of an earlier compare run (clips_run) is the studio's own speaker.
+#
+# test=voices (scripts/agents/live_voices_check.mjs): every agent voice says one short
+# sentence on the agents' model and is compared by ear with its studio sample (about a
+# minute and a half). test=calls (scripts/agents/live_agent_test.mjs): whole sample calls,
+# the ones named in "calls" (about twenty seconds each). The owner approved five minutes
+# for these and the safety calls on 8 December 2026.
 
 on:
   workflow_dispatch:
@@ -25,7 +31,7 @@ on:
       test:
         description: "receptionists: four voices answer two questions. compare: one agent, three setups. lock: can calls start (no sound)"
         type: choice
-        options: [receptionists, compare, lock]
+        options: [receptionists, compare, lock, voices, calls]
         default: receptionists
       dialect:
         description: "compare only: the agent's dialect"
@@ -43,8 +49,20 @@ on:
         description: "compare only: the dialect, as the listening notes are asked for it"
         type: string
         default: "Jordanian Arabic (Amman)"
+      calls:
+        description: "calls only: the sample calls to make (ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie)"
+        type: string
+        default: "ar-sa en-us"
+      skip:
+        description: "voices only: voices already heard, left out"
+        type: string
+        default: "Sadaltager"
+      budget:
+        description: "voices and calls: the most seconds of audio to make"
+        type: string
+        default: "110"
       clips_run:
-        description: "lock only: the id of a compare run whose clips are listened to (empty: none)"
+        description: "lock and voices: the id of an earlier run whose clips are listened to again (empty: none)"
         type: string
         default: ""
       same_voice:
@@ -77,7 +95,7 @@ jobs:
           node-version: '22'
 
       - uses: shivammathur/setup-php@v2
-        if: inputs.test == 'compare' || inputs.test == 'lock'
+        if: inputs.test == 'compare' || inputs.test == 'lock' || inputs.test == 'calls'
         with:
           php-version: '8.4'
           extensions: bcmath, intl, mbstring, pdo_sqlite, sqlite3, gd, zip
@@ -98,7 +116,7 @@ jobs:
           python3 -c "import json; s=json.load(open('setup.json')); print(s['model'], s['generationConfig']['speechConfig'])"
 
       - name: Build the agents' live setups
-        if: inputs.test == 'lock'
+        if: inputs.test == 'lock' || inputs.test == 'calls'
         run: |
           set -euo pipefail
           composer install --no-interaction --no-progress --prefer-dist > /dev/null
@@ -112,16 +130,44 @@ jobs:
           python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('setups/*.json')]; print('setups ok')"
 
       - uses: actions/download-artifact@v4
-        if: inputs.test == 'lock' && inputs.clips_run != ''
+        if: (inputs.test == 'lock' || inputs.test == 'voices') && inputs.clips_run != ''
         with:
           name: agent-voice-test
           path: clips
           run-id: ${{ inputs.clips_run }}
           github-token: ${{ github.token }}
 
+      - name: Each voice's studio sample
+        if: inputs.test == 'voices'
+        run: |
+          set -euo pipefail
+          # The thirty live voices (GeminiTtsProvider::VOICES), each with its Arabic speaker's sample.
+          php -r '
+            $live = explode(" ", "Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Gacrux Laomedeia Achernar Achird Algenib Alnilam Pulcherrima Rasalgethi Sadachbia Sadaltager Schedar Sulafat Vindemiatrix Zubenelgenubi");
+            $out = [];
+            $all = (require "database/seeders/data/voice_previews.php")["previews"];
+            foreach ($all as $p) {
+                if (is_array($p) && ($p["language"] ?? "") === "ar" && in_array($p["voice"] ?? "", $live, true) && ! isset($out[$p["voice"]])) {
+                    $out[$p["voice"]] = "public/audio/voice-previews/".$p["slug"].".mp3";
+                }
+            }
+            // A voice with no Arabic speaker: its first speaker in any language (the voice is the same).
+            foreach ($all as $p) {
+                if (is_array($p) && in_array($p["voice"] ?? "", $live, true) && ! isset($out[$p["voice"]])) {
+                    $out[$p["voice"]] = "public/audio/voice-previews/".$p["slug"].".mp3";
+                }
+            }
+            echo json_encode($out, JSON_PRETTY_PRINT), "\n";
+            fwrite(STDERR, count($out)." of ".count($live)." voices have a sample; without one: ".implode(", ", array_diff($live, array_keys($out)))."\n");
+          ' > samples.json
+          python3 -c "import json,os; s=json.load(open('samples.json')); print(len(s), 'samples;', 'missing files:', [v for v in s.values() if not os.path.exists(v)])"
+
       - name: Talk to the live voice with a staging key
         env:
           SAME_VOICE: ${{ inputs.same_voice }}
+          CALLS: ${{ inputs.calls }}
+          SKIP: ${{ inputs.skip }}
+          BUDGET_SECONDS: ${{ inputs.budget }}
           TEST: ${{ inputs.test }}
           DIALECT_NAME: ${{ inputs.dialect_name }}
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
@@ -146,6 +192,11 @@ jobs:
             LIVE_KEY="$KEY" node scripts/agents/live_voice_compare.mjs setup.json out
           elif [ "${TEST:-}" = lock ]; then
             LIVE_KEY="$KEY" node scripts/agents/live_lock_probe.mjs setups out
+          elif [ "${TEST:-}" = voices ]; then
+            LIVE_KEY="$KEY" node scripts/agents/live_voices_check.mjs samples.json out
+          elif [ "${TEST:-}" = calls ]; then
+            # No voice probes here (PROBE_VOICES unset): only the calls named.
+            LIVE_KEY="$KEY" node scripts/agents/live_agent_test.mjs setups out $CALLS || true
           else
             LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
           fi
@@ -168,5 +219,6 @@ jobs:
             out/*.mp3
             out/results.json
             out/lock.json
+            out/voices.json
           if-no-files-found: ignore
           retention-days: 14
