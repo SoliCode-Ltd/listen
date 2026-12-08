@@ -15,7 +15,7 @@ import path from 'node:path';
 
 const KEY = process.env.LIVE_KEY || '';
 const OUT = process.argv[2] || 'out';
-const MODEL = process.env.LIVE_MODEL || 'gemini-4-live';
+const MODEL = process.env.LIVE_MODEL || 'gemini-3.8-live';
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
