@@ -226,6 +226,9 @@ class ApologyEmail
             $coveredUntil = isset($covered[$userId]) ? Carbon::parse($covered[$userId]) : null;
             // Only what no apology covers yet: an old run of failures is never answered twice.
             $failures = array_values(array_filter($failures, fn (array $f): bool => $coveredUntil === null || $f['at']->gt($coveredUntil)));
+            // A demo error that an apology already answered and that was seen again since
+            // is one new failure, however many it stands for.
+            $failures = array_map(fn (array $f): array => $coveredUntil !== null && $f['from'] !== null && $f['from']->lte($coveredUntil) ? ['times' => 1] + $f : $f, $failures);
             if ($failures === []) {
                 continue;
             }
@@ -233,7 +236,8 @@ class ApologyEmail
 
             $last = end($failures)['at'];
             $near = array_filter($failures, fn (array $f): bool => $f['at']->gte($last->copy()->subHours(self::WITHIN_HOURS)));
-            if (count($near) < self::FAILURES_NEEDED) {
+            $moments = (int) array_sum(array_column($near, 'times'));
+            if ($moments < self::FAILURES_NEEDED) {
                 continue;
             }
 
@@ -249,7 +253,7 @@ class ApologyEmail
             $cases[] = [
                 'user_id' => (int) $userId,
                 'user' => $user,
-                'failures' => count($failures),
+                'failures' => (int) array_sum(array_column($failures, 'times')),
                 'first_failed_at' => $failures[0]['at'],
                 'last_failed_at' => $last,
                 'kinds' => $kinds,
@@ -336,7 +340,7 @@ class ApologyEmail
      * The failures of ours since then, by member: when each happened and what kind of voice
      * it was. Members' own voices only (no developer key), and the free demo's.
      *
-     * @return array<int, list<array{at: Carbon, kind: string}>>
+     * @return array<int, list<array{at: Carbon, kind: string, times: int, from: ?Carbon}>>
      */
     private function failures(Carbon $since): array
     {
@@ -378,6 +382,8 @@ class ApologyEmail
             $byMember[(int) $row->user_id][] = [
                 'at' => Carbon::parse($row->created_at),
                 'kind' => self::kindOf($row->voice_name, $row->voice_tier),
+                'times' => 1,
+                'from' => null,
             ];
         }
 
@@ -396,14 +402,13 @@ class ApologyEmail
             $lastSeen = Carbon::parse($error->last_seen_at);
             $firstSeen = $error->created_at ? Carbon::parse($error->created_at) : $lastSeen;
             $times = max(1, (int) $error->occurrences);
-            if ($times > 1 && $firstSeen->gte($since)) {
-                $byMember[(int) $error->user_id][] = ['at' => $firstSeen, 'kind' => $kind];
+            if ($times > 1 && $firstSeen->gte($since) && $firstSeen->lt($lastSeen)) {
+                $byMember[(int) $error->user_id][] = ['at' => $firstSeen, 'kind' => $kind, 'times' => 1, 'from' => null];
                 $times--;
             }
-            // The ones in between are not kept: they are counted at the last.
-            for ($i = 0; $i < min($times, 50); $i++) {
-                $byMember[(int) $error->user_id][] = ['at' => $lastSeen, 'kind' => $kind];
-            }
+            // When the ones in between happened is not kept: they stand at the last, with
+            // the moment the row began (so a row already answered is not counted again).
+            $byMember[(int) $error->user_id][] = ['at' => $lastSeen, 'kind' => $kind, 'times' => $times, 'from' => $firstSeen];
         }
 
         return $byMember;

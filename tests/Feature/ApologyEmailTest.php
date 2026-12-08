@@ -372,6 +372,23 @@ class ApologyEmailTest extends TestCase
         Mail::assertSent(ApologyMail::class, fn (ApologyMail $mail): bool => $mail->hasTo($member->email));
     }
 
+    public function test_a_demo_error_already_answered_and_seen_once_more_is_one_new_failure(): void
+    {
+        $member = User::factory()->create();
+        $this->error($member, 45, ['occurrences' => 3, 'created_at' => now()->subMinutes(50)]);
+        $this->madeInDemo(User::factory()->create(), 20);
+        $this->assertSame(1, $this->email()->run()['sent']);
+        $this->assertSame(3, VoiceApology::query()->sole()->failures);
+
+        // The same error once more, kept on the same row: one failure, long after the quiet week.
+        $this->travel(8)->days();
+        GenerationError::query()->where('user_id', $member->id)->update(['occurrences' => 4, 'last_seen_at' => now()->subMinutes(40)]);
+        $this->madeInDemo(User::factory()->create(), 20);
+
+        $this->assertSame([], $this->email()->cases());
+        Mail::assertSent(ApologyMail::class, 1);
+    }
+
     public function test_a_failure_in_the_studio_and_one_in_the_demo_make_two(): void
     {
         $member = User::factory()->create();
