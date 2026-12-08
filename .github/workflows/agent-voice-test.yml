@@ -14,14 +14,18 @@ name: Agent voice test
 # `php artisan agents:live-setup` builds it, the same two questions three ways: as today,
 # with the voice told the language it speaks, and on the newest live model. About a
 # minute of audio; the owner approved it on 8 December 2026 (about 2 minutes).
+#
+# test=lock (scripts/agents/live_lock_probe.mjs) makes no sound: it checks that calls can
+# start as the agents now set them up (the setup locked in a key, every voice by name), and
+# listens whether a clip of an earlier compare run (clips_run) is the studio's own speaker.
 
 on:
   workflow_dispatch:
     inputs:
       test:
-        description: "receptionists: four voices answer two questions. compare: one agent, three setups"
+        description: "receptionists: four voices answer two questions. compare: one agent, three setups. lock: can calls start (no sound)"
         type: choice
-        options: [receptionists, compare]
+        options: [receptionists, compare, lock]
         default: receptionists
       dialect:
         description: "compare only: the agent's dialect"
@@ -39,6 +43,14 @@ on:
         description: "compare only: the dialect, as the listening notes are asked for it"
         type: string
         default: "Jordanian Arabic (Amman)"
+      clips_run:
+        description: "lock only: the id of a compare run whose clips are listened to (empty: none)"
+        type: string
+        default: ""
+      same_voice:
+        description: "lock only: clip=sample pairs to compare by ear (clips/c-1.mp3=public/audio/voice-previews/ar-tamim.mp3)"
+        type: string
+        default: ""
   push:
     branches: [claude/beautiful-sagan-df90b3]
     paths:
@@ -47,6 +59,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: agent-voice-test
@@ -64,7 +77,7 @@ jobs:
           node-version: '22'
 
       - uses: shivammathur/setup-php@v2
-        if: inputs.test == 'compare'
+        if: inputs.test == 'compare' || inputs.test == 'lock'
         with:
           php-version: '8.4'
           extensions: bcmath, intl, mbstring, pdo_sqlite, sqlite3, gd, zip
@@ -84,8 +97,31 @@ jobs:
           php artisan agents:live-setup --dialect="$DIALECT" --voice="$VOICE" --name="$AGENT_NAME" > setup.json
           python3 -c "import json; s=json.load(open('setup.json')); print(s['model'], s['generationConfig']['speechConfig'])"
 
+      - name: Build the agents' live setups
+        if: inputs.test == 'lock'
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --no-progress --prefer-dist > /dev/null
+          cp .env.example .env
+          php artisan key:generate --no-interaction > /dev/null
+          mkdir -p setups
+          for s in ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie; do
+            php artisan agents:live-setup --sample="$s" > "setups/$s.json"
+          done
+          php artisan agents:live-setup --dialect=ar-JO --voice=Sadaltager --name="تميم" > setups/ar-jo.json
+          python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('setups/*.json')]; print('setups ok')"
+
+      - uses: actions/download-artifact@v4
+        if: inputs.test == 'lock' && inputs.clips_run != ''
+        with:
+          name: agent-voice-test
+          path: clips
+          run-id: ${{ inputs.clips_run }}
+          github-token: ${{ github.token }}
+
       - name: Talk to the live voice with a staging key
         env:
+          SAME_VOICE: ${{ inputs.same_voice }}
           TEST: ${{ inputs.test }}
           DIALECT_NAME: ${{ inputs.dialect_name }}
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
@@ -108,6 +144,8 @@ jobs:
           echo "::add-mask::$KEY"
           if [ "${TEST:-}" = compare ]; then
             LIVE_KEY="$KEY" node scripts/agents/live_voice_compare.mjs setup.json out
+          elif [ "${TEST:-}" = lock ]; then
+            LIVE_KEY="$KEY" node scripts/agents/live_lock_probe.mjs setups out
           else
             LIVE_KEY="$KEY" node scripts/agents/live_voice_test.mjs out
           fi
@@ -129,5 +167,6 @@ jobs:
           path: |
             out/*.mp3
             out/results.json
+            out/lock.json
           if-no-files-found: ignore
           retention-days: 14

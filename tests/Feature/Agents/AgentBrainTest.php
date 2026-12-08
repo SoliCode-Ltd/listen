@@ -88,7 +88,7 @@ class AgentBrainTest extends TestCase
     {
         $setup = LiveSession::setupFor($this->agent());
 
-        $this->assertSame('models/gemini-3.8-live', $setup['model']);
+        $this->assertSame('models/gemini-4-live', $setup['model']);
         $this->assertSame(['AUDIO'], $setup['generationConfig']['responseModalities']);
         $this->assertSame('Achernar', $setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
         $this->assertStringContainsString('Riyadh Dental', $setup['systemInstruction']['parts'][0]['text']);
@@ -107,7 +107,7 @@ class AgentBrainTest extends TestCase
             'never' => ['Never invent prices.', '', 'Never give medical advice.'],
             'steps' => ['Ask what they need.', 'Book a visit.'],
             'handoff' => 'When they ask for the doctor.',
-            'knowledge' => "Cleaning: 300 SAR",
+            'knowledge' => 'Cleaning: 300 SAR',
             'questions' => [
                 ['question' => 'A caller asks for a discount?', 'options' => ['Offer the monthly offer', 'Say prices are fixed'], 'recommended' => 0],
                 ['question' => 'Only one option?', 'options' => ['Yes'], 'recommended' => 0],
@@ -138,6 +138,20 @@ class AgentBrainTest extends TestCase
         $this->assertStringContainsString('Whitening 1,500 EGP', $written['knowledge']);
     }
 
+    public function test_an_arabic_agents_voice_is_told_it_speaks_arabic_and_an_english_one_keeps_its_own_shaping(): void
+    {
+        // Whatever its dialect: the dialect itself stays in the instructions.
+        foreach (['ar-SA', 'ar-JO', 'ar-EG', 'ar-XA'] as $dialect) {
+            $speech = LiveSession::setupFor($this->agent(['dialect' => $dialect]))['generationConfig']['speechConfig'];
+            $this->assertSame('ar', $speech['languageCode'], $dialect);
+            $this->assertSame('Achernar', $speech['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
+        }
+
+        $english = LiveSession::setupFor($this->agent(['language' => 'en', 'dialect' => 'en-GB']))['generationConfig']['speechConfig'];
+        $this->assertArrayNotHasKey('languageCode', $english);
+        $this->assertSame('Achernar', $english['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
+    }
+
     public function test_a_live_key_is_made_with_the_setup_locked_inside(): void
     {
         config(['services.gemini_tts.api_key' => 'test-key']);
@@ -150,7 +164,7 @@ class AgentBrainTest extends TestCase
         Http::assertSent(function ($r) {
             return str_ends_with($r->url(), '/auth_tokens')
                 && $r['uses'] === 1
-                && $r['bidiGenerateContentSetup']['model'] === 'models/gemini-3.8-live'
+                && $r['bidiGenerateContentSetup']['model'] === 'models/gemini-4-live'
                 && str_contains($r['bidiGenerateContentSetup']['systemInstruction']['parts'][0]['text'], 'Riyadh Dental')
                 && $r->header('x-goog-api-key')[0] === 'test-key';
         });
