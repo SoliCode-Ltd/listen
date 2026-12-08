@@ -54,7 +54,7 @@ on:
         type: string
         default: "ar-sa en-us"
       voices:
-        description: "voices only: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old)"
+        description: "voices only: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old say=en)"
         type: string
         default: "skip=Sadaltager"
       budget:
@@ -195,7 +195,7 @@ jobs:
             for kv in $VOICES; do
               case "$kv" in
                 skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
-                model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";;
+                model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";; say=*) export SAY="${kv#say=}";;
                 *) echo "voices: unknown setting $kv"; exit 1;;
               esac
             done

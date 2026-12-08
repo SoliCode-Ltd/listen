@@ -41,7 +41,8 @@ const CODE = ['', 'none'].includes(process.env.CODE ?? 'ar') ? null : (process.e
 const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
 const CLIPS = process.env.CLIPS || 'clips';
 const MADE_UP = 'NoSuchVoice-zz9';
-const LINE = 'أهلاً وسهلاً، معك فريق خدمة العملاء.';
+// SAY=en: an English line, for the voices only English agents can have.
+const LINE = process.env.SAY === 'en' ? 'Hello, thanks for calling. How can I help you today?' : 'أهلاً وسهلاً، معك فريق خدمة العملاء.';
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
