@@ -193,7 +193,9 @@ if (! $inApp) {
 
     $head('4. The ad campaigns (top 15), with the countries most of their accounts are in');
     foreach (array_slice($byAccounts($campaigns), 0, 15, true) as $name => $counts) {
-        $row($name, $counts);
+        // The whole name on its own line: a campaign is told from another by its end.
+        echo '  '.$name."\n";
+        $row('', $counts);
         arsort($campaignCountries[$name]);
         $top = [];
         foreach (array_slice($campaignCountries[$name], 0, 6, true) as $country => $count) {

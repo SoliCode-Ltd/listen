@@ -52,7 +52,7 @@ class WhoPaysReportScriptTest extends TestCase
         $this->assertMatchesRegularExpression('/^\s+search\s+accounts\s+1\s+checkout\s+0\s+paid\s+1\b/m', $report);
         $this->assertMatchesRegularExpression('/^\s+DZ\s+accounts\s+2\s+checkout\s+1\s+paid\s+0\b.*\n\s+from: google_ads 2 \(paid 0\)/m', $report);
         $this->assertMatchesRegularExpression('/All accounts from an ad\s+accounts\s+2\s+checkout\s+1\s+paid\s+0\b/', $report);
-        $this->assertMatchesRegularExpression('/google_ads \/ arabic-voices\s+accounts\s+2\b.*\n\s+in: DZ 2/', $report);
+        $this->assertMatchesRegularExpression('/google_ads \/ arabic-voices\n\s+accounts\s+2\b.*\n\s+in: DZ 2/', $report);
         $this->assertStringNotContainsString('@', $report, 'no email is printed');
         $this->assertStringEndsWith("DONE\n", $report);
     }
