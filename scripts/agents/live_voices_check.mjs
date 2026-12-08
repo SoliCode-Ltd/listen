@@ -14,6 +14,11 @@
 //   out/voice-<name>.wav   what each voice said, 24 kHz mono
 //   out/voices.json        seconds made, and for each voice: same speaker or not, and why
 //
+// The same voices on another model, to tell a voice that changed from a listener that is hard
+// to please: LIVE_MODEL=gemini-3.8-live CODE=none ONLY="Kore Leda" TAG=old makes
+// out/voice-Kore-old.wav the way calls were set up before, and each is also compared with the
+// untagged clip of the same voice in CLIPS (the same line on the agents' model).
+//
 // CLIPS (a folder, default "clips"): a voice-<name>.mp3 already there, from an earlier run, is
 // listened to again and not made again, so the listening can be repeated with no new audio.
 //
@@ -30,7 +35,10 @@ const KEY = process.env.LIVE_KEY || '';
 const [SAMPLES = 'samples.json', OUT = 'out'] = process.argv.slice(2);
 const MODEL = process.env.LIVE_MODEL || 'gemini-4-live';
 const BUDGET = Math.max(5, parseFloat(process.env.BUDGET_SECONDS || '110'));
-const SKIP = (process.env.SKIP || '').split(/\s+/).filter(Boolean);
+const SKIP = (process.env.SKIP || '').split(/[\s,]+/).filter(Boolean);
+const ONLY = (process.env.ONLY || '').split(/[\s,]+/).filter(Boolean);
+const CODE = ['', 'none'].includes(process.env.CODE ?? 'ar') ? null : (process.env.CODE ?? 'ar');
+const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
 const CLIPS = process.env.CLIPS || 'clips';
 const MADE_UP = 'NoSuchVoice-zz9';
 const LINE = 'أهلاً وسهلاً، معك فريق خدمة العملاء.';
@@ -52,14 +60,14 @@ function wav(pcm, rate = 24000) {
 
 /** One locked session: the voice says the line once. Cut off at eight seconds, whatever it says. */
 async function say(voice) {
-  const kept = path.join(CLIPS, `voice-${voice}.mp3`);
+  const kept = path.join(CLIPS, `voice-${voice}${TAG}.mp3`);
   if (fs.existsSync(kept)) {
-    fs.copyFileSync(kept, path.join(OUT, `voice-${voice}.mp3`));
-    return { voice, audio_seconds: 0, said: '', error: null, reused: true, clip: path.join(OUT, `voice-${voice}.mp3`) };
+    fs.copyFileSync(kept, path.join(OUT, `voice-${voice}${TAG}.mp3`));
+    return { voice, audio_seconds: 0, said: '', error: null, reused: true, clip: path.join(OUT, `voice-${voice}${TAG}.mp3`) };
   }
   const setup = {
     model: `models/${MODEL}`,
-    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, languageCode: 'ar' } },
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, ...(CODE ? { languageCode: CODE } : {}) } },
     systemInstruction: { parts: [{ text: 'Say exactly the words the user gives you, once, and nothing else.' }] },
     outputAudioTranscription: {},
   };
@@ -84,7 +92,7 @@ async function say(voice) {
       clearTimeout(timer);
       const pcm = Buffer.concat(chunks);
       out.audio_seconds = +(pcm.length / 48000).toFixed(2);
-      if (pcm.length) { out.clip = path.join(OUT, `voice-${voice}.wav`); fs.writeFileSync(out.clip, wav(pcm)); }
+      if (pcm.length) { out.clip = path.join(OUT, `voice-${voice}${TAG}.wav`); fs.writeFileSync(out.clip, wav(pcm)); }
       try { ws.close(); } catch {}
       resolve(out);
     };
@@ -129,20 +137,21 @@ async function sameSpeaker(a, b) {
   return { error: 'no model answered' };
 }
 
-const results = { ran_at: new Date().toISOString(), model: MODEL, budget_seconds: BUDGET, seconds: 0, fallback: null, voices: [], not_reached: [] };
+const results = { ran_at: new Date().toISOString(), model: MODEL, language_code: CODE, budget_seconds: BUDGET, seconds: 0, fallback: null, voices: [], not_reached: [] };
 const all = Object.keys(samples);
-const names = all.filter((v) => !SKIP.includes(v));
+const names = all.filter((v) => !SKIP.includes(v) && (!ONLY.length || ONLY.includes(v)));
 const verdict = (s) => (!s ? 'not asked' : s.error ? 'not judged: ' + s.error : `${s.same ? 'yes' : 'no'} (${s.confidence})`);
 
-// What a voice the model lacks sounds like.
-const fb = await say(MADE_UP);
+// What a voice the model lacks sounds like (not asked again when only some voices are heard).
+const fb = ONLY.length ? { voice: MADE_UP, audio_seconds: 0, said: '', error: 'not asked' } : await say(MADE_UP);
 results.seconds = +(results.seconds + fb.audio_seconds).toFixed(2);
 results.fallback = fb;
+console.log(`model ${MODEL}, language ${CODE || 'not set'}`);
 console.log(`${MADE_UP}: ${fb.reused ? 'kept from an earlier run' : fb.audio_seconds + ' s'}${fb.error ? ' ERROR ' + fb.error : ''}; said ${JSON.stringify(fb.said.trim())}`);
 
 for (const voice of names) {
   // The longest a voice may take is eight seconds: never start one that could pass the budget.
-  const kept = fs.existsSync(path.join(CLIPS, `voice-${voice}.mp3`));
+  const kept = fs.existsSync(path.join(CLIPS, `voice-${voice}${TAG}.mp3`));
   if (!kept && results.seconds + 8 > BUDGET) { results.not_reached.push(voice); continue; }
   const r = await say(voice);
   results.seconds = +(results.seconds + r.audio_seconds).toFixed(2);
@@ -158,10 +167,13 @@ for (const voice of names) {
     const other = all[(all.indexOf(voice) + 7) % all.length];
     r.wrong_pair = { with: other, ...(fs.existsSync(samples[other][0]) ? await sameSpeaker(r.clip, samples[other][0]) : { error: 'no sample' }) };
     if (fb.clip) r.same_as_fallback = await sameSpeaker(r.clip, fb.clip);
+    // The same line by the same voice on the agents' model, from an earlier run.
+    const twin = path.join(CLIPS, `voice-${voice}.mp3`);
+    if (TAG && fs.existsSync(twin)) r.same_as_other_model = await sameSpeaker(r.clip, twin);
   } else if (/No matching speaker voice/.test(r.error || '')) r.missing = true;
   results.voices.push({ ...r, sample: samples[voice][0] });
   const s = r.same_speaker || {};
-  console.log(`${voice}: ${r.reused ? 'kept from an earlier run' : r.audio_seconds + ' s'}${r.error ? ' ERROR ' + r.error : ''}; said ${JSON.stringify(r.said.trim())}; its own sample: ${s.same === false ? 'A DIFFERENT SPEAKER' : verdict(s)}${s.why ? ': ' + s.why : ''}${r.second_opinion ? '; its other samples: ' + (r.second_opinion.map((o) => `${path.basename(o.sample)} ${verdict(o)}`).join(', ') || 'none') : ''}; ${r.wrong_pair?.with}'s sample (should be no): ${verdict(r.wrong_pair)}; the fallback: ${verdict(r.same_as_fallback)}`);
+  console.log(`${voice}: ${r.reused ? 'kept from an earlier run' : r.audio_seconds + ' s'}${r.error ? ' ERROR ' + r.error : ''}; said ${JSON.stringify(r.said.trim())}; its own sample: ${s.same === false ? 'A DIFFERENT SPEAKER' : verdict(s)}${s.why ? ': ' + s.why : ''}${r.second_opinion ? '; its other samples: ' + (r.second_opinion.map((o) => `${path.basename(o.sample)} ${verdict(o)}`).join(', ') || 'none') : ''}; ${r.wrong_pair?.with}'s sample (should be no): ${verdict(r.wrong_pair)}; the fallback: ${verdict(r.same_as_fallback)}${r.same_as_other_model ? `; THE SAME LINE ON THE OTHER MODEL: ${verdict(r.same_as_other_model)}: ${r.same_as_other_model.why || ''}` : ''}`);
 }
 
 fs.writeFileSync(path.join(OUT, 'voices.json'), JSON.stringify(results, null, 2));
@@ -172,5 +184,6 @@ console.log(`  not the speaker of its own sample: ${names_of((v) => v.same_speak
 console.log(`  and not of its other samples either: ${names_of((v) => v.same_speaker?.same === false && !(v.second_opinion || []).some((o) => o.same === true))}`);
 console.log(`  the listener wrongly said "same" for another voice's sample: ${heard.filter((v) => v.wrong_pair?.same === true).length} of ${heard.filter((v) => typeof v.wrong_pair?.same === 'boolean').length} (${names_of((v) => v.wrong_pair?.same === true)})`);
 console.log(`  the same speaker as the fallback: ${names_of((v) => v.same_as_fallback?.same === true)}`);
+if (TAG) console.log(`  the same speaker as on the other model: ${names_of((v) => v.same_as_other_model?.same === true)}; not the same: ${names_of((v) => v.same_as_other_model?.same === false)}`);
 console.log(`  silent: ${results.voices.filter((v) => !v.clip).map((v) => v.voice).join(', ') || 'none'}; not reached: ${results.not_reached.join(', ') || 'none'}`);
 process.exit(0);

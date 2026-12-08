@@ -53,10 +53,10 @@ on:
         description: "calls only: the sample calls to make (ar-sa ar-ae ar-eg ar-lb en-us en-gb en-ie)"
         type: string
         default: "ar-sa en-us"
-      skip:
-        description: "voices only: voices already heard, left out"
+      voices:
+        description: "voices only: settings (skip=Sadaltager; or model=gemini-3.8-live code=none only=Kore,Leda tag=old)"
         type: string
-        default: "Sadaltager"
+        default: "skip=Sadaltager"
       budget:
         description: "voices and calls: the most seconds of audio to make"
         type: string
@@ -164,7 +164,7 @@ jobs:
         env:
           SAME_VOICE: ${{ inputs.same_voice }}
           CALLS: ${{ inputs.calls }}
-          SKIP: ${{ inputs.skip }}
+          VOICES: ${{ inputs.voices }}
           BUDGET_SECONDS: ${{ inputs.budget }}
           TEST: ${{ inputs.test }}
           DIALECT_NAME: ${{ inputs.dialect_name }}
@@ -191,6 +191,14 @@ jobs:
           elif [ "${TEST:-}" = lock ]; then
             LIVE_KEY="$KEY" node scripts/agents/live_lock_probe.mjs setups out
           elif [ "${TEST:-}" = voices ]; then
+            case "$VOICES" in *[!A-Za-z0-9=,.\ -]*) echo "voices: settings such as skip=Sadaltager only=Kore,Leda"; exit 1;; esac
+            for kv in $VOICES; do
+              case "$kv" in
+                skip=*) export SKIP="${kv#skip=}";; only=*) export ONLY="${kv#only=}";; tag=*) export TAG="${kv#tag=}";;
+                model=*) export LIVE_MODEL="${kv#model=}";; code=*) export CODE="${kv#code=}";;
+                *) echo "voices: unknown setting $kv"; exit 1;;
+              esac
+            done
             LIVE_KEY="$KEY" node scripts/agents/live_voices_check.mjs samples.json out
           elif [ "${TEST:-}" = calls ]; then
             # No voice probes here (PROBE_VOICES unset): only the calls named.
