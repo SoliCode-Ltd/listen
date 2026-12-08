@@ -443,7 +443,7 @@ async function realCall(spec) {
   for (const res of results) {
     log(`\n===== ${res.spec.id} (${res.spec.agent}) =====`);
     if (res.error) { log('  FAILED: ' + res.error); failed++; continue; }
-    log(`  ${res.k.agent} of ${res.k.business} | ${res.k.language} ${res.k.dialect || ''} | voice ${res.k.voice} | instructions ${res.k.instruction_chars} chars, about ${res.k.instruction_tokens} tokens`);
+    log(`  ${res.k.agent} of ${res.k.business} | ${res.k.language} ${res.k.dialect || ''} | voice ${res.k.voice} | ${res.k.model}, voice language ${res.k.language_code || 'not set'} | instructions ${res.k.instruction_chars} chars, about ${res.k.instruction_tokens} tokens`);
     log(res.r.lines.join('\n'));
     if (res.spec.website) {
       log(`  look-ups: ${res.lookups.length}`);
