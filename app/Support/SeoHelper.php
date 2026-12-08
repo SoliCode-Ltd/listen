@@ -357,6 +357,7 @@ class SeoHelper
         ] + SeoDialectPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoEnglishPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoComparePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoGuides::pageDefinitions(self::DEFAULT_META_ROBOTS);
     }
 
@@ -1139,6 +1140,10 @@ class SeoHelper
             return $field === 'title'
                 ? SeoDialectPages::regionTitle($regionSlug, $locale)
                 : SeoDialectPages::regionDescription($regionSlug, $locale);
+        }
+
+        if ($page === SeoComparePages::PAGE && in_array($field, ['title', 'description'], true)) {
+            return $field === 'title' ? SeoComparePages::title($locale) : SeoComparePages::description($locale);
         }
 
         $featureSlug = SeoFeaturePages::slugForPageKey($page);
@@ -2658,6 +2663,7 @@ HTML;
             'upgrade' => ['resources/views/upgrade.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             default => match (true) {
                 SeoFeaturePages::slugForPageKey($page) !== null => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoFeaturePages.php', 'app/Support/StudioFacts.php'],
+                $page === SeoComparePages::PAGE => ['resources/views/seo/compare.blade.php', 'app/Support/SeoComparePages.php', 'app/Support/StudioFacts.php'],
                 SeoGuides::slugForPageKey($page) !== null, $page === SeoGuides::HUB_PAGE => ['resources/views/seo/guide.blade.php', 'resources/views/seo/guides.blade.php', 'app/Support/SeoGuides.php', 'app/Support/StudioFacts.php'],
                 SeoDialectPages::slugForPageKey($page) !== null, SeoDialectPages::regionSlugForPageKey($page) !== null, $page === SeoDialectPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoDialectPages.php', 'app/Support/ArabicDialects.php'],
                 SeoEnglishPages::slugForPageKey($page) !== null, $page === SeoEnglishPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoEnglishPages.php', 'app/Support/EnglishAccents.php'],

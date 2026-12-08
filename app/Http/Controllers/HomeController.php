@@ -39,9 +39,11 @@ use App\Support\EmailVerification;
 use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
+use App\Support\GenerationSource;
 use App\Support\HeroCast;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
+use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
@@ -667,6 +669,24 @@ class HomeController extends Controller
                 default => 'emotions',
             }, $locale),
             'currentFeature' => $feature,
+        ]);
+    }
+
+    /**
+     * Listen's plans beside another company's (App\Support\SeoComparePages): shown only
+     * while that company's figures were read recently.
+     */
+    public function comparePage(Request $request)
+    {
+        abort_unless(SeoComparePages::available(), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoComparePages::content($locale);
+
+        return view('seo.compare', [
+            'page' => SeoComparePages::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
         ]);
     }
 
@@ -2108,7 +2128,7 @@ class HomeController extends Controller
                 'quota_remaining_chars' => isset($quota['remaining_chars']) ? (int) $quota['remaining_chars'] : null,
                 'metadata' => [
                     // The website, the Android app or the iPhone app (GenerationSource).
-                    'made_in' => \App\Support\GenerationSource::studio($request),
+                    'made_in' => GenerationSource::studio($request),
                     'on_default' => is_array($studioOptions['on_default'] ?? null) ? $studioOptions['on_default'] : null,
                     'voice_meta' => is_array($voiceMeta) ? [
                         'gender' => $voiceMeta['gender'] ?? null,
