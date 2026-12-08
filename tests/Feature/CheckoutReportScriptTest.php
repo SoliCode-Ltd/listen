@@ -91,7 +91,7 @@ class CheckoutReportScriptTest extends TestCase
         $this->assertLine('Left without trying, in the last 48 hours (too soon)', 1, $report);
         $this->assertLine('Left without trying to pay', 1, $report);
         $this->assertMatchesRegularExpression('/Sum of the lines above\s+8\s+matches/', $report);
-        $this->assertMatchesRegularExpression('/Paid, of those not too recent to judge\s+2\s+of 7 \(29%\)/', $report);
+        $this->assertMatchesRegularExpression('/Paid, of those who first opened it over 48 hours ago\s+2\s+of 7 \(29%\)/', $report);
         $this->assertMatchesRegularExpression("/the team's own accounts\s+2\s+members/", $report);
         $this->assertMatchesRegularExpression("/account was deleted\s+1\s+notes/", $report);
 
@@ -135,6 +135,23 @@ class CheckoutReportScriptTest extends TestCase
         $this->assertLine('Paid', 0, $report);
         $this->assertLine('Left without trying to pay', 1, $report);
         $this->assertLine('had paid before', 1, $report);
+    }
+
+    public function test_a_voice_made_after_paying_is_not_trying_the_product_first(): void
+    {
+        // Paid without having made a voice, and made the first one after.
+        $after = $this->opened('5 days ago');
+        $this->payment($after, '5 days ago +5 minutes', 'card');
+        $this->demoVoice($after, '5 days ago +30 minutes');
+
+        // Made a voice, then opened the checkout and left.
+        $before = $this->opened('4 days ago');
+        $this->demoVoice($before, '4 days ago -20 minutes');
+
+        $report = $this->report();
+
+        $this->assertMatchesRegularExpression('/made their first voice only after opening it\s+opened\s+1\s+paid\s+1\b/', $report);
+        $this->assertMatchesRegularExpression('/had made a voice before opening the checkout\s+opened\s+1\s+paid\s+0\b/', $report);
     }
 
     public function test_it_says_so_when_nothing_has_been_noted(): void
@@ -203,6 +220,14 @@ class CheckoutReportScriptTest extends TestCase
         DB::table('purchase_follow_ups')->insert($values + [
             'user_id' => $user?->id, 'kind' => $kind, 'plan_slug' => 'starter', 'billing_cycle' => 'monthly', 'locale' => 'ar',
             'opens' => 1, 'email_status' => 'waiting', 'happened_at' => Carbon::parse($when),
+            'created_at' => Carbon::parse($when), 'updated_at' => Carbon::parse($when),
+        ]);
+    }
+
+    private function demoVoice(User $user, string $when): void
+    {
+        DB::table('demo_voice_generations')->insert([
+            'user_id' => $user->id, 'primary_identity_hash' => 'test-'.$user->id, 'input_text' => 'A line.', 'target_language' => 'ar',
             'created_at' => Carbon::parse($when), 'updated_at' => Carbon::parse($when),
         ]);
     }

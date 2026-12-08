@@ -257,7 +257,24 @@ if (! $inApp) {
             }
         }
     }
-    $madeVoice = $membersIn('audio_generations', $ids) + $membersIn('demo_voice_generations', $ids);
+    // A voice made before the first checkout visit, or only after it (a payer makes voices after paying).
+    $firstVoice = [];
+    foreach (['audio_generations', 'demo_voice_generations'] as $table) {
+        if (! Schema::hasTable($table) || ! Schema::hasColumn($table, 'user_id')) {
+            continue;
+        }
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            foreach (DB::table($table)->whereIn('user_id', $chunk)->selectRaw('user_id, MIN(created_at) as first_voice')->groupBy('user_id')->get() as $row) {
+                $at = (int) $ts($row->first_voice);
+                $firstVoice[(int) $row->user_id] = min($firstVoice[(int) $row->user_id] ?? $at, $at);
+            }
+        }
+    }
+    $voice = static fn (int $id): string => match (true) {
+        ! isset($firstVoice[$id]) => 'never made a voice',
+        $firstVoice[$id] <= $members[$id]['first'] => 'had made a voice before opening the checkout',
+        default => 'made their first voice only after opening it',
+    };
 
     // Each member once, by the furthest they got.
     $names = [
@@ -295,8 +312,9 @@ if (! $inApp) {
         $line($name, count($buckets[$key]), $share(count($buckets[$key]), $total));
     }
     $line('Sum of the lines above', array_sum(array_map('count', $buckets)), array_sum(array_map('count', $buckets)) === $total ? 'matches' : 'DOES NOT MATCH');
-    $settled = $total - count($buckets['recent']);
-    $line('Paid, of those not too recent to judge', count($buckets['paid']), 'of '.$settled.' '.$share(count($buckets['paid']), $settled));
+    $settled = array_filter($members, fn (array $m): bool => $m['first'] <= $now - $tooRecentHours * 3600);
+    $settledPaid = count(array_intersect_key($settled, $payments));
+    $line('Paid, of those who first opened it over '.$tooRecentHours.' hours ago', $settledPaid, 'of '.count($settled).' '.$share($settledPaid, count($settled)));
     $line('Notes left out: the team\'s own accounts', $ours, 'members');
     $line('Notes left out: the member\'s account was deleted', $noMember, 'notes');
 
@@ -348,6 +366,9 @@ if (! $inApp) {
     }
     $line('Members declined at least once', count($declinedMembers), $share(count($declinedMembers), $total).' of those who opened the checkout');
     $line('of whom paid in the end', count(array_filter(array_keys($declinedMembers), fn (int $id): bool => isset($payments[$id]))));
+    // They certainly pressed pay: if none of them has a payment left unfinished, the site keeps no such row.
+    $declinedUnfinished = count(array_intersect_key($declinedMembers, $unfinished));
+    $line('of whom have a payment left unfinished on the site', $declinedUnfinished, $declinedUnfinished === 0 && $declinedMembers !== [] ? 'none kept: "pressed pay and did not finish" above cannot be told' : '');
     echo "  The bank's reason (members, then how many of them paid in the end):\n";
     arsort($reasons);
     foreach ($reasons as $reason => $count) {
@@ -379,13 +400,13 @@ if (! $inApp) {
             $minutes <= 7 * 1440 => 'within a week',
             default => 'later than a week',
         });
-        $bump($by['voice'], isset($madeVoice[$id]) ? 'has made a voice (studio or free demo)' : 'never made a voice');
+        $bump($by['voice'], $voice($id));
         $bump($by['before'], isset($paidBefore[$id]) ? 'had paid before' : 'never paid before');
     }
     $line('Members', $left);
     foreach ([
         'plan' => 'The plan they last opened', 'cycle' => 'Monthly or yearly (last opened)', 'locale' => 'Language', 'country' => 'Country (top 12)',
-        'opens' => 'Opened the checkout', 'joined' => 'First opened the checkout', 'voice' => 'Tried the product', 'before' => 'Paid before',
+        'opens' => 'Opened the checkout', 'joined' => 'First opened the checkout', 'voice' => 'Tried the product (studio or free demo)', 'before' => 'Paid before',
     ] as $key => $title) {
         echo '  '.$title.":\n";
         $printCounts($by[$key], $left);
@@ -399,7 +420,7 @@ if (! $inApp) {
             'country' => strtoupper((string) ($users[$id]->country_code ?: '?')),
             'plan' => $m['plan'],
             'joined' => $joined !== null && $m['first'] - $joined <= 600 ? 'opened it within 10 minutes of signing up' : 'opened it later',
-            'voice' => isset($madeVoice[$id]) ? 'has made a voice (studio or free demo)' : 'never made a voice',
+            'voice' => $voice($id),
         ];
         foreach ($keys as $group => $key) {
             $side[$group][$key] ??= ['opened' => 0, 'paid' => 0];
@@ -407,11 +428,11 @@ if (! $inApp) {
             $side[$group][$key]['paid'] += isset($payments[$id]) ? 1 : 0;
         }
     }
-    foreach (['country' => 'By the member\'s country (top 20)', 'plan' => 'By the plan last opened', 'joined' => 'By when they opened it', 'voice' => 'By whether they tried the product'] as $group => $title) {
+    foreach (['country' => 'By the member\'s country (top 20)', 'plan' => 'By the plan last opened', 'joined' => 'By when they opened it', 'voice' => 'By whether they had tried the product (studio or free demo)'] as $group => $title) {
         echo '  '.$title.":\n";
         uasort($side[$group], fn (array $a, array $b): int => $b['opened'] <=> $a['opened']);
         foreach (array_slice($side[$group], 0, 20, true) as $key => $counts) {
-            echo '    '.str_pad((string) $key, 44).'opened '.str_pad((string) $counts['opened'], 5, ' ', STR_PAD_LEFT).'   paid '.str_pad((string) $counts['paid'], 4, ' ', STR_PAD_LEFT).'  '.$share($counts['paid'], $counts['opened'])."\n";
+            echo '    '.str_pad((string) $key, 48).'opened '.str_pad((string) $counts['opened'], 5, ' ', STR_PAD_LEFT).'   paid '.str_pad((string) $counts['paid'], 4, ' ', STR_PAD_LEFT).'  '.$share($counts['paid'], $counts['opened'])."\n";
         }
     }
 
