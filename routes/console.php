@@ -59,6 +59,9 @@ Schedule::command('plans:expire-discounts')->cron('1-59/5 * * * *')->withoutOver
 // A declined first payment or a checkout left without paying: the follow-up emails that are due,
 // and who bought a plan since (App\Services\Billing\PurchaseFollowUps).
 Schedule::command('listen:purchase-follow-ups')->cron('2-59/5 * * * *')->withoutOverlapping(10);
+// A voice that failed twice on a fault of ours: the apology its member is owed, once the voices are
+// seen working again (App\Services\Newsletter\ApologyEmail). Nothing goes out while it is switched off.
+Schedule::command('listen:apology-emails')->cron('4-59/5 * * * *')->withoutOverlapping(10);
 // Paid plans for ChatGPT Ads that could not be sent the moment they were paid (ChatGptAdsConversions).
 Schedule::command('listen:chatgpt-ads-send')->cron('3-59/5 * * * *')->withoutOverlapping(10);
 // Lower plans whose day has come take over (paid by hand, or by card after a plan paid by hand).

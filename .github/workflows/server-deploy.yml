@@ -35,6 +35,11 @@ name: Server deploy
 #            (php artisan pages:copies on|off, App\Support\PageCopies), the same
 #            switch as the admin's SEO Settings → Fast public pages. deploy clears
 #            the copies last.
+#   apology-on / apology-off / apology-status: the apology email for a voice
+#            that failed twice (php artisan listen:apology-switch), the same
+#            switch as the admin's Emails → Apology. Sends nothing itself: the
+#            five-minute pass does, on live only. Prints counts, never a member.
+#            On only when the owner asks.
 #   queue:   shows how the queue workers run, then makes sure a job is never
 #            handed to a second worker while the first is still on it: sets
 #            DB_QUEUE_RETRY_AFTER=180 in .env (above the 150 s job limit; the
@@ -359,7 +364,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -512,6 +517,12 @@ jobs:
           if [ "$MODE" = page-copies-on ] || [ "$MODE" = page-copies-off ]; then
             # The server's copies of the public pages (php artisan pages:copies), on or off.
             $S "$FIND; php artisan pages:copies $([ "$MODE" = page-copies-off ] && echo off || echo on)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = apology-on ] || [ "$MODE" = apology-off ] || [ "$MODE" = apology-status ]; then
+            # The apology email's switch (php artisan listen:apology-switch): counts only, sends nothing itself.
+            $S "$FIND; php artisan listen:apology-switch ${MODE#apology-}"
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
