@@ -21,8 +21,10 @@
  * Money is counted in each currency apart, and once more as each member's plan
  * at its dollar price for a month: a common measure, not what they were charged.
  *
- * Admins and the team's test accounts are left out. Counts only: no name,
- * email or member id is printed. Campaign names are the owner's own links.
+ * Admins and the team's test accounts are left out. No name, email or member
+ * id is printed: counts, and for the members who made the most audio one line
+ * each with their plan and country only. Campaign names are the owner's own
+ * links.
  *
  *   ssh user@host 'cd ~/public_html && php' < scripts/support/who_pays_report.php
  *   ssh user@host 'cd ~/public_html && DAYS=60 php' < scripts/support/who_pays_report.php
@@ -129,7 +131,7 @@ if (! $inApp) {
 
     $new = [];
     $query = DB::table('users as u')->where('u.created_at', '>=', $fromText)->orderBy('u.id');
-    $columns = ['u.id', 'u.email', 'u.is_admin', 'u.country_code'];
+    $columns = ['u.id', 'u.email', 'u.is_admin', 'u.country_code', 'u.created_at'];
     if ($sources) {
         $query->leftJoin('member_sources as ms', 'ms.user_id', '=', 'u.id');
         $columns = array_merge($columns, ['ms.channel', 'ms.detail', 'ms.campaign', 'ms.signed_up_in']);
@@ -141,6 +143,7 @@ if (! $inApp) {
                 'channel' => (string) (($user->channel ?? null) ?: 'not recorded'),
                 'detail' => (string) (($user->detail ?? null) ?: '-'),
                 'campaign' => (string) (($user->campaign ?? null) ?: '-'),
+                'joined' => substr((string) $user->created_at, 0, 10),
             ];
         }
     }
@@ -149,7 +152,7 @@ if (! $inApp) {
     $paid = $membersIn('payments', $newIds);
 
     $all = ['accounts' => count($new), 'checkout' => count($opened), 'paid' => count($paid)];
-    $channels = $countries = $perCountry = $adCountries = $campaigns = $campaignCountries = [];
+    $channels = $countries = $perCountry = $adCountries = $campaigns = $campaignCountries = $campaignDays = [];
     foreach ($new as $id => $m) {
         $o = isset($opened[$id]);
         $p = isset($paid[$id]);
@@ -162,6 +165,7 @@ if (! $inApp) {
             $name = $m['channel'].' / '.($m['campaign'] !== '-' ? $m['campaign'] : $m['detail']);
             $add($campaigns, $name, $o, $p);
             $campaignCountries[$name][$m['country']] = ($campaignCountries[$name][$m['country']] ?? 0) + 1;
+            $campaignDays[$name] = [min($campaignDays[$name][0] ?? $m['joined'], $m['joined']), max($campaignDays[$name][1] ?? $m['joined'], $m['joined'])];
         }
     }
     $row('All new accounts', $all);
@@ -202,6 +206,7 @@ if (! $inApp) {
             $top[] = $country.' '.$count;
         }
         echo '      in: '.implode(', ', $top)."\n";
+        echo '      accounts made from '.$campaignDays[$name][0].' to '.$campaignDays[$name][1]." (UTC)\n";
     }
     if ($campaigns === []) {
         echo "  No account came from an ad in this time.\n";

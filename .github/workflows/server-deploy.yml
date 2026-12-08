@@ -164,7 +164,8 @@ name: Server deploy
 #            for the ads alone, by country and campaign; then the members with
 #            a payment, by whether their voices are made through the developer
 #            API or in the studio, with their plans and the audio they made.
-#            Counts only, never a name, an email or a member id
+#            Never a name, an email or a member id: counts, and one line
+#            each (plan and country) for the members who made the most audio
 #            (scripts/support/who_pays_report.php).
 #   readings-check: read-only. What the automatic pronunciation step did on
 #            the voices of the last days (input "member": empty for 7, or a
