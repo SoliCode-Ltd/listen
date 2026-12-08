@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\TranslationFailedException;
 use App\Filament\Pages\ApologyEmailPage;
 use App\Mail\ApologyMail;
 use App\Models\GenerationError;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Models\VoiceApology;
 use App\Services\Newsletter\ApologyEmail;
 use App\Services\Newsletter\NewsletterPace;
+use App\Services\Tts\PremiumVoiceUnavailableException;
 use App\Support\GenerationMessage;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
@@ -362,7 +364,7 @@ class ApologyEmailTest extends TestCase
         $refused = User::factory()->create();
         $this->error($refused, 45, ['occurrences' => 3, 'message' => 'Premium voice failed: Gemini TTS refused the text (finishReason SAFETY).']);
         $translation = User::factory()->create();
-        $this->error($translation, 45, ['occurrences' => 2, 'exception_class' => \App\Exceptions\TranslationFailedException::class, 'message' => 'The translation could not be made.']);
+        $this->error($translation, 45, ['occurrences' => 2, 'exception_class' => TranslationFailedException::class, 'message' => 'The translation could not be made.']);
         $this->madeInDemo(User::factory()->create(), 20);
 
         $cases = $this->email()->cases();
@@ -525,6 +527,57 @@ class ApologyEmailTest extends TestCase
         $this->assertSame('4-59/5 * * * *', $event->expression);
     }
 
+    public function test_the_server_switch_turns_it_on_and_off_and_sends_nothing_itself(): void
+    {
+        $this->email()->save(['enabled' => false]);
+        $member = $this->owedOne();
+
+        $this->artisan('listen:apology-switch')
+            ->expectsOutput('Apology email: off.')
+            ->expectsOutput('Members owed one now: 1 can go, 0 waiting, 0 left out.')
+            ->expectsOutput('The last 30 days: 0 sent, 0 left out, 0 could not be sent, 0 being sent.')
+            ->doesntExpectOutputToContain($member->email)
+            ->doesntExpectOutputToContain($member->name)
+            ->assertSuccessful();
+        $this->assertFalse($this->email()->enabled());
+
+        $this->artisan('listen:apology-switch', ['action' => 'on'])->expectsOutput('Apology email: on.')->assertSuccessful();
+        $this->assertTrue($this->email()->enabled());
+        $this->assertNull($this->email()->blocker());
+        // The switch only switches: the five-minute pass is what sends.
+        Mail::assertNothingSent();
+        $this->assertSame(0, VoiceApology::query()->count());
+
+        $this->artisan('listen:apology-emails')->assertSuccessful();
+        Mail::assertSent(ApologyMail::class, 1);
+        $this->artisan('listen:apology-switch', ['action' => 'status'])
+            ->expectsOutput('Members owed one now: 0 can go, 0 waiting, 0 left out.')
+            ->expectsOutput('The last 30 days: 1 sent, 0 left out, 0 could not be sent, 0 being sent.')
+            ->assertSuccessful();
+
+        $this->artisan('listen:apology-switch', ['action' => 'off'])->expectsOutput('Apology email: off.')->assertSuccessful();
+        $this->assertFalse($this->email()->enabled());
+        $this->artisan('listen:apology-switch', ['action' => 'maybe'])->assertFailed();
+    }
+
+    public function test_the_server_switch_says_why_nothing_goes_out_on_a_server_that_is_not_live(): void
+    {
+        config(['listen.live_actions' => false]);
+
+        $this->artisan('listen:apology-switch', ['action' => 'on'])
+            ->expectsOutput('Apology email: on.')
+            ->expectsOutput('Nothing goes out by itself: This is not the live site: it never emails members.')
+            ->assertSuccessful();
+    }
+
+    public function test_the_deploy_workflow_can_switch_it_on_and_off(): void
+    {
+        $workflow = (string) file_get_contents(base_path('.github/workflows/server-deploy.yml'));
+
+        $this->assertStringContainsString('apology-on, apology-off, apology-status', $workflow);
+        $this->assertStringContainsString('php artisan listen:apology-switch', $workflow);
+    }
+
     public function test_the_admin_page_shows_who_is_owed_one_saves_the_words_and_sends_a_test(): void
     {
         $this->email()->save(['enabled' => false]);
@@ -670,7 +723,7 @@ class ApologyEmailTest extends TestCase
             'user_id' => $member->id,
             'voice_name' => 'Zephyr',
             'voice_tier' => 'hd',
-            'exception_class' => \App\Services\Tts\PremiumVoiceUnavailableException::class,
+            'exception_class' => PremiumVoiceUnavailableException::class,
             'message' => 'Premium voice failed: Gemini TTS HTTP 503: The model is overloaded.',
             'occurrences' => 1,
             'created_at' => $at,
