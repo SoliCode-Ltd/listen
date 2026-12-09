@@ -113,6 +113,44 @@ html[dir="rtl"] .cl-play::after { border-width: .4rem .62rem .4rem 0; border-col
 }
 .cl-note a { color: var(--accent-text); }
 
+/* A request only some plans answer: which ones, under it. */
+.cl-only {
+  margin-top: .7rem !important;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: .2rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+/* ───────────── What each plan gives: one column a plan ───────────── */
+.cl-plans {
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.cl-plans:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.cl-plans table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .95rem; line-height: 1.5; }
+.cl-plans th, .cl-plans td { padding: .85rem 1rem; text-align: start; vertical-align: top; }
+.cl-plans thead th { font-size: .95rem; font-weight: 650; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.cl-plans thead th:first-child { font-size: .8rem; font-weight: 500; color: var(--muted); }
+.cl-plans tbody th { font-weight: 500; color: var(--muted); min-width: 11rem; }
+.cl-plans tbody td { font-weight: 600; min-width: 7.5rem; font-variant-numeric: tabular-nums; }
+.cl-plans tbody tr + tr th, .cl-plans tbody tr + tr td { border-top: 1px solid var(--line); }
+.cl-plans td.is-none { color: var(--muted); font-weight: 400; }
+/* A row every plan gives alike is quieter than the rows that set the plans apart. */
+.cl-plans tr.is-same td { font-weight: 400; }
+/* The row's name stays in view while the plans scroll sideways. */
+.cl-plans th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
+
 /* ───────────── Connect: the address, then the steps ───────────── */
 .cl-connect h3 { margin-top: 2rem !important; font-size: 1.12rem; font-weight: 650; line-height: 1.45; }
 .cl-address {
@@ -214,6 +252,10 @@ html[dir="rtl"] .cl-steps li { padding: .95rem 2.9rem .95rem 0; }
 
 @media (max-width: 760px) {
   .cl-asks { grid-template-columns: minmax(0, 1fr); }
+  .cl-plans table { font-size: .88rem; }
+  .cl-plans th, .cl-plans td { padding: .7rem .75rem; }
+  .cl-plans tbody th { min-width: 8.2rem; max-width: 9.5rem; }
+  .cl-plans tbody td { min-width: 6.2rem; }
   .cl-chat { padding: 1rem; }
   .cl-bubble { max-width: 94%; font-size: 1rem; }
   .cl-address { padding: .85rem .95rem; }

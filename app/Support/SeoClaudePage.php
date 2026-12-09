@@ -12,7 +12,9 @@ use App\Support\Api\ApiDocs;
  * pictures of its screens.
  *
  * The steps are the developers page's own (lang → developers.docs.mcp.claude), so the two pages
- * never disagree; the numbers are read from the studio (StudioFacts) and the plans on sale.
+ * never disagree; the numbers are read from the studio (StudioFacts) and the plans on sale,
+ * and what each plan gives from the code that applies it (AiAppPlans). Nothing is a written
+ * figure: a plan or a catalogue edited in the admin changes the page by itself.
  * The page exists only while the MCP server runs here (AgentDiscovery::mcpAvailable).
  */
 final class SeoClaudePage
@@ -25,6 +27,25 @@ final class SeoClaudePage
 
     /** The name as Arabic speakers type it, said once beside the Latin one. */
     public const NAME_AR = 'كلود';
+
+    /**
+     * What a dearer plan adds on a row, as a sentence lists it: English, Arabic.
+     *
+     * @var array<string, array{0: string, 1: string}>
+     */
+    private const ADDS = [
+        AiAppPlans::MINUTES => ['more minutes of audio a month', 'دقائق صوت أكثر في الشهر'],
+        AiAppPlans::MAX_TEXT => ['longer texts in one request', 'نصوصاً أطول في الطلب الواحد'],
+        AiAppPlans::MONTHLY => ['more recordings a month', 'تسجيلات أكثر في الشهر'],
+        AiAppPlans::DAILY => ['more recordings a day', 'تسجيلات أكثر في اليوم'],
+        AiAppPlans::FORMATS => ['more file types', 'أنواع ملفات أكثر'],
+        AiAppPlans::DIALOGUE => ['dialogue between voices', 'الحوار بين الأصوات'],
+        AiAppPlans::DIRECTION => ['your own direction for the delivery', 'توجيهك الخاص للأداء'],
+        AiAppPlans::ENVIRONMENTS => ['sound environments', 'البيئات الصوتية'],
+        AiAppPlans::CLONED => ['your cloned voices', 'أصواتك المستنسخة'],
+        AiAppPlans::HISTORY => ['a longer audio history', 'سجل صوت لمدة أطول'],
+        AiAppPlans::SPEECH_TO_TEXT => ['speech to text minutes', 'دقائق تحويل الصوت إلى نص'],
+    ];
 
     public static function available(): bool
     {
@@ -66,10 +87,31 @@ final class SeoClaudePage
     {
         $dialects = StudioFacts::arabicDialects();
         $accents = StudioFacts::englishAccents();
+        $dialogue = AiAppPlans::plansWith(AiAppPlans::DIALOGUE, $locale) !== [];
+        // As many steps as the developers page lists.
+        $steps = count((array) __('developers.docs.mcp.claude.steps', [], $locale));
 
         return $locale === 'ar'
-            ? 'اربط إسمع بـ '.self::NAME.' واطلب التعليق الصوتي بكلامك العادي: '.$dialects.' لهجة عربية و'.$accents.' لكنة إنجليزية ومشاعر وحوار بين الأصوات. خمس خطوات للربط، ومن دون كتابة أي كود.'
-            : 'Connect Listen to '.self::NAME.' and ask for a voice-over in plain words: '.$dialects.' Arabic dialects, '.$accents.' English accents, emotions and dialogue. Five steps to connect, no code.';
+            ? 'اربط إسمع بـ '.self::NAME.' واطلب التعليق الصوتي بكلامك العادي: '.StudioFacts::arabicCount($dialects, 'لهجة عربية', 'لهجات عربية', 'لهجة عربية').' و'.StudioFacts::arabicCount($accents, 'لكنة إنجليزية', 'لكنات إنجليزية', 'لكنة إنجليزية').($dialogue ? ' ومشاعر وحوار بين الأصوات' : ' ومشاعر وأساليب أداء').'. '.StudioFacts::arabicCount($steps, 'خطوة', 'خطوات', 'خطوة').' للربط، ومن دون كتابة أي كود.'
+            : 'Connect Listen to '.self::NAME.' and ask for a voice-over in plain words: '.$dialects.' Arabic dialects, '.$accents.' English accents, '.($dialogue ? 'emotions and dialogue' : 'emotions and styles').'. '.$steps.' steps to connect, no code.';
+    }
+
+    /** The Arabic noun alone, in the form its number asks for (StudioFacts::arabicCount). */
+    private static function noun(int $count, string $singular, string $plural, string $accusative): string
+    {
+        return substr(StudioFacts::arabicCount($count, $singular, $plural, $accusative), strlen($count.' '));
+    }
+
+    /**
+     * "a, b and c".
+     *
+     * @param  array<int, string>  $items
+     */
+    private static function listed(array $items): string
+    {
+        $last = array_pop($items);
+
+        return $items === [] ? (string) $last : implode(', ', $items).' and '.$last;
     }
 
     /** What the related-pages link and the AI index call the page: no name in it. */
@@ -94,8 +136,31 @@ final class SeoClaudePage
         $styles = StudioFacts::styles();
         $environments = StudioFacts::environments();
         $speechToText = StudioFacts::speechToText();
-        $dialogue = StudioFacts::dialoguePlans($locale) !== [];
         $perSecond = Credits::PER_SECOND;
+        // What each plan that connects gives, from the code that applies it (AiAppPlans).
+        $table = AiAppPlans::table($locale);
+        $planCount = count($table['plans']);
+        $dialogue = AiAppPlans::plansWith(AiAppPlans::DIALOGUE, $locale) !== [];
+        $environment = $environments > 0 && isset(AudioEffects::ALL['radio']) && AiAppPlans::plansWith(AiAppPlans::ENVIRONMENTS, $locale) !== [];
+        $format = AiAppPlans::otherFormat();
+        // A request only some plans answer says which, beside it; one every plan answers says nothing.
+        $only = function (array $with) use ($planCount, $ar): ?string {
+            if ($with === [] || count($with) >= $planCount) {
+                return null;
+            }
+
+            return $ar ? 'في '.StudioFacts::planList($with, 'ar') : 'On '.StudioFacts::planList($with, 'en');
+        };
+        // What a dearer plan adds, said only while no row gives less on a dearer plan.
+        $adds = array_values(array_filter(array_map(fn (string $key): ?string => self::ADDS[$key][$ar ? 1 : 0] ?? null, AiAppPlans::growing())));
+        $differs = array_filter($table['rows'], fn (array $row): bool => $row['differs']) !== [];
+        $same = $ar ? 'كل الباقات التي تستطيع الربط تستخدم الأصوات واللهجات والمشاعر نفسها.' : 'Every plan that connects uses the same voices, dialects and emotions.';
+        $plansIntro = $same.match (true) {
+            $planCount < 2 => '',
+            $adds !== [] => $ar ? ' والباقة الأعلى تضيف: '.implode('، و', $adds).'.' : ' A higher plan adds: '.self::listed($adds).'.',
+            $differs => $ar ? ' وتختلف الباقات في ما يعرضه هذا الجدول.' : ' The plans differ in what this table lists.',
+            default => $ar ? ' واليوم تعطي كلها الشيء نفسه في '.$name.'.' : ' Today they all give the same in '.$name.'.',
+        };
         // Who can connect, said beside the button: nobody should sign up and then be refused.
         // The plans are named only while some plan on sale cannot connect.
         $plans = StudioFacts::aiAppPlans($locale);
@@ -114,16 +179,24 @@ final class SeoClaudePage
                 : ['ask' => 'Read this ad in Egyptian Arabic, in a warm voice.', 'does' => $name.' picks an Arabic voice, sets the Egyptian dialect and a warm emotion, and gives you the recording\'s link.'],
             ! $dialogue ? null : ($ar
                 ? ['ask' => 'حوّل هذا النص إلى حوار بين سارة وعمر باللهجة السعودية.', 'does' => 'لكل متحدث صوته، والحوار كله في تسجيل واحد.']
-                : ['ask' => 'Turn this script into a conversation between Sara and Omar, both in Saudi Arabic.', 'does' => 'Each speaker gets a voice of their own, in one recording.']),
+                : ['ask' => 'Turn this script into a conversation between Sara and Omar, both in Saudi Arabic.', 'does' => 'Each speaker gets a voice of their own, in one recording.'])
+                + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::DIALOGUE, $locale))],
             $ar
                 ? ['ask' => 'ترجم هذه الفقرة إلى العربية واقرأها باللهجة الكويتية.', 'does' => 'يترجم إسمع النص إلى لغة الصوت ثم يقرؤه باللهجة التي طلبتها.']
                 : ['ask' => 'Translate this paragraph into Arabic and read it in the Kuwaiti dialect.', 'does' => 'Listen translates the text into the voice\'s language, then reads it in the dialect you asked for.'],
-            $ar
-                ? ['ask' => 'أعد قراءته أبطأ قليلاً، وأعطني ملف WAV.', 'does' => 'يغيّر '.$name.' السرعة ونوع الملف ويعطيك رابطاً جديداً.']
-                : ['ask' => 'Read it again a little slower, and give me a WAV file.', 'does' => $name.' changes the speed and the file type and gives you a new link.'],
-            $environments < 1 ? null : ($ar
+            // A file type besides MP3 is asked for only while a plan that connects gives one.
+            $format === null
+                ? ($ar
+                    ? ['ask' => 'أعد قراءته أبطأ قليلاً.', 'does' => 'يغيّر '.$name.' السرعة ويعطيك رابطاً جديداً.']
+                    : ['ask' => 'Read it again a little slower.', 'does' => $name.' changes the speed and gives you a new link.'])
+                : ($ar
+                    ? ['ask' => 'أعد قراءته أبطأ قليلاً، وأعطني الملف بصيغة '.$format.'.', 'does' => 'يغيّر '.$name.' السرعة ونوع الملف ويعطيك رابطاً جديداً.']
+                    : ['ask' => 'Read it again a little slower, and give it to me as '.$format.'.', 'does' => $name.' changes the speed and the file type and gives you a new link.'])
+                    + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::FORMATS, $locale, $format))],
+            ! $environment ? null : ($ar
                 ? ['ask' => 'اجعله كأنه يُذاع من مذياع قديم.', 'does' => 'يضيف إسمع البيئة الصوتية إلى التسجيل كله.']
-                : ['ask' => 'Make it sound like an old radio.', 'does' => 'Listen adds the sound environment to the whole recording.']),
+                : ['ask' => 'Make it sound like an old radio.', 'does' => 'Listen adds the sound environment to the whole recording.'])
+                + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::ENVIRONMENTS, $locale))],
             $ar
                 ? ['ask' => 'ما الأصوات النسائية المتاحة بالإنجليزية؟', 'does' => 'يعرض '.$name.' الأصوات المناسبة، فتختار منها أو تترك له الاختيار.']
                 : ['ask' => 'Which female English voices do you have?', 'does' => $name.' lists the matching voices: choose one, or let it choose.'],
@@ -178,6 +251,14 @@ final class SeoClaudePage
                 'question' => $ar ? 'أي باقات إسمع تستطيع الربط؟' : 'Which Listen plans can connect?',
                 'answer' => $who.$trial,
             ],
+            $planCount < 2 ? null : [
+                'question' => $ar ? 'هل تعطي الباقة الأعلى في إسمع أكثر داخل '.$name.'؟' : 'Does a higher Listen plan give more in '.$name.'?',
+                'answer' => match (true) {
+                    $adds !== [] => ($ar ? 'نعم. ' : 'Yes. ').$plansIntro,
+                    $differs => $plansIntro,
+                    default => ($ar ? 'لا. ' : 'No. ').$plansIntro,
+                },
+            ],
             [
                 'question' => $ar ? 'هل أحتاج إلى مفتاح API أو كتابة كود؟' : 'Do I need an API key or any code?',
                 'answer' => $ar
@@ -193,7 +274,7 @@ final class SeoClaudePage
             [
                 'question' => $ar ? 'أي اللهجات العربية أستطيع أن أطلب؟' : 'Which Arabic dialects can I ask for?',
                 'answer' => $ar
-                    ? $dialects.' لهجة عربية من '.$countries.' دولة والفصحى، و'.$accents.' لكنة إنجليزية. اذكر اللهجة باسمها في طلبك، مصرية أو سعودية أو كويتية أو مغربية.'
+                    ? StudioFacts::arabicCount($dialects, 'لهجة عربية', 'لهجات عربية', 'لهجة عربية').' من '.StudioFacts::arabicCount($countries, 'دولة', 'دول', 'دولة').' والفصحى، و'.StudioFacts::arabicCount($accents, 'لكنة إنجليزية', 'لكنات إنجليزية', 'لكنة إنجليزية').'. اذكر اللهجة باسمها في طلبك، مصرية أو سعودية أو كويتية أو مغربية.'
                     : $dialects.' Arabic dialects from '.$countries.' countries plus Fusha, and '.$accents.' English accents. Name the dialect in your request: Egyptian, Saudi, Kuwaiti or Moroccan.',
             ],
             [
@@ -213,14 +294,19 @@ final class SeoClaudePage
         return [
             'h1' => $ar ? 'تحويل النص إلى كلام في '.$name.' بأصوات إسمع' : 'Text to speech in '.$name.', with Listen\'s voices',
             'intro' => $ar
-                ? $name.' ('.self::NAME_AR.') يكتب لك النص. اربطه بإسمع فيحوّله إلى صوت أيضاً: اطلب بكلامك العادي إعلاناً باللهجة المصرية أو تعليقاً باللهجة السعودية أو حواراً بين صوتين، فيعطيك رابطاً تستمع منه أو تحمّل الملف.'
-                : $name.' writes your script. Connect Listen and it can voice it too: ask in plain words for an Egyptian ad, a Saudi narration or a two-voice dialogue, and it gives you a link to play or download.',
+                ? $name.' ('.self::NAME_AR.') يكتب لك النص. اربطه بإسمع فيحوّله إلى صوت أيضاً: اطلب بكلامك العادي إعلاناً باللهجة المصرية أو تعليقاً باللهجة السعودية'.($dialogue ? ' أو حواراً بين صوتين' : '').'، فيعطيك رابطاً تستمع منه أو تحمّل الملف.'
+                : $name.' writes your script. Connect Listen and it can voice it too: ask in plain words for '.($dialogue ? 'an Egyptian ad, a Saudi narration or a two-voice dialogue' : 'an Egyptian ad or a Saudi narration').', and it gives you a link to play or download.',
             'cta_primary' => $ar ? 'أنشئ حسابك' : 'Create your account',
             'cta_steps' => $ar ? 'خطوات الربط' : 'See the steps',
             'who' => $who,
             // A count the studio cannot give is left out, never shown as zero.
             'facts' => array_values(array_filter($ar
-                ? [[$dialects, 'لهجة عربية'], [$accents, 'لكنة إنجليزية'], [StudioFacts::voices(), 'صوتاً'], [$emotions, 'شعوراً']]
+                ? [
+                    [$dialects, self::noun($dialects, 'لهجة عربية', 'لهجات عربية', 'لهجة عربية')],
+                    [$accents, self::noun($accents, 'لكنة إنجليزية', 'لكنات إنجليزية', 'لكنة إنجليزية')],
+                    [StudioFacts::voices(), self::noun(StudioFacts::voices(), 'صوت', 'أصوات', 'صوتاً')],
+                    [$emotions, self::noun($emotions, 'شعور', 'مشاعر', 'شعوراً')],
+                ]
                 : [[$dialects, 'Arabic dialects'], [$accents, 'English accents'], [StudioFacts::voices(), 'voices'], [$emotions, 'emotions']],
                 fn (array $fact): bool => (int) $fact[0] > 0)),
 
@@ -230,9 +316,22 @@ final class SeoClaudePage
                 : 'Say it as you would to a person. '.$name.' picks the voice and the settings from your words.',
             'ask_label' => $ar ? 'تطلب' : 'You ask',
             'examples' => $examples,
-            'examples_note' => $ar
-                ? 'الحوار والبيئات الصوتية وأنواع الملفات غير MP3 بحسب باقتك في إسمع، كما في الاستوديو.'
-                : 'Dialogue, sound environments and file types other than MP3 depend on your Listen plan, as in the studio.',
+            // Said only while some request above is answered on some plans and not on others.
+            'examples_note' => array_filter($examples, fn (array $example): bool => ($example['only'] ?? null) !== null) === [] ? null : ($ar
+                ? 'بعض الطلبات تحتاج إلى باقة تشملها، كما يبيّن الجدول التالي.'
+                : 'Some requests need a plan that includes them, as the next table shows.'),
+
+            // Shown while a plan that connects is on sale. No prices: they follow the visitor's country.
+            'plans' => $planCount < 1 || $table['rows'] === [] ? null : [
+                'title' => $ar ? 'ماذا تعطيك كل باقة من إسمع في '.$name : 'What each Listen plan gives you in '.$name,
+                'intro' => $plansIntro,
+                'corner' => $ar ? 'ما تحصل عليه' : 'What you get',
+                'names' => $table['plans'],
+                'rows' => $table['rows'],
+                'none' => $ar ? 'غير مشمول' : 'Not included',
+                'note' => $ar ? 'هذا الجدول يُقرأ من الباقات كما هي الآن. الأسعار وحزم الأرصدة في' : 'This table is read from the plans as they are now. Prices and credit packs are on',
+                'link' => $ar ? 'صفحة الأسعار' : 'the pricing page',
+            ],
 
             'connect_title' => $ar ? 'اربط إسمع في '.$name : 'Connect Listen in '.$name,
             'connect_intro' => (string) __('developers.docs.mcp.claude.body', [], $locale),
@@ -257,9 +356,9 @@ final class SeoClaudePage
             'voices_title' => $ar ? 'الأصوات التي يستخدمها '.$name : 'The voices '.$name.' gets',
             'voices_intro' => $ar ? 'أصوات استوديو إسمع وخياراته نفسها.' : 'The same voices and options as the Listen studio.',
             'voices' => $ar ? [
-                ['title' => $dialects.' لهجة عربية من '.$countries.' دولة، والفصحى', 'body' => 'اذكر اللهجة باسمها، سعودية أو مصرية أو كويتية أو مغربية، فيتحدث بها الصوت.'],
-                ['title' => $emotions.' شعوراً و'.$styles.' أسلوب أداء', 'body' => 'اطلب نبرة دافئة أو متحمسة، أو أسلوب إعلان أو بودكاست أو سرد.'],
-                ['title' => $accents.' لكنة إنجليزية', 'body' => 'للمحتوى الذي يجمع العربية والإنجليزية في حساب واحد.'],
+                ['title' => StudioFacts::arabicCount($dialects, 'لهجة عربية', 'لهجات عربية', 'لهجة عربية').' من '.StudioFacts::arabicCount($countries, 'دولة', 'دول', 'دولة').'، والفصحى', 'body' => 'اذكر اللهجة باسمها، سعودية أو مصرية أو كويتية أو مغربية، فيتحدث بها الصوت.'],
+                ['title' => StudioFacts::arabicCount($emotions, 'شعور', 'مشاعر', 'شعوراً').' و'.StudioFacts::arabicCount($styles, 'أسلوب أداء', 'أساليب أداء', 'أسلوب أداء'), 'body' => 'اطلب نبرة دافئة أو متحمسة، أو أسلوب إعلان أو بودكاست أو سرد.'],
+                ['title' => StudioFacts::arabicCount($accents, 'لكنة إنجليزية', 'لكنات إنجليزية', 'لكنة إنجليزية'), 'body' => 'للمحتوى الذي يجمع العربية والإنجليزية في حساب واحد.'],
             ] : [
                 ['title' => $dialects.' Arabic dialects from '.$countries.' countries, plus Fusha', 'body' => 'Name the dialect, Saudi, Egyptian, Kuwaiti or Moroccan, and the voice speaks it.'],
                 ['title' => $emotions.' emotions and '.$styles.' performance styles', 'body' => 'Ask for a warm or an excited voice, or the delivery of an ad, a podcast or a narration.'],

@@ -71,12 +71,52 @@
             <li>
               <p class="cl-ask"><span class="cl-sr">{{ $pageContent['ask_label'] }}: </span>{{ $example['ask'] }}</p>
               <p class="cl-does">{{ $example['does'] }}</p>
+              @if($example['only'] ?? null)<p class="cl-only">{{ $example['only'] }}</p>@endif
             </li>
           @endforeach
         </ul>
-        <p class="cl-note">{{ $pageContent['examples_note'] }}</p>
+        @if($pageContent['examples_note'])<p class="cl-note">{{ $pageContent['examples_note'] }}</p>@endif
       </div>
     </section>
+
+    {{-- What each plan that connects gives, read from the plans as they are now (App\Support\AiAppPlans). No prices. --}}
+    @if($plans = $pageContent['plans'])
+      <section class="sp-row" id="plans">
+        <div class="sp-head">
+          <h2>{{ $plans['title'] }}</h2>
+          <p>{{ $plans['intro'] }}</p>
+        </div>
+        <div class="sp-body">
+          <div class="cl-plans" role="region" aria-label="{{ $plans['title'] }}" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{ $plans['corner'] }}</th>
+                  @foreach($plans['names'] as $planName)
+                    <th scope="col">{{ $planName }}</th>
+                  @endforeach
+                </tr>
+              </thead>
+              <tbody>
+                @foreach($plans['rows'] as $row)
+                  <tr @class(['is-same' => ! $row['differs']])>
+                    <th scope="row">{{ $row['label'] }}</th>
+                    @foreach($row['values'] as $value)
+                      @if($value === null)
+                        <td class="is-none"><span aria-hidden="true">—</span> <span class="cl-sr">{{ $plans['none'] }}</span></td>
+                      @else
+                        <td>{{ $value }}</td>
+                      @endif
+                    @endforeach
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+          </div>
+          <p class="cl-note">{{ $plans['note'] }} <a href="{{ route('pricing') }}">{{ $plans['link'] }}</a>.</p>
+        </div>
+      </section>
+    @endif
 
     <section class="sp-row" id="connect">
       <div class="sp-head">
