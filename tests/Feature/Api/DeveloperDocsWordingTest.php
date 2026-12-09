@@ -92,7 +92,7 @@ class DeveloperDocsWordingTest extends TestCase
         $this->assertApiError($this->speak($plain, $voice, ['text' => 'Second of the month.']), 402, 'quota_exceeded', 'quota_error');
     }
 
-    /** Claude is named on this page only, by the owner's choice (CLAUDE.md): the steps to connect Listen in it. */
+    /** Claude is named here by the owner's choice (CLAUDE.md): the steps to connect Listen in it. Its own search page aside (SeoClaudePageTest), nowhere else. */
     public function test_the_page_says_how_to_connect_in_claude_in_both_languages(): void
     {
         $address = url('/mcp');
@@ -105,7 +105,9 @@ class DeveloperDocsWordingTest extends TestCase
             ->assertSee('<strong class="docs-ui" dir="auto">Register automatically</strong>', false)
             ->assertSeeText('claude mcp add --transport http listen')
             ->assertSee('paste <code dir="ltr">'.$address.'</code> as the address', false)
-            ->assertSee('If something does not work');
+            ->assertSee('If something does not work')
+            // The short page about it, for people who are not developers.
+            ->assertSee('<a href="'.route('seo.claude').'">Text to speech in Claude</a>', false);
         $this->docs('ar')
             ->assertSee('الربط في Claude')
             // Arabic first, then the button's name as Claude's screen shows it.

@@ -1,0 +1,274 @@
+/*
+ * Text to speech in Claude (resources/views/seo/claude.blade.php), on top of seo-page.css:
+ * a request and its answer as two chat bubbles, the requests as a list of quotes, and the
+ * steps to connect with Listen's address to copy. Theme tokens only.
+ */
+
+/* Who can connect, right under the buttons. */
+.cl-who {
+  margin-top: 1rem !important;
+  max-width: 58ch;
+  color: var(--muted);
+  font-size: .92rem;
+  line-height: 1.7;
+}
+
+/* ───────────── Opening: one request, one answer ───────────── */
+.cl-chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding: 1.35rem; }
+.cl-bubble {
+  max-width: 88%;
+  padding: .95rem 1.15rem;
+  border-radius: 20px;
+  font-size: 1.04rem;
+  line-height: 1.75;
+}
+.cl-bubble.is-ask {
+  justify-self: end;
+  border-end-end-radius: 6px;
+  background: var(--brand-accent);
+  color: #fff;
+}
+.cl-bubble.is-answer {
+  justify-self: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  border-end-start-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 40px -28px rgba(40, 24, 120, .55);
+}
+.cl-clip {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .7rem .85rem;
+  border-radius: 14px;
+  background: var(--vs-soft);
+}
+.cl-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: var(--brand-accent);
+}
+.cl-play::after {
+  content: "";
+  margin-inline-start: .15rem;
+  border-style: solid;
+  border-width: .4rem 0 .4rem .62rem;
+  border-color: transparent transparent transparent #fff;
+}
+html[dir="rtl"] .cl-play::after { border-width: .4rem .62rem .4rem 0; border-color: transparent #fff transparent transparent; }
+.cl-wave { flex: 1; display: flex; align-items: center; gap: 3px; height: 2rem; min-width: 0; overflow: hidden; }
+.cl-wave i { flex: 1 1 3px; min-width: 2px; max-width: 4px; border-radius: 2px; background: var(--brand-accent); opacity: .55; }
+.cl-file { flex: none; font-size: .78rem; font-weight: 650; color: var(--vs-brand-text); }
+
+/* ───────────── What you can ask for ───────────── */
+.cl-asks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+.cl-asks li {
+  display: grid;
+  align-content: start;
+  gap: .7rem;
+  padding: 1.25rem 1.3rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+}
+.cl-ask {
+  position: relative;
+  padding-inline-start: 1rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.cl-ask::before {
+  content: "";
+  position: absolute;
+  inset-block: .3rem;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--brand-accent);
+}
+/* Said to screen readers only: whose words the quote is. */
+.cl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cl-does { color: var(--muted); line-height: 1.7; }
+.cl-note {
+  margin-top: 1.2rem !important;
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: .92rem;
+  line-height: 1.7;
+}
+.cl-note a { color: var(--accent-text); }
+
+/* A request only some plans answer: which ones, under it. */
+.cl-only {
+  margin-top: .7rem !important;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: .2rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+/* ───────────── What each plan gives: one column a plan ───────────── */
+/* Said on phones only, where the dearer plans wait to the side. */
+.cl-swipe { display: none; }
+.cl-plans {
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.cl-plans:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.cl-plans table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .95rem; line-height: 1.5; }
+.cl-plans th, .cl-plans td { padding: .85rem 1rem; text-align: start; vertical-align: top; }
+.cl-plans thead th { font-size: .95rem; font-weight: 650; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.cl-plans thead th:first-child { font-size: .8rem; font-weight: 500; color: var(--muted); }
+.cl-plans tbody th { font-weight: 500; color: var(--muted); min-width: 11rem; }
+.cl-plans tbody td { font-weight: 600; min-width: 7.5rem; font-variant-numeric: tabular-nums; }
+.cl-plans tbody tr + tr th, .cl-plans tbody tr + tr td { border-top: 1px solid var(--line); }
+.cl-plans td.is-none { color: var(--muted); font-weight: 400; }
+/* A row every plan gives alike is quieter than the rows that set the plans apart. */
+.cl-plans tr.is-same td { font-weight: 400; }
+/* The row's name stays in view while the plans scroll sideways. */
+.cl-plans th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
+
+/* Many plans: the heading sits above and the table takes the whole width, so every plan shows. */
+.sp-row.cl-row-wide { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.sp-row.cl-row-wide .sp-head { position: static; max-width: 46rem; }
+@media (max-width: 1000px) {
+  .cl-row-wide .cl-swipe { display: block; margin: 0 0 .7rem !important; color: var(--muted); font-size: .86rem; }
+}
+
+/* ───────────── Connect: the address, then the steps ───────────── */
+.cl-connect h3 { margin-top: 2rem !important; font-size: 1.12rem; font-weight: 650; line-height: 1.45; }
+.cl-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem .9rem;
+  padding: .9rem 1.1rem;
+  border: 1px solid color-mix(in oklab, var(--brand-accent) 30%, var(--line));
+  border-radius: 16px;
+  background: var(--vs-soft);
+}
+.cl-address-label { font-size: .88rem; font-weight: 600; color: var(--vs-brand-text); }
+.cl-address code {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+html[dir="rtl"] .cl-address code { text-align: end; }
+.cl-copy {
+  flex: none;
+  min-width: 5.5rem;
+  padding: .45rem .95rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full, 999px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cl-copy:hover { border-color: var(--brand-accent); }
+.cl-copy:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+
+.cl-steps { counter-reset: cl-step; margin-top: 1rem !important; display: grid; }
+.cl-steps li {
+  counter-increment: cl-step;
+  position: relative;
+  padding: .95rem 0 .95rem 2.9rem;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.8;
+}
+html[dir="rtl"] .cl-steps li { padding: .95rem 2.9rem .95rem 0; }
+.cl-steps li::before {
+  content: counter(cl-step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: .95rem;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 50%;
+  background: var(--vs-soft);
+  color: var(--vs-brand-text);
+  font-size: .9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cl-text { margin-top: .6rem !important; line-height: 1.8; max-width: 72ch; }
+.cl-connect code {
+  padding: .1em .35em;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  font-size: .92em;
+  overflow-wrap: anywhere;
+}
+.cl-address code { padding: 0; background: none; }
+/* A button of the other app's screen, and its name as that screen shows it. */
+.cl-connect .docs-ui { font-weight: 650; color: var(--text); }
+.cl-connect .docs-ui-as { font-size: .88em; color: var(--muted); white-space: nowrap; unicode-bidi: isolate; }
+.cl-code {
+  margin: .9rem 0 0;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  background: #16132b;
+  color: #ece9ff;
+  font-size: .9rem;
+  line-height: 1.7;
+  text-align: left;
+  overflow-x: auto;
+}
+.cl-code code { padding: 0; background: none; font-size: inherit; white-space: pre; overflow-wrap: normal; }
+
+/* Whose product it is, at the foot of the page. */
+.cl-independent {
+  margin-top: 1.6rem !important;
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.7;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .cl-asks { grid-template-columns: minmax(0, 1fr); }
+  .cl-swipe { display: block; margin: 0 0 .7rem !important; color: var(--muted); font-size: .86rem; }
+  .cl-plans table { font-size: .88rem; }
+  .cl-plans th, .cl-plans td { padding: .7rem .75rem; }
+  .cl-plans tbody th { min-width: 8.2rem; max-width: 9.5rem; }
+  .cl-plans tbody td { min-width: 6.2rem; }
+  .cl-chat { padding: 1rem; }
+  .cl-bubble { max-width: 94%; font-size: 1rem; }
+  .cl-address { padding: .85rem .95rem; }
+  .cl-address code { flex-basis: 100%; font-size: .95rem; }
+  .cl-code { font-size: .82rem; padding: .9rem; }
+}

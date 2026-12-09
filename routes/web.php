@@ -49,6 +49,7 @@ use App\Http\Middleware\InAppMode;
 use App\Models\SiteSetting;
 use App\Services\PlanAccessService;
 use App\Support\AgentDiscovery;
+use App\Support\SeoClaudePage;
 use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
@@ -460,6 +461,8 @@ Route::group([
         ->whereIn('guide', SeoGuides::slugs())
         ->name('seo.guide');
     Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
+    // Text to speech in Claude (App\Support\SeoClaudePage).
+    Route::get('/'.SeoClaudePage::SLUG, [HomeController::class, 'claudePage'])->name('seo.claude');
     Route::get('/{feature}', [HomeController::class, 'featurePage'])
         ->whereIn('feature', SeoFeaturePages::slugs())
         ->name('seo.feature');

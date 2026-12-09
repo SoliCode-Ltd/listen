@@ -42,6 +42,7 @@ use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
+use App\Support\SeoClaudePage;
 use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
@@ -683,6 +684,24 @@ class HomeController extends Controller
 
         return view('seo.compare', [
             'page' => SeoComparePages::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /**
+     * Text to speech in Claude (App\Support\SeoClaudePage): shown only while the MCP server
+     * runs here.
+     */
+    public function claudePage(Request $request)
+    {
+        abort_unless(SeoClaudePage::available(), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoClaudePage::content($locale);
+
+        return view('seo.claude', [
+            'page' => SeoClaudePage::PAGE,
             'pageContent' => $content,
             'faqItems' => $content['faqs'],
             'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),

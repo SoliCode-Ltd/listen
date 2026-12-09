@@ -102,6 +102,19 @@ These are the owner's standing instructions. Follow them in every session.
   pages, each under the label "Compare prices" (never the name). Nowhere else
   on the site: not on the pricing page, the home page or the footer, and no
   link whose words carry the name.
+  A tenth exception the owner approved (9 December 2026): one page for people
+  who search for text to speech in Claude (`/claude-text-to-speech`,
+  `App\Support\SeoClaudePage`, `resources/views/seo/claude.blade.php`), in
+  English and Arabic: what to ask for once Listen is connected, what each plan
+  gives there (read from the plans as they are, `App\Support\AiAppPlans`; no
+  prices), the developers page's own steps to connect, what it costs and who
+  can connect. Claude's
+  name in plain text only (in Arabic also «كلود», in the title and once in the
+  opening), no mark, no pictures of its screens and no link to it; its maker
+  and other AI apps are not named. So that search engines and AI tools find
+  it: the sitemap, one line in llms.txt and a link from the developers page's
+  Claude section. Nowhere else on the site: not on the home page, the pricing
+  page or the footer, and no link on other pages whose words carry the name.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.
