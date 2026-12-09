@@ -20,7 +20,8 @@ class ListWhatsAppThreads extends ListRecords
         $missing = WhatsAppAccess::missingSecrets();
 
         return implode(' ', array_filter([
-            'Customers who wrote to a connected WhatsApp number, and what the agent answered. Until Meta approves Listen for other businesses, only an admin\'s numbers are answered.',
+            'Customers who wrote to a connected WhatsApp number, and what the agent answered.',
+            WhatsAppAccess::audience() === WhatsAppAccess::ADMINS ? 'Only admins\' numbers are answered (WhatsApp → Settings → Who can use it).' : null,
             WhatsAppAccess::stopped() ? 'All WhatsApp replies are stopped now (WhatsApp → Settings).' : null,
             $missing !== [] ? 'Not set up yet: '.implode(', ', $missing).' missing in the server settings.' : null,
         ]));

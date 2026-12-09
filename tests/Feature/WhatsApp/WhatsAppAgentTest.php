@@ -31,8 +31,9 @@ use Tests\TestCase;
 /**
  * An agent answering on WhatsApp: Meta's webhook (checked by its signature), the customer's
  * messages kept once and answered together by the number's agent through its written chat
- * (the same credits and records), the reply sent, and every switch that holds it back. Until
- * Meta approves Listen for other businesses, only an admin's number and agent are ever answered.
+ * (the same credits and records), the reply sent, and every switch that holds it back. Only an
+ * admin's number and agent are answered until "Who can use it" says all members; even then a
+ * number answers only with its owner's own agent (or, an admin's, one of Listen's).
  */
 class WhatsAppAgentTest extends TestCase
 {
@@ -260,7 +261,7 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame($number->user_id, $contact->user_id);
     }
 
-    // ---- Who is answered: admins only, every switch ------------------------------------------
+    // ---- Who is answered: only admins (or all members), every switch -------------------------
 
     public function test_a_number_whose_owner_is_not_an_admin_is_never_answered(): void
     {
@@ -287,6 +288,60 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame('access', WhatsAppMessage::query()->sole()->reason);
         $this->assertSame(0, $this->modelCalls());
         $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'), 'a member\'s credits are never touched');
+    }
+
+    public function test_only_the_word_members_opens_it_to_members_and_never_to_a_blocked_account(): void
+    {
+        $member = $this->owner(admin: false);
+        $this->assertSame(WhatsAppAccess::ADMINS, WhatsAppAccess::audience(), 'only admins until it is changed');
+        foreach (['', 'Members', 'all', '1'] as $value) {
+            SiteSetting::set('whatsapp_audience', $value, WhatsAppAccess::GROUP);
+            SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+            $this->assertSame(WhatsAppAccess::ADMINS, WhatsAppAccess::audience(), 'a setting of "'.$value.'" keeps it to admins');
+            $this->assertFalse(WhatsAppAccess::allows($member));
+        }
+
+        $this->openToMembers();
+        $this->assertTrue(WhatsAppAccess::allows($member));
+        $member->forceFill(['is_blocked' => true])->save();
+        $this->assertFalse(WhatsAppAccess::allows($member->fresh()));
+    }
+
+    public function test_with_all_members_a_members_own_number_answers_with_their_own_agent_on_their_credits(): void
+    {
+        $this->fake([self::says('Hello!')]);
+        $this->openToMembers();
+        $member = $this->owner(admin: false);
+        $this->number($member);
+
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+
+        $this->assertSame(WhatsAppMessage::ANSWERED, WhatsAppMessage::query()->where('wamid', 'wamid.IN1')->value('status'));
+        $this->assertSame(1, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->count());
+        $this->assertSame(self::RATE, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'));
+    }
+
+    public function test_with_all_members_a_number_still_never_answers_with_another_accounts_agent(): void
+    {
+        $this->fake([self::says('Hello!')]);
+        $this->openToMembers();
+        $member = $this->owner(admin: false);
+        $house = $this->liveAgent($this->owner());
+        $house->forceFill(['settings' => ['house' => true]])->save();
+        $number = $this->number($member);
+
+        // Another member's agent on a member's number, and Listen's own on it: never.
+        $number->forceFill(['agent_id' => $this->liveAgent($this->owner(admin: false))->id])->save();
+        $this->deliver($this->text('one', 'wamid.IN1'))->assertOk();
+        $number->forceFill(['agent_id' => $house->id])->save();
+        $this->deliver($this->text('two', 'wamid.IN2'))->assertOk();
+        // A member's agent on an admin's number: never.
+        $number->forceFill(['user_id' => $this->owner()->id, 'agent_id' => $this->liveAgent($member)->id])->save();
+        $this->deliver($this->text('three', 'wamid.IN3'))->assertOk();
+
+        $this->assertSame(['access', 'access', 'access'], WhatsAppMessage::query()->orderBy('id')->pluck('reason')->all());
+        $this->assertSame(0, $this->modelCalls());
+        $this->assertSame(0, (int) UsageCounter::query()->sum('total_chars'), 'nobody\'s credits are touched');
     }
 
     public function test_the_stop_switch_the_numbers_own_switch_and_a_paused_agent_hold_every_reply(): void
@@ -842,6 +897,13 @@ class WhatsAppAgentTest extends TestCase
     }
 
     // ---- Helpers -----------------------------------------------------------------------------
+
+    /** Settings → Who can use it: all members. */
+    private function openToMembers(): void
+    {
+        SiteSetting::set('whatsapp_audience', WhatsAppAccess::MEMBERS, WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+    }
 
     private function owner(bool $admin = true): User
     {

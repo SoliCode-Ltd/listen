@@ -12,13 +12,19 @@ use Illuminate\Support\Facades\Schema;
  * Who may have an agent answer on WhatsApp, and the site's switches and ceilings for it
  * (Agents → WhatsApp in the admin).
  *
- * Until Meta approves Listen to serve other businesses' numbers, only an admin's numbers are
- * answered: a number whose owner is not an admin is kept and never answered, whatever its
- * switch says. The check is made each time a message is answered, not only in the admin pages.
+ * "Who can use it" (audience()): only admins, until Meta approves Listen to serve other
+ * businesses' numbers, and the default; or all members. With only admins, a number whose owner
+ * is not an admin is kept and never answered, whatever its switch says. The check is made each
+ * time a message is answered, not only in the admin pages.
  */
 class WhatsAppAccess
 {
     public const GROUP = 'whatsapp';
+
+    /** "Who can use it": only admins (the default), or all members. */
+    public const ADMINS = 'admins';
+
+    public const MEMBERS = 'members';
 
     private const READY_CACHE = 'whatsapp.tables.ready';
 
@@ -44,21 +50,43 @@ class WhatsAppAccess
         return $ready;
     }
 
-    /** Whether this account's numbers may be answered: an admin's, until members are let in. */
-    public static function allows(?User $owner): bool
+    /**
+     * Who can use it: self::ADMINS (the default, and anything not understood) or self::MEMBERS.
+     * Only the word "members" opens it, so a missing or mistyped setting keeps it to admins.
+     */
+    public static function audience(): string
     {
-        return $owner !== null && $owner->is_admin === true && ! $owner->isBlocked();
+        return self::setting('whatsapp_audience', self::ADMINS) === self::MEMBERS ? self::MEMBERS : self::ADMINS;
     }
 
     /**
-     * Whether $agent may answer on a number $owner connected: the owner's own agent or one of
-     * Listen's, with an admin behind it. Never a member's agent on an admin's number, which
-     * would answer on the member's credits.
+     * Whether this account's numbers may be answered: an admin's always, a member's only once
+     * "Who can use it" says all members; a blocked account's never.
+     */
+    public static function allows(?User $owner): bool
+    {
+        if ($owner === null || $owner->isBlocked()) {
+            return false;
+        }
+
+        return $owner->is_admin === true || self::audience() === self::MEMBERS;
+    }
+
+    /**
+     * Whether $agent may answer on a number $owner connected: the owner's own agent, or on an
+     * admin's number one of Listen's with an admin behind it. Never another member's agent,
+     * which would answer on that member's credits, and never Listen's on a member's number.
      */
     public static function agentAllowed(?User $owner, Agent $agent): bool
     {
-        return self::allows($owner) && self::allows($agent->user)
-            && ((int) $agent->user_id === (int) $owner->id || (bool) $agent->setting('house'));
+        if (! self::allows($owner) || ! self::allows($agent->user)) {
+            return false;
+        }
+        if ((int) $agent->user_id === (int) $owner->id) {
+            return true;
+        }
+
+        return $owner->is_admin === true && $agent->user?->is_admin === true && (bool) $agent->setting('house');
     }
 
     /** "Stop all WhatsApp replies now": every number stays connected, nothing is sent. */

@@ -406,8 +406,9 @@ class WhatsAppAdminTest extends TestCase
         $this->actingAs($this->admin());
 
         Livewire::test(WhatsAppSettings::class)
-            ->assertFormSet(['webhook_url' => url('/api/whatsapp/webhook'), 'whatsapp_stopped' => false, 'whatsapp_customer_daily_replies' => 40, 'whatsapp_pause_hours' => 12])
+            ->assertFormSet(['webhook_url' => url('/api/whatsapp/webhook'), 'whatsapp_audience' => WhatsAppAccess::ADMINS, 'whatsapp_stopped' => false, 'whatsapp_customer_daily_replies' => 40, 'whatsapp_pause_hours' => 12])
             ->fillForm([
+                'whatsapp_audience' => WhatsAppAccess::MEMBERS,
                 'whatsapp_stopped' => true,
                 'whatsapp_customer_hourly_replies' => 50,
                 'whatsapp_customer_daily_replies' => 10,
@@ -417,12 +418,87 @@ class WhatsAppAdminTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
+        $this->assertSame(WhatsAppAccess::MEMBERS, WhatsAppAccess::audience());
         $this->assertTrue(WhatsAppAccess::stopped());
         $this->assertSame(10, WhatsAppAccess::customerDailyReplies());
         // Never more in an hour than in a day.
         $this->assertSame(10, WhatsAppAccess::customerHourlyReplies());
         $this->assertSame(300, WhatsAppAccess::dailyReplies());
         $this->assertSame(6, WhatsAppAccess::pauseHours());
+
+        // Back to only admins; and nothing but the two choices is taken.
+        Livewire::test(WhatsAppSettings::class)
+            ->assertFormSet(['whatsapp_audience' => WhatsAppAccess::MEMBERS])
+            ->fillForm(['whatsapp_audience' => 'everyone'])
+            ->call('save')
+            ->assertHasFormErrors(['whatsapp_audience'])
+            ->fillForm(['whatsapp_audience' => WhatsAppAccess::ADMINS])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame(WhatsAppAccess::ADMINS, WhatsAppAccess::audience());
+    }
+
+    public function test_the_settings_page_says_who_can_use_it_and_which_server_settings_are_missing(): void
+    {
+        config(['services.whatsapp.token' => '']);
+        $this->actingAs($this->admin());
+
+        $this->get(WhatsAppSettings::getUrl())->assertOk()
+            ->assertSee('Who can use it')
+            ->assertSee('Only admins (until Meta approves Listen)')
+            ->assertSee('All members')
+            // The server settings in one block, so the space after "missing" is kept on screen.
+            ->assertSee('<div><b>WHATSAPP_APP_SECRET</b>: set <span', false)
+            ->assertSee('<b>WHATSAPP_TOKEN</b>: <span style="color:var(--danger-600)">missing</span> <span', false);
+    }
+
+    public function test_the_chat_page_leads_to_the_agents_conversation_by_its_address(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $conversation = AgentConversation::create([
+            'agent_id' => $thread->number->agent_id, 'user_id' => $admin->id, 'channel' => 'whatsapp', 'status' => AgentConversation::ENDED,
+            'started_at' => now()->subMinutes(5), 'last_seen_at' => now()->subMinutes(4), 'ended_at' => now()->subMinutes(4),
+            'reservation' => ['whatsapp_thread' => $thread->id],
+        ]);
+        $thread->forceFill(['agent_conversation_id' => $conversation->id])->save();
+        $this->actingAs($admin);
+
+        $url = AgentConversationResource::getUrl('view', ['record' => $conversation]);
+        $this->assertStringContainsString('/'.$conversation->getRouteKey(), $url);
+        $this->assertStringStartsWith('cnv_', (string) $conversation->getRouteKey());
+        Livewire::test(ViewWhatsAppThread::class, ['record' => $thread->getRouteKey()])
+            ->assertActionVisible('conversation')
+            ->assertActionHasUrl('conversation', $url);
+        $this->get($url)->assertOk();
+
+        // Once the conversation is gone, the button is too.
+        $conversation->delete();
+        Livewire::test(ViewWhatsAppThread::class, ['record' => $thread->getRouteKey()])
+            ->assertActionHidden('conversation');
+    }
+
+    public function test_a_reply_that_was_not_sent_is_not_counted_in_what_was_charged(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $conversation = AgentConversation::query()->forceCreate([
+            'agent_id' => $thread->number->agent_id, 'user_id' => $admin->id, 'channel' => 'whatsapp', 'status' => AgentConversation::ENDED,
+            'started_at' => now()->subMinutes(5), 'last_seen_at' => now()->subMinutes(4), 'ended_at' => now()->subMinutes(4), 'settled_at' => now()->subMinutes(4),
+            'credits' => 90,
+            'usage' => ['chat' => true, 'replies' => 2, 'in' => 0, 'out' => 0],
+            'reservation' => ['credits' => 90, 'rate' => 90, 'replies' => 2, 'max' => 10, 'whatsapp_thread' => $thread->id],
+            'transcript' => [
+                ['role' => 'caller', 'text' => 'hi', 'at' => 1, 'id' => 'm1'],
+                ['role' => 'agent', 'text' => 'Hello!', 'at' => 2, 're' => 'm1', 'credits' => 90],
+                ['role' => 'caller', 'text' => 'and?', 'at' => 3, 'id' => 'm2'],
+                ['role' => 'agent', 'text' => 'Never arrived.', 'at' => 4, 're' => 'm2', 'credits' => 0, 'unsent' => true],
+            ],
+        ]);
+
+        $this->assertSame('1 reply × 90 · 1 not sent, not charged', AgentConversationResource::chargedLine($conversation));
+        $conversation->forceFill(['transcript' => array_slice($conversation->transcript, 0, 2), 'usage' => ['chat' => true, 'replies' => 1]])->save();
+        $this->assertSame('1 reply × 90', AgentConversationResource::chargedLine($conversation->fresh()));
     }
 
     public function test_a_whatsapp_conversation_in_calls_leads_to_its_chat(): void

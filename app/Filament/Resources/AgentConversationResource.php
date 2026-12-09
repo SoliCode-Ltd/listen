@@ -542,7 +542,7 @@ class AgentConversationResource extends Resource
                         ->helperText(fn (AgentConversation $record): ?string => $record->free ? (self::PAID_BY[self::paidBy($record)] ?? null) : 'Fixed for this conversation when it opened'),
                     TextEntry::make('chat_charged')->label('Charged')
                         ->state(fn (AgentConversation $record): string => number_format((int) $record->credits).' credits')
-                        ->helperText(fn (AgentConversation $record): string => AgentResource::plural(self::replies($record), 'reply', 'replies').($record->free ? '' : ' × '.number_format((int) ($record->reservation['rate'] ?? 0)))),
+                        ->helperText(fn (AgentConversation $record): string => self::chargedLine($record)),
                     TextEntry::make('chat_taken')->label('Taken from the plan')
                         ->state(fn (AgentConversation $record): string => $record->free ? 'Nothing' : number_format((int) ($record->reservation['credits'] ?? 0)).' credits')
                         ->helperText(fn (AgentConversation $record): ?string => self::chatBackLine($record)),
@@ -946,6 +946,26 @@ class AgentConversationResource extends Resource
     public static function replies(AgentConversation $call): int
     {
         return (int) ($call->usage['replies'] ?? 0);
+    }
+
+    /** Replies that never reached the customer (AgentChats::unsent): their credits went back. */
+    public static function unsentReplies(AgentConversation $call): int
+    {
+        return count(array_filter((array) $call->transcript, fn (mixed $turn): bool => is_array($turn)
+            && ($turn['role'] ?? '') === 'agent' && ! empty($turn['unsent'])));
+    }
+
+    /**
+     * Under "Charged": the replies it is for, "3 replies × 90", and those never sent, which are
+     * not in it: "0 replies × 90 · 1 not sent, not charged".
+     */
+    public static function chargedLine(AgentConversation $call): string
+    {
+        $unsent = self::unsentReplies($call);
+        $line = AgentResource::plural(max(0, self::replies($call) - $unsent), 'reply', 'replies')
+            .($call->free ? '' : ' × '.number_format((int) ($call->reservation['rate'] ?? 0)));
+
+        return $unsent > 0 ? $line.' · '.number_format($unsent).' not sent, not charged' : $line;
     }
 
     /** Under "Taken from the plan": what went back, if anything did. */

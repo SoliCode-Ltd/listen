@@ -28,8 +28,8 @@ use Illuminate\Support\Facades\Auth;
 /**
  * Agents → WhatsApp → Numbers: the WhatsApp Business numbers connected to Listen's Meta app, and
  * the agent that answers on each. A number belongs to the admin who added it; it is answered by
- * that admin's own agent or one of Listen's (WhatsAppAccess::agentAllowed), never a member's.
- * Its messages are sent with the site's token (WHATSAPP_TOKEN).
+ * that admin's own agent or one of Listen's (WhatsAppAccess::agentAllowed), never a member's,
+ * whatever "Who can use it" says. Its messages are sent with the site's token (WHATSAPP_TOKEN).
  */
 class WhatsAppNumberResource extends Resource
 {
@@ -58,7 +58,7 @@ class WhatsAppNumberResource extends Resource
         'stopped' => ['All replies stopped', 'danger'],
         'no_agent' => ['No agent', 'warning'],
         'agent_off' => ['Agent not live', 'warning'],
-        'access' => ['Not answered: not an admin\'s', 'danger'],
+        'access' => ['Not answered: owner or agent not allowed', 'danger'],
     ];
 
     public static function canAccess(): bool

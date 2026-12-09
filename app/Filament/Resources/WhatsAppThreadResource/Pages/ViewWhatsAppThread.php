@@ -114,17 +114,18 @@ class ViewWhatsAppThread extends ViewRecord
                 ->label('The agent\'s conversation')
                 ->icon('heroicon-o-chat-bubble-left-right')
                 ->color('gray')
-                ->url(fn (): ?string => ($id = $this->conversationId()) !== null ? AgentConversationResource::getUrl('view', ['record' => $id]) : null)
-                ->visible(fn (): bool => $this->conversationId() !== null),
+                // By the conversation itself: its page's address is its public id (cnv_…), not its number.
+                ->url(fn (): ?string => ($conversation = $this->conversation()) !== null ? AgentConversationResource::getUrl('view', ['record' => $conversation]) : null)
+                ->visible(fn (): bool => $this->conversation() !== null),
         ];
     }
 
     /** The agent's latest conversation with this customer, when it is still kept. */
-    private function conversationId(): ?int
+    private function conversation(): ?AgentConversation
     {
         $id = (int) $this->thread()->agent_conversation_id;
 
-        return $id > 0 && AgentConversation::query()->whereKey($id)->exists() ? $id : null;
+        return $id > 0 ? AgentConversation::query()->find($id) : null;
     }
 
     /** @return array<int, string> */

@@ -71,7 +71,7 @@ class WhatsAppThreadResource extends Resource
         // Held back on Listen's side (WhatsAppReplies::blocked, ::send).
         'stopped' => 'All replies are stopped (a stop switch is on)',
         'off' => 'The number is switched off, or the agent cannot chat',
-        'access' => 'Not answered: only an admin\'s number, with that admin\'s agent or Listen\'s own, is answered for now',
+        'access' => 'Not answered: the number\'s owner or its agent may not answer on WhatsApp (see Settings → Who can use it)',
         'no_agent' => 'No agent is chosen for this number',
         'agent_off' => 'The agent is not live',
         'paused' => 'The business took over: the agent stays quiet for this customer',

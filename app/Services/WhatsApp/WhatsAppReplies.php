@@ -319,8 +319,9 @@ class WhatsAppReplies
         if (! $number->isOn()) {
             return 'off';
         }
-        // Until Meta approves Listen for other businesses: an admin's number, answered by that
-        // admin's own agent or one of Listen's (never a member's agent, on a member's credits).
+        // "Who can use it" (only admins until Meta approves Listen): a number is answered by its
+        // owner's own agent, or an admin's by one of Listen's; never by another member's agent,
+        // on that member's credits.
         if (! WhatsAppAccess::allows($number->user)) {
             return 'access';
         }
