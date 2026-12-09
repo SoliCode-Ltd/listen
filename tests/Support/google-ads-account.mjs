@@ -4,7 +4,8 @@
 //
 //   node google-ads-account.mjs <script file> <scenario json file>
 //
-// The scenario: { "now": ISO time, "timezone": "Africa/Cairo", "rows": [{date, id, name, micros, clicks, impressions, conversions}] }
+// The scenario: { "now": ISO time, "timezone": "Africa/Cairo", "rows": [{date, id, name, micros, clicks, impressions, conversions}],
+//   "cost_field": "costMicros" (as Google gives it, the default), "cost_micros", or "none" (a row whose cost cannot be read) }
 import fs from 'node:fs';
 import vm from 'node:vm';
 
@@ -29,11 +30,12 @@ const account = {
         hasNext: () => next < rows.length,
         next: () => {
           const row = rows[next++];
-          return {
-            segments: { date: row.date },
-            campaign: { id: row.id, name: row.name },
-            metrics: { costMicros: String(row.micros), clicks: String(row.clicks), impressions: String(row.impressions), conversions: row.conversions },
-          };
+          const metrics = { clicks: String(row.clicks), impressions: String(row.impressions), conversions: row.conversions };
+          const field = scenario.cost_field || 'costMicros';
+          if (field !== 'none') {
+            metrics[field] = String(row.micros);
+          }
+          return { segments: { date: row.date }, campaign: { id: row.id, name: row.name }, metrics };
         },
       };
     },
@@ -56,5 +58,12 @@ const account = {
 };
 
 vm.createContext(account);
-vm.runInContext(source + '\n;main();', account);
+try {
+  vm.runInContext(source + '\n;main();', account);
+} catch (error) {
+  // As in Google Ads: the run fails and shows why. What had been sent before it is printed all the same.
+  process.stderr.write(String(error && error.message ? error.message : error));
+  process.stdout.write(JSON.stringify(sent));
+  process.exit(1);
+}
 process.stdout.write(JSON.stringify(sent));

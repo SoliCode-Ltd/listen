@@ -39,6 +39,15 @@ $out = ['generated_at' => now()->toIso8601String(), 'driver' => $driver];
 foreach (['provider_spend', 'expenses'] as $table) {
     $out['tables'][$table] = Schema::hasTable($table) ? DB::table($table)->count() : 'missing';
 }
+// What the income side has to read: an empty payments table gives months with no income.
+if (Schema::hasTable('payments')) {
+    $out['payments'] = [
+        'rows' => DB::table('payments')->count(),
+        'with_a_paid_day' => DB::table('payments')->whereNotNull('paid_at')->count(),
+        'first_paid' => substr((string) DB::table('payments')->min('paid_at'), 0, 10),
+        'last_paid' => substr((string) DB::table('payments')->max('paid_at'), 0, 10),
+    ];
+}
 if (! class_exists(MonthlyProfit::class) || in_array('missing', $out['tables'], true)) {
     $out['error'] = 'The profit sheet is not on this server yet (code or tables missing).';
     echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";

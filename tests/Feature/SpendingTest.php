@@ -188,18 +188,34 @@ class SpendingTest extends TestCase
                 $months[$day->format('Y-m')] = ($months[$day->format('Y-m')] ?? 0) + $cents;
             }
         }
-        $run = function (array $rows): array {
+        $account = function (array $rows, array $more = []) {
             $script = tempnam(sys_get_temp_dir(), 'ads-script');
             $scenario = tempnam(sys_get_temp_dir(), 'ads-account');
             file_put_contents($script, AdSpendFeed::script());
-            file_put_contents($scenario, json_encode(['now' => '2026-12-09T22:30:00Z', 'timezone' => 'Africa/Cairo', 'rows' => $rows]));
+            file_put_contents($scenario, json_encode($more + ['now' => '2026-12-09T22:30:00Z', 'timezone' => 'Africa/Cairo', 'rows' => $rows]));
             $result = Process::run(['node', base_path('tests/Support/google-ads-account.mjs'), $script, $scenario]);
             @unlink($script);
             @unlink($scenario);
+
+            return $result;
+        };
+        $run = function (array $rows, array $more = []) use ($account): array {
+            $result = $account($rows, $more);
             $this->assertTrue($result->successful(), $result->errorOutput());
 
             return json_decode($result->output(), true);
         };
+
+        // If Google Ads ever gives the cost under a name the script does not know, the run fails and
+        // says so, before anything is sent: a cost is never taken for nothing.
+        $unread = $account(array_slice($rows, 0, 40), ['cost_field' => 'none']);
+        $this->assertFalse($unread->successful());
+        $this->assertStringContainsString('without its cost. Nothing was sent to the site.', $unread->errorOutput());
+        $this->assertSame([], json_decode($unread->output(), true));
+        // Under its other spelling it is read all the same.
+        $spelled = $run(array_slice($rows, 0, 40), ['cost_field' => 'cost_micros']);
+        $this->assertSame(array_sum(array_column(array_slice($rows, 1, 39), 'micros')), array_sum(array_column($spelled[0]['body']['rows'], 'cost_micros')));
+
         $give = function (array $requests): array {
             $replies = [];
             foreach ($requests as $request) {

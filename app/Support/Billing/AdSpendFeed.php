@@ -211,6 +211,10 @@ function main() {
     var row = found.next();
     var metrics = row.metrics || {};
     var micros = metrics.costMicros !== undefined ? metrics.costMicros : metrics.cost_micros;
+    // Only days with a cost were asked for: a row without one means the cost could not be read.
+    if (!(Number(micros) > 0)) {
+      throw new Error('Google Ads gave ' + row.segments.date + ' without its cost. Nothing was sent to the site.');
+    }
     rows.push({
       date: row.segments.date,
       campaign_id: String(row.campaign.id),
