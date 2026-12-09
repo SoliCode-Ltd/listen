@@ -15,6 +15,8 @@ use App\Support\PlanUsageGuard;
 use App\Support\SeoClaudePage;
 use App\Support\SeoHelper;
 use App\Support\StudioFacts;
+use App\Support\Transcription\TranscriptionAccess;
+use App\Support\Transcription\TranscriptionSettings;
 use App\Support\TtsStudioConfig;
 use App\Support\VideoDubbing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -163,6 +165,8 @@ class SeoClaudePageTest extends TestCase
         $this->assertStringContainsString('What each Listen plan gives you in Claude', $main);
         $this->assertStringContainsString('What you get Creator Studio Max Voice usage minutes 300 min 1,500 min Credits a month '.number_format(300 * Credits::PER_MINUTE).' '.number_format(1500 * Credits::PER_MINUTE).' Max text per generation 3,000 characters 10,000 characters', $main);
         $this->assertStringContainsString('Multi-speaker dialogue — Not included ✓', $main);
+        // A dialogue's own limit, as the tools apply it: shorter than one voice's longest text.
+        $this->assertStringContainsString('A dialogue between voices takes up to '.number_format(ApiSpeechService::maxCharsFor($max, true, true)).' characters in one request.', $main);
         // The page says what a higher plan adds, of the rows on which no dearer plan gives less.
         $this->assertStringContainsString('Every plan that connects uses the same voices, dialects and emotions. A higher plan adds: more minutes of audio a month, longer texts in one request', $main);
         $this->assertStringContainsString('a longer audio history', $main);
@@ -187,7 +191,7 @@ class SeoClaudePageTest extends TestCase
         $this->assertStringContainsString('Voice usage minutes 450 min 1,500 min', $main);
         $this->assertStringContainsString('Multi-speaker dialogue ✓ ✓', $main);
         $this->assertStringNotContainsString('in one recording. On the', $main, 'Every plan answers it now: nothing to say beside it.');
-        $this->assertStringNotContainsString('dialogue between voices', $main);
+        $this->assertDoesNotMatchRegularExpression('/A higher plan adds:[^.]*dialogue between voices/', $main);
 
         // A row on which the dearer plan gives less is not among what a higher plan adds.
         $creator->forceFill(['max_chars_per_request' => 9000])->save();
@@ -290,6 +294,27 @@ class SeoClaudePageTest extends TestCase
         $main = $this->words((string) $this->page('en')->assertOk()->getContent());
         $this->assertSame(StudioFacts::speechToText(), str_contains($main, 'speech to text minutes'));
         $this->assertSame(StudioFacts::speechToText(), str_contains($main, 'give me an SRT file'));
+        $this->assertArrayNotHasKey(AiAppPlans::SPEECH_TO_TEXT, array_column(AiAppPlans::table('en')['rows'], 'values', 'key'));
+
+        // Open to everyone and on a plan: the page asks for it, says what it costs and lists its minutes by plan.
+        if (! TranscriptionAccess::planColumns()) {
+            return;
+        }
+        SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, 'transcription');
+        $this->plan('creator', ['transcription_enabled' => true, 'transcription_minutes_month' => 250]);
+        $this->plan('studio_max', ['transcription_enabled' => true, 'transcription_minutes_month' => 1000]);
+        $this->assertTrue(StudioFacts::speechToText());
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('give me an SRT file', $main);
+        $this->assertStringContainsString('Turning a recording into text uses your plan\'s speech to text minutes, not your credits.', $main);
+        $this->assertStringContainsString('Speech to text 250 minutes 1,000 minutes', $main);
+        $this->assertStringContainsString('more speech to text minutes', $main);
+        // A plan without it: the request says which plans take it.
+        $this->assertStringNotContainsString('if you ask for them. On the', $main);
+        $this->plan('creator', ['transcription_enabled' => false, 'transcription_minutes_month' => 0]);
+        $this->assertStringContainsString('if you ask for them. On the Studio Max plan', $this->words((string) $this->page('en')->getContent()));
+        $ar = $this->words((string) $this->page('ar')->getContent());
+        $this->assertStringContainsString('تحويل الصوت إلى نص', $ar);
     }
 
     public function test_it_is_words_only_with_no_mark_no_picture_and_no_link_to_the_other_company(): void

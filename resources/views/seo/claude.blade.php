@@ -81,7 +81,8 @@
 
     {{-- What each plan that connects gives, read from the plans as they are now (App\Support\AiAppPlans). No prices. --}}
     @if($plans = $pageContent['plans'])
-      <section class="sp-row" id="plans">
+      {{-- Past four plans the table takes the page's whole width, its heading above it. --}}
+      <section class="sp-row{{ count($plans['names']) > 4 ? ' cl-row-wide' : '' }}" id="plans">
         <div class="sp-head">
           <h2>{{ $plans['title'] }}</h2>
           <p>{{ $plans['intro'] }}</p>
@@ -114,7 +115,7 @@
               </tbody>
             </table>
           </div>
-          <p class="cl-note">{{ $plans['note'] }} <a href="{{ route('pricing') }}">{{ $plans['link'] }}</a>.</p>
+          <p class="cl-note">@if($plans['dialogue']){{ $plans['dialogue'] }} @endif{{ $plans['note'] }} <a href="{{ route('pricing') }}">{{ $plans['link'] }}</a>.</p>
         </div>
       </section>
     @endif

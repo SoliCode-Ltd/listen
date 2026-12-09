@@ -148,6 +148,7 @@ final class SeoClaudePage
         $dialogue = AiAppPlans::plansWith(AiAppPlans::DIALOGUE, $locale) !== [];
         $environment = $environments > 0 && isset(AudioEffects::ALL['radio']) && AiAppPlans::plansWith(AiAppPlans::ENVIRONMENTS, $locale) !== [];
         $format = AiAppPlans::otherFormat();
+        $dialogueMax = AiAppPlans::dialogueMaxText();
         // A request only some plans answer says which, beside it; one every plan answers says nothing.
         $only = function (string $key, ?string $with = null) use ($planCount, $ar, $locale): ?string {
             $names = AiAppPlans::plansWith($key, $locale, $with);
@@ -227,7 +228,8 @@ final class SeoClaudePage
                 : ['ask' => 'How many credits do I have left?', 'does' => 'It shows your plan and the credits you have left, before any long job.'],
             ! $speechToText ? null : ($ar
                 ? ['ask' => 'هذا رابط تسجيلي: اكتبه نصاً مع اسم كل متحدث، وأعطني ملف SRT.', 'does' => 'يحوّل إسمع التسجيل إلى نص، ويعطيك ملف الترجمة المصاحبة إن طلبته.']
-                : ['ask' => 'Here is a link to my recording: write it out with who said what, and give me an SRT file.', 'does' => 'Listen turns the recording into text, with subtitles if you ask for them.']),
+                : ['ask' => 'Here is a link to my recording: write it out with who said what, and give me an SRT file.', 'does' => 'Listen turns the recording into text, with subtitles if you ask for them.'])
+                + ['only' => $only(AiAppPlans::SPEECH_TO_TEXT)],
         ]));
 
         $costs = array_values(array_filter([
@@ -351,6 +353,16 @@ final class SeoClaudePage
                 'names' => $table['plans'],
                 'rows' => $table['rows'],
                 'none' => $ar ? 'غير مشمول' : 'Not included',
+                // A dialogue's own limit, lower than the row above it says for one voice.
+                'dialogue' => match (true) {
+                    $dialogueMax === null => null,
+                    $dialogueMax[0] === $dialogueMax[1] => $ar
+                        ? 'الحوار بين الأصوات يقبل حتى '.number_format($dialogueMax[1]).' حرف في الطلب الواحد.'
+                        : 'A dialogue between voices takes up to '.number_format($dialogueMax[1]).' characters in one request.',
+                    default => $ar
+                        ? 'الحوار بين الأصوات يقبل من '.number_format($dialogueMax[0]).' إلى '.number_format($dialogueMax[1]).' حرف في الطلب الواحد، بحسب الباقة.'
+                        : 'A dialogue between voices takes up to '.number_format($dialogueMax[0]).' to '.number_format($dialogueMax[1]).' characters in one request, by plan.',
+                },
                 // On a phone the dearer plans wait to the side.
                 'swipe' => $ar ? 'اسحب الجدول جانباً لترى كل الباقات.' : 'Swipe the table sideways to see every plan.',
                 'note' => $ar ? 'هذا الجدول يُقرأ من الباقات كما هي الآن. الأسعار وحزم الأرصدة في' : 'This table is read from the plans as they are now. Prices and credit packs are on',

@@ -153,6 +153,13 @@ html[dir="rtl"] .cl-play::after { border-width: .4rem .62rem .4rem 0; border-col
 /* The row's name stays in view while the plans scroll sideways. */
 .cl-plans th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
 
+/* Many plans: the heading sits above and the table takes the whole width, so every plan shows. */
+.sp-row.cl-row-wide { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.sp-row.cl-row-wide .sp-head { position: static; max-width: 46rem; }
+@media (max-width: 1000px) {
+  .cl-row-wide .cl-swipe { display: block; margin: 0 0 .7rem !important; color: var(--muted); font-size: .86rem; }
+}
+
 /* ───────────── Connect: the address, then the steps ───────────── */
 .cl-connect h3 { margin-top: 2rem !important; font-size: 1.12rem; font-weight: 650; line-height: 1.45; }
 .cl-address {

@@ -187,6 +187,22 @@ final class AiAppPlans
             ->values()->all();
     }
 
+    /**
+     * The longest text a dialogue between voices may carry in one request, on the plans with
+     * dialogue: the least and the most (the same number when they agree); null with no such plan.
+     * It is shorter than the longest text of one voice, so the page says it apart.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    public static function dialogueMaxText(): ?array
+    {
+        $limits = self::plans()
+            ->filter(fn (Plan $plan): bool => self::includes($plan, self::DIALOGUE))
+            ->map(fn (Plan $plan): int => ApiSpeechService::maxCharsFor($plan, true, true));
+
+        return $limits->isEmpty() ? null : [(int) $limits->min(), (int) $limits->max()];
+    }
+
     /** A file type besides MP3 that some plan gives: WAV when there is one, else the first. */
     public static function otherFormat(): ?string
     {
