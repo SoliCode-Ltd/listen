@@ -62,10 +62,12 @@ final class AdSpendFeed
     /**
      * Keeps what the script sent. Every day from 'from' to 'to' is replaced by what
      * was sent for it: a campaign's day no longer sent (its cost corrected to
-     * nothing) is removed.
+     * nothing) is removed. One thing is refused: a run that sends no cost at all for
+     * days the site holds cost for. Google does not take a whole account's cost back,
+     * so that is a run that went wrong, and it must not empty the months.
      *
      * @param  array{account: string, currency: string, from: string, to: string, rows: list<array<string, mixed>>}  $data
-     * @return array{kept: int, changed: int, removed: int, days: int, total_minor: int, currency: string}
+     * @return array{kept: int, changed: int, removed: int, days: int, total_minor: int, currency: string, refused?: true, held?: int}
      */
     public static function keep(array $data): array
     {
@@ -102,6 +104,11 @@ final class AdSpendFeed
                 ->whereDate('spent_on', '<=', $to)
                 ->get()
                 ->keyBy('reference');
+
+            $costs = array_filter($days, fn (array $day): bool => (int) round($day['micros'] / 10_000) > 0);
+            if ($costs === [] && $kept->isNotEmpty()) {
+                return ['kept' => 0, 'changed' => 0, 'removed' => 0, 'days' => 0, 'total_minor' => 0, 'currency' => $currency, 'refused' => true, 'held' => $kept->count()];
+            }
 
             $rows = 0;
             $written = 0;

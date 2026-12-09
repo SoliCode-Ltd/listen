@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -145,6 +146,108 @@ class SpendingTest extends TestCase
 
         $last = AdSpendFeed::lastReceived();
         $this->assertSame(['123-456-7890', 'EGP', '2026-12-05', '2026-12-10', 1, 31000], [$last['account'], $last['currency'], $last['from'], $last['to'], $last['rows'], $last['total_minor']]);
+    }
+
+    public function test_a_run_that_sends_no_cost_cannot_empty_the_months(): void
+    {
+        $this->send([$this->day('2026-11-05', 5_000_000_000), $this->day('2026-12-01', 1_000_000_000)], from: '2026-01-01')->assertOk();
+        $before = Expense::query()->orderBy('id')->get()->toArray();
+        $last = AdSpendFeed::lastReceived();
+
+        // Google does not take a whole account's cost back: a run with nothing in it went wrong.
+        $this->send([], from: '2026-01-01')->assertStatus(409)->assertJson(['ok' => false, 'error' => 'nothing_sent']);
+        $this->send([$this->day('2026-11-05', 0)], from: '2026-01-01')->assertStatus(409);
+        $this->assertSame($before, Expense::query()->orderBy('id')->get()->toArray());
+        $this->assertSame($last, AdSpendFeed::lastReceived());
+
+        // Where there is nothing to lose it is taken: days the site holds nothing for, an account that never spent.
+        $this->send([], from: '2026-12-05')->assertOk()->assertJson(['kept' => 0, 'removed' => 0]);
+        $this->send([], from: '2026-01-01', account: '555-555-5555')->assertOk()->assertJson(['kept' => 0, 'removed' => 0]);
+        $this->assertSame($before, Expense::query()->orderBy('id')->get()->toArray());
+    }
+
+    /**
+     * The script itself, run as Google Ads runs it (tests/Support/google-ads-account.mjs
+     * stands in for the account), and what it sends given to the site.
+     */
+    public function test_the_script_run_as_google_ads_runs_it_fills_every_month_to_the_cent(): void
+    {
+        if (! Process::run(['node', '--version'])->successful()) {
+            $this->markTestSkipped('node is not installed here');
+        }
+        config(['app.url' => 'https://example.test']);
+
+        // Every day since the first of January for 15 campaigns: 5,160 rows, more than one part.
+        // In Cairo it is already the 10th; one day before the first of January is not asked for.
+        $rows = [['date' => '2025-12-31', 'id' => 1, 'name' => 'Before the start', 'micros' => 5_000_000, 'clicks' => 1, 'impressions' => 1, 'conversions' => 0]];
+        $months = [];
+        for ($day = Carbon::parse('2026-01-01'); $day->lte('2026-12-10'); $day = $day->copy()->addDay()) {
+            for ($campaign = 1; $campaign <= 15; $campaign++) {
+                $cents = 100 + (($day->dayOfYear * 31 + $campaign * 7) % 977);
+                $rows[] = ['date' => $day->format('Y-m-d'), 'id' => $campaign, 'name' => 'Campaign '.$campaign, 'micros' => $cents * 10_000, 'clicks' => $campaign, 'impressions' => 100, 'conversions' => 0.5];
+                $months[$day->format('Y-m')] = ($months[$day->format('Y-m')] ?? 0) + $cents;
+            }
+        }
+        $run = function (array $rows): array {
+            $script = tempnam(sys_get_temp_dir(), 'ads-script');
+            $scenario = tempnam(sys_get_temp_dir(), 'ads-account');
+            file_put_contents($script, AdSpendFeed::script());
+            file_put_contents($scenario, json_encode(['now' => '2026-12-09T22:30:00Z', 'timezone' => 'Africa/Cairo', 'rows' => $rows]));
+            $result = Process::run(['node', base_path('tests/Support/google-ads-account.mjs'), $script, $scenario]);
+            @unlink($script);
+            @unlink($scenario);
+            $this->assertTrue($result->successful(), $result->errorOutput());
+
+            return json_decode($result->output(), true);
+        };
+        $give = function (array $requests): array {
+            $replies = [];
+            foreach ($requests as $request) {
+                $this->assertSame(['https://example.test/api/ad-spend', 'post', 'application/json'], [$request['url'], $request['method'], $request['type']]);
+                $replies[] = $this->postJson('/api/ad-spend', $request['body'], $request['headers'])->assertOk()->json();
+            }
+
+            return $replies;
+        };
+
+        $requests = $run($rows);
+        $this->assertGreaterThan(1, count($requests), 'sent in parts');
+        $this->assertSame(AdSpendFeed::SINCE, $requests[0]['body']['from']);
+        $this->assertSame('2026-12-10', end($requests)['body']['to']);
+        foreach ($requests as $i => $request) {
+            if ($i > 0) {
+                $this->assertSame(Carbon::parse($requests[$i - 1]['body']['to'])->addDay()->format('Y-m-d'), $request['body']['from'], 'each part starts the day after the one before');
+            }
+        }
+        $replies = $give($requests);
+        $this->assertSame(count($rows) - 1, array_sum(array_column($replies, 'kept')));
+
+        $kept = fn (): array => Expense::query()->where('source', Expense::SOURCE_GOOGLE_ADS)->get()
+            ->groupBy(fn (Expense $expense): string => $expense->spent_on->format('Y-m'))
+            ->map(fn ($month): int => (int) $month->sum('amount_minor'))->sortKeys()->all();
+        $this->assertSame($months, $kept(), 'every month, to the piastre');
+        $this->assertSame(count($rows) - 1, Expense::query()->count());
+        $this->assertSame(0, Expense::query()->whereDate('spent_on', '<', '2026-01-01')->count());
+
+        // The next run sends it all again: nothing is written, nothing removed.
+        $again = $give($run($rows));
+        $this->assertSame([0, 0], [array_sum(array_column($again, 'changed')), array_sum(array_column($again, 'removed'))]);
+        $this->assertSame($months, $kept());
+
+        // Then Google corrects one day down by EGP 1.00 and takes another campaign's day away.
+        $corrected = array_values(array_filter($rows, fn (array $row): bool => ! ($row['date'] === '2026-03-15' && $row['id'] === 4)));
+        $taken = 100 + ((Carbon::parse('2026-03-15')->dayOfYear * 31 + 4 * 7) % 977);
+        foreach ($corrected as &$row) {
+            if ($row['date'] === '2026-07-01' && $row['id'] === 2) {
+                $row['micros'] -= 1_000_000;
+            }
+        }
+        unset($row);
+        $after = $give($run($corrected));
+        $this->assertSame([1, 1], [array_sum(array_column($after, 'changed')), array_sum(array_column($after, 'removed'))]);
+        $months['2026-03'] -= $taken;
+        $months['2026-07'] -= 100;
+        $this->assertSame($months, $kept());
     }
 
     public function test_what_is_sent_has_to_make_sense(): void

@@ -23,7 +23,7 @@ class IphoneAiConsentTest extends InAppTestCase
      * until someone says which it is.
      */
     private const OPEN = [
-        'account.*', 'admin.*', 'agent-talk', 'agents-landing', 'agents.*', 'api.reader.*', 'app.*', 'audio.download',
+        'account.*', 'admin.*', 'agent-talk', 'agents-landing', 'agents.*', 'api.ad-spend', 'api.reader.*', 'app.*', 'audio.download',
         'auth.*', 'billing.*', 'browsers-extension.*', 'contact', 'contact.submit', 'default-livewire.update',
         'developers', 'developers.*', 'favicon', 'filament.*', 'home', 'indexnow.key', 'landed', 'legal.*', 'livewire.*', 'llms',
         'login', 'login.submit', 'logout', 'manage-subscription.page', 'mcp', 'mcp.*', 'media.file',

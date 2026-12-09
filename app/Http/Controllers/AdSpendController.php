@@ -35,7 +35,15 @@ class AdSpendController extends Controller
             'rows.*.conversions' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        // A change throws the dashboard's kept figures away by itself (App\Models\Expense).
-        return response()->json(['ok' => true] + AdSpendFeed::keep($data));
+        $kept = AdSpendFeed::keep($data);
+        if ($kept['refused'] ?? false) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'nothing_sent',
+                'message' => 'No cost was sent for days the site holds '.$kept['held'].' rows of advertising cost for. Nothing was changed.',
+            ], 409);
+        }
+
+        return response()->json(['ok' => true] + $kept);
     }
 }

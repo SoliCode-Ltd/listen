@@ -452,7 +452,9 @@ class MonthlyProfitTest extends TestCase
             ->assertSee('$341.79')
             ->assertSee('$649.12')
             ->assertSee('93.5%')
-            ->assertDontSee('at most');
+            ->assertDontSee('at most')
+            ->assertDontSee('fees are missing');
+        Livewire::test(Profit::class)->assertDontSee('fees are missing');
     }
 
     public function test_what_is_not_known_is_said_never_shown_as_nothing_or_as_a_whole_figure(): void
@@ -495,7 +497,12 @@ class MonthlyProfitTest extends TestCase
         $this->actingAs($this->admin);
         Livewire::test(MoneyInAndOut::class, ['filters' => ['months' => 3]])
             ->assertSee('at most 95.3%')
-            ->assertSee('add the bill for the true figure');
+            ->assertSee('add the bill for the true figure')
+            ->assertSee('fees are missing for some months, so profit there is before them');
+        // The Profit page marks the months whose fees are missing and says what that does to the profit.
+        Livewire::test(Profit::class)
+            ->assertSee('fees are missing for some months (marked —): there, the profit is before')
+            ->assertSee('$48.87');
     }
 
     public function test_cents_are_shared_between_parts_so_they_add_up_to_the_total(): void

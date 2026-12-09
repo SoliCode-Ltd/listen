@@ -21,9 +21,9 @@ on:
         description: How many months of history to include (1-36)
         default: '12'
       report:
-        description: "api-costs: what the site records the speech providers cost, by month, to set beside Google's bills. stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php)"
+        description: "profit: the profit sheet of Billing → Profit by month in cents, how long it took to build, and what is kept in Spending. api-costs: what the site records the speech providers cost, by month, to set beside Google's bills. stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php)"
         type: choice
-        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains, newsletter-links, generation-errors, failed-voices, api-costs]
+        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains, newsletter-links, generation-errors, failed-voices, api-costs, profit]
         default: stats
       days:
         description: "sales-days and campaign-payers: how many days back (1-60; campaign-payers up to 90). generation-errors and failed-voices: how many days back (1-90)"
@@ -69,7 +69,7 @@ jobs:
           DAYS: ${{ inputs.days || '21' }}
           CAMPAIGN: ${{ inputs.campaign || '0' }}
           CUSTOMER: ${{ inputs.customer || '' }}
-          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || inputs.report == 'generation-errors' && 'scripts/stats/generation_errors.php' || inputs.report == 'failed-voices' && 'scripts/stats/failed_voices.php' || inputs.report == 'api-costs' && 'scripts/stats/api_costs.php' || 'scripts/stats/saas_stats.php' }}
+          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || inputs.report == 'generation-errors' && 'scripts/stats/generation_errors.php' || inputs.report == 'failed-voices' && 'scripts/stats/failed_voices.php' || inputs.report == 'api-costs' && 'scripts/stats/api_costs.php' || inputs.report == 'profit' && 'scripts/stats/profit_months.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
