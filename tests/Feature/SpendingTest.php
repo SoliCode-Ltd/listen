@@ -9,10 +9,12 @@ use App\Filament\Resources\ExpenseResource\Pages\ListExpenses;
 use App\Models\Expense;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Services\Analytics\BusinessStatsService;
 use App\Support\Billing\AdSpendFeed;
 use App\Support\Billing\MonthlyProfit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -118,7 +120,7 @@ class SpendingTest extends TestCase
             $this->day('2026-11-06', 2_500_504_999),
             $this->day('2026-12-01', 1_000_000_000),
             $this->day('2026-12-09', 300_000_000),
-        ])->assertOk()->assertJson(['kept' => 4, 'removed' => 1]);
+        ])->assertOk()->assertJson(['kept' => 4, 'changed' => 2, 'removed' => 1]);
 
         $this->assertSame([
             'google_ads:123-456-7890:2026-11-05:9' => 490000,
@@ -133,6 +135,13 @@ class SpendingTest extends TestCase
         $this->send([$this->day('2026-12-09', 310_000_000)], from: '2026-12-05')->assertOk()->assertJson(['kept' => 1, 'removed' => 0]);
         $this->assertSame(4, Expense::query()->where('reference', 'like', 'google_ads:123-456-7890:%')->count());
         $this->assertSame(31000, Expense::query()->where('reference', 'google_ads:123-456-7890:2026-12-09:9')->value('amount_minor'));
+
+        // Sent again with nothing changed: nothing is written.
+        $before = Expense::query()->orderBy('id')->get(['id', 'updated_at'])->toArray();
+        Carbon::setTestNow('2026-12-11 12:00:00');
+        $this->send([$this->day('2026-12-09', 310_000_000)], from: '2026-12-05')->assertOk()->assertJson(['kept' => 1, 'changed' => 0, 'removed' => 0]);
+        $this->assertSame($before, Expense::query()->orderBy('id')->get(['id', 'updated_at'])->toArray());
+        Carbon::setTestNow('2026-12-10 12:00:00');
 
         $last = AdSpendFeed::lastReceived();
         $this->assertSame(['123-456-7890', 'EGP', '2026-12-05', '2026-12-10', 1, 31000], [$last['account'], $last['currency'], $last['from'], $last['to'], $last['rows'], $last['total_minor']]);
@@ -157,6 +166,9 @@ class SpendingTest extends TestCase
         $this->assertStringContainsString("'X-Ad-Spend-Token': SITE_TOKEN", $script);
         $this->assertStringContainsString('metrics.cost_micros', $script);
         $this->assertStringContainsString('metrics.costMicros', $script, 'rows come back with their names in camel case');
+        // Every day since before the first advertisement, each run: earlier months are never left empty.
+        $this->assertStringContainsString("var SINCE = '2026-01-01';", $script);
+        $this->assertStringContainsString("BETWEEN '\" + SINCE + \"' AND '", $script);
         foreach (['.pause(', '.enable(', '.remove(', 'mutate', '.setBudget', '.bidding('] as $change) {
             $this->assertStringNotContainsString($change, $script, 'it changes nothing in the account');
         }
@@ -215,6 +227,32 @@ class SpendingTest extends TestCase
         $this->assertTrue(ExpenseResource::canEdit($byHand));
         $this->get(ExpenseResource::getUrl('edit', ['record' => $sent]))->assertForbidden();
         $this->get(ExpenseResource::getUrl('edit', ['record' => $byHand]))->assertOk();
+    }
+
+    public function test_any_change_to_spending_throws_the_dashboards_kept_figures_away(): void
+    {
+        $key = BusinessStatsService::cacheKey(BusinessStatsService::DEFAULT_MONTHS);
+        $kept = fn () => Cache::put($key, ['kept' => true], 600);
+
+        $kept();
+        $expense = Expense::query()->create(['category' => Expense::OTHER, 'label' => 'x', 'amount_minor' => 100, 'currency' => 'USD', 'spent_on' => '2026-12-01']);
+        $this->assertFalse(Cache::has($key), 'added');
+
+        $kept();
+        $expense->update(['amount_minor' => 200]);
+        $this->assertFalse(Cache::has($key), 'changed');
+
+        $kept();
+        $expense->delete();
+        $this->assertFalse(Cache::has($key), 'removed');
+
+        $kept();
+        $this->send([$this->day('2026-12-01', 1_000_000_000)])->assertOk();
+        $this->assertFalse(Cache::has($key), 'arrived by itself');
+
+        $kept();
+        $this->send([$this->day('2026-12-01', 1_000_000_000)])->assertOk()->assertJson(['changed' => 0]);
+        $this->assertTrue(Cache::has($key), 'the same again changes nothing');
     }
 
     public function test_the_pages_are_the_admins_alone(): void

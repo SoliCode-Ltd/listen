@@ -77,7 +77,8 @@ class BusinessReportPdf
 
         $mrr = (float) ($unit['mrr_usd'] ?? (($revenue['mrr_cents'] ?? 0) / 100));
         $lastMonth = $unit['last_month'] ?? null;
-        $marginAfterAi = $lastMonth['margin_after_providers'] ?? null;
+        // Shown only on a whole figure: the provider's bill, or a month the platform recorded in full.
+        $marginAfterAi = ($lastMonth['providers_whole'] ?? false) ? ($lastMonth['margin_after_providers'] ?? null) : null;
         $newPrev = (int) ($members['new_prev_30d'] ?? 0);
         $new30 = (int) ($members['new_30d'] ?? 0);
 
@@ -105,7 +106,11 @@ class BusinessReportPdf
                 ['label' => 'Monthly revenue (MRR)', 'value' => $this->money($mrr), 'note' => $this->money($mrr * 12).' annual run rate'],
                 ['label' => 'Paying members', 'value' => $this->num($revenue['members_on_paid_plans'] ?? 0), 'note' => $this->pct($revenue['paid_conversion'] ?? 0, 2).' of members'],
                 ['label' => 'Margin after AI costs', 'value' => $marginAfterAi === null ? '—' : $this->pct($marginAfterAi),
-                    'note' => $lastMonth ? $this->monthName($lastMonth['month']).': income after AI provider costs' : 'No complete month yet'],
+                    'note' => match (true) {
+                        ! $lastMonth => 'No complete month yet',
+                        $marginAfterAi === null && ($lastMonth['income_usd'] ?? 0) > 0 => $this->monthName($lastMonth['month']).': provider bill not recorded yet',
+                        default => $this->monthName($lastMonth['month']).': income after AI provider costs',
+                    }],
             ],
 
             'highlights' => $this->highlights($s, $complete, $languages, $languageTotal),
@@ -155,7 +160,7 @@ class BusinessReportPdf
             'trials' => $s['trials'] ?? [],
             'manual' => $s['manual_payments'] ?? [],
             'unit' => $unit,
-            'lastMonth' => $lastMonth ? $lastMonth + ['label' => $this->monthName($lastMonth['month'])] : null,
+            'lastMonth' => $lastMonth ? ['label' => $this->monthName($lastMonth['month']), 'margin_after_providers' => $marginAfterAi] + $lastMonth : null,
             'profit' => $this->profit($s['profit'] ?? []),
             'api' => $apiTotals,
             'channels' => $s['growth_channels'] ?? [],
@@ -182,6 +187,8 @@ class BusinessReportPdf
                 'partial' => (bool) $row['current'],
                 'income' => (int) $row['income_usd_minor'],
                 'fees' => (int) $row['fees_usd_minor'],
+                // Not read in full from the payment processor: shown as unknown, never as nothing.
+                'fees_known' => (bool) $row['fees_known'],
                 'providers' => (int) $row['providers_usd_minor'],
                 // Counted by the platform: the provider's own bill for the month is not recorded.
                 'counted' => $row['providers_basis'] !== 'bill' && (int) $row['providers_usd_minor'] > 0,
@@ -202,7 +209,7 @@ class BusinessReportPdf
             'rows' => $rows,
             'totals' => $totals,
             'counted' => collect($rows)->contains('counted', true),
-            'fees_known' => (bool) ($profit['fees_known'] ?? true),
+            'fees_known' => collect($rows)->every(fn (array $row): bool => $row['fees_known']),
             'unconverted' => array_values($profit['unconverted'] ?? []),
             'rates' => $profit['rates'] ?? [],
         ];

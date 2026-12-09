@@ -166,8 +166,9 @@ class BusinessStatsExporter
         }
         $apiRows[] = [];
         $apiRows[] = ['AI provider cost (last 30 days)', 'Value'];
-        $apiRows[] = ['Every part of the site (USD)', $unit['api_cost_30d'] ?? 0];
-        $apiRows[] = ['Of which voices (USD)', $unit['voices_cost_30d'] ?? 0];
+        $apiRows[] = ['Every part of the site, as the site counted it (USD)', $unit['api_cost_30d'] ?? 0];
+        $apiRows[] = ['The site\'s record of every reply covers all 30 days', ($unit['api_cost_30d_complete'] ?? false) ? 'yes' : 'not yet: this can be lower than the providers\' bills'];
+        $apiRows[] = ['Of which member and demo voices (USD)', $unit['voices_cost_30d'] ?? 0];
         $apiRows[] = ['Members\' voice cost per active member (USD)', $unit['api_cost_per_active_member'] ?? 0];
         $apiRows[] = ['Demo share of voices cost', $this->pct($unit['demo_cost_share'] ?? 0)];
         $apiRows[] = ['MRR (USD)', $unit['mrr_usd'] ?? 0];
@@ -182,7 +183,7 @@ class BusinessStatsExporter
             $apiRows[] = ['Paid by members, after refunds (USD)', $month['income_usd']];
             $apiRows[] = ['Stripe fees (USD)', $month['fees_known'] ? $month['fees_usd'] : 'not read in full'];
             $apiRows[] = ['AI providers (USD)', $month['providers_usd']];
-            $apiRows[] = ['AI providers figure used', $month['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count'];
+            $apiRows[] = ['AI providers figure used', $month['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count'.($month['providers_whole'] ? '' : ' (some features were not counted then: it reads low)')];
             $apiRows[] = ['All spending (USD)', $month['spending_usd']];
             $apiRows[] = ['Profit (USD)', $month['profit_usd']];
             $apiRows[] = ['Left after AI providers', $month['margin_after_providers'] === null ? '—' : $this->pct($month['margin_after_providers'])];
@@ -202,7 +203,7 @@ class BusinessStatsExporter
             ['All spending', 'Profit']
         )];
         $profitLine = fn (string $label, array $row, string $basis, ?int $billed): array => array_merge(
-            [$label, $usd($row['income_usd_minor']), $row['payments'], $usd($row['fees_usd_minor']), $usd($row['providers_usd_minor']), $basis, $usd($row['providers_counted_usd_minor']), $usd($billed)],
+            [$label, $usd($row['income_usd_minor']), $row['payments'], ($row['fees_known'] ?? true) ? $usd($row['fees_usd_minor']) : 'not read', $usd($row['providers_usd_minor']), $basis, $usd($row['providers_counted_usd_minor']), $usd($billed)],
             array_map(fn (string $category) => $usd((int) ($row['spending'][$category] ?? 0)), MonthlyProfit::SPENDING),
             [$usd($row['spending_usd_minor']), $usd($row['profit_usd_minor'])]
         );
@@ -214,6 +215,10 @@ class BusinessStatsExporter
             if ($totals) {
                 $profitRows[] = $profitLine($label, $totals, '', $totals['months_with_a_bill'] > 0 ? $totals['providers_billed_usd_minor'] : null);
             }
+        }
+        if (! ($profit['fees_known'] ?? true)) {
+            $profitRows[] = [];
+            $profitRows[] = ['Stripe fees marked "not read" could not be read in full: that month\'s profit, and the totals, are before them.'];
         }
         $sheets['Profit by month'] = $profitRows;
 

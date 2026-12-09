@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Analytics\BusinessStatsService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -56,6 +57,14 @@ class Expense extends Model
         'repeats_monthly' => 'boolean',
         'meta' => 'array',
     ];
+
+    // Added, changed or removed, by hand or by itself: the dashboard's kept figures are thrown away.
+    protected static function booted(): void
+    {
+        $forget = fn () => rescue(fn () => BusinessStatsService::forgetSnapshots(), null, false);
+        static::saved($forget);
+        static::deleted($forget);
+    }
 
     public static function categoryLabel(string $category): string
     {

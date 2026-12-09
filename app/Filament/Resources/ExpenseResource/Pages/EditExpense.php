@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\ExpenseResource\Pages;
 
 use App\Filament\Resources\ExpenseResource;
-use App\Services\Analytics\BusinessStatsService;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
@@ -30,11 +29,6 @@ class EditExpense extends EditRecord
     protected function mutateFormDataBeforeSave(array $data): array
     {
         return CreateExpense::prepared($data);
-    }
-
-    protected function afterSave(): void
-    {
-        rescue(fn () => app(BusinessStatsService::class)->forget(), null, false);
     }
 
     protected function getRedirectUrl(): string

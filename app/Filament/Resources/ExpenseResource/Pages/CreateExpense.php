@@ -4,7 +4,6 @@ namespace App\Filament\Resources\ExpenseResource\Pages;
 
 use App\Filament\Resources\ExpenseResource;
 use App\Models\Expense;
-use App\Services\Analytics\BusinessStatsService;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateExpense extends CreateRecord
@@ -31,11 +30,6 @@ class CreateExpense extends CreateRecord
         }
 
         return $data;
-    }
-
-    protected function afterCreate(): void
-    {
-        rescue(fn () => app(BusinessStatsService::class)->forget(), null, false);
     }
 
     protected function getRedirectUrl(): string

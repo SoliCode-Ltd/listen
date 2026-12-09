@@ -138,8 +138,14 @@ class ProviderCosts
         if ($from !== null) {
             $since30 = $this->now->copy()->setTimezone('UTC')->subDays(30)->startOfDay()->format('Y-m-d');
             $sources = [];
-            foreach (DB::table(ProviderSpendLedger::TABLE)->where('hour', '>=', $from.' 00:00:00')->orderBy('hour')->cursor() as $row) {
-                $day = substr((string) $row->hour, 0, 10);
+            $rows = DB::table(ProviderSpendLedger::TABLE)
+                ->where('hour', '>=', $from.' 00:00:00')
+                ->selectRaw('substr(hour, 1, 10) as day, source, provider, model, sum(calls) as calls, sum(fallback_priced_calls) as fallback_priced_calls, sum(cost_usd) as cost_usd')
+                ->groupByRaw('substr(hour, 1, 10), source, provider, model')
+                ->orderByRaw('substr(hour, 1, 10)')
+                ->get();
+            foreach ($rows as $row) {
+                $day = (string) $row->day;
                 $feature = ProviderSpendLedger::feature((string) $row->source);
                 $add($day, in_array($feature, self::FEATURES, true) ? $feature : self::OTHER, (float) $row->cost_usd);
                 if ($day >= $since30) {

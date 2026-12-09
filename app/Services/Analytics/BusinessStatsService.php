@@ -88,10 +88,16 @@ class BusinessStatsService
 
     public function forget(): void
     {
+        self::forgetSnapshots();
+        StripeRecurringRevenue::forget();
+    }
+
+    /** The kept figures alone: what was read from Stripe stays (spending changes nothing there). */
+    public static function forgetSnapshots(): void
+    {
         foreach (self::PERIODS as $months) {
             Cache::forget(self::cacheKey($months));
         }
-        StripeRecurringRevenue::forget();
     }
 
     public function build(int $months = self::DEFAULT_MONTHS): array
@@ -171,6 +177,13 @@ class BusinessStatsService
     {
         $voices30 = (float) ($s['api_usage']['totals_30d']['cost'] ?? 0);
         $cost30 = (float) ($s['costs']['last_30d']['total'] ?? $voices30);
+        // The voices' part of that same count (never the voices' own table, which is counted
+        // another way and over other days: a part has to be a part of its whole).
+        $parts30 = $s['costs']['last_30d']['by_feature'] ?? null;
+        $voicePart30 = $parts30 === null ? $voices30 : (float) ($parts30[ProviderCosts::MEMBER_VOICES] ?? 0) + (float) ($parts30[ProviderCosts::DEMO] ?? 0);
+        // Whole only once the record of every reply covers all of the 30 days.
+        $ledgerFrom = $s['costs']['ledger_from'] ?? null;
+        $complete30 = $ledgerFrom !== null && $ledgerFrom <= $this->now->copy()->setTimezone('UTC')->subDays(30)->format('Y-m-d');
         $mrr = ($s['revenue']['mrr_cents'] ?? 0) / 100;
         $active30 = (int) ($s['engagement']['active_30d'] ?? 0);
         $paying = (int) ($s['revenue']['members_on_paid_plans'] ?? 0);
@@ -178,7 +191,9 @@ class BusinessStatsService
 
         return [
             'api_cost_30d' => round($cost30, 2),
-            'voices_cost_30d' => round($voices30, 2),
+            'api_cost_30d_complete' => $complete30,
+            'ledger_from' => $ledgerFrom,
+            'voices_cost_30d' => round($voicePart30, 2),
             'mrr_usd' => round($mrr, 2),
             'last_month' => self::monthEconomics($months->firstWhere('current', false)),
             'this_month' => self::monthEconomics($months->firstWhere('current', true)),
@@ -210,6 +225,9 @@ class BusinessStatsService
             'fees_known' => (bool) $row['fees_known'],
             'providers_usd' => round($providers / 100, 2),
             'providers_basis' => $row['providers_basis'],
+            // The provider's own bill, or a month the record of every reply covers whole. Anything
+            // else is a count that left features out, so a margin on it reads too high.
+            'providers_whole' => $row['providers_basis'] === 'bill' || $row['providers_count_basis'] === 'record',
             'spending_usd' => round($row['spending_usd_minor'] / 100, 2),
             'profit_usd' => round($row['profit_usd_minor'] / 100, 2),
             'margin_after_providers' => $income > 0 ? round(($income - $providers) / $income, 4) : null,

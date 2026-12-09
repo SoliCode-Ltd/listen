@@ -235,7 +235,7 @@ final class MonthlyProfit
         ));
         $line = function (string $label, array $row, string $basis) use ($out, $amount): void {
             fputcsv($out, array_merge(
-                [$label, $amount($row['income_usd_minor']), $row['payments'], $amount($row['fees_usd_minor']), $amount($row['providers_usd_minor']), $basis,
+                [$label, $amount($row['income_usd_minor']), $row['payments'], ($row['fees_known'] ?? true) ? $amount($row['fees_usd_minor']) : 'not read', $amount($row['providers_usd_minor']), $basis,
                     $amount($row['providers_counted_usd_minor']), $amount($row['providers_billed_usd_minor'])],
                 array_map(fn (string $category): string => $amount($row['spending'][$category] ?? 0), self::SPENDING),
                 [$amount($row['spending_usd_minor']), $amount($row['profit_usd_minor'])]
@@ -246,6 +246,12 @@ final class MonthlyProfit
         }
         $totals = $sheet['totals'];
         $line('Total', $totals + ['providers_billed_usd_minor' => $totals['months_with_a_bill'] > 0 ? $totals['providers_billed_usd_minor'] : null], '');
+        if (! $sheet['fees_known']) {
+            fputcsv($out, ['Stripe fees marked "not read" could not be read in full: that month\'s profit, and the totals, are before them.']);
+        }
+        foreach ($sheet['rates'] as $currency => $rate) {
+            fputcsv($out, ["{$currency} counted at {$rate} per US dollar (the rate the site uses for its prices on ".now()->toDateString().')']);
+        }
         rewind($out);
 
         return "\u{FEFF}".stream_get_contents($out);

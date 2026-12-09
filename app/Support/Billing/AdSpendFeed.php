@@ -4,6 +4,7 @@ namespace App\Support\Billing;
 
 use App\Models\Expense;
 use App\Models\SiteSetting;
+use App\Services\Analytics\BusinessStatsService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -11,10 +12,13 @@ use Illuminate\Support\Str;
 /**
  * Advertising cost that arrives by itself: a small script inside the Google Ads
  * account (Billing → Spending → "Automatic Google Ads spend" shows it, ready to
- * paste) sends the last weeks' cost, a day and a campaign at a time, to
- * /api/ad-spend (App\Http\Controllers\AdSpendController). Each day is kept as
- * spending in the account's own currency, and a day sent again replaces itself,
- * so a cost Google corrects afterwards is corrected here too.
+ * paste) sends the account's cost, a day and a campaign at a time, to
+ * /api/ad-spend (App\Http\Controllers\AdSpendController). Every run sends every
+ * day since the account's first (SINCE in the script), so the months before the
+ * script was set up are filled in by its first run, and a cost Google corrects
+ * afterwards, however late, is corrected here too. Each day is kept as spending
+ * in the account's own currency; a day sent again replaces itself, and only what
+ * changed is written.
  *
  * The cost is what Google Ads reports for the clicks. Any tax or fee added on the
  * invoice is not in it; that is kept by hand if there is one.
@@ -24,6 +28,9 @@ final class AdSpendFeed
     public const TOKEN_SETTING = 'ad_spend_token';
 
     public const LAST_RECEIVED_SETTING = 'ad_spend_last_received';
+
+    /** The first day the script asks Google Ads for: before the business advertised at all. */
+    public const SINCE = '2026-01-01';
 
     /** The secret the script sends, made the first time it is asked for. */
     public static function token(): string
@@ -58,7 +65,7 @@ final class AdSpendFeed
      * nothing) is removed.
      *
      * @param  array{account: string, currency: string, from: string, to: string, rows: list<array<string, mixed>>}  $data
-     * @return array{kept: int, removed: int, days: int, total_minor: int, currency: string}
+     * @return array{kept: int, changed: int, removed: int, days: int, total_minor: int, currency: string}
      */
     public static function keep(array $data): array
     {
@@ -85,8 +92,19 @@ final class AdSpendFeed
             $days[$key]['conversions'] += max(0.0, (float) ($row['conversions'] ?? 0));
         }
 
-        return DB::transaction(function () use ($days, $prefix, $account, $currency, $from, $to): array {
-            $kept = 0;
+        // One forgetting of the dashboard's kept figures for the whole of it, not one for each day.
+        $result = Expense::withoutEvents(fn (): array => DB::transaction(function () use ($days, $prefix, $account, $currency, $from, $to): array {
+            // What is kept for these days now: only a day that changed is written.
+            $kept = Expense::query()
+                ->where('source', Expense::SOURCE_GOOGLE_ADS)
+                ->where('reference', 'like', $prefix.'%')
+                ->whereDate('spent_on', '>=', $from)
+                ->whereDate('spent_on', '<=', $to)
+                ->get()
+                ->keyBy('reference');
+
+            $rows = 0;
+            $written = 0;
             $total = 0;
             $references = [];
             foreach ($days as $key => $day) {
@@ -95,8 +113,11 @@ final class AdSpendFeed
                 if ($minor <= 0) {
                     continue;
                 }
-                $references[] = $reference = $prefix.$key;
-                Expense::query()->updateOrCreate(['reference' => $reference], [
+                $reference = $prefix.$key;
+                $references[$reference] = true;
+                $rows++;
+                $total += $minor;
+                $values = [
                     'category' => Expense::ADS,
                     'label' => 'Google Ads'.($day['campaign'] !== '' ? ' · '.$day['campaign'] : ''),
                     'amount_minor' => $minor,
@@ -106,26 +127,31 @@ final class AdSpendFeed
                     'source' => Expense::SOURCE_GOOGLE_ADS,
                     'meta' => ['account' => $account, 'campaign_id' => $day['campaign_id'], 'clicks' => $day['clicks'],
                         'impressions' => $day['impressions'], 'conversions' => round($day['conversions'], 2)],
-                ]);
-                $kept++;
-                $total += $minor;
+                ];
+                $expense = $kept->get($reference) ?? new Expense(['reference' => $reference]);
+                $expense->fill($values);
+                if (! $expense->exists || $expense->isDirty()) {
+                    $expense->save();
+                    $written++;
+                }
             }
 
-            $removed = Expense::query()
-                ->where('source', Expense::SOURCE_GOOGLE_ADS)
-                ->where('reference', 'like', $prefix.'%')
-                ->whereDate('spent_on', '>=', $from)
-                ->whereDate('spent_on', '<=', $to)
-                ->when($references !== [], fn ($q) => $q->whereNotIn('reference', $references))
-                ->delete();
+            // A campaign's day no longer sent: its cost was corrected to nothing.
+            $gone = $kept->reject(fn (Expense $expense): bool => isset($references[$expense->reference]));
+            $gone->each->delete();
 
             SiteSetting::set(self::LAST_RECEIVED_SETTING, json_encode([
                 'at' => now()->toIso8601String(), 'account' => $account, 'currency' => $currency,
-                'from' => $from, 'to' => $to, 'rows' => $kept, 'total_minor' => $total,
+                'from' => $from, 'to' => $to, 'rows' => $rows, 'total_minor' => $total,
             ]), 'billing');
 
-            return ['kept' => $kept, 'removed' => (int) $removed, 'days' => count(array_unique(array_column($days, 'day'))), 'total_minor' => $total, 'currency' => $currency];
-        });
+            return ['kept' => $rows, 'changed' => $written, 'removed' => $gone->count(), 'days' => count(array_unique(array_column($days, 'day'))), 'total_minor' => $total, 'currency' => $currency];
+        }));
+        if ($result['changed'] > 0 || $result['removed'] > 0) {
+            rescue(fn () => BusinessStatsService::forgetSnapshots(), null, false);
+        }
+
+        return $result;
     }
 
     /** @return array{at: string, account: string, currency: string, from: string, to: string, rows: int, total_minor: int}|null */
@@ -149,6 +175,7 @@ final class AdSpendFeed
     {
         $url = self::endpoint();
         $token = self::token();
+        $since = self::SINCE;
 
         return <<<JS
 /**
@@ -159,18 +186,18 @@ final class AdSpendFeed
  */
 var SITE_URL = '{$url}';
 var SITE_TOKEN = '{$token}';
-// Google corrects recent costs for a while: the last 35 days are sent again each time.
-var DAYS = 35;
+// Every run sends every day from this one on, so earlier months are filled in by
+// the first run and a cost Google corrects later is corrected on the site too.
+var SINCE = '{$since}';
+// Days are sent in parts of about this many rows.
+var ROWS_A_PART = 4000;
 
 function main() {
   var account = AdsApp.currentAccount();
-  var zone = account.getTimeZone();
-  var day = function (date) { return Utilities.formatDate(date, zone, 'yyyy-MM-dd'); };
-  var to = new Date();
-  var from = new Date(to.getTime() - DAYS * 24 * 60 * 60 * 1000);
+  var today = Utilities.formatDate(new Date(), account.getTimeZone(), 'yyyy-MM-dd');
 
   var query = 'SELECT segments.date, campaign.id, campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions '
-    + "FROM campaign WHERE segments.date BETWEEN '" + day(from) + "' AND '" + day(to) + "' AND metrics.cost_micros > 0";
+    + "FROM campaign WHERE segments.date BETWEEN '" + SINCE + "' AND '" + today + "' AND metrics.cost_micros > 0 ORDER BY segments.date";
   var rows = [];
   var found = AdsApp.search(query);
   while (found.hasNext()) {
@@ -187,18 +214,44 @@ function main() {
       conversions: Number(metrics.conversions || 0)
     });
   }
+  rows.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
 
+  // Parts that follow one another day by day, with no day left between them.
+  var from = SINCE;
+  var part = [];
+  var sent = 0;
+  for (var i = 0; i < rows.length; i++) {
+    if (part.length >= ROWS_A_PART && rows[i].date !== part[part.length - 1].date) {
+      var to = part[part.length - 1].date;
+      sent += send(account, from, to, part);
+      from = dayAfter(to);
+      part = [];
+    }
+    part.push(rows[i]);
+  }
+  sent += send(account, from, today, part);
+  Logger.log('Sent ' + sent + ' rows, ' + SINCE + ' to ' + today + '.');
+}
+
+function send(account, from, to, rows) {
   var reply = UrlFetchApp.fetch(SITE_URL, {
     method: 'post',
     contentType: 'application/json',
     headers: { 'X-Ad-Spend-Token': SITE_TOKEN },
-    payload: JSON.stringify({ account: account.getCustomerId(), currency: account.getCurrencyCode(), from: day(from), to: day(to), rows: rows }),
+    payload: JSON.stringify({ account: account.getCustomerId(), currency: account.getCurrencyCode(), from: from, to: to, rows: rows }),
     muteHttpExceptions: true
   });
-  Logger.log(reply.getResponseCode() + ' ' + reply.getContentText());
+  Logger.log(from + ' to ' + to + ': ' + reply.getResponseCode() + ' ' + reply.getContentText());
   if (reply.getResponseCode() !== 200) {
-    throw new Error('The site did not take the figures: ' + reply.getResponseCode());
+    throw new Error('The site did not take the figures for ' + from + ' to ' + to + ': ' + reply.getResponseCode());
   }
+  return rows.length;
+}
+
+function dayAfter(day) {
+  var parts = day.split('-');
+  var next = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]) + 1));
+  return next.toISOString().slice(0, 10);
 }
 JS;
     }

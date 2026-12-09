@@ -49,7 +49,9 @@ class ApiUsageKpis extends BaseWidget
         $unit = $s['unit_economics'] ?? [];
         $monthly = collect($s['api_usage']['monthly'] ?? []);
         $everything = (float) ($unit['api_cost_30d'] ?? ($t['cost'] ?? 0));
-        $rest = max(0.0, $everything - (float) ($unit['voices_cost_30d'] ?? ($t['cost'] ?? 0)));
+        $voicePart = min($everything, (float) ($unit['voices_cost_30d'] ?? ($t['cost'] ?? 0)));
+        $rest = $everything - $voicePart;
+        $complete = (bool) ($unit['api_cost_30d_complete'] ?? false);
 
         return [
             Stat::make('Voices cost', static::usd($t['cost'] ?? 0))
@@ -63,9 +65,10 @@ class ApiUsageKpis extends BaseWidget
                 ->chart($monthly->pluck('chars')->all())
                 ->color('primary'),
             Stat::make('Every part of the site', static::usd($everything))
-                ->description('Voices '.static::usd((float) ($unit['voices_cost_30d'] ?? ($t['cost'] ?? 0))).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest))
+                ->description('Member and demo voices '.static::usd($voicePart).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest)
+                    .($complete ? '' : '. The site\'s record of every reply does not cover all 30 days yet: this reads low'))
                 ->descriptionIcon('heroicon-m-scale')
-                ->color('danger'),
+                ->color($complete ? 'danger' : 'warning'),
             // A voice can take several requests (long texts go in pieces, retries, the dialect rewrite).
             Stat::make('Voices sent to providers', number_format($t['api_requests'] ?? 0))
                 ->description(number_format($t['cache_hits'] ?? 0).' served from cache ('.static::percent($t['cache_hit_rate'] ?? 0).') · '.number_format($t['failed'] ?? 0).' failed'

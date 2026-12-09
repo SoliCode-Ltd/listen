@@ -646,14 +646,17 @@
       <td class="l">
         <div class="h2">AI and voice costs, last 30 days</div>
         <table class="stat-row">
-          <tr><td>AI provider cost, all features</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
-          <tr><td>Of which voices</td><td class="num">{{ $r->money($unit['voices_cost_30d'] ?? 0, 2) }}</td></tr>
+          <tr><td>AI provider cost, all features{{ ($unit['api_cost_30d_complete'] ?? false) ? '' : '*' }}</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
+          <tr><td>Of which member and demo voices</td><td class="num">{{ $r->money($unit['voices_cost_30d'] ?? 0, 2) }}</td></tr>
           <tr><td>Voice cost per 1,000 characters</td><td class="num">{{ $r->money($api['cost_per_1k_chars'] ?? 0, 4) }}</td></tr>
           <tr><td>Voice cost per audio minute</td><td class="num">{{ $r->money($api['cost_per_audio_minute'] ?? 0, 4) }}</td></tr>
           <tr><td>Members' voice cost per active member</td><td class="num">{{ $r->money($unit['api_cost_per_active_member'] ?? 0, 4) }}</td></tr>
           <tr><td>Margin after AI costs{{ $lastMonth ? ' ('.$lastMonth['label'].')' : '' }}</td><td class="num">{{ ($lastMonth['margin_after_providers'] ?? null) === null ? '—' : $r->pct($lastMonth['margin_after_providers']) }}</td></tr>
           <tr><td>Audio served from cache</td><td class="num">{{ $r->pct($api['cache_hit_rate'] ?? 0) }}</td></tr>
         </table>
+        @if (! ($unit['api_cost_30d_complete'] ?? false))
+          <div class="small muted" style="margin-top: 2mm">* As counted by the platform per request. Its record of every request does not cover all of the 30 days yet, so this can be lower than the providers' bills.</div>
+        @endif
       </td>
       <td class="r">
         @if (! empty($trials['total']))
@@ -703,7 +706,7 @@
           <tr>
             <td>{{ $row['label'] }}@if ($row['partial']) <span class="muted">(to date)</span>@endif</td>
             <td class="num">{{ $r->cents($row['income']) }}</td>
-            <td class="num">{{ $r->cents($row['fees']) }}</td>
+            <td class="num">{{ $row['fees_known'] ? $r->cents($row['fees']) : 'not read†' }}</td>
             <td class="num">{{ $r->cents($row['providers']) }}@if ($row['counted'])*@endif</td>
             <td class="num">{{ $r->cents($row['ads']) }}</td>
             <td class="num">{{ $r->cents($row['other']) }}</td>
@@ -713,7 +716,7 @@
         <tr class="total">
           <td>Total</td>
           <td class="num">{{ $r->cents($profit['totals']['income']) }}</td>
-          <td class="num">{{ $r->cents($profit['totals']['fees']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['fees']) }}@if (! $profit['fees_known'])†@endif</td>
           <td class="num">{{ $r->cents($profit['totals']['providers']) }}</td>
           <td class="num">{{ $r->cents($profit['totals']['ads']) }}</td>
           <td class="num">{{ $r->cents($profit['totals']['other']) }}</td>
@@ -735,7 +738,7 @@
       * AI provider cost as counted by the platform per request: the provider's own bill for that month has not been recorded yet, and the count can be lower than the bill.
     @endif
     @if (! $profit['fees_known'])
-      Payment fees could not be read in full for some months; there, profit is before those fees.
+      † Payment fees could not be read in full from the payment processor for that month: its profit, and the totals, are before those fees.
     @endif
     @if (count($profit['rates']))
       Amounts in other currencies are converted at the platform's exchange rate on the report date ({{ collect($profit['rates'])->map(fn ($rate, $currency) => $currency.' '.rtrim(rtrim(number_format($rate, 2), '0'), '.').' per US dollar')->implode(', ') }}).

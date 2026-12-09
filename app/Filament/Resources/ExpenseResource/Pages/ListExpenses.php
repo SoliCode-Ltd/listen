@@ -24,8 +24,7 @@ class ListExpenses extends ListRecords
         $last = AdSpendFeed::lastReceived();
         $ads = $last === null
             ? 'Advertising cost is not arriving by itself yet: "Automatic Google Ads spend" sets it up.'
-            : 'Advertising cost last arrived by itself '.Carbon::parse($last['at'])->diffForHumans().' ('.$last['from'].' to '.$last['to'].': '
-                .number_format($last['total_minor'] / 100, 2).' '.$last['currency'].').';
+            : 'Advertising cost last arrived by itself '.Carbon::parse($last['at'])->diffForHumans().', up to '.Carbon::parse($last['to'])->format('j F Y').'.';
 
         return 'Everything the business pays for, so each month\'s profit can be worked out. '.$ads;
     }
@@ -44,7 +43,7 @@ class ListExpenses extends ListRecords
                 ->icon('heroicon-o-arrow-path')
                 ->color('gray')
                 ->modalHeading('Automatic Google Ads spend')
-                ->modalDescription('A small script inside the Google Ads account sends each day\'s cost here. In Google Ads: Tools, Bulk actions, Scripts, the plus button, New script. Paste all of the script below, press Authorise, then Run once, and set its frequency to Daily. It only reads cost and sends it here; it changes nothing in the account.')
+                ->modalDescription('A small script inside the Google Ads account sends each day\'s cost here. In Google Ads: Tools, Bulk actions, Scripts, the plus button, New script. Paste all of the script below, press Authorise, then Run once, and set its frequency to Daily. Its first run fills in every month since the account started; each later run corrects whatever Google has corrected. It only reads cost and sends it here; it changes nothing in the account.')
                 ->modalWidth('4xl')
                 ->fillForm(fn (): array => [
                     'endpoint' => AdSpendFeed::endpoint(),
