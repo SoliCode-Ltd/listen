@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\Api\ApiIdempotency;
 use App\Support\AudioFiles;
 use App\Support\HiddenAudio;
+use App\Support\KeepWords;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
@@ -207,6 +208,8 @@ class AudioGeneration extends Model
             'dialogue_speakers' => $snapshot['dialogue_speakers'] ?? ($dialogueMetadata['speakers'] ?? null),
             // The environment chosen, also one that could not be added (GenerateAudioJob).
             'audio_effect' => $snapshot['audio_effect'] ?? $snapshot['audio_effect_not_added'] ?? null,
+            // "Keep my words exactly" (App\Support\KeepWords): there only when the voice was made with it.
+            KeepWords::KEY => ($snapshot[KeepWords::KEY] ?? false) === true ? true : null,
         ];
 
         // A choice left on "Default" comes back as "Default", not as the value it stood for.

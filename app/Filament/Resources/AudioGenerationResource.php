@@ -18,6 +18,7 @@ use App\Support\AudioUrl;
 use App\Support\GenerationChoiceLabels;
 use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
+use App\Support\KeepWords;
 use App\Support\Tashkeel\AutoReadings;
 use App\Support\VoiceRatingLabels;
 use App\Support\VoiceShareStats;
@@ -149,6 +150,12 @@ class AudioGenerationResource extends Resource
                         Placeholder::make('auto_readings_label')
                             ->label('Automatic pronunciation')
                             ->content(fn (?AudioGeneration $record): string => AutoReadings::describe(is_array(($record?->settings_snapshot ?? [])['auto_readings'] ?? null) ? $record->settings_snapshot['auto_readings'] : null))
+                            ->columnSpanFull(),
+                        Placeholder::make('keep_words_label')
+                            ->label('Keep my words exactly')
+                            ->content(fn (?AudioGeneration $record): string => KeepWords::on($record)
+                                ? 'On: read as the member wrote it, with no rewrite into the dialect.'
+                                : 'Off')
                             ->columnSpanFull(),
                         Placeholder::make('spoken_text_label')
                             ->label('Text as the voice read it')
