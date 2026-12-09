@@ -377,7 +377,10 @@ class MonthlyProfitTest extends TestCase
             $this->assertStringContainsString($shown, $html, $shown);
         }
         $this->assertStringNotContainsString('Gross margin', $html);
-        $this->assertStringStartsWith('%PDF-', $report->render($snapshot));
+        $pdf = $report->render($snapshot);
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        // The cover and nine numbered pages: none runs over onto a page of its own.
+        $this->assertSame(10, preg_match_all('#/Type\s*/Page\b(?!s)#', $pdf));
 
         // An amount with cents shows them at any size, so rows add up to their total.
         $this->assertSame('$1,234.56', $report->money(1234.56));

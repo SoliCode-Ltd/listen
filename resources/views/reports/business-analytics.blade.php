@@ -93,6 +93,9 @@
   .callout { border-left: 1mm solid {{ $brand }}; background: #f6f5ff; padding: 3mm 4mm; font-size: 8.4pt; color: #33354a; }
   .defs dt { font-weight: bold; font-size: 8.2pt; margin-top: 2mm; }
   .defs dd { margin: 0.4mm 0 0 0; font-size: 8pt; color: #4b4e63; line-height: 1.35; }
+  .defs.notes { margin-top: 3.5mm; margin-bottom: 0; }
+  .defs.notes dt { font-size: 7.6pt; margin-top: 1.05mm; }
+  .defs.notes dd { margin-top: 0.1mm; font-size: 7.3pt; line-height: 1.24; }
 </style>
 </head>
 <body>
@@ -720,6 +723,12 @@
     </table>
   </div>
 
+  <dl class="defs section">
+    <dt>Income</dt><dd>What members paid in a calendar month by card or local payment, after refunds, in US dollars. Administrators' own payments are excluded.</dd>
+    <dt>Margin after AI costs</dt><dd>For the last complete calendar month: income minus AI provider cost, divided by income. Other costs are not included.</dd>
+    <dt>Profit</dt><dd>Income minus everything recorded as spent in the month: payment processing fees, AI provider cost, advertising, subscriptions and tools, app store accounts, servers and domains.</dd>
+  </dl>
+
   <div class="section small muted">
     Profit is income less the four kinds of spending beside it. Other spending is subscriptions and tools, app store accounts, servers and domains, and anything else recorded.
     @if ($profit['counted'])
@@ -743,13 +752,14 @@
   <div class="eyebrow">{{ $profit['available'] ? '09' : '08' }} · Notes</div>
   <div class="h1">Definitions and methodology</div>
 
-  <div class="section callout">
+  <div class="callout" style="margin-top: 4.5mm">
     All figures are produced automatically from the {{ $product }} production database at the time stated on the cover.
     They are aggregate counts: no personal data is included. Administrator and internal test accounts are excluded from every member,
     usage and revenue figure.
   </div>
 
-  <dl class="defs section">
+  {{-- Set a little smaller than the other pages' definitions, so they all end on this page. --}}
+  <dl class="defs notes">
     <dt>Member</dt><dd>A registered, non-administrator account.</dd>
     <dt>Active member</dt><dd>A member who created at least one audio file in the period.</dd>
     <dt>Activation rate</dt><dd>Members who have ever created audio, divided by all members.</dd>
@@ -759,9 +769,6 @@
     <dt>Annual run rate</dt><dd>MRR multiplied by twelve.</dd>
     <dt>AI provider cost</dt><dd>What the AI and speech providers charge for everything the product does: voices, voice design and cloning, voice agents, speech to text and video dubbing. Counted by the platform per request at the providers' prices; for a month whose provider bill has been recorded, the bill is used instead.</dd>
     <dt>Voice cost</dt><dd>The part of AI provider cost spent producing members', administrators' and web-demo audio.</dd>
-    <dt>Income</dt><dd>What members paid in a calendar month by card or local payment, after refunds, in US dollars. Administrators' own payments are excluded.</dd>
-    <dt>Margin after AI costs</dt><dd>For the last complete calendar month: income minus AI provider cost, divided by income. Other costs are not included.</dd>
-    <dt>Profit</dt><dd>Income minus everything recorded as spent in the month: payment processing fees, AI provider cost, advertising, subscriptions and tools, app store accounts, servers and domains.</dd>
     <dt>Cohort retention</dt><dd>Of the members who joined in a month, the share who created audio in the following month (+1) and the month after (+2).</dd>
     <dt>Source</dt><dd>The last place a new member came from before signing up, as the page they arrived on reported it: an ad (known by the ad network's own marker in the link), search results, an AI assistant, a social network, an email, an invite link, the phone app or another website. Direct means the address was typed, a bookmark, or an app that hides where the link was. Only the other site's name is kept, never its page, and nothing is kept for visitors from the United Kingdom, the European Economic Area or Switzerland.</dd>
     <dt>Revenue from new members</dt><dd>Everything the members who joined in the period have paid up to the report date, renewals included, refunds taken off, in the currency paid.</dd>
@@ -770,8 +777,8 @@
     <dt>Current month</dt><dd>Shown "to date" and in a lighter colour, as it is not yet complete.</dd>
   </dl>
 
-  <div class="rule"></div>
-  <div class="small muted" style="margin-top: 3mm">
+  <div class="rule" style="margin-top: 3mm"></div>
+  <div class="small muted" style="margin-top: 2mm">
     {{ $company }} · {{ $product }}@if ($website) · {{ $website }}@endif @if ($contact) · {{ $contact }}@endif
   </div>
 </div>
