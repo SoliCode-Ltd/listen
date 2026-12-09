@@ -161,10 +161,11 @@ class SeoClaudePageTest extends TestCase
         $html = (string) $this->page('en')->assertOk()->getContent();
         $main = $this->words($html);
         $this->assertStringContainsString('What each Listen plan gives you in Claude', $main);
-        $this->assertStringContainsString('What you get Creator Studio Max Voice usage minutes 300 min 1,500 min Max text per generation 3,000 characters 10,000 characters', $main);
+        $this->assertStringContainsString('What you get Creator Studio Max Voice usage minutes 300 min 1,500 min Credits a month '.number_format(300 * Credits::PER_MINUTE).' '.number_format(1500 * Credits::PER_MINUTE).' Max text per generation 3,000 characters 10,000 characters', $main);
         $this->assertStringContainsString('Multi-speaker dialogue — Not included ✓', $main);
-        // A dearer plan gives at least as much on every row, so the page may say what it adds.
-        $this->assertStringContainsString('Every plan that connects uses the same voices, dialects and emotions. A higher plan adds: more minutes of audio a month, longer texts in one request, more recordings a month', $main);
+        // The page says what a higher plan adds, of the rows on which no dearer plan gives less.
+        $this->assertStringContainsString('Every plan that connects uses the same voices, dialects and emotions. A higher plan adds: more minutes of audio a month, longer texts in one request', $main);
+        $this->assertStringContainsString('a longer audio history', $main);
         $this->assertStringContainsString('dialogue between voices', $main);
         $this->assertStringContainsString('Does a higher Listen plan give more in Claude? Yes. Every plan that connects', $main);
         // The request only one plan answers says which, under it.
@@ -188,21 +189,63 @@ class SeoClaudePageTest extends TestCase
         $this->assertStringNotContainsString('in one recording. On the', $main, 'Every plan answers it now: nothing to say beside it.');
         $this->assertStringNotContainsString('dialogue between voices', $main);
 
-        // A dearer plan that gives less on a row: the page no longer says that higher gives more.
+        // A row on which the dearer plan gives less is not among what a higher plan adds.
         $creator->forceFill(['max_chars_per_request' => 9000])->save();
         $max->forceFill(['max_chars_per_request' => 4000])->save();
         $main = $this->words((string) $this->page('en')->getContent());
         $this->assertStringContainsString('Max text per generation 9,000 characters 4,000 characters', $main);
-        $this->assertStringNotContainsString('A higher plan adds', $main);
-        $this->assertStringContainsString('The plans differ in what this table lists.', $main);
-        $this->assertStringNotContainsString('Does a higher Listen plan give more in Claude? Yes.', $main);
+        $this->assertStringContainsString('A higher plan adds: more minutes of audio a month', $main);
+        $this->assertStringNotContainsString('longer texts in one request', $main);
 
         // A plan taken off sale loses its column; with one plan left there is nothing to compare.
         $max->forceFill(['is_active' => false])->save();
         $main = $this->words((string) $this->page('en')->getContent());
-        $this->assertStringContainsString('What you get Creator Voice usage minutes 450 min Max text', $main);
+        $this->assertStringContainsString('What you get Creator Voice usage minutes 450 min Credits a month', $main);
         $this->assertStringNotContainsString('Studio Max', $main);
         $this->assertStringNotContainsString('Does a higher Listen plan give more', $main);
+    }
+
+    public function test_it_says_a_higher_plan_adds_more_only_while_the_plans_say_so(): void
+    {
+        $same = ['monthly_chars' => 300 * Credits::PER_MINUTE, 'max_chars_per_request' => 3000, 'monthly_requests' => 500, 'daily_requests' => 0,
+            'dialogue_enabled' => false, 'download_formats' => ['mp3'], 'recent_voices_days' => 7, 'sound_effects_enabled' => false,
+            'custom_prompt_enabled' => false, 'voice_cloning_enabled' => false];
+        $creator = $this->plan('creator', $same);
+        $max = $this->plan('studio_max', $same);
+        // Plans that give the same: nothing is promised of the dearer one.
+        $this->assertSame([], AiAppPlans::growing());
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('Today they all give the same in Claude.', $main);
+        $this->assertStringContainsString('Does a higher Listen plan give more in Claude? No. Every plan that connects', $main);
+        $this->assertStringNotContainsString('A higher plan adds', $main);
+        $this->assertStringContainsString('واليوم تعطي كلها الشيء نفسه في Claude.', $this->words((string) $this->page('ar')->getContent()));
+
+        // The dearer plan gives less and nothing more: the plans differ, and that is all the page says.
+        $creator->forceFill(['monthly_chars' => 400 * Credits::PER_MINUTE])->save();
+        $this->assertSame([], AiAppPlans::growing());
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('The plans differ in what this table lists.', $main);
+        $this->assertStringNotContainsString('A higher plan adds', $main);
+        $this->assertStringNotContainsString('Does a higher Listen plan give more in Claude? Yes.', $main);
+        $creator->forceFill(['monthly_chars' => 300 * Credits::PER_MINUTE])->save();
+
+        // An option every plan has from one up says where it starts; one plan alone is named.
+        $pro = Plan::factory()->create(['slug' => 'pro']);
+        $pro->forceFill(['name_en' => 'Pro', 'name_ar' => 'احترافي', 'price_cents' => 7000, 'voice_tier' => 'hd', 'api_access_enabled' => false, 'is_active' => true] + $same)->save();
+        $pro->forceFill(['dialogue_enabled' => true])->save();
+        $max->forceFill(['dialogue_enabled' => true])->save();
+        $this->assertSame('Pro', AiAppPlans::from(AiAppPlans::DIALOGUE, 'en'));
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('in one recording. From the Pro plan up', $main);
+        $this->assertStringContainsString('A higher plan adds: dialogue between voices.', $main);
+        $this->assertStringContainsString('من باقة احترافي فما فوق', $this->words((string) $this->page('ar')->getContent()));
+        // Not the dearest plans in a row: they are named instead.
+        $pro->forceFill(['dialogue_enabled' => false])->save();
+        $creator->forceFill(['dialogue_enabled' => true])->save();
+        $this->assertNull(AiAppPlans::from(AiAppPlans::DIALOGUE, 'en'));
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('in one recording. On the Creator and Studio Max plans', $main);
+        $this->assertStringNotContainsString('A higher plan adds', $main);
     }
 
     public function test_nothing_the_page_names_is_a_written_figure(): void

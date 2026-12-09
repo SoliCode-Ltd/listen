@@ -129,6 +129,8 @@ html[dir="rtl"] .cl-play::after { border-width: .4rem .62rem .4rem 0; border-col
 }
 
 /* ───────────── What each plan gives: one column a plan ───────────── */
+/* Said on phones only, where the dearer plans wait to the side. */
+.cl-swipe { display: none; }
 .cl-plans {
   border: 1px solid var(--line);
   border-radius: var(--card-radius, 20px);
@@ -252,6 +254,7 @@ html[dir="rtl"] .cl-steps li { padding: .95rem 2.9rem .95rem 0; }
 
 @media (max-width: 760px) {
   .cl-asks { grid-template-columns: minmax(0, 1fr); }
+  .cl-swipe { display: block; margin: 0 0 .7rem !important; color: var(--muted); font-size: .86rem; }
   .cl-plans table { font-size: .88rem; }
   .cl-plans th, .cl-plans td { padding: .7rem .75rem; }
   .cl-plans tbody th { min-width: 8.2rem; max-width: 9.5rem; }

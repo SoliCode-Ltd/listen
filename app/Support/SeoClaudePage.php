@@ -29,23 +29,28 @@ final class SeoClaudePage
     public const NAME_AR = 'كلود';
 
     /**
-     * What a dearer plan adds on a row, as a sentence lists it: English, Arabic.
+     * What a dearer plan adds on a row, as a sentence lists it, most telling first: English
+     * and Arabic for an option the cheaper plans do not have, then English and Arabic for a
+     * row every plan has and a dearer one has more of. Credits are the minutes, said once.
      *
-     * @var array<string, array{0: string, 1: string}>
+     * @var array<string, array{0: string, 1: string, 2: string, 3: string}>
      */
     private const ADDS = [
-        AiAppPlans::MINUTES => ['more minutes of audio a month', 'دقائق صوت أكثر في الشهر'],
-        AiAppPlans::MAX_TEXT => ['longer texts in one request', 'نصوصاً أطول في الطلب الواحد'],
-        AiAppPlans::MONTHLY => ['more recordings a month', 'تسجيلات أكثر في الشهر'],
-        AiAppPlans::DAILY => ['more recordings a day', 'تسجيلات أكثر في اليوم'],
-        AiAppPlans::FORMATS => ['more file types', 'أنواع ملفات أكثر'],
-        AiAppPlans::DIALOGUE => ['dialogue between voices', 'الحوار بين الأصوات'],
-        AiAppPlans::DIRECTION => ['your own direction for the delivery', 'توجيهك الخاص للأداء'],
-        AiAppPlans::ENVIRONMENTS => ['sound environments', 'البيئات الصوتية'],
-        AiAppPlans::CLONED => ['your cloned voices', 'أصواتك المستنسخة'],
-        AiAppPlans::HISTORY => ['a longer audio history', 'سجل صوت لمدة أطول'],
-        AiAppPlans::SPEECH_TO_TEXT => ['speech to text minutes', 'دقائق تحويل الصوت إلى نص'],
+        AiAppPlans::MINUTES => ['more minutes of audio a month', 'دقائق صوت أكثر في الشهر', 'more minutes of audio a month', 'دقائق صوت أكثر في الشهر'],
+        AiAppPlans::MAX_TEXT => ['longer texts in one request', 'نصوصاً أطول في الطلب الواحد', 'longer texts in one request', 'نصوصاً أطول في الطلب الواحد'],
+        AiAppPlans::FORMATS => ['more file types', 'أنواع ملفات أكثر', 'more file types', 'أنواع ملفات أكثر'],
+        AiAppPlans::DIALOGUE => ['dialogue between voices', 'الحوار بين الأصوات', 'dialogue between voices', 'الحوار بين الأصوات'],
+        AiAppPlans::ENVIRONMENTS => ['sound environments', 'البيئات الصوتية', 'sound environments', 'البيئات الصوتية'],
+        AiAppPlans::DIRECTION => ['your own direction for the delivery', 'توجيهك الخاص للأداء', 'your own direction for the delivery', 'توجيهك الخاص للأداء'],
+        AiAppPlans::CLONED => ['your cloned voices', 'أصواتك المستنسخة', 'more cloned voices', 'أصواتاً مستنسخة أكثر'],
+        AiAppPlans::HISTORY => ['a longer audio history', 'سجل صوت لمدة أطول', 'a longer audio history', 'سجل صوت لمدة أطول'],
+        AiAppPlans::SPEECH_TO_TEXT => ['speech to text', 'تحويل الصوت إلى نص', 'more speech to text minutes', 'دقائق أكثر لتحويل الصوت إلى نص'],
+        AiAppPlans::MONTHLY => ['more recordings a month', 'تسجيلات أكثر في الشهر', 'more recordings a month', 'تسجيلات أكثر في الشهر'],
+        AiAppPlans::DAILY => ['more recordings a day', 'تسجيلات أكثر في اليوم', 'more recordings a day', 'تسجيلات أكثر في اليوم'],
     ];
+
+    /** How many of them one sentence names before "and more". */
+    private const ADDS_SAID = 6;
 
     public static function available(): bool
     {
@@ -144,20 +149,37 @@ final class SeoClaudePage
         $environment = $environments > 0 && isset(AudioEffects::ALL['radio']) && AiAppPlans::plansWith(AiAppPlans::ENVIRONMENTS, $locale) !== [];
         $format = AiAppPlans::otherFormat();
         // A request only some plans answer says which, beside it; one every plan answers says nothing.
-        $only = function (array $with) use ($planCount, $ar): ?string {
-            if ($with === [] || count($with) >= $planCount) {
+        $only = function (string $key, ?string $with = null) use ($planCount, $ar, $locale): ?string {
+            $names = AiAppPlans::plansWith($key, $locale, $with);
+            if ($names === [] || count($names) >= $planCount) {
                 return null;
             }
+            // Every plan from one up, as plans mostly go: "From the Pro plan up".
+            $from = count($names) > 1 ? AiAppPlans::from($key, $locale, $with) : null;
+            if ($from !== null) {
+                return $ar ? 'من باقة '.$from.' فما فوق' : 'From the '.$from.' plan up';
+            }
 
-            return $ar ? 'في '.StudioFacts::planList($with, 'ar') : 'On '.StudioFacts::planList($with, 'en');
+            return $ar ? 'في '.StudioFacts::planList($names, 'ar') : 'On '.StudioFacts::planList($names, 'en');
         };
-        // What a dearer plan adds, said only while no row gives less on a dearer plan.
-        $adds = array_values(array_filter(array_map(fn (string $key): ?string => self::ADDS[$key][$ar ? 1 : 0] ?? null, AiAppPlans::growing())));
+        // What a dearer plan adds: only the rows on which no dearer plan gives less, the first few by name.
+        $adds = [];
+        $growing = AiAppPlans::growing();
+        foreach (self::ADDS as $key => $words) {
+            if (isset($growing[$key])) {
+                $adds[] = $words[($growing[$key]['every'] ? 2 : 0) + ($ar ? 1 : 0)];
+            }
+        }
+        $adds = array_values(array_unique($adds));
+        $more = count($adds) > self::ADDS_SAID;
+        $adds = array_slice($adds, 0, self::ADDS_SAID);
         $differs = array_filter($table['rows'], fn (array $row): bool => $row['differs']) !== [];
         $same = $ar ? 'كل الباقات التي تستطيع الربط تستخدم الأصوات واللهجات والمشاعر نفسها.' : 'Every plan that connects uses the same voices, dialects and emotions.';
         $plansIntro = $same.match (true) {
             $planCount < 2 => '',
-            $adds !== [] => $ar ? ' والباقة الأعلى تضيف: '.implode('، و', $adds).'.' : ' A higher plan adds: '.self::listed($adds).'.',
+            $adds !== [] => $ar
+                ? ' والباقة الأعلى تضيف: '.implode('، و', $adds).($more ? '، وغير ذلك' : '').'.'
+                : ' A higher plan adds: '.($more ? implode(', ', $adds).' and more' : self::listed($adds)).'.',
             $differs => $ar ? ' وتختلف الباقات في ما يعرضه هذا الجدول.' : ' The plans differ in what this table lists.',
             default => $ar ? ' واليوم تعطي كلها الشيء نفسه في '.$name.'.' : ' Today they all give the same in '.$name.'.',
         };
@@ -180,7 +202,7 @@ final class SeoClaudePage
             ! $dialogue ? null : ($ar
                 ? ['ask' => 'حوّل هذا النص إلى حوار بين سارة وعمر باللهجة السعودية.', 'does' => 'لكل متحدث صوته، والحوار كله في تسجيل واحد.']
                 : ['ask' => 'Turn this script into a conversation between Sara and Omar, both in Saudi Arabic.', 'does' => 'Each speaker gets a voice of their own, in one recording.'])
-                + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::DIALOGUE, $locale))],
+                + ['only' => $only(AiAppPlans::DIALOGUE)],
             $ar
                 ? ['ask' => 'ترجم هذه الفقرة إلى العربية واقرأها باللهجة الكويتية.', 'does' => 'يترجم إسمع النص إلى لغة الصوت ثم يقرؤه باللهجة التي طلبتها.']
                 : ['ask' => 'Translate this paragraph into Arabic and read it in the Kuwaiti dialect.', 'does' => 'Listen translates the text into the voice\'s language, then reads it in the dialect you asked for.'],
@@ -192,11 +214,11 @@ final class SeoClaudePage
                 : ($ar
                     ? ['ask' => 'أعد قراءته أبطأ قليلاً، وأعطني الملف بصيغة '.$format.'.', 'does' => 'يغيّر '.$name.' السرعة ونوع الملف ويعطيك رابطاً جديداً.']
                     : ['ask' => 'Read it again a little slower, and give it to me as '.$format.'.', 'does' => $name.' changes the speed and the file type and gives you a new link.'])
-                    + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::FORMATS, $locale, $format))],
+                    + ['only' => $only(AiAppPlans::FORMATS, $format)],
             ! $environment ? null : ($ar
                 ? ['ask' => 'اجعله كأنه يُذاع من مذياع قديم.', 'does' => 'يضيف إسمع البيئة الصوتية إلى التسجيل كله.']
                 : ['ask' => 'Make it sound like an old radio.', 'does' => 'Listen adds the sound environment to the whole recording.'])
-                + ['only' => $only(AiAppPlans::plansWith(AiAppPlans::ENVIRONMENTS, $locale))],
+                + ['only' => $only(AiAppPlans::ENVIRONMENTS)],
             $ar
                 ? ['ask' => 'ما الأصوات النسائية المتاحة بالإنجليزية؟', 'does' => 'يعرض '.$name.' الأصوات المناسبة، فتختار منها أو تترك له الاختيار.']
                 : ['ask' => 'Which female English voices do you have?', 'does' => $name.' lists the matching voices: choose one, or let it choose.'],
@@ -329,6 +351,8 @@ final class SeoClaudePage
                 'names' => $table['plans'],
                 'rows' => $table['rows'],
                 'none' => $ar ? 'غير مشمول' : 'Not included',
+                // On a phone the dearer plans wait to the side.
+                'swipe' => $ar ? 'اسحب الجدول جانباً لترى كل الباقات.' : 'Swipe the table sideways to see every plan.',
                 'note' => $ar ? 'هذا الجدول يُقرأ من الباقات كما هي الآن. الأسعار وحزم الأرصدة في' : 'This table is read from the plans as they are now. Prices and credit packs are on',
                 'link' => $ar ? 'صفحة الأسعار' : 'the pricing page',
             ],

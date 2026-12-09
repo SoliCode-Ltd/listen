@@ -24,6 +24,8 @@ final class AiAppPlans
 {
     public const MINUTES = 'voice_minutes';
 
+    public const CREDITS = 'credits';
+
     public const MAX_TEXT = 'max_chars_per_request';
 
     public const MONTHLY = 'monthly_requests';
@@ -46,7 +48,7 @@ final class AiAppPlans
 
     /** The rows, in the order the table lists them. */
     public const ROWS = [
-        self::MINUTES, self::MAX_TEXT, self::MONTHLY, self::DAILY, self::FORMATS, self::DIALOGUE,
+        self::MINUTES, self::CREDITS, self::MAX_TEXT, self::MONTHLY, self::DAILY, self::FORMATS, self::DIALOGUE,
         self::DIRECTION, self::ENVIRONMENTS, self::CLONED, self::HISTORY, self::SPEECH_TO_TEXT,
     ];
 
@@ -104,6 +106,7 @@ final class AiAppPlans
             self::MINUTES => self::measure($plan, $key) > 0
                 ? self::word('voice_minutes_value', $locale, ['count' => number_format(self::measure($plan, $key))])
                 : null,
+            self::CREDITS => number_format(self::measure($plan, $key)),
             self::MAX_TEXT => self::word('chars', $locale, ['count' => number_format(self::measure($plan, $key))]),
             self::MONTHLY => PlanUsageGuard::hasUnlimitedRequests($plan)
                 ? self::word('unlimited', $locale)
@@ -131,6 +134,7 @@ final class AiAppPlans
     {
         return match ($key) {
             self::MINUTES => Credits::minutesFor(PlanUsageGuard::planChars($plan)),
+            self::CREDITS => PlanUsageGuard::planChars($plan),
             // The background limit: the tools hand a long text to the background by themselves.
             self::MAX_TEXT => ApiSpeechService::maxCharsFor($plan, true),
             self::MONTHLY => PlanUsageGuard::hasUnlimitedRequests($plan) ? PHP_INT_MAX : PlanUsageGuard::planRequests($plan),
@@ -192,18 +196,11 @@ final class AiAppPlans
     }
 
     /**
-     * Whether a dearer plan always gives at least as much on every row, and more on some:
-     * only then may a page say that a higher plan gives more.
-     */
-    public static function higherGivesMore(): bool
-    {
-        return self::growing() !== [];
-    }
-
-    /**
-     * The rows on which a dearer plan gives more, when no row gives less; none otherwise.
+     * The rows on which a dearer plan never gives less and some plan gives more: only of
+     * these may a page say that a higher plan adds them. `every`: every plan has the row, so
+     * a dearer plan gives more of it; otherwise the cheaper plans do not have it at all.
      *
-     * @return array<int, string>
+     * @return array<string, array{every: bool}>
      */
     public static function growing(): array
     {
@@ -213,15 +210,26 @@ final class AiAppPlans
             $measures = $plans->map(fn (Plan $plan): int => self::measure($plan, $key))->all();
             $sorted = $measures;
             sort($sorted);
-            if ($measures !== $sorted) {
-                return [];
-            }
-            if (count(array_unique($measures)) > 1) {
-                $growing[] = $key;
+            if ($measures === $sorted && count(array_unique($measures)) > 1) {
+                $growing[$key] = ['every' => min($measures) > 0];
             }
         }
 
         return $growing;
+    }
+
+    /**
+     * Where an option only some plans include starts, when it is every plan from one up:
+     * that plan's name. Null when the plans with it are not the dearest ones in a row (or
+     * are all of them, or none).
+     */
+    public static function from(string $key, string $locale, ?string $format = null): ?string
+    {
+        $all = self::plans()->map(fn (Plan $plan): string => self::name($plan, $locale))->all();
+        $with = self::plansWith($key, $locale, $format);
+        $count = count($with);
+
+        return $count > 0 && $count < count($all) && array_slice($all, -$count) === $with ? $with[0] : null;
     }
 
     public static function label(string $key, string $locale): string
@@ -229,6 +237,9 @@ final class AiAppPlans
         // Voices are cloned in the studio; here the member only speaks with the ones they have.
         if ($key === self::CLONED) {
             return $locale === 'ar' ? 'أصواتك المستنسخة' : 'Your cloned voices';
+        }
+        if ($key === self::CREDITS) {
+            return (string) __('ui.pricing.compare_credits', [], $locale === 'ar' ? 'ar' : 'en');
         }
 
         return self::word('label_'.$key, $locale);

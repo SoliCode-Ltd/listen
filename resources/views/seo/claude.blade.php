@@ -87,6 +87,7 @@
           <p>{{ $plans['intro'] }}</p>
         </div>
         <div class="sp-body">
+          @if(count($plans['names']) > 2)<p class="cl-swipe">{{ $plans['swipe'] }}</p>@endif
           <div class="cl-plans" role="region" aria-label="{{ $plans['title'] }}" tabindex="0">
             <table>
               <thead>
