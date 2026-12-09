@@ -107,6 +107,7 @@ class KeepWordsTest extends TestCase
         $part = $this->speech[0]['contents'][0]['parts'][0];
         $this->assertSame(self::WORDS, $part['text'], 'the member\'s own words');
         $this->assertStringContainsString('Voice dialect: Saudi Arabic', $part['speech_metadata']['style'], 'the dialect still directs the accent');
+        $this->assertStringContainsString(KeepWords::direction(true), $part['speech_metadata']['style'], 'and the voice is told the words stay');
     }
 
     public function test_off_is_as_before_the_script_is_rewritten_and_nothing_is_saved(): void
@@ -125,6 +126,7 @@ class KeepWordsTest extends TestCase
                 $this->assertStringContainsString(self::WORDS, $this->rewrites[0]);
             }
             $this->assertSame(self::REWRITTEN, $this->speech[0]['contents'][0]['parts'][0]['text']);
+            $this->assertStringNotContainsString('exactly as it is written', $this->speech[0]['contents'][0]['parts'][0]['speech_metadata']['style'], 'directed as before');
             $this->assertArrayNotHasKey(KeepWords::KEY, (array) $generation->settings_snapshot, 'saved only when it is on');
             $this->assertArrayNotHasKey(KeepWords::KEY, (array) $generation->reusableSettings());
         }
@@ -151,6 +153,7 @@ class KeepWordsTest extends TestCase
         $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
         $this->assertSame([], $this->rewrites, 'nothing went to the text model');
         $this->assertSame($lines, array_column($this->speech[0]['contents'][0]['parts'], 'text'));
+        $this->assertStringContainsString(KeepWords::direction(true), json_encode($this->speech[0], JSON_UNESCAPED_UNICODE));
 
         // Off: each speaker's lines go to be rewritten into their dialect, as before.
         $this->rewrites = $this->speech = [];
@@ -172,12 +175,54 @@ class KeepWordsTest extends TestCase
         $content = $this->speech[0]['input'][0]['content'][0];
         $this->assertSame(self::WORDS, $content['text']);
         $this->assertStringContainsString('Najdi Saudi', (string) ($content['annotations'][0]['style'] ?? ''), 'the accent is still asked for');
+        $this->assertStringContainsString(KeepWords::direction(true), (string) ($content['annotations'][0]['style'] ?? ''), 'and the voice is told the words stay');
 
         // Off: rewritten, as before.
         $this->rewrites = $this->speech = [];
         $this->assertSame('done', $this->speak($member, 'cloned_'.$own('voice_other')->id, 'ar-SA', false)->status);
         $this->assertCount(1, $this->rewrites);
         $this->assertSame(self::REWRITTEN, $this->speech[0]['input'][0]['content'][0]['text']);
+        $this->assertStringNotContainsString('exactly as it is written', (string) ($this->speech[0]['input'][0]['content'][0]['annotations'][0]['style'] ?? ''), 'directed as before');
+    }
+
+    public function test_a_long_script_made_in_pieces_keeps_every_word_too(): void
+    {
+        // The check of each piece listens with another model; here only the rewrite is counted.
+        config(['services.gemini_tts.check_pieces' => false]);
+        $this->actingAs($this->member());
+        [$a, $b] = $this->twoPremiumVoices();
+
+        $sentences = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $sentences[] = "الجملة رقم {$i}: أنا عايز أروح السوق النهارده عشان أشتري عيش ولبن وفاكهة طازة للعيلة كلها.";
+        }
+        $long = implode(' ', $sentences);
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request(['content' => $long, 'keep_words' => '1']))->assertSuccessful();
+
+        $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
+        $this->assertGreaterThan(1, count($this->speech), 'made in pieces');
+        $this->assertSame([], $this->rewrites, 'no piece went to the text model');
+        $spoken = implode(' ', array_map(fn (array $body): string => $body['contents'][0]['parts'][0]['text'], $this->speech));
+        $this->assertSame(preg_replace('/\s+/u', '', $long), preg_replace('/\s+/u', '', $spoken), 'every word, in order');
+
+        // A long dialogue, each speaker with a dialect of their own.
+        $this->rewrites = $this->speech = [];
+        $lines = [];
+        for ($i = 1; $i <= 40; $i++) {
+            $lines[] = ($i % 2 === 1 ? 'سلطان' : 'نورة').": السطر رقم {$i}: أنا عايز أحكي لك حكاية طويلة النهارده.";
+        }
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request([
+            'content' => implode("\n", $lines),
+            'voice_key' => $a['key'],
+            'dialect' => 'ar-SA',
+            'is_dialogue' => true,
+            'dialogue_speakers' => [['name' => 'سلطان', 'voice' => $a['key']], ['name' => 'نورة', 'voice' => $b['key'], 'dialect' => 'ar-LB']],
+            'keep_words' => '1',
+        ]))->assertSuccessful();
+
+        $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
+        $this->assertGreaterThan(1, count($this->speech), 'made in pieces');
+        $this->assertSame([], $this->rewrites, 'no line went to the text model');
     }
 
     public function test_a_designed_voice_reads_the_members_words_when_it_is_on(): void
@@ -214,9 +259,21 @@ class KeepWordsTest extends TestCase
         $this->assertFalse(KeepWords::asked(null, 'hd'));
         $this->assertFalse(KeepWords::on(null));
 
+        $this->assertSame('', KeepWords::direction(false));
+
         $this->actingAs($this->member());
         $this->postJsonLocalizedRoute('dashboard.generate', $this->request(['keep_words' => 'sometimes']))
             ->assertStatus(422)->assertJsonValidationErrors(['keep_words']);
+    }
+
+    public function test_it_is_left_out_while_the_text_is_translated_first(): void
+    {
+        $this->actingAs($this->member());
+
+        // A translation is not the member's own words: the switch does nothing with it.
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request(['keep_words' => '1', 'translate' => true]))->assertSuccessful();
+
+        $this->assertFalse(KeepWords::on(AudioGeneration::query()->latest('id')->firstOrFail()));
     }
 
     public function test_the_saved_copy_of_a_voice_is_the_same_unless_it_is_on(): void

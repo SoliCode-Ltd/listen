@@ -595,6 +595,8 @@ class GeminiTtsProvider implements TtsProviderInterface
         $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
         // What the automatic step tells the voice about the words it marked (a one-piece text only).
         $pronounce = trim($pronounce.' '.trim((string) ($voiceConfig['readings_direction'] ?? '')));
+        // "Keep my words exactly": every piece is told the words stay as written.
+        $pronounce = trim($pronounce.' '.KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true));
         foreach ($pieces as [$partIndex, $chunk, $partStyle]) {
             // The pieces one stretch of the script (one direction) is cut into are told they
             // are one reading; a mood tag's own part changes the delivery on purpose.
@@ -949,6 +951,13 @@ class GeminiTtsProvider implements TtsProviderInterface
         $pauses = [];
         // Every piece is told the same pronunciations (those in the whole dialogue), so the tone holds.
         $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
+        // "Keep my words exactly": every piece is told the words stay as written, and so is a
+        // speaker with a dialect of their own, who has their own direction.
+        $keepWordsLine = KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true);
+        if ($keepWordsLine !== '') {
+            $pronounce = trim($pronounce.' '.$keepWordsLine);
+            $speakerStyles = array_map(fn (string $style): string => trim($style.' '.$keepWordsLine), $speakerStyles);
+        }
         foreach ($this->dialoguePieces($text, $speakers) as $piece) {
             $cast = array_map(fn (array $speaker): string => trim((string) ($speaker['name'] ?? $speaker['id'] ?? '')), $piece['speakers']);
             $payloads[] = $this->buildDialoguePayload($piece['text'], trim($stylePrompt.' '.$pronounce), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));

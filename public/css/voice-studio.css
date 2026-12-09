@@ -1699,6 +1699,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
   cursor: pointer;
   transition: background-color .18s ease;
 }
+.vs-keepwords[hidden] { display: none; }
 .vs-keepwords.is-on { background: color-mix(in oklab, var(--brand-accent) 8%, var(--surface)); }
 .vs-keepwords-ico {
   flex: none;

@@ -268,7 +268,7 @@ class GenerateAudioJob implements ShouldQueue
                         $studioOptions['style_prompt'] ?? null,
                         (float) ($studioOptions['speed'] ?? 1),
                         (float) ($studioOptions['pitch'] ?? 0),
-                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten)),
+                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten).' '.KeepWords::direction($keepWords)),
                 );
             } elseif ($isClonedVoice) {
                 $clonedVoiceId = (int) str_replace('cloned_', '', $generation->voice_name);
@@ -298,7 +298,7 @@ class GenerateAudioJob implements ShouldQueue
                         $studioOptions['style_prompt'] ?? null,
                         (float) ($studioOptions['speed'] ?? 1),
                         (float) ($studioOptions['pitch'] ?? 0),
-                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten)),
+                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten).' '.KeepWords::direction($keepWords)),
                 );
             } else {
                 $voiceMeta = VoiceCatalog::voiceMeta($generation->voice_name);

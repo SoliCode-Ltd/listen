@@ -3473,8 +3473,10 @@
 
     // Whether the chosen dialect would change the wording of this voice: an Arabic dialect always
     // can; an English accent only with the member's own or designed voice; in a dialogue each
-    // speaker may have a dialect of their own. On "Auto" the words are never changed.
+    // speaker may have a dialect of their own. On "Auto" the words are never changed, and a
+    // text translated before speaking is not the member's own words.
     function keepWordsApplies() {
+      if (isTranslateEnabled()) return false;
       const lang = normalizeLanguage(targetLanguage?.value);
       const dialect = String(dialectSelect?.value || '').trim();
       if (document.getElementById('dialogueToggle')?.checked) {
@@ -5476,6 +5478,7 @@
     document.getElementById('dialogueToggle')?.addEventListener('change', function () { setTimeout(refreshCreditLive, 0); });
     translateToggle?.addEventListener('change', function() {
       if (translateSelect) translateSelect.value = translateToggle.checked ? '1' : '0';
+      syncKeepWords();
       if (translateToggle.checked) {
         restorePreferredTranslationLanguage();
       } else {

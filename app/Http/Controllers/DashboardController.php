@@ -498,7 +498,8 @@ class DashboardController extends Controller
                 'style_prompt' => $studioOptions['style_prompt'],
                 'emotion' => $studioOptions['emotion'],
                 'on_default' => $onDefault,
-                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier),
+                // Not with "Translate before speaking": a translation is never the member's own words.
+                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier) && ! ($validated['translate'] ?? false),
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
                 // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.

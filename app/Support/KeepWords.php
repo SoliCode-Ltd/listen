@@ -38,4 +38,16 @@ final class KeepWords
     {
         return $keepWords ? null : $dialect;
     }
+
+    /**
+     * A line for the voice's direction while the member's words are kept: the directions for a
+     * dialect speak of its character (and, for some, its wording), so the voice is told plainly
+     * that the words stay. Empty when the switch is off, so those voices are directed as before.
+     */
+    public static function direction(bool $keepWords): string
+    {
+        return $keepWords
+            ? 'Say every word of the transcript exactly as it is written: do not replace, add or leave out any word. The dialect changes the accent only.'
+            : '';
+    }
 }
