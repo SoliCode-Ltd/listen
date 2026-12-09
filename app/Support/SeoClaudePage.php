@@ -95,13 +95,17 @@ final class SeoClaudePage
         $speechToText = StudioFacts::speechToText();
         $dialogue = StudioFacts::dialoguePlans($locale) !== [];
         $perSecond = Credits::PER_SECOND;
-        $plans = StudioFacts::aiAppPlans($locale);
-        $planWords = $plans === [] ? '' : StudioFacts::planList($plans, $locale);
-
         // Who can connect, said beside the button: nobody should sign up and then be refused.
-        $who = $ar
-            ? 'الربط يتطلب باقة مدفوعة في إسمع أو حزمة أرصدة تشمل الأصوات المميزة، بعد إتمام أول دفعة'.($planWords !== '' ? ': اليوم '.$planWords.'.' : '.')
-            : 'Connecting needs a paid Listen plan or credit pack with the premium voices, after its first payment'.($planWords !== '' ? ': today, '.$planWords.'.' : '.');
+        // The plans are named only while some plan on sale cannot connect.
+        $plans = StudioFacts::aiAppPlans($locale);
+        $today = match (true) {
+            StudioFacts::everyPlanConnectsAiApps() => $ar ? ' واليوم يشمل ذلك كل الباقات الشهرية.' : ' Today that is every monthly plan.',
+            $plans !== [] => $ar ? ' واليوم يشمل ذلك '.StudioFacts::planList($plans, 'ar').'.' : ' Today that is '.StudioFacts::planList($plans, 'en').'.',
+            default => '',
+        };
+        $who = ($ar
+            ? 'الربط يتطلب باقة مدفوعة في إسمع أو حزمة أرصدة تشمل الأصوات المميزة، بعد إتمام أول دفعة.'
+            : 'Connecting needs a paid Listen plan or credit pack with the premium voices, after its first payment.').$today;
 
         $examples = array_values(array_filter([
             $ar

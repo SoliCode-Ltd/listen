@@ -2,12 +2,9 @@
 
 namespace Tests\Feature\Api;
 
-use App\Services\Transcription\TranscriptionRefused;
 use App\Support\Api\ApiCodeSamples;
-use App\Support\Transcription\TranscriptionApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -25,7 +22,7 @@ class DeveloperDocsWordingTest extends TestCase
         $this->setUpDeveloperApi();
     }
 
-    private function docs(string $locale): TestResponse
+    private function docs(string $locale): \Illuminate\Testing\TestResponse
     {
         app()->setLocale($locale);
 
@@ -140,13 +137,13 @@ class DeveloperDocsWordingTest extends TestCase
         $this->assertSame('Generations a month', __('developers.docs.plans.row_monthly_requests', [], 'en'));
         $this->assertSame('عمليات التوليد في الشهر', __('developers.docs.plans.row_monthly_requests', [], 'ar'));
 
-        $busy = TranscriptionApi::error(new TranscriptionRefused('busy', 'Busy.', 429));
+        $busy = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('busy', 'Busy.', 429));
         $this->assertSame('too_many_transcriptions', $busy->errorCode);
         $this->assertSame(['Retry-After' => '30'], $busy->headers);
-        $site = TranscriptionApi::error(new TranscriptionRefused('site_busy', 'Busy.', 503));
+        $site = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('site_busy', 'Busy.', 503));
         $this->assertSame(['Retry-After' => '30'], $site->headers);
         // A limit that waiting a little does not lift sends none.
-        $limit = TranscriptionApi::error(new TranscriptionRefused('translation_limit', 'Limit.', 429));
+        $limit = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('translation_limit', 'Limit.', 429));
         $this->assertSame([], $limit->headers);
     }
 

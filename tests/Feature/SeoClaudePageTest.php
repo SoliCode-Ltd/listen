@@ -88,18 +88,23 @@ class SeoClaudePageTest extends TestCase
     public function test_it_says_beside_the_button_who_can_connect_from_the_plans_on_sale(): void
     {
         $main = $this->words((string) $this->page('en')->assertOk()->getContent());
-        $who = 'Connecting needs a paid Listen plan or credit pack with the premium voices, after its first payment: today, the Creator and Studio Max plans.';
+        $who = 'Connecting needs a paid Listen plan or credit pack with the premium voices, after its first payment. Today that is the Creator and Studio Max plans.';
         // Under the buttons, and again as an answer.
         $this->assertSame(2, substr_count($main, $who));
         $this->assertStringContainsString($who.' It does not open during a free trial.', $main);
         $this->assertStringNotContainsString('the Basic', $main);
 
         $ar = $this->words((string) $this->page('ar')->assertOk()->getContent());
-        $this->assertStringContainsString('بعد إتمام أول دفعة: اليوم باقتي مُبدع وستوديو ماكس.', $ar);
+        $this->assertStringContainsString('بعد إتمام أول دفعة. واليوم يشمل ذلك باقتي مُبدع وستوديو ماكس.', $ar);
 
-        // A plan that gains the premium voices joins the sentence.
+        // Once every monthly plan has the premium voices, none is named; a credit pack never is.
         Plan::query()->where('slug', 'basic')->update(['voice_tier' => 'hd']);
-        $this->assertStringContainsString('today, the Basic, Creator and Studio Max plans.', $this->words((string) $this->page('en')->getContent()));
+        $pack = Plan::factory()->create(['slug' => 'premium_pack', 'name_en' => 'Premium Pack', 'price_cents' => 1000, 'voice_tier' => 'hd', 'is_active' => true]);
+        $pack->forceFill(['kind' => 'pack'])->save();
+        $main = $this->words((string) $this->page('en')->getContent());
+        $this->assertStringContainsString('after its first payment. Today that is every monthly plan.', $main);
+        $this->assertStringNotContainsString('Premium Pack', $main);
+        $this->assertStringContainsString('واليوم يشمل ذلك كل الباقات الشهرية.', $this->words((string) $this->page('ar')->getContent()));
     }
 
     public function test_speech_to_text_is_spoken_of_only_while_it_is_public(): void

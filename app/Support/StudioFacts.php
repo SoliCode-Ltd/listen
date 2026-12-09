@@ -154,9 +154,17 @@ final class StudioFacts
     public static function aiAppPlans(string $locale): array
     {
         return self::onSale()
-            ->filter(fn (Plan $plan): bool => McpAccess::enabled($plan))
+            ->filter(fn (Plan $plan): bool => ! $plan->isPack() && McpAccess::enabled($plan))
             ->map(fn (Plan $plan): string => self::planName($plan, $locale))
             ->values()->all();
+    }
+
+    /** Whether every monthly plan on sale may connect an AI app: then the plans need no naming. */
+    public static function everyPlanConnectsAiApps(): bool
+    {
+        $plans = self::onSale()->reject(fn (Plan $plan): bool => $plan->isPack());
+
+        return $plans->isNotEmpty() && $plans->every(fn (Plan $plan): bool => McpAccess::enabled($plan));
     }
 
     /**
