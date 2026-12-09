@@ -180,19 +180,29 @@ class SpendingTest extends TestCase
         // Every day since the first of January for 15 campaigns: 5,160 rows, more than one part.
         // In Cairo it is already the 10th; one day before the first of January is not asked for.
         $rows = [['date' => '2025-12-31', 'id' => 1, 'name' => 'Before the start', 'micros' => 5_000_000, 'clicks' => 1, 'impressions' => 1, 'conversions' => 0]];
-        $months = [];
+        $monthMicros = [];
         for ($day = Carbon::parse('2026-01-01'); $day->lte('2026-12-10'); $day = $day->copy()->addDay()) {
             for ($campaign = 1; $campaign <= 15; $campaign++) {
-                $cents = 100 + (($day->dayOfYear * 31 + $campaign * 7) % 977);
-                $rows[] = ['date' => $day->format('Y-m-d'), 'id' => $campaign, 'name' => 'Campaign '.$campaign, 'micros' => $cents * 10_000, 'clicks' => $campaign, 'impressions' => 100, 'conversions' => 0.5];
-                $months[$day->format('Y-m')] = ($months[$day->format('Y-m')] ?? 0) + $cents;
+                // A cost is not always a whole piastre: Google counts in millionths.
+                $micros = (100 + (($day->dayOfYear * 31 + $campaign * 7) % 977)) * 10_000 + (($day->dayOfYear * 1_313 + $campaign * 577) % 10_000);
+                $rows[] = ['date' => $day->format('Y-m-d'), 'id' => $campaign, 'name' => 'Campaign '.$campaign, 'micros' => $micros, 'clicks' => $campaign, 'impressions' => 100, 'conversions' => 0.5];
+                $monthMicros[$day->format('Y-m')] = ($monthMicros[$day->format('Y-m')] ?? 0) + $micros;
             }
         }
         // A campaign since removed: in the account's own cost for two days in March, but not in the list of campaigns.
-        foreach ([['2026-03-14', 30_000_000], ['2026-03-20', 486_550_000]] as [$date, $micros]) {
+        foreach ([['2026-03-14', 30_004_100], ['2026-03-20', 486_550_000]] as [$date, $micros]) {
             $rows[] = ['date' => $date, 'id' => 99, 'name' => 'Removed', 'micros' => $micros, 'clicks' => 3, 'impressions' => 30, 'conversions' => 0, 'unlisted' => true];
-            $months['2026-03'] += intdiv($micros, 10_000);
+            $monthMicros['2026-03'] += $micros;
         }
+        // A month on the site is the month's own cost rounded once to the piastre, as the account's
+        // pages show it: never each row rounded and then added.
+        $whole = fn (array $micros): array => array_map(fn (int $month): int => (int) round($month / 10_000), $micros);
+        $months = $whole($monthMicros);
+        $eachRounded = [];
+        foreach (array_slice($rows, 1) as $row) {
+            $eachRounded[substr($row['date'], 0, 7)] = ($eachRounded[substr($row['date'], 0, 7)] ?? 0) + (int) round($row['micros'] / 10_000);
+        }
+        $this->assertNotSame([], array_diff_assoc($months, $eachRounded), 'in this account, rounding each row would not give every month');
         $account = function (array $rows, array $more = []) {
             $script = tempnam(sys_get_temp_dir(), 'ads-script');
             $scenario = tempnam(sys_get_temp_dir(), 'ads-account');
@@ -224,7 +234,7 @@ class SpendingTest extends TestCase
         $this->assertSame([], json_decode($unread->output(), true));
         // Under its other spelling it is read all the same.
         $spelled = $run(array_slice($rows, 0, 40), ['cost_field' => 'cost_micros']);
-        $this->assertSame(array_sum(array_column(array_slice($rows, 1, 39), 'micros')), array_sum(array_column($spelled[0]['body']['rows'], 'cost_micros')));
+        $this->assertSame((int) round(array_sum(array_column(array_slice($rows, 1, 39), 'micros')) / 10_000) * 10_000, array_sum(array_column($spelled[0]['body']['rows'], 'cost_micros')));
 
         $give = function (array $requests): array {
             $replies = [];
@@ -254,8 +264,11 @@ class SpendingTest extends TestCase
         $this->assertSame($months, $kept(), 'every month, to the piastre');
         // What no listed campaign explains is kept under its own name: March is the account's March.
         $other = Expense::query()->where('reference', 'like', '%:other')->orderBy('spent_on')->get();
-        $this->assertSame([['2026-03-14', 3000, 'Google Ads · Not under a campaign listed'], ['2026-03-20', 48655, 'Google Ads · Not under a campaign listed']],
-            $other->map(fn (Expense $expense): array => [$expense->spent_on->format('Y-m-d'), $expense->amount_minor, $expense->label])->all());
+        $this->assertSame([['2026-03-14', 'Google Ads · Not under a campaign listed'], ['2026-03-20', 'Google Ads · Not under a campaign listed']],
+            $other->map(fn (Expense $expense): array => [$expense->spent_on->format('Y-m-d'), $expense->label])->all());
+        // Each within a piastre of its own cost: what is carried from row to row is never more.
+        $this->assertEqualsWithDelta(3000, $other[0]->amount_minor, 1);
+        $this->assertEqualsWithDelta(48655, $other[1]->amount_minor, 1);
         // The run writes down each month's cost, to set beside the account's own pages.
         $shown = json_decode($account($rows, ['show_log' => true])->output(), true);
         $this->assertContains('2026-03: '.number_format($months['2026-03'] / 100, 2, '.', '').' EGP', $shown['log']);
@@ -271,7 +284,7 @@ class SpendingTest extends TestCase
 
         // Then Google corrects one day down by EGP 1.00 and takes another campaign's day away.
         $corrected = array_values(array_filter($rows, fn (array $row): bool => ! ($row['date'] === '2026-03-15' && $row['id'] === 4)));
-        $taken = 100 + ((Carbon::parse('2026-03-15')->dayOfYear * 31 + 4 * 7) % 977);
+        $taken = collect($rows)->first(fn (array $row): bool => $row['date'] === '2026-03-15' && $row['id'] === 4)['micros'];
         foreach ($corrected as &$row) {
             if ($row['date'] === '2026-07-01' && $row['id'] === 2) {
                 $row['micros'] -= 1_000_000;
@@ -279,10 +292,12 @@ class SpendingTest extends TestCase
         }
         unset($row);
         $after = $give($run($corrected));
-        $this->assertSame([1, 1], [array_sum(array_column($after, 'changed')), array_sum(array_column($after, 'removed'))]);
-        $months['2026-03'] -= $taken;
-        $months['2026-07'] -= 100;
-        $this->assertSame($months, $kept());
+        $this->assertSame(1, array_sum(array_column($after, 'removed')));
+        // July's day moved by whole piastres: that row alone. March's rows after the one taken away may each move by a piastre.
+        $this->assertGreaterThanOrEqual(1, array_sum(array_column($after, 'changed')));
+        $monthMicros['2026-03'] -= $taken;
+        $monthMicros['2026-07'] -= 1_000_000;
+        $this->assertSame($whole($monthMicros), $kept());
     }
 
     public function test_what_is_sent_has_to_make_sense(): void

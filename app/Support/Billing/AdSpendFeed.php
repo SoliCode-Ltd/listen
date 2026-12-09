@@ -241,24 +241,51 @@ function main() {
     if (dayMicros === undefined || dayMicros === null || isNaN(Number(dayMicros))) {
       throw new Error('Google Ads gave ' + day.segments.date + ' without the account\'s cost. Nothing was sent to the site.');
     }
+    // Today is still being counted, and the two lists are read a moment apart: it is compared from tomorrow.
+    if (day.segments.date === today) {
+      continue;
+    }
     var rest = Number(dayMicros) - (listed[day.segments.date] || 0);
-    // A hundredth of the currency or more.
-    if (rest >= 10000) {
+    if (rest > 0) {
       rows.push({ date: day.segments.date, campaign_id: 'other', campaign: 'Not under a campaign listed', cost_micros: rest, clicks: 0, impressions: 0, conversions: 0 });
     } else if (rest <= -10000) {
       Logger.log(day.segments.date + ': the campaigns come to more than the account\'s own figure by ' + (-rest / 1000000).toFixed(2) + '. The campaigns\' figures were sent.');
     }
   }
-  rows.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+  rows.sort(function (a, b) {
+    if (a.date !== b.date) { return a.date < b.date ? -1 : 1; }
+    return a.campaign_id < b.campaign_id ? -1 : (a.campaign_id > b.campaign_id ? 1 : 0);
+  });
 
-  // Each month's cost, to compare with the account's own pages.
+  // The site keeps hundredths of the currency. Each row is sent as a whole number of them, with
+  // what is left over carried to the next row of the same month, so that the rows of a month add
+  // up to the month's own cost rounded once, as the account's pages show it.
   var months = {};
+  var monthNames = [];
+  var carried = 0;
+  var hundredthsSoFar = 0;
+  var whole_rows = [];
   for (var m = 0; m < rows.length; m++) {
     var month = rows[m].date.slice(0, 7);
-    months[month] = (months[month] || 0) + rows[m].cost_micros;
+    if (months[month] === undefined) {
+      months[month] = 0;
+      monthNames.push(month);
+      carried = 0;
+      hundredthsSoFar = 0;
+    }
+    carried += rows[m].cost_micros;
+    var hundredths = Math.round(carried / 10000) - hundredthsSoFar;
+    hundredthsSoFar += hundredths;
+    months[month] += hundredths;
+    if (hundredths > 0) {
+      rows[m].cost_micros = hundredths * 10000;
+      whole_rows.push(rows[m]);
+    }
   }
-  for (var name in months) {
-    Logger.log(name + ': ' + (months[name] / 1000000).toFixed(2) + ' ' + account.getCurrencyCode());
+  rows = whole_rows;
+  // Each month's cost, to compare with the account's own pages.
+  for (var n = 0; n < monthNames.length; n++) {
+    Logger.log(monthNames[n] + ': ' + (months[monthNames[n]] / 100).toFixed(2) + ' ' + account.getCurrencyCode());
   }
 
   // Parts that follow one another day by day, with no day left between them.

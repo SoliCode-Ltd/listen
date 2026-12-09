@@ -188,7 +188,7 @@ class BusinessStatsExporter
             $apiRows[] = ['All spending (USD)', $month['spending_usd']];
             $apiRows[] = ['Profit (USD)', $month['profit_usd']];
             $apiRows[] = ['Left after AI providers', $month['margin_after_providers'] === null ? '—'
-                : ($month['providers_billed'] ? $this->pct($month['margin_after_providers']) : '≈ '.$this->pct($month['margin_after_providers']).' (by the site\'s count)')];
+                : (($month['providers_billed'] ?? false) ? $this->pct($month['margin_after_providers']) : '≈ '.$this->pct($month['margin_after_providers']).' (by the site\'s count)')];
             $apiRows[] = ['Profit margin', $month['profit_margin'] === null ? '—' : $this->pct($month['profit_margin'])];
         }
 
