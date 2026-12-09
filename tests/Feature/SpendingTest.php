@@ -335,6 +335,49 @@ class SpendingTest extends TestCase
         Livewire::test(ListExpenses::class)->assertCanSeeTableRecords([$tool, $bill])->assertSee('199.99 USD');
     }
 
+    public function test_a_credit_or_a_refund_is_kept_with_a_minus_and_taken_off_its_month(): void
+    {
+        $this->actingAs($this->admin);
+        // November's advertising: EGP 9,880.03 of clicks, EGP 26.49 of taxes and fees, EGP 5.86 given back.
+        Expense::query()->create(['category' => Expense::ADS, 'label' => 'Clicks', 'amount_minor' => 988003, 'currency' => 'EGP', 'spent_on' => '2026-11-30']);
+        foreach ([['Taxes and fees', '26.49'], ['Credits from the advertiser', '-5.86']] as [$label, $amount]) {
+            Livewire::test(CreateExpense::class)
+                ->fillForm(['category' => Expense::ADS, 'label' => $label, 'amount' => $amount, 'currency' => 'EGP', 'spent_on' => '2026-11-30'])
+                ->call('create')
+                ->assertHasNoFormErrors();
+        }
+        $credit = Expense::query()->where('label', 'Credits from the advertiser')->firstOrFail();
+        $this->assertSame(-586, $credit->amount_minor);
+
+        // The month is what was really paid: EGP 9,900.66, at 50 to the dollar $198.01 (198.0132).
+        $months = collect(MonthlyProfit::sheet()['months'])->keyBy('month');
+        $this->assertSame(['EGP' => 988003 + 2649 - 586], $months['2026-11']['ads_paid']);
+        $this->assertSame(19801, $months['2026-11']['spending']['ads']);
+        $this->assertSame('EGP 9,900.66', MonthlyProfit::paid($months['2026-11']['ads_paid']));
+
+        // It is shown as a credit, and changed like any other.
+        Livewire::test(ListExpenses::class)->assertSee('−5.86 EGP (credit)');
+        Livewire::test(EditExpense::class, ['record' => $credit->getKey()])
+            ->assertFormSet(['amount' => '-5.86'])
+            ->fillForm(['amount' => '-6.00'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame(-600, $credit->refresh()->amount_minor);
+
+        // A month with nothing but a credit: money back, shown with a plus on the Profit page.
+        Expense::query()->create(['category' => Expense::STORES, 'label' => 'A refund', 'amount_minor' => -2500, 'currency' => 'USD', 'spent_on' => '2026-12-02']);
+        $sheet = MonthlyProfit::sheet();
+        $december = collect($sheet['months'])->firstWhere('month', '2026-12');
+        $this->assertSame([-2500, -2500, 2500], [$december['spending']['stores'], $december['spending_usd_minor'], $december['profit_usd_minor']]);
+        $this->get('/admin/profit')->assertOk()->assertSee('+$25.00');
+
+        // Nothing at all is still refused.
+        Livewire::test(CreateExpense::class)
+            ->fillForm(['category' => Expense::ADS, 'label' => 'Nothing', 'amount' => '0.00', 'currency' => 'USD', 'spent_on' => '2026-11-30'])
+            ->call('create')
+            ->assertHasFormErrors(['amount']);
+    }
+
     public function test_what_arrives_by_itself_can_be_removed_but_not_rewritten(): void
     {
         $this->send([$this->day('2026-12-01', 1_000_000_000)])->assertOk();

@@ -24,7 +24,8 @@ return new class extends Migration
             // ai_provider, ads, software, stores, hosting, other.
             $table->string('category', 30);
             $table->string('label', 160);
-            $table->unsignedBigInteger('amount_minor');
+            // Below zero for a credit or a refund.
+            $table->bigInteger('amount_minor');
             $table->string('currency', 3);
             // The day it was spent; for a provider's bill, any day of the month it is for.
             $table->date('spent_on');

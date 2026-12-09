@@ -301,7 +301,7 @@ final class MonthlyProfit
     public static function paid(array $amounts): string
     {
         return implode(' · ', array_map(
-            fn (string $currency, int $minor): string => strtoupper($currency).' '.number_format($minor / 100, 2),
+            fn (string $currency, int $minor): string => strtoupper($currency).' '.($minor < 0 ? '−' : '').number_format(abs($minor) / 100, 2),
             array_keys($amounts), $amounts
         ));
     }

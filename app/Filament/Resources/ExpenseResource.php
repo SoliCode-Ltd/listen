@@ -81,10 +81,14 @@ class ExpenseResource extends Resource
                 TextInput::make('amount')
                     ->label('Amount')
                     ->numeric()
-                    ->minValue(0.01)
                     ->step(0.01)
                     ->required()
-                    ->helperText('As it was charged, in the currency paid.'),
+                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                        if (self::toMinor($value) === 0) {
+                            $fail('Type the amount. For a credit or a refund, put a minus in front.');
+                        }
+                    })
+                    ->helperText('As it was charged, in the currency paid. A credit or a refund the supplier gave back: with a minus in front, for example -6.17.'),
                 Select::make('currency')
                     ->options(self::CURRENCIES)
                     ->default('USD')
@@ -135,7 +139,7 @@ class ExpenseResource extends Resource
                     ->wrap(),
                 TextColumn::make('amount_minor')
                     ->label('Amount')
-                    ->formatStateUsing(fn (int $state, Expense $record): string => number_format($state / 100, 2).' '.strtoupper((string) $record->currency))
+                    ->formatStateUsing(fn (int $state, Expense $record): string => ($state < 0 ? '−' : '').number_format(abs($state) / 100, 2).' '.strtoupper((string) $record->currency).($state < 0 ? ' (credit)' : ''))
                     ->alignEnd()
                     ->sortable(),
                 IconColumn::make('repeats_monthly')

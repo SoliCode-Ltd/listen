@@ -71,7 +71,8 @@ class Profit extends Page
             'features' => ProviderCosts::FEATURES,
             'categories' => collect(MonthlyProfit::SPENDING)->mapWithKeys(fn (string $c): array => [$c => Expense::categoryLabel($c)])->all(),
             'usd' => fn (int $minor): string => MonthlyProfit::usd($minor),
-            'out' => fn (int $minor): string => $minor === 0 ? '—' : '−'.MonthlyProfit::usd($minor),
+            // Money out with a minus; a month where the credits were more than the spending, with a plus.
+            'out' => fn (int $minor): string => $minor === 0 ? '—' : ($minor > 0 ? '−' : '+').MonthlyProfit::usd(abs($minor)),
             'dollars' => fn (float $usd): string => abs($usd) < 0.005 ? '—' : '$'.number_format($usd, 2),
             'monthLabel' => fn (string $ym): string => Carbon::createFromFormat('Y-m-d', $ym.'-01')->format('F Y'),
             'spendingUrl' => ExpenseResource::getUrl('index'),
