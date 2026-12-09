@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Support\Api\ApiDocs;
 use App\Support\Credits;
 use App\Support\SeoClaudePage;
@@ -92,19 +93,34 @@ class SeoClaudePageTest extends TestCase
         // Under the buttons, and again as an answer.
         $this->assertSame(2, substr_count($main, $who));
         $this->assertStringContainsString($who.' It does not open during a free trial.', $main);
+        // Listen has no free plan, so the words "free plan" are on the page nowhere; whose
+        // subscription is meant is always said.
+        $this->assertStringContainsString('Do I need a paid Claude subscription?', $main);
+        $this->assertStringContainsString('What you need is a paid Listen plan.', $main);
+        $this->assertStringNotContainsString('free plan', strtolower($main));
+        $this->assertStringNotContainsString('free Claude', $main);
         $this->assertStringNotContainsString('the Basic', $main);
 
         $ar = $this->words((string) $this->page('ar')->assertOk()->getContent());
         $this->assertStringContainsString('بعد إتمام أول دفعة. واليوم يشمل ذلك باقتي مُبدع وستوديو ماكس.', $ar);
+        $this->assertStringContainsString('هل أحتاج إلى اشتراك مدفوع في Claude؟', $ar);
+        $this->assertStringNotContainsString('الباقة المجانية', $ar);
+        $this->assertStringNotContainsString('باقة مجانية', $ar);
+
+        // A trial is spoken of only while one is on offer.
+        SiteSetting::set('billing_trial_enabled', '0', 'billing');
+        $this->assertStringNotContainsString('free trial', $this->words((string) $this->page('en')->getContent()));
+        $this->assertStringNotContainsString('التجريبية', $this->words((string) $this->page('ar')->getContent()));
+        SiteSetting::set('billing_trial_enabled', '1', 'billing');
 
         // Once every monthly plan has the premium voices, none is named; a credit pack never is.
         Plan::query()->where('slug', 'basic')->update(['voice_tier' => 'hd']);
         $pack = Plan::factory()->create(['slug' => 'premium_pack', 'name_en' => 'Premium Pack', 'price_cents' => 1000, 'voice_tier' => 'hd', 'is_active' => true]);
         $pack->forceFill(['kind' => 'pack'])->save();
         $main = $this->words((string) $this->page('en')->getContent());
-        $this->assertStringContainsString('after its first payment. Today that is every monthly plan.', $main);
+        $this->assertStringContainsString('after its first payment. Today, every plan on sale includes them.', $main);
         $this->assertStringNotContainsString('Premium Pack', $main);
-        $this->assertStringContainsString('واليوم يشمل ذلك كل الباقات الشهرية.', $this->words((string) $this->page('ar')->getContent()));
+        $this->assertStringContainsString('واليوم كل الباقات المعروضة تشملها.', $this->words((string) $this->page('ar')->getContent()));
     }
 
     public function test_speech_to_text_is_spoken_of_only_while_it_is_public(): void

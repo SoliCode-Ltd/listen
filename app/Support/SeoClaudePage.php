@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\Billing\TrialEligibilityService;
 use App\Support\Api\ApiDocs;
 
 /**
@@ -99,7 +100,7 @@ final class SeoClaudePage
         // The plans are named only while some plan on sale cannot connect.
         $plans = StudioFacts::aiAppPlans($locale);
         $today = match (true) {
-            StudioFacts::everyPlanConnectsAiApps() => $ar ? ' واليوم يشمل ذلك كل الباقات الشهرية.' : ' Today that is every monthly plan.',
+            StudioFacts::everyPlanConnectsAiApps() => $ar ? ' واليوم كل الباقات المعروضة تشملها.' : ' Today, every plan on sale includes them.',
             $plans !== [] => $ar ? ' واليوم يشمل ذلك '.StudioFacts::planList($plans, 'ar').'.' : ' Today that is '.StudioFacts::planList($plans, 'en').'.',
             default => '',
         };
@@ -152,6 +153,13 @@ final class SeoClaudePage
                 : ['title' => 'Speech to text', 'body' => 'Turning a recording into text uses your plan\'s speech to text minutes, not your credits.']),
         ]));
 
+        // A trial is spoken of only while one is on offer.
+        $trial = match (true) {
+            ! app(TrialEligibilityService::class)->enabled() => '',
+            $ar => ' ولا يعمل الربط خلال الفترة التجريبية المجانية.',
+            default => ' It does not open during a free trial.',
+        };
+
         $faqs = array_values(array_filter([
             [
                 'question' => $ar ? 'هل يستطيع '.$name.' تحويل النص إلى كلام؟' : 'Can '.$name.' turn text into speech?',
@@ -160,14 +168,15 @@ final class SeoClaudePage
                     : 'Not by itself: '.$name.' writes text. Connected to Listen, it sends your words to Listen\'s voices and gives you a link to the recording, to play or download.',
             ],
             [
-                'question' => $ar ? 'هل يعمل مع الباقة المجانية في '.$name.'؟' : 'Does it work on the free '.$name.' plan?',
+                // Whose plan is always said: Listen has no free plan, and nothing here may read as if it had.
+                'question' => $ar ? 'هل أحتاج إلى اشتراك مدفوع في '.$name.'؟' : 'Do I need a paid '.$name.' subscription?',
                 'answer' => $ar
-                    ? 'نعم. يعمل في كل باقات '.$name.'، والباقة المجانية تقبل موصّلاً مخصصاً واحداً. أما في إسمع فتحتاج إلى باقة مدفوعة.'
-                    : 'Yes. It works on every '.$name.' plan; the free plan takes one custom connector. On the Listen side you need a paid plan.',
+                    ? 'لا. الربط يعمل في كل باقات '.$name.'، وبدون اشتراك فيه يقبل '.$name.' موصّلاً مخصصاً واحداً. المطلوب باقة مدفوعة في إسمع.'
+                    : 'No. Connecting works on every '.$name.' plan; without a '.$name.' subscription, '.$name.' takes one custom connector. What you need is a paid Listen plan.',
             ],
             [
                 'question' => $ar ? 'أي باقات إسمع تستطيع الربط؟' : 'Which Listen plans can connect?',
-                'answer' => $who.($ar ? ' ولا يعمل الربط خلال الفترة التجريبية المجانية.' : ' It does not open during a free trial.'),
+                'answer' => $who.$trial,
             ],
             [
                 'question' => $ar ? 'هل أحتاج إلى مفتاح API أو كتابة كود؟' : 'Do I need an API key or any code?',

@@ -236,7 +236,7 @@ return [
             // Claude, named here by the owner's choice (CLAUDE.md): the steps to connect Listen in it.
             'claude' => [
                 'title' => 'Connect in Claude',
-                'body' => 'Claude connects by signing in with Listen. It works on every Claude plan; the free plan takes one custom connector.',
+                'body' => 'Claude connects by signing in with Listen. It works on every Claude plan; without a Claude subscription, Claude takes one custom connector.',
                 // The page about Claude for people who are not developers (App\Support\SeoClaudePage).
                 'page_link' => 'A short page about it, to share: [Text to speech in Claude](:page).',
                 'web_title' => 'On the web and in the desktop app',

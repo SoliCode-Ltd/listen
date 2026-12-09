@@ -233,7 +233,7 @@ return [
             // Claude, named here by the owner's choice (CLAUDE.md): the steps to connect Listen in it.
             'claude' => [
                 'title' => 'الربط في Claude',
-                'body' => 'يتصل Claude بتسجيل الدخول بإسمع. ويعمل ذلك في كل باقات Claude، والباقة المجانية تقبل موصّلًا مخصصًا واحدًا.',
+                'body' => 'يتصل Claude بتسجيل الدخول بإسمع. ويعمل ذلك في كل باقات Claude، وبدون اشتراك في Claude يقبل موصّلًا مخصصًا واحدًا.',
                 // The page about Claude for people who are not developers (App\Support\SeoClaudePage).
                 'page_link' => 'صفحة قصيرة عنه تصلح للمشاركة: [تحويل النص إلى كلام في Claude](:page).',
                 'web_title' => 'على الويب وفي تطبيق سطح المكتب',
