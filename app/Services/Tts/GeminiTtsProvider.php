@@ -12,6 +12,7 @@ use App\Support\GeminiTtsModel;
 use App\Support\SpeakerVoices;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
+use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\Pronunciations;
@@ -479,9 +480,11 @@ class GeminiTtsProvider implements TtsProviderInterface
         // Sound tags are written <laugh>. Delivery tags ([excited]) split a single
         // voice's script into parts, each read with its own direction; in a
         // dialogue each directs its own turn.
+        // "Keep my words exactly" (App\Support\KeepWords): no rewrite, the dialect stays in the direction.
+        $keepWords = ($voiceConfig[KeepWords::KEY] ?? false) === true;
         if ($isDialogue) {
             // Each line is rewritten into its speaker's dialect, as a single voice's script is.
-            if ($this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = $this->dialogueInDialects($text, $speakers, trim((string) ($voiceConfig['dialect'] ?? '')), $keep);
             }
             // Moods stay where they are written: structuredDialogueParts() gives each to its turn.
@@ -490,7 +493,7 @@ class GeminiTtsProvider implements TtsProviderInterface
             // A dialect lives in its words as much as its accent: the script is
             // rewritten into the chosen Arabic variety first, as for cloned voices.
             $dialect = trim((string) ($voiceConfig['dialect'] ?? ''));
-            if ($dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = app(VoiceCloningService::class)->speakableText($text, $dialect, $keep);
             }
             // The automatic pronunciation step (App\Support\Tashkeel\AutoReadings), where the caller

@@ -1282,6 +1282,14 @@ return [
         'translate_before_speaking' => 'ترجمة قبل النطق',
         'translate_enabled_hint' => 'سيتم ترجمة النص تلقائياً إلى لغة الصوت المحددة.',
         'translate_disabled_hint' => 'سيتم نطق النص كما هو باللغة المحددة.',
+        // The studio's switch under the dialect (App\Support\KeepWords): what it does, off and on.
+        'keep_words' => [
+            'title' => 'اقرأ نصّي كما هو',
+            'off' => 'متوقف: قد تتغيّر بعض الكلمات ليبدو نصّك طبيعيًا باللهجة المختارة.',
+            'on' => 'مفعّل: يُقرأ نصّك كلمةً بكلمة كما كتبته، واللهجة تغيّر طريقة النطق فقط.',
+            // A designed voice keeps the accent it was designed with.
+            'on_designed' => 'مفعّل: يُقرأ نصّك كلمةً بكلمة كما كتبته، بلكنة هذا الصوت نفسها.',
+        ],
         'generate_voice_now' => 'توليد الصوت الآن',
         'ready_in_seconds' => 'جاهز خلال :seconds...',
         'preparing_next' => 'جاري التحضير...',

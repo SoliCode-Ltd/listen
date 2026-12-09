@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AudioGeneration;
 use App\Models\TextItem;
+use App\Support\KeepWords;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
 use Illuminate\Support\Facades\DB;
@@ -67,8 +68,12 @@ class AudioGenerationRecorder
             if (is_string($attributes['usage_period'] ?? null) && $attributes['usage_period'] !== '') {
                 $attributes['settings_snapshot'] = ($attributes['settings_snapshot'] ?? []) + ['usage_period' => $attributes['usage_period']];
             }
+            // "Keep my words exactly" (App\Support\KeepWords), saved only when it is on.
+            if (($attributes[KeepWords::KEY] ?? false) === true && $attributes['settings_snapshot'] !== null) {
+                $attributes['settings_snapshot'][KeepWords::KEY] = true;
+            }
             // Kept in the settings only: the effect is added after the speech (GenerateAudioJob).
-            unset($attributes['audio_effect'], $attributes['usage_period'], $attributes['on_default']);
+            unset($attributes['audio_effect'], $attributes['usage_period'], $attributes['on_default'], $attributes[KeepWords::KEY]);
 
             $job = AudioGeneration::create($attributes);
 

@@ -35,6 +35,7 @@ use App\Support\GenerationMessage;
 use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
 use App\Support\InApp\InApp;
+use App\Support\KeepWords;
 use App\Support\PlanFeatures;
 use App\Support\PlanPricingLines;
 use App\Support\PlanUsageGuard;
@@ -381,6 +382,8 @@ class DashboardController extends Controller
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            // "Keep my words exactly" (App\Support\KeepWords): the dialect changes the accent, never the words.
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -495,6 +498,7 @@ class DashboardController extends Controller
                 'style_prompt' => $studioOptions['style_prompt'],
                 'emotion' => $studioOptions['emotion'],
                 'on_default' => $onDefault,
+                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier),
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
                 // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.
@@ -1171,7 +1175,7 @@ class DashboardController extends Controller
     {
         $leave = [];
         if ($planTier !== VoiceTier::HD) {
-            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion');
+            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion', KeepWords::KEY);
         }
         if (! $customPrompt) {
             $leave[] = 'style_prompt';

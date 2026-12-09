@@ -1288,6 +1288,14 @@ return [
         'translate_before_speaking' => 'Translate before speaking',
         'translate_enabled_hint' => 'Text will be auto-translated to the selected voice language.',
         'translate_disabled_hint' => 'Text will be spoken as-is in the selected voice language.',
+        // The studio's switch under the dialect (App\Support\KeepWords): what it does, off and on.
+        'keep_words' => [
+            'title' => 'Keep my words exactly',
+            'off' => 'Off: a few words may be changed so your text sounds natural in the chosen dialect.',
+            'on' => 'On: your text is read word for word. The dialect changes the accent only.',
+            // A designed voice keeps the accent it was designed with.
+            'on_designed' => 'On: your text is read word for word, in this voice\'s own accent.',
+        ],
         'generate_voice_now' => 'Generate Voice Now',
         'ready_in_seconds' => 'Ready in :seconds...',
         'preparing_next' => 'Preparing...',

@@ -33,6 +33,7 @@ use App\Support\DialogueSpeakers;
 use App\Support\GeminiSpend;
 use App\Support\GenerationMessage;
 use App\Support\HiddenAudio;
+use App\Support\KeepWords;
 use App\Support\Pronunciations;
 use App\Support\SpeechText;
 use App\Support\Tashkeel\AutoReadings;
@@ -230,6 +231,8 @@ class GenerateAudioJob implements ShouldQueue
                 'speed' => $generation->speed ?? 1.0,
                 'pitch' => $generation->pitch ?? 0.0,
             ], $plan);
+            // "Keep my words exactly": the script is read as written, in the chosen accent (App\Support\KeepWords).
+            $keepWords = KeepWords::on($generation);
             // === Cloned voice detection ===
             // If voice_name is "cloned_{id}", use VoiceCloningService for synthesis
             // instead of the normal TTS routing pipeline.
@@ -251,7 +254,7 @@ class GenerateAudioJob implements ShouldQueue
                 $voiceCloningService = app(VoiceCloningService::class);
                 $spokenText = $voiceCloningService->speakableText(
                     $spokenText,
-                    $studioOptions['dialect'] ?? null,
+                    KeepWords::rewriteDialect($keepWords, $studioOptions['dialect'] ?? null),
                     $keepAsWritten,
                 );
                 // The accent is part of the design: the direction carries only the delivery.
@@ -281,7 +284,7 @@ class GenerateAudioJob implements ShouldQueue
                 $voiceCloningService = app(VoiceCloningService::class);
                 $spokenText = $voiceCloningService->speakableText(
                     $spokenText,
-                    $studioOptions['dialect'] ?? null,
+                    KeepWords::rewriteDialect($keepWords, $studioOptions['dialect'] ?? null),
                     $keepAsWritten,
                 );
                 // Any of the site's keys with room today (each keeps its own copy of the voice).
@@ -319,7 +322,7 @@ class GenerateAudioJob implements ShouldQueue
                     // The automatic pronunciation step, where it is switched on for this member
                     // (App\Support\Tashkeel\AutoReadings): the premium voice applies it within its scope.
                     'auto_readings' => AutoReadings::allowsMember($generation->user_id ? (int) $generation->user_id : null),
-                ];
+                ] + ($keepWords ? [KeepWords::KEY => true] : []);
 
                 // Add dialogue speakers if applicable
                 if (
