@@ -194,8 +194,8 @@ class SpendingTest extends TestCase
             $rows[] = ['date' => $date, 'id' => 99, 'name' => 'Removed', 'micros' => $micros, 'clicks' => 3, 'impressions' => 30, 'conversions' => 0, 'unlisted' => true];
             $monthMicros['2026-03'] += $micros;
         }
-        // A month on the site is the month's own cost rounded once to the piastre, as the account's
-        // pages show it: never each row rounded and then added.
+        // A month on the site is the month's own cost rounded once to the piastre: never each row
+        // rounded and then added (the real account's March differs by a piastre between the two).
         $whole = fn (array $micros): array => array_map(fn (int $month): int => (int) round($month / 10_000), $micros);
         $months = $whole($monthMicros);
         $eachRounded = [];

@@ -228,7 +228,7 @@ function main() {
 
   // The account's own cost for each day, whatever it was spent on. Where a day's campaigns come
   // to less than it (a campaign the first list left out), the rest is sent under its own name,
-  // so that each month on the site is the month this account shows.
+  // so that each month on the site is the whole of what the account spent in it.
   var listed = {};
   for (var r = 0; r < rows.length; r++) {
     listed[rows[r].date] = (listed[rows[r].date] || 0) + rows[r].cost_micros;
@@ -259,7 +259,8 @@ function main() {
 
   // The site keeps hundredths of the currency. Each row is sent as a whole number of them, with
   // what is left over carried to the next row of the same month, so that the rows of a month add
-  // up to the month's own cost rounded once, as the account's pages show it.
+  // up to the month's own cost rounded once. (A page of the account that adds campaigns each
+  // already rounded can differ from that by a hundredth.)
   var months = {};
   var monthNames = [];
   var carried = 0;
