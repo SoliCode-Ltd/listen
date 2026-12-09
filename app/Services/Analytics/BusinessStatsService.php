@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Services\Acquisition\SourceReport;
 use App\Services\Billing\StripePricePlans;
+use App\Support\Billing\MonthlyProfit;
 use App\Support\Countries;
 use App\Support\TtsStudioConfig;
 use Illuminate\Database\Query\Builder;
@@ -82,15 +83,21 @@ class BusinessStatsService
 
     public static function cacheKey(int $months): string
     {
-        return 'business_stats:v3:'.self::normalizeMonths($months);
+        return 'business_stats:v4:'.self::normalizeMonths($months);
     }
 
     public function forget(): void
     {
+        self::forgetSnapshots();
+        StripeRecurringRevenue::forget();
+    }
+
+    /** The kept figures alone: what was read from Stripe stays (spending changes nothing there). */
+    public static function forgetSnapshots(): void
+    {
         foreach (self::PERIODS as $months) {
             Cache::forget(self::cacheKey($months));
         }
-        StripeRecurringRevenue::forget();
     }
 
     public function build(int $months = self::DEFAULT_MONTHS): array
@@ -112,6 +119,8 @@ class BusinessStatsService
             'errors' => [],
         ];
 
+        $apiUsage = new ApiUsageStats($this->driver, $this->now, $this->since);
+        $costs = null;
         $sections = [
             'members' => fn () => $this->members(),
             'engagement' => fn () => $this->engagement(),
@@ -126,7 +135,20 @@ class BusinessStatsService
             'providers' => fn () => $this->providers(),
             'plans' => fn () => $this->plans(),
             'audience' => fn () => $this->audience(),
-            'api_usage' => fn () => (new ApiUsageStats($this->driver, $this->now, $this->since))->build(),
+            'api_usage' => fn () => $apiUsage->build(),
+            // Every part of the site's AI provider cost, then money in and out by month.
+            'costs' => function () use ($apiUsage, &$costs) {
+                return $costs = (new ProviderCosts($apiUsage, $this->now->copy()))->build();
+            },
+            'profit' => function () use (&$costs) {
+                if ($costs === null) {
+                    throw new \RuntimeException('The AI provider costs could not be worked out, so the profit cannot be either.');
+                }
+                $sheet = MonthlyProfit::sheet($this->now->copy(), $costs);
+
+                return ['period' => MonthlyProfit::since($sheet, $this->since->format('Y-m')), 'all_time' => $sheet['totals']]
+                    + array_intersect_key($sheet, array_flip(['rates', 'unconverted', 'fees_known', 'ledger_from']));
+            },
         ];
 
         foreach ($sections as $name => $build) {
@@ -145,23 +167,72 @@ class BusinessStatsService
     }
 
     /**
-     * API cost against revenue and usage, from the sections already built.
+     * AI provider cost against revenue and usage, from the sections already built.
+     *
+     * The cost of the last 30 days is every part of the site (App\Services\Analytics\ProviderCosts),
+     * not the voices alone. The margin is worked out on whole months of money really
+     * paid in (App\Support\Billing\MonthlyProfit), never on the monthly run rate.
      */
     private function unitEconomics(array $s): array
     {
-        $cost30 = (float) ($s['api_usage']['totals_30d']['cost'] ?? 0);
+        $voices30 = (float) ($s['api_usage']['totals_30d']['cost'] ?? 0);
+        $cost30 = (float) ($s['costs']['last_30d']['total'] ?? $voices30);
+        // The voices' part of that same count (never the voices' own table, which is counted
+        // another way and over other days: a part has to be a part of its whole).
+        $parts30 = $s['costs']['last_30d']['by_feature'] ?? null;
+        $voicePart30 = $parts30 === null ? $voices30 : (float) ($parts30[ProviderCosts::MEMBER_VOICES] ?? 0) + (float) ($parts30[ProviderCosts::DEMO] ?? 0);
+        // Whole only once the record of every reply covers all of the 30 days.
+        $ledgerFrom = $s['costs']['ledger_from'] ?? null;
+        $complete30 = $ledgerFrom !== null && $ledgerFrom <= $this->now->copy()->setTimezone('UTC')->subDays(30)->format('Y-m-d');
         $mrr = ($s['revenue']['mrr_cents'] ?? 0) / 100;
         $active30 = (int) ($s['engagement']['active_30d'] ?? 0);
         $paying = (int) ($s['revenue']['members_on_paid_plans'] ?? 0);
+        $months = collect($s['profit']['period']['months'] ?? []);
 
         return [
             'api_cost_30d' => round($cost30, 2),
+            'api_cost_30d_complete' => $complete30,
+            'ledger_from' => $ledgerFrom,
+            'voices_cost_30d' => round($voicePart30, 2),
             'mrr_usd' => round($mrr, 2),
-            'gross_margin_usd' => round($mrr - $cost30, 2),
-            'gross_margin_rate' => $mrr > 0 ? round(($mrr - $cost30) / $mrr, 4) : null,
+            'last_month' => self::monthEconomics($months->firstWhere('current', false)),
+            'this_month' => self::monthEconomics($months->firstWhere('current', true)),
             'api_cost_per_active_member' => $active30 > 0 ? round(($s['api_usage']['totals_30d']['member_cost'] ?? 0) / $active30, 4) : 0,
             'revenue_per_paying_member' => $paying > 0 ? round($mrr / $paying, 2) : 0,
-            'demo_cost_share' => $cost30 > 0 ? round(($s['api_usage']['totals_30d']['demo_cost'] ?? 0) / $cost30, 4) : 0,
+            'demo_cost_share' => $voices30 > 0 ? round(($s['api_usage']['totals_30d']['demo_cost'] ?? 0) / $voices30, 4) : 0,
+        ];
+    }
+
+    /**
+     * One month of money in and out, in dollars, with what is left after the AI
+     * providers and after everything. Null when the month is not in the period.
+     *
+     * @param  array<string, mixed>|null  $row  a month of MonthlyProfit
+     * @return array<string, mixed>|null
+     */
+    private static function monthEconomics(?array $row): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+        $income = (int) $row['income_usd_minor'];
+        $providers = (int) $row['providers_usd_minor'];
+
+        return [
+            'month' => $row['month'],
+            'income_usd' => round($income / 100, 2),
+            'fees_usd' => round($row['fees_usd_minor'] / 100, 2),
+            'fees_known' => (bool) $row['fees_known'],
+            'providers_usd' => round($providers / 100, 2),
+            'providers_basis' => $row['providers_basis'],
+            // The provider's own bill, or a month the record of every reply covers whole. Anything
+            // else is a count that left features out, so a margin on it reads too high.
+            // Only the provider's bill is the true cost: the site's count, at list prices, can be above it or below it.
+            'providers_billed' => $row['providers_basis'] === 'bill',
+            'spending_usd' => round($row['spending_usd_minor'] / 100, 2),
+            'profit_usd' => round($row['profit_usd_minor'] / 100, 2),
+            'margin_after_providers' => $income > 0 ? round(($income - $providers) / $income, 4) : null,
+            'profit_margin' => $income > 0 ? round($row['profit_usd_minor'] / $income, 4) : null,
         ];
     }
 
@@ -891,11 +962,13 @@ class BusinessStatsService
             ];
         })->values();
 
-        // Card subscriptions on a price no plan knows: listed, never dropped.
+        // Card subscriptions on a price no plan knows, or on a plan not in the list above:
+        // listed, never dropped, so the rows always add up to the monthly revenue.
+        $listed = Plan::query()->subscriptionPlans()->pluck('id')->map(fn ($id): int => (int) $id)->all();
         foreach ($cards as $key => $card) {
-            if (is_string($key)) {
+            if (is_string($key) || ! in_array((int) $key, $listed, true)) {
                 $rows->push([
-                    'plan' => $card['name'].' (price not linked to a plan)',
+                    'plan' => $card['name'].(is_string($key) ? ' (price not linked to a plan)' : ' (no longer sold)'),
                     'active' => false,
                     'price_monthly_usd' => null,
                     'members' => 0,

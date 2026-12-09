@@ -61,10 +61,33 @@ class Dashboard extends BaseDashboard
         ];
     }
 
-    public function downloadInvestorReport(): StreamedResponse
+    /**
+     * A report is only made from figures that could all be worked out: one with a
+     * part missing would show that part as nothing, which is a wrong number.
+     */
+    private function complete(array $snapshot): bool
+    {
+        $missing = array_keys($snapshot['errors'] ?? []);
+        if ($missing === []) {
+            return true;
+        }
+        Notification::make()
+            ->title('The report was not made')
+            ->body('These parts could not be worked out just now: '.implode(', ', array_map(fn (string $part): string => str_replace('_', ' ', $part), $missing)).'. A report with a part missing would be wrong. Try again in a minute.')
+            ->danger()
+            ->persistent()
+            ->send();
+
+        return false;
+    }
+
+    public function downloadInvestorReport(): ?StreamedResponse
     {
         $months = BusinessStatsService::normalizeMonths($this->filters['months'] ?? null);
         $snapshot = app(BusinessStatsService::class)->snapshot($months, fresh: true);
+        if (! $this->complete($snapshot)) {
+            return null;
+        }
         $pdf = app(BusinessReportPdf::class)->render($snapshot);
 
         $filename = sprintf('listen-studio-business-report-%s.pdf', now()->format('Y-m-d'));
@@ -72,10 +95,13 @@ class Dashboard extends BaseDashboard
         return response()->streamDownload(fn () => print ($pdf), $filename, ['Content-Type' => 'application/pdf']);
     }
 
-    public function downloadReport(): BinaryFileResponse
+    public function downloadReport(): ?BinaryFileResponse
     {
         $months = BusinessStatsService::normalizeMonths($this->filters['months'] ?? null);
         $snapshot = app(BusinessStatsService::class)->snapshot($months, fresh: true);
+        if (! $this->complete($snapshot)) {
+            return null;
+        }
 
         $path = tempnam(sys_get_temp_dir(), 'business-report-');
         app(BusinessStatsExporter::class)->toXlsx($snapshot, $path);

@@ -1,11 +1,15 @@
 <?php
 
+use App\Http\Controllers\AdSpendController;
 use App\Http\Controllers\Api\ExtensionConfigController;
 use App\Http\Controllers\Api\MessageReaderController;
 use App\Http\Controllers\StripeWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/stripe/webhook', StripeWebhookController::class);
+
+// The day's advertising cost, sent by the script inside the Google Ads account (Billing → Spending).
+Route::post('/ad-spend', AdSpendController::class)->middleware('throttle:30,1')->name('api.ad-spend');
 
 Route::middleware('throttle:extension-api')->group(function (): void {
     Route::post('/reader/queue', [MessageReaderController::class, 'queue'])->name('api.reader.queue');

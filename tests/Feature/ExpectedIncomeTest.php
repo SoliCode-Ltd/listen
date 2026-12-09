@@ -249,7 +249,7 @@ class ExpectedIncomeTest extends TestCase
         ])->assertOk();
 
         $this->assertFalse(Cache::has(StripeRecurringRevenue::CACHE_KEY), 'the income is read again from Stripe');
-        $this->assertFalse(Cache::has('business_stats:v3:6'));
+        $this->assertFalse(Cache::has(BusinessStatsService::cacheKey(6)));
     }
 
     public function test_paying_members_are_paid_by_card_or_locally_never_trials_gifts_or_expired_plans(): void
