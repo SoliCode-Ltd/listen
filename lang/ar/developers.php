@@ -234,6 +234,8 @@ return [
             'claude' => [
                 'title' => 'الربط في Claude',
                 'body' => 'يتصل Claude بتسجيل الدخول بإسمع. ويعمل ذلك في كل باقات Claude، والباقة المجانية تقبل موصّلًا مخصصًا واحدًا.',
+                // The page about Claude for people who are not developers (App\Support\SeoClaudePage).
+                'page_link' => 'صفحة قصيرة عنه تصلح للمشاركة: [تحويل النص إلى كلام في Claude](:page).',
                 'web_title' => 'على الويب وفي تطبيق سطح المكتب',
                 // A button of Claude's own screen: its meaning in Arabic, then its name as the screen shows it.
                 'steps' => [

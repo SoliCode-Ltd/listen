@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Api;
 
+use App\Services\Transcription\TranscriptionRefused;
 use App\Support\Api\ApiCodeSamples;
+use App\Support\Transcription\TranscriptionApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -22,7 +25,7 @@ class DeveloperDocsWordingTest extends TestCase
         $this->setUpDeveloperApi();
     }
 
-    private function docs(string $locale): \Illuminate\Testing\TestResponse
+    private function docs(string $locale): TestResponse
     {
         app()->setLocale($locale);
 
@@ -92,7 +95,7 @@ class DeveloperDocsWordingTest extends TestCase
         $this->assertApiError($this->speak($plain, $voice, ['text' => 'Second of the month.']), 402, 'quota_exceeded', 'quota_error');
     }
 
-    /** Claude is named on this page only, by the owner's choice (CLAUDE.md): the steps to connect Listen in it. */
+    /** Claude is named here by the owner's choice (CLAUDE.md): the steps to connect Listen in it. Its own search page aside (SeoClaudePageTest), nowhere else. */
     public function test_the_page_says_how_to_connect_in_claude_in_both_languages(): void
     {
         $address = url('/mcp');
@@ -105,7 +108,9 @@ class DeveloperDocsWordingTest extends TestCase
             ->assertSee('<strong class="docs-ui" dir="auto">Register automatically</strong>', false)
             ->assertSeeText('claude mcp add --transport http listen')
             ->assertSee('paste <code dir="ltr">'.$address.'</code> as the address', false)
-            ->assertSee('If something does not work');
+            ->assertSee('If something does not work')
+            // The short page about it, for people who are not developers.
+            ->assertSee('<a href="'.route('seo.claude').'">Text to speech in Claude</a>', false);
         $this->docs('ar')
             ->assertSee('الربط في Claude')
             // Arabic first, then the button's name as Claude's screen shows it.
@@ -135,13 +140,13 @@ class DeveloperDocsWordingTest extends TestCase
         $this->assertSame('Generations a month', __('developers.docs.plans.row_monthly_requests', [], 'en'));
         $this->assertSame('عمليات التوليد في الشهر', __('developers.docs.plans.row_monthly_requests', [], 'ar'));
 
-        $busy = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('busy', 'Busy.', 429));
+        $busy = TranscriptionApi::error(new TranscriptionRefused('busy', 'Busy.', 429));
         $this->assertSame('too_many_transcriptions', $busy->errorCode);
         $this->assertSame(['Retry-After' => '30'], $busy->headers);
-        $site = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('site_busy', 'Busy.', 503));
+        $site = TranscriptionApi::error(new TranscriptionRefused('site_busy', 'Busy.', 503));
         $this->assertSame(['Retry-After' => '30'], $site->headers);
         // A limit that waiting a little does not lift sends none.
-        $limit = \App\Support\Transcription\TranscriptionApi::error(new \App\Services\Transcription\TranscriptionRefused('translation_limit', 'Limit.', 429));
+        $limit = TranscriptionApi::error(new TranscriptionRefused('translation_limit', 'Limit.', 429));
         $this->assertSame([], $limit->headers);
     }
 

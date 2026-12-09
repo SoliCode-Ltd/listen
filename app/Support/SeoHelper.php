@@ -358,6 +358,7 @@ class SeoHelper
           + SeoEnglishPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoComparePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoClaudePage::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoGuides::pageDefinitions(self::DEFAULT_META_ROBOTS);
     }
 
@@ -931,6 +932,10 @@ class SeoHelper
                 ? "- [Compare prices]({$base}/en/".SeoComparePages::SLUG."): Listen's monthly plans and minutes beside another voice platform's, with the source and date of each number · [Arabic version]({$base}/ar/".SeoComparePages::SLUG.')'
                 : null,
             "- [Developers]({$base}/en/developers): ".($speechToText ? 'the text to speech and speech to text APIs and their documentation' : 'the text to speech API and its documentation'),
+            // The one line that names Claude (CLAUDE.md): how to use Listen in it.
+            SeoClaudePage::available()
+                ? '- [Text to speech in '.SeoClaudePage::NAME."]({$base}/en/".SeoClaudePage::SLUG.'): connect Listen to '.SeoClaudePage::NAME." as a custom connector and ask for speech in plain words · [Arabic version]({$base}/ar/".SeoClaudePage::SLUG.')'
+                : null,
             $speechToText ? "- [Speech to text]({$base}/en/speech-to-text): recordings and videos into text with speakers, times, translation and subtitles · [Arabic version]({$base}/ar/speech-to-text)" : null,
             "- [Chrome extension]({$base}/en/browsers-extension): reads selected text on any web page",
             StudioFacts::dubbing() ? "- [Dub my video]({$base}/en/dub-my-video): a video dubbed into the Arabic dialect or English accent you choose · [Arabic version]({$base}/ar/dub-my-video)" : null,
@@ -1147,6 +1152,10 @@ class SeoHelper
 
         if ($page === SeoComparePages::PAGE && in_array($field, ['title', 'description'], true)) {
             return $field === 'title' ? SeoComparePages::title($locale) : SeoComparePages::description($locale);
+        }
+
+        if ($page === SeoClaudePage::PAGE && in_array($field, ['title', 'description'], true)) {
+            return $field === 'title' ? SeoClaudePage::title($locale) : SeoClaudePage::description($locale);
         }
 
         $featureSlug = SeoFeaturePages::slugForPageKey($page);
@@ -2667,6 +2676,7 @@ HTML;
             default => match (true) {
                 SeoFeaturePages::slugForPageKey($page) !== null => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoFeaturePages.php', 'app/Support/StudioFacts.php'],
                 $page === SeoComparePages::PAGE => ['resources/views/seo/compare.blade.php', 'app/Support/SeoComparePages.php', 'app/Support/StudioFacts.php'],
+                $page === SeoClaudePage::PAGE => ['resources/views/seo/claude.blade.php', 'app/Support/SeoClaudePage.php', 'app/Support/StudioFacts.php', 'lang/en/developers.php', 'lang/ar/developers.php'],
                 SeoGuides::slugForPageKey($page) !== null, $page === SeoGuides::HUB_PAGE => ['resources/views/seo/guide.blade.php', 'resources/views/seo/guides.blade.php', 'app/Support/SeoGuides.php', 'app/Support/StudioFacts.php'],
                 SeoDialectPages::slugForPageKey($page) !== null, SeoDialectPages::regionSlugForPageKey($page) !== null, $page === SeoDialectPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoDialectPages.php', 'app/Support/ArabicDialects.php'],
                 SeoEnglishPages::slugForPageKey($page) !== null, $page === SeoEnglishPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoEnglishPages.php', 'app/Support/EnglishAccents.php'],

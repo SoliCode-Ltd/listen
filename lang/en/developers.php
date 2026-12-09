@@ -237,6 +237,8 @@ return [
             'claude' => [
                 'title' => 'Connect in Claude',
                 'body' => 'Claude connects by signing in with Listen. It works on every Claude plan; the free plan takes one custom connector.',
+                // The page about Claude for people who are not developers (App\Support\SeoClaudePage).
+                'page_link' => 'A short page about it, to share: [Text to speech in Claude](:page).',
                 'web_title' => 'On the web and in the desktop app',
                 'steps' => [
                     'In Claude, open **Customize**, then **Connectors**. Click **+ Add**, then **Add custom connector**.',

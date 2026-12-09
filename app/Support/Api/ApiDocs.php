@@ -633,7 +633,7 @@ final class ApiDocs
             // How an AI app is pointed at the MCP server (routes/ai.php), in the settings shape most of them read.
             // Claude Code: sign in with Listen, or (on plans with the developer API) a key.
             'mcp_claude_code' => CodeHighlighter::html(
-                "# Sign in with Listen\nclaude mcp add --transport http listen \\\n  ".url('/mcp')
+                "# Sign in with Listen\n".self::claudeCodeCommand()
                 ."\n\n# Or with an API key\nclaude mcp add --transport http listen \\\n  ".url('/mcp')." \\\n  --header \"Authorization: Bearer lsk_live_...\"",
                 'bash',
             ),
@@ -765,5 +765,26 @@ final class ApiDocs
     public static function richText(string $text): string
     {
         return (string) preg_replace('/`([^`]+)`/', '<code dir="ltr">$1</code>', e($text));
+    }
+
+    /**
+     * Words about another app's screen (the steps to connect Listen in Claude): `:url` is the
+     * MCP server's address, **name** is a button, and **meaning|Name** gives the button's
+     * meaning in the page's language, then its name as that screen shows it. One renderer for
+     * the developers page and the page about Claude, so the two never disagree.
+     */
+    public static function screenText(string $text): string
+    {
+        return (string) preg_replace(
+            ['/\*\*([^*|]+)\|([^*]+)\*\*/', '/\*\*([^*]+)\*\*/'],
+            ['<strong class="docs-ui" dir="auto">$1</strong> <span class="docs-ui-as" dir="ltr">($2)</span>', '<strong class="docs-ui" dir="auto">$1</strong>'],
+            self::richText(str_replace(':url', url('/mcp'), $text)),
+        );
+    }
+
+    /** The terminal command that connects Listen in Claude Code by signing in. */
+    public static function claudeCodeCommand(): string
+    {
+        return "claude mcp add --transport http listen \\\n  ".url('/mcp');
     }
 }

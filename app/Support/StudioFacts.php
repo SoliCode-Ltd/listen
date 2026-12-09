@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Mcp\McpAccess;
 use App\Models\Plan;
 use App\Support\Transcription\TranscriptionAccess;
 use App\Support\Transcription\TranscriptionSettings;
@@ -140,6 +141,20 @@ final class StudioFacts
     {
         return self::onSale()
             ->filter(fn (Plan $plan): bool => (bool) $plan->dialogue_enabled)
+            ->map(fn (Plan $plan): string => self::planName($plan, $locale))
+            ->values()->all();
+    }
+
+    /**
+     * The plans on sale whose members may connect an AI app by signing in (App\Mcp\McpAccess),
+     * cheapest first.
+     *
+     * @return array<int, string>
+     */
+    public static function aiAppPlans(string $locale): array
+    {
+        return self::onSale()
+            ->filter(fn (Plan $plan): bool => McpAccess::enabled($plan))
             ->map(fn (Plan $plan): string => self::planName($plan, $locale))
             ->values()->all();
     }
