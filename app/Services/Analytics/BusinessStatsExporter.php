@@ -203,7 +203,7 @@ class BusinessStatsExporter
             ['All spending', 'Profit']
         )];
         $profitLine = fn (string $label, array $row, string $basis, ?int $billed): array => array_merge(
-            [$label, $usd($row['income_usd_minor']), $row['payments'], ($row['fees_known'] ?? true) ? $usd($row['fees_usd_minor']) : 'not read', $usd($row['providers_usd_minor']), $basis, $usd($row['providers_counted_usd_minor']), $usd($billed)],
+            [$label, $usd($row['income_usd_minor']), $row['payments'], MonthlyProfit::feesRead($row) ? $usd($row['fees_usd_minor']) : 'not read', $usd($row['providers_usd_minor']), $basis, $usd($row['providers_counted_usd_minor']), $usd($billed)],
             array_map(fn (string $category) => $usd((int) ($row['spending'][$category] ?? 0)), MonthlyProfit::SPENDING),
             [$usd($row['spending_usd_minor']), $usd($row['profit_usd_minor'])]
         );

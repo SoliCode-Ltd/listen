@@ -86,7 +86,7 @@ class MoneyInAndOut extends BaseWidget
                 ->color($colour((int) ($all['profit_usd_minor'] ?? 0)))
                 ->url($url),
             Stat::make('Spent since the start', $usd((int) ($all['spending_usd_minor'] ?? 0)))
-                ->description('Advertising '.$usd((int) ($all['spending'][Expense::ADS] ?? 0)).' · AI providers '.$usd((int) ($all['providers_usd_minor'] ?? 0)).' · Stripe '.$usd((int) ($all['fees_usd_minor'] ?? 0)))
+                ->description('Advertising '.$usd((int) ($all['spending'][Expense::ADS] ?? 0)).' · AI providers '.$usd((int) ($all['providers_usd_minor'] ?? 0)).' · Stripe '.MonthlyProfit::feesLabel($all))
                 ->descriptionIcon('heroicon-m-arrow-trending-down')
                 ->url($url),
             Stat::make($last ? 'Advertising in '.static::monthLabel($last['month']) : 'Advertising last month', $last ? $usd((int) ($last['spending'][Expense::ADS] ?? 0)) : '—')

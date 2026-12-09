@@ -49,7 +49,7 @@
         <x-filament::section compact>
             <p class="text-sm text-gray-500 dark:text-gray-400">Spent since the start</p>
             <p class="mt-1 text-2xl font-semibold tabular-nums text-gray-950 dark:text-white">{{ $usd($t['spending_usd_minor']) }}</p>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Advertising {{ $usd($t['spending'][\App\Models\Expense::ADS] ?? 0) }} · AI providers {{ $usd($t['providers_usd_minor']) }} · Stripe {{ $usd($t['fees_usd_minor']) }}</p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Advertising {{ $usd($t['spending'][\App\Models\Expense::ADS] ?? 0) }} · AI providers {{ $usd($t['providers_usd_minor']) }} · Stripe {{ \App\Support\Billing\MonthlyProfit::feesLabel($t) }}</p>
         </x-filament::section>
     </div>
 

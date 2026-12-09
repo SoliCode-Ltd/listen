@@ -716,7 +716,7 @@
         <tr class="total">
           <td>Total</td>
           <td class="num">{{ $r->cents($profit['totals']['income']) }}</td>
-          <td class="num">{{ $r->cents($profit['totals']['fees']) }}@if (! $profit['fees_known'])†@endif</td>
+          <td class="num">{{ $profit['fees_known'] || $profit['totals']['fees'] !== 0 ? $r->cents($profit['totals']['fees']) : 'not read' }}@if (! $profit['fees_known'])†@endif</td>
           <td class="num">{{ $r->cents($profit['totals']['providers']) }}</td>
           <td class="num">{{ $r->cents($profit['totals']['ads']) }}</td>
           <td class="num">{{ $r->cents($profit['totals']['other']) }}</td>

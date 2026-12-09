@@ -453,8 +453,9 @@ class MonthlyProfitTest extends TestCase
             ->assertSee('$649.12')
             ->assertSee('93.5%')
             ->assertDontSee('at most')
-            ->assertDontSee('fees are missing');
-        Livewire::test(Profit::class)->assertDontSee('fees are missing');
+            ->assertDontSee('fees are missing')
+            ->assertSee('Stripe $50.76');
+        Livewire::test(Profit::class)->assertDontSee('fees are missing')->assertSee('Stripe $50.76');
     }
 
     public function test_what_is_not_known_is_said_never_shown_as_nothing_or_as_a_whole_figure(): void
@@ -482,7 +483,8 @@ class MonthlyProfitTest extends TestCase
         $this->assertFalse($rows['November 2026']['fees_known']);
         $this->assertTrue($rows['November 2026']['counted']);
         $html = view('reports.business-analytics', $data)->render();
-        $this->assertStringContainsString('not read†', $html);
+        // The three months paid by card and the total: none of them is printed as $0.00.
+        $this->assertSame(4, substr_count($html, 'not read†'));
         $this->assertStringContainsString('$48.87*', $html);
         $this->assertStringContainsString('† Payment fees could not be read in full', $html);
         $this->assertStringContainsString('Margin after AI costs (November 2026)</td><td class="num">—</td>', $html);
@@ -490,18 +492,22 @@ class MonthlyProfitTest extends TestCase
         $sheets = app(BusinessStatsExporter::class)->sheets($snapshot);
         $november = collect($sheets['Profit by month'])->firstWhere(0, '2026-11');
         $this->assertSame('not read', $november[3]);
+        $this->assertSame('not read', collect($sheets['Profit by month'])->firstWhere(0, 'Total since the start')[3]);
         $this->assertSame('the site\'s count', $november[5]);
         $this->assertStringContainsString('could not be read in full', (string) collect($sheets['Profit by month'])->last()[0]);
         $this->assertStringContainsString('2026-11,1037.94,2,"not read",48.87', MonthlyProfit::csv());
+        $this->assertStringContainsString('Total,1658.55,4,"not read",', MonthlyProfit::csv());
 
         $this->actingAs($this->admin);
         Livewire::test(MoneyInAndOut::class, ['filters' => ['months' => 3]])
             ->assertSee('at most 95.3%')
             ->assertSee('add the bill for the true figure')
-            ->assertSee('fees are missing for some months, so profit there is before them');
+            ->assertSee('fees are missing for some months, so profit there is before them')
+            ->assertSee('Stripe not read');
         // The Profit page marks the months whose fees are missing and says what that does to the profit.
         Livewire::test(Profit::class)
             ->assertSee('fees are missing for some months (marked —): there, the profit is before')
+            ->assertSee('Stripe not read')
             ->assertSee('$48.87');
     }
 

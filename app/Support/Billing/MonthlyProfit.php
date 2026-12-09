@@ -158,11 +158,14 @@ final class MonthlyProfit
             'providers_counted_usd_minor' => 0, 'providers_billed_usd_minor' => 0, 'months_with_a_bill' => 0,
             'spending' => array_fill_keys(self::SPENDING, 0), 'spending_usd_minor' => 0, 'profit_usd_minor' => 0,
             'ads_paid' => [], 'months' => count($rows),
+            // False when a month's fees could not be read: the fees total is then only what was read.
+            'fees_known' => true,
         ];
         foreach ($rows as $row) {
             foreach (['income_usd_minor', 'payments', 'fees_usd_minor', 'providers_usd_minor', 'providers_counted_usd_minor', 'spending_usd_minor', 'profit_usd_minor'] as $field) {
                 $totals[$field] += $row[$field];
             }
+            $totals['fees_known'] = $totals['fees_known'] && ($row['fees_known'] ?? true);
             if ($row['providers_billed_usd_minor'] !== null) {
                 $totals['providers_billed_usd_minor'] += $row['providers_billed_usd_minor'];
                 $totals['months_with_a_bill']++;
@@ -235,7 +238,7 @@ final class MonthlyProfit
         ));
         $line = function (string $label, array $row, string $basis) use ($out, $amount): void {
             fputcsv($out, array_merge(
-                [$label, $amount($row['income_usd_minor']), $row['payments'], ($row['fees_known'] ?? true) ? $amount($row['fees_usd_minor']) : 'not read', $amount($row['providers_usd_minor']), $basis,
+                [$label, $amount($row['income_usd_minor']), $row['payments'], self::feesRead($row) ? $amount($row['fees_usd_minor']) : 'not read', $amount($row['providers_usd_minor']), $basis,
                     $amount($row['providers_counted_usd_minor']), $amount($row['providers_billed_usd_minor'])],
                 array_map(fn (string $category): string => $amount($row['spending'][$category] ?? 0), self::SPENDING),
                 [$amount($row['spending_usd_minor']), $amount($row['profit_usd_minor'])]
@@ -301,6 +304,27 @@ final class MonthlyProfit
             fn (string $currency, int $minor): string => strtoupper($currency).' '.number_format($minor / 100, 2),
             array_keys($amounts), $amounts
         ));
+    }
+
+    /**
+     * Whether a fees figure is a number to print: read in full, or (a total) read for
+     * some of its months. False when none of it could be read: that is never shown as 0.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    public static function feesRead(array $row): bool
+    {
+        return ($row['fees_known'] ?? true) || (int) ($row['fees_usd_minor'] ?? 0) !== 0;
+    }
+
+    /** Stripe's fees for a card: the amount, marked when months are missing, or "not read". */
+    public static function feesLabel(array $row): string
+    {
+        if (! self::feesRead($row)) {
+            return 'not read';
+        }
+
+        return self::usd((int) ($row['fees_usd_minor'] ?? 0)).(($row['fees_known'] ?? true) ? '' : ' (some months missing)');
     }
 
     public static function usd(int $minor): string
