@@ -195,6 +195,14 @@ name: Server deploy
 #            fails on an error, a wrong status or text shown as its key
 #            (scripts/support/staging_page_check.php). Billing pages are left
 #            out: staging runs the live Stripe keys.
+#   keep-words-test: a voice a member rated down, made again with "Keep my
+#            words exactly" on, for the owner to listen to both. Input
+#            "member": dry:<voice ids> (nothing made: settings, the test
+#            member's credits, and how many words the dialect rewrite changes,
+#            a count only), make:<voice ids> (MAKES AUDIO: ask first), or
+#            clean (deletes the takes). The takes belong to the test member
+#            (8215 on live), never to the member; no text is printed
+#            (scripts/support/keep_words_test.php).
 #   share-check: staging only. Makes (or reuses) a "Share this voice" link for a
 #            staging test member's newest finished voice (@example.com only),
 #            then opens its page as WhatsApp and Facebook do, its card picture
@@ -364,7 +372,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -375,7 +383,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check and ratings-check: empty, or a number of days. content-check: empty, a member id, or sample:300"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check and ratings-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300"
         type: string
         default: ""
       dub:
@@ -859,6 +867,13 @@ jobs:
             case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
             failed=0
             tool voice_ratings_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = keep-words-test ]; then
+            printf '%s' "$MEMBER" | grep -qE '^(clean|(dry|make):(sample|[0-9]+(,[0-9]+){0,4}))$' || { echo "member must be dry:<voice ids>, make:<voice ids> or clean"; exit 1; }
+            failed=0
+            tool keep_words_test.php | $S "$FIND; KW='$MEMBER' php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
