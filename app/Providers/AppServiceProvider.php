@@ -119,6 +119,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Every Gemini reply's token counts, for what each voice really cost (App\Support\GeminiSpend).
         \Illuminate\Support\Facades\Http::globalMiddleware(\App\Support\GeminiSpend::middleware());
+        // Which queue job a provider request was made for (App\Support\ProviderSpendLedger).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class, fn ($event) => \App\Support\ProviderSpendLedger::enterJob((string) $event->job->resolveName()));
+        \Illuminate\Support\Facades\Event::listen([\Illuminate\Queue\Events\JobProcessed::class, \Illuminate\Queue\Events\JobExceptionOccurred::class], fn () => \App\Support\ProviderSpendLedger::leaveJob());
 
         // "Sign in with Listen" for AI apps on the MCP server.
         \App\Mcp\SignInWithListen::configure();
