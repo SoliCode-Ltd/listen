@@ -40,6 +40,7 @@ use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
+use App\Support\KeepWords;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
 use App\Support\SeoClaudePage;
@@ -1005,6 +1006,7 @@ class HomeController extends Controller
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -1062,6 +1064,9 @@ class HomeController extends Controller
                 'pitch' => $validated['pitch'] ?? 0.0,
             ], $demoPlan);
             $studioOptions['on_default'] = $onDefault;
+            // "Keep my words exactly", as in the studio (App\Support\KeepWords): not with a translation.
+            $keepWords = KeepWords::asked($validated['keep_words'] ?? null, $tier) && ! ($validated['translate'] ?? false);
+            $studioOptions[KeepWords::KEY] = $keepWords;
             $voiceMeta = VoiceCatalog::voiceMeta($voiceName);
 
             $voiceOptions = [
@@ -1076,7 +1081,7 @@ class HomeController extends Controller
                 'emotion' => $studioOptions['emotion'],
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
-            ];
+            ] + ($keepWords ? [KeepWords::KEY => true] : []);
             if ($isDialogue) {
                 $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
                     $validated['dialogue_speakers'] ?? [],
@@ -2148,6 +2153,8 @@ class HomeController extends Controller
                     // The website, the Android app or the iPhone app (GenerationSource).
                     'made_in' => \App\Support\GenerationSource::studio($request),
                     'on_default' => is_array($studioOptions['on_default'] ?? null) ? $studioOptions['on_default'] : null,
+                    // "Keep my words exactly": saved only when it was on, as on a studio voice.
+                    ...(($studioOptions[KeepWords::KEY] ?? false) === true ? [KeepWords::KEY => true] : []),
                     'voice_meta' => is_array($voiceMeta) ? [
                         'gender' => $voiceMeta['gender'] ?? null,
                         'language' => $voiceMeta['language'] ?? null,

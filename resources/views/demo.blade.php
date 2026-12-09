@@ -166,6 +166,8 @@
                 </select>
               </div>
             </x-voice-studio.setbar>
+            {{-- "Keep my words exactly", as in the studio (components/voice-studio/keep-words). --}}
+            <x-voice-studio.keep-words />
             <div class="tag-editor" data-vs-editor>
               <div class="tag-editor-backdrop" data-vs-backdrop aria-hidden="true" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}"></div>
               <textarea id="text" name="text" data-clarity-mask="True" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" placeholder="{{ __('ui.dashboard.paste_text') }}" aria-label="{{ __('ui.dashboard.text_box_label') }}" required></textarea>
@@ -478,6 +480,12 @@
     const translateSelect = document.getElementById('translate');
     const translateToggle = document.getElementById('translateToggle');
     const translateHint = document.getElementById('translateHint');
+    const keepWordsRow = document.getElementById('keepWordsRow');
+    const keepWordsToggle = document.getElementById('keepWordsToggle');
+    const keepWordsInput = document.getElementById('keepWordsInput');
+    const keepWordsHint = document.getElementById('keepWordsHint');
+    const keepWordsText = @json(__('ui.dashboard.keep_words'));
+    const keepWordsStoreKey = 'listen.studio.keepWords';
     let feedbackScrollFrame = null;
     const heroWave = document.getElementById('heroWave');
     const textInput = document.getElementById('text');
@@ -710,6 +718,24 @@
       if (!hd && !['ar', 'en'].includes(targetLanguage.value)) targetLanguage.value = 'en';
     }
     function isTranslateEnabled() { return String(translateSelect?.value || '1') === '1'; }
+    // "Keep my words exactly", as in the studio: it shows only while an Arabic dialect would change
+    // the wording (the main one, or a dialogue speaker's own), never on "Auto" or with translation,
+    // and is sent only while it shows.
+    function keepWordsApplies() {
+      if (isTranslateEnabled() || normalizeLanguage(targetLanguage?.value) !== 'ar') return false;
+      if (String(dialectSelect?.value || '').trim() !== '') return true;
+      return !!document.getElementById('dialogueToggle')?.checked
+        && Array.from(document.querySelectorAll('[data-dialogue-dialect]')).some((select) => !select.disabled && String(select.value || '').trim() !== '');
+    }
+    function syncKeepWords() {
+      if (!keepWordsRow || !keepWordsToggle || !keepWordsInput) return;
+      const applies = keepWordsApplies();
+      keepWordsRow.hidden = !applies;
+      keepWordsRow.classList.toggle('is-on', keepWordsToggle.checked);
+      keepWordsInput.value = applies && keepWordsToggle.checked ? '1' : '0';
+      const hint = keepWordsToggle.checked ? keepWordsText.on : keepWordsText.off;
+      if (keepWordsHint && keepWordsHint.textContent !== hint) keepWordsHint.textContent = hint;
+    }
     function voicePreferenceBucket(language = normalizeLanguage(targetLanguage?.value), tier = normalizeTier(voiceTier?.value || 'standard')) {
       return `${normalizeLanguage(language)}:${normalizeTier(tier)}`;
     }
@@ -1345,6 +1371,7 @@
       overflowNoticeShown = false;
       setError('');
       setUpgradeVisible(false);
+      syncKeepWords();
       const fd = new FormData();
 
       if (includeForm && form) {
@@ -1585,7 +1612,17 @@
       if (translateToggle.checked) restorePreferredTranslationLanguage();
       else { preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value); syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage)); }
       updateTranslateHint();
+      syncKeepWords();
     });
+    // Remembered on this browser, the same choice as in the studio.
+    if (keepWordsToggle) {
+      try { keepWordsToggle.checked = window.localStorage.getItem(keepWordsStoreKey) === '1'; } catch (e) { /* no storage */ }
+      keepWordsToggle.addEventListener('change', () => {
+        try { window.localStorage.setItem(keepWordsStoreKey, keepWordsToggle.checked ? '1' : '0'); } catch (e) { /* no storage */ }
+      });
+      // Any change of language, voice, dialect or dialogue decides again whether it shows.
+      form?.addEventListener('change', () => { setTimeout(syncKeepWords, 0); });
+    }
     function scheduleCharCountUpdate() {
       if (charCountFrame) cancelAnimationFrame(charCountFrame);
       charCountFrame = requestAnimationFrame(() => {
@@ -1628,6 +1665,7 @@
     renderDialectOptions();
     applyStudioTierState();
     updateTranslateHint();
+    syncKeepWords();
     renderQuota(currentQuota);
     updateCharCount(); // Initialize char counter on load
     if (toBoolean(currentQuota?.requires_client_sync)) {

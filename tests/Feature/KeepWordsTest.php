@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\ClonedVoice;
+use App\Models\DemoVoiceGeneration;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -319,6 +320,40 @@ class KeepWordsTest extends TestCase
         Plan::factory()->create(['slug' => 'free', 'price_cents' => 0, 'voice_tier' => 'standard', 'monthly_chars' => 50000]);
         app()->setLocale('en');
         $this->actingAs(User::factory()->create())->getLocalizedRoute('dashboard')->assertOk()->assertDontSee('id="keepWordsRow"', false);
+    }
+
+    public function test_the_free_demo_has_the_same_switch(): void
+    {
+        Plan::factory()->create(['slug' => 'free', 'price_cents' => 0, 'voice_tier' => 'standard', 'monthly_chars' => 50000]);
+        $this->actingAs(User::factory()->create());
+        $demo = fn (array $choice): array => $choice + ['text' => self::WORDS] + array_diff_key($this->request(), ['content' => 1]);
+
+        // On: the member's own words are spoken, nothing is rewritten, and the voice's record says so.
+        $this->postJsonLocalizedRoute('demo.preview', $demo(['keep_words' => '1']))->assertOk()->assertJsonPath('ok', true);
+        $this->assertSame([], $this->rewrites, 'nothing went to the text model');
+        $part = $this->speech[0]['contents'][0]['parts'][0];
+        $this->assertSame(self::WORDS, $part['text']);
+        $this->assertStringContainsString(KeepWords::direction(true), $part['speech_metadata']['style']);
+        $this->assertTrue(DemoVoiceGeneration::query()->latest('id')->firstOrFail()->metadata[KeepWords::KEY]);
+
+        // Off: rewritten into the dialect, as before.
+        $this->rewrites = $this->speech = [];
+        $this->postJsonLocalizedRoute('demo.preview', $demo([]))->assertOk()->assertJsonPath('ok', true);
+        $this->assertSame(self::REWRITTEN, $this->speech[0]['contents'][0]['parts'][0]['text']);
+        $this->assertArrayNotHasKey(KeepWords::KEY, (array) DemoVoiceGeneration::query()->latest('id')->firstOrFail()->metadata);
+
+        // With a translation first it is left out: a translation is never the member's own words.
+        $this->postJsonLocalizedRoute('demo.preview', $demo(['keep_words' => '1', 'translate' => true]))->assertOk()->assertJsonPath('ok', true);
+        $this->assertArrayNotHasKey(KeepWords::KEY, (array) DemoVoiceGeneration::query()->latest('id')->firstOrFail()->metadata);
+
+        // The page carries the row in both languages.
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+            $this->getLocalizedRoute('demo.page')->assertOk()
+                ->assertSee('id="keepWordsRow"', false)
+                ->assertSee('name="keep_words" id="keepWordsInput" value="0"', false)
+                ->assertSee(__('ui.dashboard.keep_words.title', [], $locale), false);
+        }
     }
 
     /**
