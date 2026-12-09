@@ -77,8 +77,8 @@ class BusinessReportPdf
 
         $mrr = (float) ($unit['mrr_usd'] ?? (($revenue['mrr_cents'] ?? 0) / 100));
         $lastMonth = $unit['last_month'] ?? null;
-        // Shown only on a whole figure: the provider's bill, or a month the platform recorded in full.
-        $marginAfterAi = ($lastMonth['providers_whole'] ?? false) ? ($lastMonth['margin_after_providers'] ?? null) : null;
+        // Shown only on the provider's own bill: the platform's count, at list prices, is not what was charged.
+        $marginAfterAi = ($lastMonth['providers_billed'] ?? false) ? ($lastMonth['margin_after_providers'] ?? null) : null;
         $newPrev = (int) ($members['new_prev_30d'] ?? 0);
         $new30 = (int) ($members['new_30d'] ?? 0);
 

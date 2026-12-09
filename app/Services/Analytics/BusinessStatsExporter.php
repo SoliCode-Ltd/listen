@@ -167,7 +167,8 @@ class BusinessStatsExporter
         $apiRows[] = [];
         $apiRows[] = ['AI provider cost (last 30 days)', 'Value'];
         $apiRows[] = ['Every part of the site, as the site counted it (USD)', $unit['api_cost_30d'] ?? 0];
-        $apiRows[] = ['The site\'s record of every reply covers all 30 days', ($unit['api_cost_30d_complete'] ?? false) ? 'yes' : 'not yet: this can be lower than the providers\' bills'];
+        $apiRows[] = ['The site\'s record of every reply covers all 30 days', ($unit['api_cost_30d_complete'] ?? false) ? 'yes' : 'not yet: some features are missing from it'];
+        $apiRows[] = ['How it is counted', 'each reply at the provider\'s list price: the providers\' bills can differ either way'];
         $apiRows[] = ['Of which member and demo voices (USD)', $unit['voices_cost_30d'] ?? 0];
         $apiRows[] = ['Members\' voice cost per active member (USD)', $unit['api_cost_per_active_member'] ?? 0];
         $apiRows[] = ['Demo share of voices cost', $this->pct($unit['demo_cost_share'] ?? 0)];
@@ -183,10 +184,11 @@ class BusinessStatsExporter
             $apiRows[] = ['Paid by members, after refunds (USD)', $month['income_usd']];
             $apiRows[] = ['Stripe fees (USD)', $month['fees_known'] ? $month['fees_usd'] : 'not read in full'];
             $apiRows[] = ['AI providers (USD)', $month['providers_usd']];
-            $apiRows[] = ['AI providers figure used', $month['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count'.($month['providers_whole'] ? '' : ' (some features were not counted then: it reads low)')];
+            $apiRows[] = ['AI providers figure used', $month['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count (at list prices: it can differ from the bill either way)'];
             $apiRows[] = ['All spending (USD)', $month['spending_usd']];
             $apiRows[] = ['Profit (USD)', $month['profit_usd']];
-            $apiRows[] = ['Left after AI providers', $month['margin_after_providers'] === null ? '—' : $this->pct($month['margin_after_providers'])];
+            $apiRows[] = ['Left after AI providers', $month['margin_after_providers'] === null ? '—'
+                : ($month['providers_billed'] ? $this->pct($month['margin_after_providers']) : '≈ '.$this->pct($month['margin_after_providers']).' (by the site\'s count)')];
             $apiRows[] = ['Profit margin', $month['profit_margin'] === null ? '—' : $this->pct($month['profit_margin'])];
         }
 

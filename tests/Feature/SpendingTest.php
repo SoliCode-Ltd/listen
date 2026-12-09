@@ -188,6 +188,11 @@ class SpendingTest extends TestCase
                 $months[$day->format('Y-m')] = ($months[$day->format('Y-m')] ?? 0) + $cents;
             }
         }
+        // A campaign since removed: in the account's own cost for two days in March, but not in the list of campaigns.
+        foreach ([['2026-03-14', 30_000_000], ['2026-03-20', 486_550_000]] as [$date, $micros]) {
+            $rows[] = ['date' => $date, 'id' => 99, 'name' => 'Removed', 'micros' => $micros, 'clicks' => 3, 'impressions' => 30, 'conversions' => 0, 'unlisted' => true];
+            $months['2026-03'] += intdiv($micros, 10_000);
+        }
         $account = function (array $rows, array $more = []) {
             $script = tempnam(sys_get_temp_dir(), 'ads-script');
             $scenario = tempnam(sys_get_temp_dir(), 'ads-account');
@@ -211,6 +216,11 @@ class SpendingTest extends TestCase
         $unread = $account(array_slice($rows, 0, 40), ['cost_field' => 'none']);
         $this->assertFalse($unread->successful());
         $this->assertStringContainsString('without its cost. Nothing was sent to the site.', $unread->errorOutput());
+        $this->assertSame([], json_decode($unread->output(), true));
+        // The same when it is the account's own cost of a day that cannot be read.
+        $unread = $account(array_slice($rows, 0, 40), ['account_cost_field' => 'none']);
+        $this->assertFalse($unread->successful());
+        $this->assertStringContainsString('without the account\'s cost. Nothing was sent to the site.', $unread->errorOutput());
         $this->assertSame([], json_decode($unread->output(), true));
         // Under its other spelling it is read all the same.
         $spelled = $run(array_slice($rows, 0, 40), ['cost_field' => 'cost_micros']);
@@ -242,6 +252,15 @@ class SpendingTest extends TestCase
             ->groupBy(fn (Expense $expense): string => $expense->spent_on->format('Y-m'))
             ->map(fn ($month): int => (int) $month->sum('amount_minor'))->sortKeys()->all();
         $this->assertSame($months, $kept(), 'every month, to the piastre');
+        // What no listed campaign explains is kept under its own name: March is the account's March.
+        $other = Expense::query()->where('reference', 'like', '%:other')->orderBy('spent_on')->get();
+        $this->assertSame([['2026-03-14', 3000, 'Google Ads · Not under a campaign listed'], ['2026-03-20', 48655, 'Google Ads · Not under a campaign listed']],
+            $other->map(fn (Expense $expense): array => [$expense->spent_on->format('Y-m-d'), $expense->amount_minor, $expense->label])->all());
+        // The run writes down each month's cost, to set beside the account's own pages.
+        $shown = json_decode($account($rows, ['show_log' => true])->output(), true);
+        $this->assertContains('2026-03: '.number_format($months['2026-03'] / 100, 2, '.', '').' EGP', $shown['log']);
+        $this->assertContains('2026-12: '.number_format($months['2026-12'] / 100, 2, '.', '').' EGP', $shown['log']);
+        $this->assertSame([], array_values(array_filter($shown['log'], fn (string $line): bool => str_contains($line, 'more than the account'))));
         $this->assertSame(count($rows) - 1, Expense::query()->count());
         $this->assertSame(0, Expense::query()->whereDate('spent_on', '<', '2026-01-01')->count());
 
@@ -370,6 +389,13 @@ class SpendingTest extends TestCase
         $december = collect($sheet['months'])->firstWhere('month', '2026-12');
         $this->assertSame([-2500, -2500, 2500], [$december['spending']['stores'], $december['spending_usd_minor'], $december['profit_usd_minor']]);
         $this->get('/admin/profit')->assertOk()->assertSee('+$25.00');
+
+        // A provider's bill is a cost, never a credit by itself: a minus is refused there.
+        Livewire::test(CreateExpense::class)
+            ->fillForm(['category' => Expense::AI_PROVIDER, 'label' => 'Courtesy credit', 'amount' => '-22.80', 'currency' => 'USD', 'spent_on' => '2026-11-30'])
+            ->call('create')
+            ->assertHasFormErrors(['amount']);
+        $this->assertSame(0, Expense::query()->where('category', Expense::AI_PROVIDER)->count());
 
         // Nothing at all is still refused.
         Livewire::test(CreateExpense::class)

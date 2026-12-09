@@ -66,8 +66,8 @@ class MoneyInAndOut extends BaseWidget
         $leftAfterProviders = $last && $last['income_usd_minor'] > 0
             ? ($last['income_usd_minor'] - $last['providers_usd_minor']) / $last['income_usd_minor']
             : null;
-        // A count from before the site recorded every reply left features out: the true figure is lower.
-        $whole = $last && ($last['providers_basis'] === 'bill' || $last['providers_count_basis'] === 'record');
+        // Only the provider's bill is the true figure: the site's own count, at list prices, can be above it or below it.
+        $billed = $last && $last['providers_basis'] === 'bill';
 
         return [
             Stat::make($last ? 'Profit in '.static::monthLabel($last['month']) : 'Profit last month', $last ? $usd($last['profit_usd_minor']) : '—')
@@ -96,10 +96,10 @@ class MoneyInAndOut extends BaseWidget
                 ->description($last ? ($last['providers_basis'] === 'bill' ? 'The provider\'s own bill · the site counted '.$usd($last['providers_counted_usd_minor']) : 'Counted by the site: add the provider\'s bill in Spending') : '')
                 ->descriptionIcon('heroicon-m-cpu-chip')
                 ->color($last && $last['providers_basis'] !== 'bill' && $last['providers_usd_minor'] > 0 ? 'warning' : 'gray'),
-            Stat::make('Left after AI providers', $leftAfterProviders === null ? '—' : ($whole ? '' : 'at most ').static::percent($leftAfterProviders))
-                ->description($last ? 'Of what members paid in '.static::monthLabel($last['month']).', after '.$providers($last).($whole ? '' : '. The count left features out then: add the bill for the true figure') : '')
+            Stat::make('Left after AI providers', $leftAfterProviders === null ? '—' : ($billed ? '' : '≈ ').static::percent($leftAfterProviders))
+                ->description($last ? 'Of what members paid in '.static::monthLabel($last['month']).', after '.$providers($last).($billed ? '' : '. By the site\'s own count, which can differ from the bill either way: add the bill for the true figure') : '')
                 ->descriptionIcon('heroicon-m-chart-pie')
-                ->color($leftAfterProviders === null ? 'gray' : (! $whole ? 'warning' : ($leftAfterProviders >= 0.5 ? 'success' : 'danger'))),
+                ->color($leftAfterProviders === null ? 'gray' : (! $billed ? 'warning' : ($leftAfterProviders >= 0.5 ? 'success' : 'danger'))),
             Stat::make('AI providers so far this month', $this_ ? $usd($this_['providers_usd_minor']) : '—')
                 ->description($this_ ? ($this_['providers_basis'] === 'bill' ? 'The provider\'s own bill' : 'Counted by the site') : '')
                 ->descriptionIcon('heroicon-m-cpu-chip'),

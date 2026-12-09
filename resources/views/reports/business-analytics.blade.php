@@ -646,7 +646,7 @@
       <td class="l">
         <div class="h2">AI and voice costs, last 30 days</div>
         <table class="stat-row">
-          <tr><td>AI provider cost, all features{{ ($unit['api_cost_30d_complete'] ?? false) ? '' : '*' }}</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
+          <tr><td>AI provider cost, all features, as counted*</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
           <tr><td>Of which member and demo voices</td><td class="num">{{ $r->money($unit['voices_cost_30d'] ?? 0, 2) }}</td></tr>
           <tr><td>Voice cost per 1,000 characters</td><td class="num">{{ $r->money($api['cost_per_1k_chars'] ?? 0, 4) }}</td></tr>
           <tr><td>Voice cost per audio minute</td><td class="num">{{ $r->money($api['cost_per_audio_minute'] ?? 0, 4) }}</td></tr>
@@ -654,9 +654,7 @@
           <tr><td>Margin after AI costs{{ $lastMonth ? ' ('.$lastMonth['label'].')' : '' }}</td><td class="num">{{ ($lastMonth['margin_after_providers'] ?? null) === null ? '—' : $r->pct($lastMonth['margin_after_providers']) }}</td></tr>
           <tr><td>Audio served from cache</td><td class="num">{{ $r->pct($api['cache_hit_rate'] ?? 0) }}</td></tr>
         </table>
-        @if (! ($unit['api_cost_30d_complete'] ?? false))
-          <div class="small muted" style="margin-top: 2mm">* As counted by the platform per request. Its record of every request does not cover all of the 30 days yet, so this can be lower than the providers' bills.</div>
-        @endif
+        <div class="small muted" style="margin-top: 2mm">* Counted by the platform per request at the providers' list prices; the providers' bills can differ either way.@if (! ($unit['api_cost_30d_complete'] ?? false)) Its record of every request does not cover all of the 30 days yet.@endif</div>
       </td>
       <td class="r">
         @if (! empty($trials['total']))
@@ -735,7 +733,7 @@
   <div class="section small muted">
     Profit is income less the four kinds of spending beside it. Other spending is subscriptions and tools, app store accounts, servers and domains, and anything else recorded.
     @if ($profit['counted'])
-      * AI provider cost as counted by the platform per request: the provider's own bill for that month has not been recorded yet, and the count can be lower than the bill.
+      * AI provider cost as counted by the platform per request at list prices: the provider's own bill for that month has not been recorded yet, and the two can differ either way.
     @endif
     @if (! $profit['fees_known'])
       † Payment fees could not be read in full from the payment processor for that month: its profit, and the totals, are before those fees.

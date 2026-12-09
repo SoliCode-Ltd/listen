@@ -227,7 +227,8 @@ class BusinessStatsService
             'providers_basis' => $row['providers_basis'],
             // The provider's own bill, or a month the record of every reply covers whole. Anything
             // else is a count that left features out, so a margin on it reads too high.
-            'providers_whole' => $row['providers_basis'] === 'bill' || $row['providers_count_basis'] === 'record',
+            // Only the provider's bill is the true cost: the site's count, at list prices, can be above it or below it.
+            'providers_billed' => $row['providers_basis'] === 'bill',
             'spending_usd' => round($row['spending_usd_minor'] / 100, 2),
             'profit_usd' => round($row['profit_usd_minor'] / 100, 2),
             'margin_after_providers' => $income > 0 ? round(($income - $providers) / $income, 4) : null,

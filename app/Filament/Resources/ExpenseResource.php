@@ -83,9 +83,11 @@ class ExpenseResource extends Resource
                     ->numeric()
                     ->step(0.01)
                     ->required()
-                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                    ->rule(fn ($get): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
                         if (self::toMinor($value) === 0) {
                             $fail('Type the amount. For a credit or a refund, put a minus in front.');
+                        } elseif (self::toMinor($value) < 0 && $get('category') === Expense::AI_PROVIDER) {
+                            $fail('A provider\'s bill is what the month cost, after its credits: it cannot be below zero.');
                         }
                     })
                     ->helperText('As it was charged, in the currency paid. A credit or a refund the supplier gave back: with a minus in front, for example -6.17.'),

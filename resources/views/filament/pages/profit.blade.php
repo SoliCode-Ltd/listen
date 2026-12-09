@@ -117,18 +117,19 @@
             </p>
         @endif
         <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            "counted" beside an AI providers figure means no bill is kept for that month, so the site's own count is used. The provider's bill is the full figure: add each month's to Spending as "AI provider's own bill".
+            "counted" beside an AI providers figure means no bill is kept for that month, so the site's own count is used. The provider's bill is the true figure, and the count can differ from it either way: add each month's bill to Spending as "AI provider's own bill".
         </p>
     </x-filament::section>
 
     <x-filament::section>
         <x-slot name="heading">AI providers: the bill beside the site's count</x-slot>
         <x-slot name="description">
-            The provider's own bill is the truth. The site's count is there to show where the money goes and to catch a difference early.
+            The provider's own bill is the truth. The site's count works each reply out at the provider's list price, to show where the money goes: it is not the bill.
+            It can be above it (a free allowance or a discount the provider gives is not in the count) or below it (tax, and whatever the site did not record).
             @if ($ledgerFrom)
-                From {{ $ledgerFrom }} the site records every reply from a paid provider; before that day it counted only some features, so earlier months read low.
+                From {{ $ledgerFrom }} the site records every reply from a paid provider; before that day it counted only some features.
             @else
-                The site starts recording every reply from a paid provider on its first whole day after this update; until then it counts only some features, so these months read low.
+                The site starts recording every reply from a paid provider on its first whole day after this update; until then it counts only some features.
             @endif
         </x-slot>
 
@@ -139,7 +140,7 @@
                         <th class="px-3 py-2 text-start font-medium">Month</th>
                         <th class="px-3 py-2 text-end font-medium">The provider's bill</th>
                         <th class="px-3 py-2 text-end font-medium">Counted by the site</th>
-                        <th class="px-3 py-2 text-end font-medium">Not counted by the site</th>
+                        <th class="px-3 py-2 text-end font-medium">Bill above (+) or below (−) the count</th>
                         <th class="px-3 py-2 text-start font-medium">How the site counted</th>
                     </tr>
                 </thead>
@@ -156,8 +157,8 @@
                                 @endif
                             </td>
                             <td class="px-3 py-2 text-end tabular-nums">{{ $usd($row['providers_counted_usd_minor']) }}</td>
-                            <td @class(['px-3 py-2 text-end tabular-nums', 'text-warning-600 dark:text-warning-400' => $gap !== null && $gap > 0])>
-                                {{ $gap === null ? '—' : $usd($gap) }}@if ($gap !== null && $row['providers_billed_usd_minor'] > 0)<span class="ms-1 text-xs">({{ number_format($gap / $row['providers_billed_usd_minor'] * 100, 0) }}%)</span>@endif
+                            <td @class(['px-3 py-2 text-end tabular-nums', 'text-warning-600 dark:text-warning-400' => $gap !== null && $gap !== 0])>
+                                {{ $gap === null ? '—' : ($gap === 0 ? 'the same' : ($gap > 0 ? '+' : '−').$usd(abs($gap))) }}@if ($gap !== null && $gap !== 0 && $row['providers_billed_usd_minor'] > 0)<span class="ms-1 text-xs">({{ number_format(abs($gap) / $row['providers_billed_usd_minor'] * 100, 0) }}% of the bill)</span>@endif
                             </td>
                             <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $basisLabel($row['providers_count_basis']) }}</td>
                         </tr>

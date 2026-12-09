@@ -66,7 +66,8 @@ class ApiUsageKpis extends BaseWidget
                 ->color('primary'),
             Stat::make('Every part of the site', static::usd($everything))
                 ->description('Member and demo voices '.static::usd($voicePart).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest)
-                    .($complete ? '' : '. The site\'s record of every reply does not cover all 30 days yet: this reads low'))
+                    .'. Counted at list prices: the providers\' bills are in Billing → Profit'
+                    .($complete ? '' : '. The site\'s record of every reply does not cover all 30 days yet, so some features are missing'))
                 ->descriptionIcon('heroicon-m-scale')
                 ->color($complete ? 'danger' : 'warning'),
             // A voice can take several requests (long texts go in pieces, retries, the dialect rewrite).

@@ -225,7 +225,41 @@ function main() {
       conversions: Number(metrics.conversions || 0)
     });
   }
+
+  // The account's own cost for each day, whatever it was spent on. Where a day's campaigns come
+  // to less than it (a campaign the first list left out), the rest is sent under its own name,
+  // so that each month on the site is the month this account shows.
+  var listed = {};
+  for (var r = 0; r < rows.length; r++) {
+    listed[rows[r].date] = (listed[rows[r].date] || 0) + rows[r].cost_micros;
+  }
+  var whole = AdsApp.search("SELECT segments.date, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '" + SINCE + "' AND '" + today + "'");
+  while (whole.hasNext()) {
+    var day = whole.next();
+    var dayMetrics = day.metrics || {};
+    var dayMicros = dayMetrics.costMicros !== undefined ? dayMetrics.costMicros : dayMetrics.cost_micros;
+    if (dayMicros === undefined || dayMicros === null || isNaN(Number(dayMicros))) {
+      throw new Error('Google Ads gave ' + day.segments.date + ' without the account\'s cost. Nothing was sent to the site.');
+    }
+    var rest = Number(dayMicros) - (listed[day.segments.date] || 0);
+    // A hundredth of the currency or more.
+    if (rest >= 10000) {
+      rows.push({ date: day.segments.date, campaign_id: 'other', campaign: 'Not under a campaign listed', cost_micros: rest, clicks: 0, impressions: 0, conversions: 0 });
+    } else if (rest <= -10000) {
+      Logger.log(day.segments.date + ': the campaigns come to more than the account\'s own figure by ' + (-rest / 1000000).toFixed(2) + '. The campaigns\' figures were sent.');
+    }
+  }
   rows.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+
+  // Each month's cost, to compare with the account's own pages.
+  var months = {};
+  for (var m = 0; m < rows.length; m++) {
+    var month = rows[m].date.slice(0, 7);
+    months[month] = (months[month] || 0) + rows[m].cost_micros;
+  }
+  for (var name in months) {
+    Logger.log(name + ': ' + (months[name] / 1000000).toFixed(2) + ' ' + account.getCurrencyCode());
+  }
 
   // Parts that follow one another day by day, with no day left between them.
   var from = SINCE;

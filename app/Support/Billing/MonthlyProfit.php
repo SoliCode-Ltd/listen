@@ -96,6 +96,10 @@ final class MonthlyProfit
             $its = $spent[$month] ?? [];
             $countedMinor = (int) round(((float) ($counted->get($month)['total'] ?? 0)) * 100);
             $billed = isset($its[Expense::AI_PROVIDER]) ? $toUsd($its[Expense::AI_PROVIDER]) : null;
+            // A bill is a cost: rows that come to nothing or less are not one, and the site's count stays.
+            if ($billed !== null && $billed <= 0) {
+                $billed = null;
+            }
 
             $row = [
                 'month' => $month,

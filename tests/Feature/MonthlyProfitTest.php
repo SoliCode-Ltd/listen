@@ -388,9 +388,11 @@ class MonthlyProfitTest extends TestCase
         }
         $this->assertStringNotContainsString('Gross margin', $html);
         $this->assertStringNotContainsString('not read', $html);
-        // The last 30 days start before the site recorded every reply: the count is said to read low.
+        // The last 30 days start before the site recorded every reply, and a count is never the bill: both are said.
         $this->assertFalse($snapshot['unit_economics']['api_cost_30d_complete']);
-        $this->assertStringContainsString('AI provider cost, all features*', $html);
+        $this->assertStringContainsString('AI provider cost, all features, as counted*', $html);
+        $this->assertStringContainsString('Its record of every request does not cover all of the 30 days yet.', $html);
+        $this->assertStringContainsString('the providers\' bills can differ either way', $html);
         // Voices are a part of the whole: $27.30 + $12.35 in November, $3.50 before the record and $5.00 in it.
         $this->assertSame(48.15, $snapshot['unit_economics']['voices_cost_30d']);
         $this->assertLessThanOrEqual($snapshot['unit_economics']['api_cost_30d'], $snapshot['unit_economics']['voices_cost_30d']);
@@ -424,7 +426,7 @@ class MonthlyProfitTest extends TestCase
         $unitRows = collect($sheets['API usage'])->filter(fn ($row) => isset($row[0]));
         $this->assertEquals(59.27, $unitRows->firstWhere(0, 'Every part of the site, as the site counted it (USD)')[1]);
         $this->assertSame([499.29, 341.79], $unitRows->where(0, 'Profit (USD)')->pluck(1)->all());
-        $this->assertSame(['93.5%', '97.3%'], $unitRows->where(0, 'Left after AI providers')->pluck(1)->all());
+        $this->assertSame(['93.5%', '≈ 97.3% (by the site\'s count)'], $unitRows->where(0, 'Left after AI providers')->pluck(1)->all());
 
         // The file to download from Billing → Profit.
         $csv = array_map('str_getcsv', explode("\n", trim(substr(MonthlyProfit::csv(), 3))));
@@ -452,7 +454,7 @@ class MonthlyProfitTest extends TestCase
             ->assertSee('$341.79')
             ->assertSee('$649.12')
             ->assertSee('93.5%')
-            ->assertDontSee('at most')
+            ->assertDontSee('≈')
             ->assertDontSee('fees are missing')
             ->assertSee('Stripe $50.76');
         Livewire::test(Profit::class)->assertDontSee('fees are missing')->assertSee('Stripe $50.76');
@@ -467,10 +469,9 @@ class MonthlyProfitTest extends TestCase
         $snapshot = app(BusinessStatsService::class)->build(3);
         $this->assertSame([], $snapshot['errors']);
 
-        // November's AI cost is the site's count from before it recorded every reply: features are
-        // missing from it, so no margin is printed on it.
+        // November's AI cost is the site's count, not what the provider charged: no margin is printed on it.
         $last = $snapshot['unit_economics']['last_month'];
-        $this->assertSame(['2026-11', 'count', false], [$last['month'], $last['providers_basis'], $last['providers_whole']]);
+        $this->assertSame(['2026-11', 'count', false], [$last['month'], $last['providers_basis'], $last['providers_billed']]);
         $report = app(BusinessReportPdf::class);
         $data = $report->viewData($snapshot);
         $kpi = collect($data['kpis'])->firstWhere('label', 'Margin after AI costs');
@@ -500,7 +501,7 @@ class MonthlyProfitTest extends TestCase
 
         $this->actingAs($this->admin);
         Livewire::test(MoneyInAndOut::class, ['filters' => ['months' => 3]])
-            ->assertSee('at most 95.3%')
+            ->assertSee('≈ 95.3%')
             ->assertSee('add the bill for the true figure')
             ->assertSee('fees are missing for some months, so profit there is before them')
             ->assertSee('Stripe not read');
@@ -509,6 +510,70 @@ class MonthlyProfitTest extends TestCase
             ->assertSee('fees are missing for some months (marked —): there, the profit is before')
             ->assertSee('Stripe not read')
             ->assertSee('$48.87');
+    }
+
+    public function test_the_bill_can_be_above_the_sites_count_or_below_it_and_only_a_bill_gives_the_investors_margin(): void
+    {
+        // The site counts each reply at the list price; the provider charges after its own free allowance,
+        // discounts and tax. Three months as Google charged them, beside what the site counted.
+        $this->voice(8.11, '2026-04-10 10:00:00');
+        $this->voice(4.70, '2026-06-10 10:00:00');
+        $this->voice(25.77, '2026-10-10 10:00:00');
+        $this->spend(Expense::AI_PROVIDER, 642, 'USD', '2026-04-30');
+        $this->spend(Expense::AI_PROVIDER, 470, 'USD', '2026-06-30');
+        $this->spend(Expense::AI_PROVIDER, 4868, 'USD', '2026-10-31');
+        // A whole month in the record of every reply, with no bill yet: still a count.
+        $this->ledger('2026-10-31 08:00:00', 'job:GenerateAudioJob', 0.01);
+        $this->ledger('2026-11-10 08:00:00', 'job:GenerateAudioJob', 40.00);
+        $this->pay(Payment::METHOD_CARD, 20000, 'usd', '2026-11-15 10:00:00');
+        // A credit kept by mistake as a month's bill is not a bill: May stays on the count.
+        $this->voice(3.33, '2026-05-10 10:00:00');
+        $this->spend(Expense::AI_PROVIDER, -2280, 'USD', '2026-05-31');
+
+        $months = collect(MonthlyProfit::sheet()['months'])->keyBy('month');
+        $this->assertSame([642, 811, 'bill'], [$months['2026-04']['providers_usd_minor'], $months['2026-04']['providers_counted_usd_minor'], $months['2026-04']['providers_basis']]);
+        $this->assertSame([4868, 2577], [$months['2026-10']['providers_usd_minor'], $months['2026-10']['providers_counted_usd_minor']]);
+        $this->assertSame([333, 'count', null], [$months['2026-05']['providers_usd_minor'], $months['2026-05']['providers_basis'], $months['2026-05']['providers_billed_usd_minor']]);
+        $this->assertSame(333, $months['2026-05']['spending_usd_minor'], 'the credit is not taken off anything else either');
+        $this->assertSame(['count', 'record', 4000], [$months['2026-11']['providers_basis'], $months['2026-11']['providers_count_basis'], $months['2026-11']['providers_usd_minor']]);
+        $this->assertSame(642 + 470 + 4868, MonthlyProfit::sheet()['totals']['providers_billed_usd_minor']);
+
+        // The page says which way each month differs, and never calls the difference "not counted".
+        $this->actingAs($this->admin);
+        $page = $this->get('/admin/profit')->assertOk()
+            ->assertSee('Bill above (+) or below (−) the count')
+            ->assertSee('−$1.69')
+            ->assertSee('(26% of the bill)')
+            ->assertSee('+$22.91')
+            ->assertSee('(47% of the bill)')
+            ->assertSee('the same')
+            ->assertSee('It can be above it')
+            ->assertDontSee('Not counted by the site')
+            ->assertDontSee('read low');
+        $this->assertSame(1, substr_count($page->getContent(), 'the same'), 'June alone: $4.70 billed, $4.70 counted');
+
+        // November was recorded in full, but a count at list prices is not what was charged:
+        // the investors' margin waits for the bill, and the admin's card says "about".
+        $snapshot = app(BusinessStatsService::class)->build(3);
+        $this->assertSame([], $snapshot['errors']);
+        $last = $snapshot['unit_economics']['last_month'];
+        $this->assertSame(['2026-11', 'count', false, 0.8], [$last['month'], $last['providers_basis'], $last['providers_billed'], $last['margin_after_providers']]);
+        $data = app(BusinessReportPdf::class)->viewData($snapshot);
+        $kpi = collect($data['kpis'])->firstWhere('label', 'Margin after AI costs');
+        $this->assertSame(['—', 'November 2026: provider bill not recorded yet'], [$kpi['value'], $kpi['note']]);
+        $html = view('reports.business-analytics', $data)->render();
+        $this->assertStringContainsString('Margin after AI costs (November 2026)</td><td class="num">—</td>', $html);
+        $this->assertStringContainsString('the two can differ either way', $html);
+        $this->assertStringNotContainsString('can be lower than', $html);
+        Livewire::test(MoneyInAndOut::class, ['filters' => ['months' => 3]])
+            ->assertSee('≈ 80.0%')
+            ->assertSee('which can differ from the bill either way')
+            ->assertDontSee('at most');
+
+        // With November's bill kept, the margin is printed from it.
+        $this->spend(Expense::AI_PROVIDER, 6107, 'USD', '2026-11-30');
+        $data = app(BusinessReportPdf::class)->viewData(app(BusinessStatsService::class)->build(3));
+        $this->assertSame('69.5%', collect($data['kpis'])->firstWhere('label', 'Margin after AI costs')['value'], '($200.00 − $61.07) / $200.00');
     }
 
     public function test_cents_are_shared_between_parts_so_they_add_up_to_the_total(): void
