@@ -1,0 +1,362 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Expense;
+use App\Models\Payment;
+use App\Models\SiteSetting;
+use App\Models\User;
+use App\Services\Analytics\ApiUsageStats;
+use App\Services\Analytics\BusinessStatsService;
+use App\Services\Analytics\ProviderCosts;
+use App\Support\Billing\MonthlyProfit;
+use App\Support\ProviderSpendLedger;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * Money in and out by month (App\Support\Billing\MonthlyProfit) and the site's
+ * count of what its AI providers cost (App\Services\Analytics\ProviderCosts):
+ * every figure is worked out here by hand, to the cent.
+ */
+class MonthlyProfitTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $member;
+
+    private User $admin;
+
+    private int $agentId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        ProviderSpendLedger::forgetTable();
+        Carbon::setTestNow('2026-12-10 12:00:00');
+        SiteSetting::set('pricing_exchange_rate_EGP', '50', 'billing');
+        $this->member = User::factory()->create();
+        $this->admin = User::factory()->create(['is_admin' => true]);
+        $this->agentId = (int) DB::table('agents')->insertGetId([
+            'user_id' => $this->member->id, 'public_id' => 'agent_1', 'name' => 'A', 'business_name' => 'B',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        ProviderSpendLedger::forgetTable();
+        parent::tearDown();
+    }
+
+    private function voice(float $cost, string $when, ?User $by = null): void
+    {
+        DB::table('audio_generations')->insert([
+            'user_id' => ($by ?? $this->member)->id, 'input_text' => 'x', 'target_language' => 'ar', 'status' => 'done',
+            'tts_provider' => 'gemini', 'tts_model' => 'gemini-3.8-flash-tts', 'tts_cost_estimate_usd' => $cost,
+            'api_calls' => 1, 'api_input_tokens' => 10, 'api_output_tokens' => 100, 'duration_seconds' => 4,
+            'created_at' => $when, 'updated_at' => $when,
+        ]);
+    }
+
+    private function demoVoice(float $cost, string $when): void
+    {
+        DB::table('demo_voice_generations')->insert([
+            'primary_identity_hash' => 'demo-'.uniqid(), 'input_text' => 'hi', 'target_language' => 'ar',
+            'voice_provider' => 'gemini', 'tts_model' => 'gemini-3.8-flash-tts', 'voice_name' => 'v', 'billable_chars' => 10,
+            'duration_seconds' => 3, 'tts_cost_estimate_usd' => $cost, 'api_calls' => 1,
+            'created_at' => $when, 'updated_at' => $when,
+        ]);
+    }
+
+    private function conversation(string $channel, float $cost, string $when): void
+    {
+        DB::table('agent_conversations')->insert([
+            'agent_id' => $this->agentId, 'user_id' => $this->member->id, 'public_id' => 'c_'.uniqid(), 'channel' => $channel,
+            'status' => 'ended', 'started_at' => $when, 'cost_usd' => $cost, 'created_at' => $when, 'updated_at' => $when,
+        ]);
+    }
+
+    private function transcript(float $cost, string $when): void
+    {
+        DB::table('transcriptions')->insert([
+            'user_id' => $this->member->id, 'code' => 't_'.uniqid(), 'title' => 'T', 'cost_usd' => $cost,
+            'created_at' => $when, 'updated_at' => $when,
+        ]);
+    }
+
+    private function dub(string $when, string $status = 'ready'): void
+    {
+        DB::table('video_dubs')->insert([
+            'user_id' => $this->member->id, 'status' => $status, 'dialect' => 'eg', 'voice' => 'v',
+            // (2,000 text at $0.50 + 8,000 audio at $1 + 1,000 out at $3) / 1M = $0.012; 60 s of voice at 25 tokens and $9 = $0.0135.
+            'report' => json_encode(['transcribe' => ['input_tokens' => 10000, 'audio_tokens' => 8000, 'output_tokens' => 1000], 'voicing' => ['voiced_seconds' => 60]]),
+            'created_at' => $when, 'updated_at' => $when,
+        ]);
+    }
+
+    private function ledger(string $hour, string $source, float $cost, string $model = 'gemini-3.8-flash-tts', int $fallback = 0): void
+    {
+        DB::table('provider_spend')->insert([
+            'hour' => $hour, 'provider' => 'gemini', 'model' => $model, 'source' => $source, 'calls' => 3,
+            'cost_usd' => $cost, 'fallback_priced_calls' => $fallback, 'created_at' => $hour, 'updated_at' => $hour,
+        ]);
+    }
+
+    private function pay(string $method, int $minor, string $currency, string $when, int $refunded = 0, ?User $by = null): void
+    {
+        Payment::query()->create([
+            'user_id' => ($by ?? $this->member)->id, 'reference' => 'ref_'.uniqid('', true), 'method' => $method,
+            'amount_minor' => $minor, 'refunded_minor' => $refunded, 'currency' => $currency, 'paid_at' => $when,
+        ]);
+    }
+
+    private function spend(string $category, int $minor, string $currency, string $on, array $more = []): void
+    {
+        Expense::query()->create($more + ['category' => $category, 'label' => 'x', 'amount_minor' => $minor, 'currency' => $currency, 'spent_on' => $on]);
+    }
+
+    private function seedEverything(): void
+    {
+        // What each feature kept for itself, before the record of every reply.
+        $this->voice(19.41, '2026-10-15 10:00:00');
+        $this->voice(27.30, '2026-11-10 10:00:00');
+        $this->voice(0.02, '2026-11-10 11:00:00', $this->admin);
+        $this->demoVoice(12.35, '2026-11-11 10:00:00');
+        $this->conversation('widget', 6.71, '2026-11-12 10:00:00');
+        $this->conversation('chat', 2.19, '2026-11-13 10:00:00');
+        $this->transcript(0.27, '2026-11-14 10:00:00');
+        $this->dub('2026-11-15 10:00:00');
+        $this->dub('2026-11-15 11:00:00', 'failed'); // a failed dub has no cost worked out
+
+        // December: the record starts on the 3rd in the afternoon, so it counts from the 4th.
+        $this->voice(2.00, '2026-12-02 10:00:00');
+        $this->voice(1.50, '2026-12-03 09:00:00');
+        $this->ledger('2026-12-03 15:00:00', 'job:GenerateAudioJob', 1.00); // a part day: left to the voices' own figure
+        $this->ledger('2026-12-04 08:00:00', 'job:GenerateAudioJob', 5.00);
+        $this->ledger('2026-12-05 08:00:00', 'route:voice-design.design', 0.50);
+        $this->ledger('2026-12-06 08:00:00', 'command:tts:showcase', 0.25, 'gemini-2.5-flash', 3);
+        $this->ledger('2026-12-06 09:00:00', 'route:agent-api.chat-message', 0.30, 'gemini-3.8-flash');
+        $this->ledger('2026-12-06 09:00:00', 'route:something.new', 0.05, 'gemini-3.8-flash');
+        // Already in the record: never counted a second time from their own tables.
+        $this->voice(9.99, '2026-12-05 10:00:00');
+        $this->conversation('chat_link', 0.30, '2026-12-06 09:05:00');
+        $this->transcript(0.40, '2026-12-08 10:00:00');
+        $this->dub('2026-12-08 10:00:00');
+        // The real-time voice of a call never passes through the site: its own count stays.
+        $this->conversation('link', 0.80, '2026-12-07 10:00:00');
+    }
+
+    public function test_the_sites_count_uses_each_features_figure_before_the_record_and_the_record_after_never_both(): void
+    {
+        $this->seedEverything();
+
+        $costs = (new ProviderCosts(new ApiUsageStats(DB::connection()->getDriverName(), now(), now()->startOfMonth()), now()))->build();
+        $months = collect($costs['monthly'])->keyBy('month');
+
+        $this->assertSame('2026-12-04', $costs['ledger_from']);
+        $this->assertSame(['2026-10', '2026-11', '2026-12'], $months->keys()->all());
+
+        $this->assertSame('features', $months['2026-10']['basis']);
+        $this->assertSame(19.41, $months['2026-10']['total']);
+
+        $november = $months['2026-11'];
+        $this->assertSame('features', $november['basis']);
+        $this->assertSame(27.30, $november['by_feature'][ProviderCosts::MEMBER_VOICES]);
+        $this->assertSame(0.02, $november['by_feature'][ProviderCosts::TEAM]);
+        $this->assertSame(12.35, $november['by_feature'][ProviderCosts::DEMO]);
+        $this->assertSame(8.90, $november['by_feature'][ProviderCosts::AGENTS], 'the call and the chat');
+        $this->assertSame(0.27, $november['by_feature'][ProviderCosts::SPEECH_TO_TEXT]);
+        $this->assertSame(0.0255, $november['by_feature'][ProviderCosts::DUBBING]);
+        $this->assertSame(0.0, $november['by_feature'][ProviderCosts::DESIGN], 'not counted before the record');
+        $this->assertSame(48.8655, $november['total']);
+
+        $december = $months['2026-12'];
+        $this->assertSame('both', $december['basis']);
+        $this->assertSame(8.50, $december['by_feature'][ProviderCosts::MEMBER_VOICES], '2.00 + 1.50 of its own, then 5.00 of the record');
+        $this->assertSame(0.50, $december['by_feature'][ProviderCosts::DESIGN]);
+        $this->assertSame(0.25, $december['by_feature'][ProviderCosts::TEAM]);
+        $this->assertSame(1.10, $december['by_feature'][ProviderCosts::AGENTS], 'the chat in the record and the call the browser counted');
+        $this->assertSame(0.0, $december['by_feature'][ProviderCosts::SPEECH_TO_TEXT]);
+        $this->assertSame(0.0, $december['by_feature'][ProviderCosts::DUBBING]);
+        $this->assertSame(0.05, $december['by_feature'][ProviderCosts::OTHER]);
+        $this->assertSame(10.40, $december['total']);
+
+        $this->assertSame(round(19.41 + 48.8655 + 10.40, 6), $costs['all_time']['total']);
+        // The last 30 days start on 10 November.
+        $this->assertSame(round(48.8655 + 10.40, 6), $costs['last_30d']['total']);
+
+        // What the record holds for the last 30 days, the part day left out.
+        $this->assertSame(15, $costs['ledger']['calls_30d']);
+        $this->assertSame(3, $costs['ledger']['fallback_priced_calls_30d']);
+        $this->assertSame('job:GenerateAudioJob', $costs['ledger']['sources_30d'][0]['source']);
+        $this->assertSame(5.0, $costs['ledger']['sources_30d'][0]['cost_usd']);
+    }
+
+    public function test_with_no_record_yet_every_month_is_each_features_own_figure(): void
+    {
+        $this->voice(3.00, '2026-12-05 10:00:00');
+        $this->conversation('chat', 0.30, '2026-12-06 09:05:00');
+        // A record that started today has no whole day yet.
+        $this->ledger('2026-12-10 08:00:00', 'job:GenerateAudioJob', 5.00);
+
+        $costs = (new ProviderCosts(new ApiUsageStats(DB::connection()->getDriverName(), now(), now()->startOfMonth()), now()))->build();
+
+        $this->assertNull($costs['ledger_from']);
+        $this->assertSame(3.30, $costs['monthly'][0]['total']);
+        $this->assertSame('features', $costs['monthly'][0]['basis']);
+    }
+
+    public function test_each_month_is_income_less_fees_providers_and_spending_and_columns_add_up_to_their_totals(): void
+    {
+        $this->seedEverything();
+
+        $this->pay(Payment::METHOD_CARD, 24000, 'usd', '2026-10-20 10:00:00', 300);
+        $this->pay(Payment::METHOD_CARD, 100260, 'usd', '2026-11-15 10:00:00');
+        $this->pay(Payment::METHOD_INSTAPAY, 176700, 'EGP', '2026-11-16 10:00:00');
+        $this->pay(Payment::METHOD_GOOGLE_PAY, 38361, 'usd', '2026-12-02 10:00:00');
+        $this->pay(Payment::METHOD_CARD, 999900, 'usd', '2026-11-17 10:00:00', 0, $this->admin); // an admin's own: never income
+
+        // What Google's own bills say: one account in October, two in November, none yet for December.
+        $this->spend(Expense::AI_PROVIDER, 4500, 'USD', '2026-10-31');
+        $this->spend(Expense::AI_PROVIDER, 6000, 'USD', '2026-11-30');
+        $this->spend(Expense::AI_PROVIDER, 726, 'USD', '2026-11-30');
+        // Advertising, paid in pounds, a day at a time.
+        $this->spend(Expense::ADS, 500000, 'EGP', '2026-11-05', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-05:9']);
+        $this->spend(Expense::ADS, 250050, 'EGP', '2026-11-06', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-06:9']);
+        $this->spend(Expense::ADS, 100000, 'egp', '2026-12-01', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-12-01:9']);
+        // A subscription paid on the 28th of each month: October and November so far.
+        $this->spend(Expense::SOFTWARE, 25000, 'USD', '2026-10-28', ['repeats_monthly' => true]);
+        $this->spend(Expense::STORES, 9900, 'USD', '2026-10-01');
+        $this->spend(Expense::STORES, 2500, 'USD', '2026-11-09');
+        // A server paid on the 15th from September, stopped after November's.
+        $this->spend(Expense::HOSTING, 1400, 'USD', '2026-09-15', ['repeats_monthly' => true, 'ends_on' => '2026-11-15']);
+        // Dated later this month: not spent yet.
+        $this->spend(Expense::OTHER, 1000, 'USD', '2026-12-25');
+
+        $sheet = MonthlyProfit::sheet();
+        $months = collect($sheet['months'])->keyBy('month');
+
+        $this->assertSame(['2026-12', '2026-11', '2026-10', '2026-09'], array_column($sheet['months'], 'month'));
+        $this->assertSame('2026-12-04', $sheet['ledger_from']);
+        $this->assertSame(['EGP' => 50.0], $sheet['rates']);
+        $this->assertSame([], $sheet['unconverted']);
+
+        $september = $months['2026-09'];
+        $this->assertSame(0, $september['income_usd_minor']);
+        $this->assertSame(1400, $september['spending']['hosting']);
+        $this->assertSame(-1400, $september['profit_usd_minor']);
+
+        $october = $months['2026-10'];
+        $this->assertSame(23700, $october['income_usd_minor'], '$240.00 less $3.00 refunded');
+        $this->assertSame('bill', $october['providers_basis']);
+        $this->assertSame(4500, $october['providers_usd_minor']);
+        $this->assertSame(4500, $october['providers_billed_usd_minor']);
+        $this->assertSame(1941, $october['providers_counted_usd_minor']);
+        $this->assertSame(['ads' => 0, 'software' => 25000, 'stores' => 9900, 'hosting' => 1400, 'other' => 0], $october['spending']);
+        $this->assertSame(4500 + 25000 + 9900 + 1400, $october['spending_usd_minor']);
+        $this->assertSame(23700 - 40800, $october['profit_usd_minor']);
+
+        $november = $months['2026-11'];
+        $this->assertSame(100260 + 3534, $november['income_usd_minor'], '$1,002.60 and EGP 1,767 at 50 to the dollar');
+        $this->assertSame(6726, $november['providers_usd_minor'], 'the two bills');
+        $this->assertSame(4887, $november['providers_counted_usd_minor'], '$48.8655 to the cent');
+        $this->assertSame(15001, $november['spending']['ads'], 'EGP 7,500.50 at 50 to the dollar');
+        $this->assertSame(25000, $november['spending']['software']);
+        $this->assertSame(2500, $november['spending']['stores']);
+        $this->assertSame(1400, $november['spending']['hosting']);
+        $this->assertSame(6726 + 15001 + 25000 + 2500 + 1400, $november['spending_usd_minor']);
+        $this->assertSame(103794 - 50627, $november['profit_usd_minor']);
+        $this->assertFalse($november['current']);
+
+        $december = $months['2026-12'];
+        $this->assertTrue($december['current']);
+        $this->assertSame(38361, $december['income_usd_minor']);
+        $this->assertSame('count', $december['providers_basis'], 'no bill kept yet: the site\'s own count');
+        $this->assertNull($december['providers_billed_usd_minor']);
+        $this->assertSame(1040, $december['providers_usd_minor']);
+        $this->assertSame('both', $december['providers_count_basis']);
+        $this->assertSame(2000, $december['spending']['ads']);
+        $this->assertSame(0, $december['spending']['software'], 'the 28th has not come');
+        $this->assertSame(0, $december['spending']['hosting'], 'it ended in November');
+        $this->assertSame(0, $december['spending']['other'], 'dated the 25th');
+        $this->assertSame(38361 - 3040, $december['profit_usd_minor']);
+
+        // Every column adds up to its total, to the cent.
+        $t = $sheet['totals'];
+        foreach (['income_usd_minor', 'fees_usd_minor', 'providers_usd_minor', 'providers_counted_usd_minor', 'spending_usd_minor', 'profit_usd_minor'] as $column) {
+            $this->assertSame(array_sum(array_column($sheet['months'], $column)), $t[$column], $column);
+        }
+        foreach (MonthlyProfit::SPENDING as $category) {
+            $this->assertSame(array_sum(array_map(fn (array $row): int => $row['spending'][$category], $sheet['months'])), $t['spending'][$category], $category);
+        }
+        $this->assertSame(165855, $t['income_usd_minor']);
+        $this->assertSame(4500 + 6726 + 1040, $t['providers_usd_minor']);
+        $this->assertSame(11226, $t['providers_billed_usd_minor']);
+        $this->assertSame(2, $t['months_with_a_bill']);
+        $this->assertSame(17001, $t['spending']['ads']);
+        $this->assertSame(50000, $t['spending']['software']);
+        $this->assertSame(12400, $t['spending']['stores']);
+        $this->assertSame(4200, $t['spending']['hosting']);
+        $this->assertSame($t['income_usd_minor'] - $t['spending_usd_minor'], $t['profit_usd_minor']);
+        $this->assertSame(165855 - (12266 + 17001 + 50000 + 12400 + 4200), $t['profit_usd_minor']);
+
+        // A part of the sheet has its own totals.
+        $autumn = MonthlyProfit::since($sheet, '2026-11');
+        $this->assertSame(['2026-12', '2026-11'], array_column($autumn['months'], 'month'));
+        $this->assertSame(103794 + 38361, $autumn['totals']['income_usd_minor']);
+        $this->assertSame(53167 + 35321, $autumn['totals']['profit_usd_minor']);
+
+        // The dashboard's figures are these.
+        $build = app(BusinessStatsService::class)->build(3);
+        $this->assertSame([], $build['errors']);
+        $this->assertSame(['2026-12', '2026-11', '2026-10'], array_column($build['profit']['period']['months'], 'month'));
+        $this->assertSame($t['profit_usd_minor'], $build['profit']['all_time']['profit_usd_minor']);
+        $unit = $build['unit_economics'];
+        $this->assertSame(round(48.8655 + 10.40, 2), $unit['api_cost_30d'], 'every part of the site, not the voices alone');
+        $this->assertSame('2026-11', $unit['last_month']['month']);
+        $this->assertSame(1037.94, $unit['last_month']['income_usd']);
+        $this->assertSame(67.26, $unit['last_month']['providers_usd']);
+        $this->assertSame('bill', $unit['last_month']['providers_basis']);
+        $this->assertSame(round((103794 - 6726) / 103794, 4), $unit['last_month']['margin_after_providers']);
+        $this->assertSame(531.67, $unit['last_month']['profit_usd']);
+        $this->assertSame(round(53167 / 103794, 4), $unit['last_month']['profit_margin']);
+        $this->assertSame('2026-12', $unit['this_month']['month']);
+        $this->assertSame('count', $unit['this_month']['providers_basis']);
+    }
+
+    public function test_a_currency_with_no_rate_is_said_and_left_out_and_a_month_with_nothing_paid_has_no_margin(): void
+    {
+        $this->spend(Expense::ADS, 500000, 'XTS', '2026-11-05');
+        $this->spend(Expense::ADS, 1000, 'USD', '2026-11-05');
+
+        $sheet = MonthlyProfit::sheet();
+
+        $this->assertContains('XTS', $sheet['unconverted']);
+        $this->assertSame(1000, $sheet['months'][1]['spending']['ads']);
+        $this->assertSame('$10.00', MonthlyProfit::usd(1000));
+        $this->assertSame('−$10.00', MonthlyProfit::usd(-1000));
+
+        $unit = app(BusinessStatsService::class)->build(3)['unit_economics'];
+        $this->assertNull($unit['last_month']['margin_after_providers']);
+        $this->assertSame(-10.0, $unit['last_month']['profit_usd']);
+    }
+
+    public function test_one_that_repeats_is_paid_on_the_same_day_each_month_or_the_months_last_day(): void
+    {
+        $rent = new Expense(['spent_on' => '2026-08-31', 'repeats_monthly' => true]);
+        $this->assertSame(['2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30'], $rent->paidOn(Carbon::parse('2026-12-10')));
+
+        $ended = new Expense(['spent_on' => '2026-08-31', 'repeats_monthly' => true, 'ends_on' => '2026-09-30']);
+        $this->assertSame(['2026-08-31', '2026-09-30'], $ended->paidOn(Carbon::parse('2026-12-10')));
+
+        $once = new Expense(['spent_on' => '2026-12-10', 'repeats_monthly' => false]);
+        $this->assertSame(['2026-12-10'], $once->paidOn(Carbon::parse('2026-12-10 00:00:01')));
+        $this->assertSame([], $once->paidOn(Carbon::parse('2026-12-09')));
+    }
+}
