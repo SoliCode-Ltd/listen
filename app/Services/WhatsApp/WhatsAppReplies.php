@@ -10,6 +10,7 @@ use App\Models\WhatsAppThread;
 use App\Services\Agents\AgentChats;
 use App\Support\Agents\AgentVisits;
 use App\Support\WhatsApp\WhatsAppAccess;
+use App\Support\WhatsApp\WhatsAppLog;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -74,8 +75,8 @@ class WhatsAppReplies
 
     private const EARLIER_DAYS = 7;
 
-    /** Notes the agent reads that are never a customer's question (WhatsAppInbox keeps them unanswered). */
-    private const NOT_WORDS = ['reaction', 'system', 'ephemeral', 'request_welcome', 'sticker'];
+    /** Why a reply failed when it may still have reached the customer: it stays charged. */
+    private const MAY_HAVE_ARRIVED = [...WhatsAppCloud::MAY_HAVE_ARRIVED, 'interrupted'];
 
     private const MORE = 'more';
 
@@ -116,7 +117,11 @@ class WhatsAppReplies
                 if (microtime(true) - $started > 30) {
                     break;
                 }
-                rescue(fn () => $replies->answer($id), null, true);
+                try {
+                    $replies->answer($id);
+                } catch (\Throwable $e) {
+                    WhatsAppLog::error('WhatsApp: a customer could not be answered.', $e, ['thread' => $id]);
+                }
             }
         })->afterResponse();
     }
@@ -200,9 +205,7 @@ class WhatsAppReplies
 
             return self::MORE;
         }
-        // The same messages asked again (a run stopped before its reply was kept here) get the
-        // same answer back from the chat, charged once.
-        $messageId = substr(hash('sha256', 'whatsapp:'.$batch->pluck('wamid')->implode(',')), 0, 40);
+        $messageId = self::replyKey($batch);
 
         $result = ['ok' => false, 'error' => 'closed'];
         $conversation = null;
@@ -240,8 +243,15 @@ class WhatsAppReplies
         }
 
         // The reply is kept with its messages answered in one step: a run stopped after it sends
-        // it from the sweep, never answers them twice.
-        $out = DB::transaction(function () use ($thread, $batch, $conversation, $result): WhatsAppMessage {
+        // it from the sweep, never answers them twice. Only while its messages are still this
+        // run's: a run held up past STUCK_SECONDS loses them to the sweep, for another run.
+        $claimedAt = $batch->first()->claimed_at;
+        $out = DB::transaction(function () use ($thread, $batch, $claimedAt, $conversation, $result, $messageId): ?WhatsAppMessage {
+            $held = WhatsAppMessage::query()->whereIn('id', $batch->modelKeys())->where('status', WhatsAppMessage::ANSWERING)
+                ->where('claimed_at', $claimedAt)->lockForUpdate()->pluck('id');
+            if ($held->count() !== $batch->count()) {
+                return null;
+            }
             $out = WhatsAppMessage::query()->create([
                 'whatsapp_thread_id' => $thread->id,
                 'direction' => WhatsAppMessage::OUT,
@@ -250,15 +260,51 @@ class WhatsAppReplies
                 'sent_by' => self::AGENT,
                 'status' => WhatsAppMessage::QUEUED,
                 'agent_conversation_id' => $conversation->id,
+                'reply_key' => $messageId,
             ]);
-            WhatsAppMessage::query()->whereIn('id', $batch->modelKeys())->where('status', WhatsAppMessage::ANSWERING)
+            WhatsAppMessage::query()->whereIn('id', $held->all())
                 ->update(['status' => WhatsAppMessage::ANSWERED, 'reason' => null, 'claimed_at' => null, 'agent_conversation_id' => $conversation->id]);
 
             return $out;
         }, 3);
+        if ($out === null) {
+            $this->lost($thread, $conversation, $messageId);
+
+            return self::DONE;
+        }
         $this->send($out);
 
         return self::MORE;
+    }
+
+    /**
+     * The chat's id for the reply to these messages: the same messages asked again (a run stopped
+     * before its reply was kept here) get the same answer back from the chat, charged once.
+     *
+     * @param  Collection<int, WhatsAppMessage>  $batch
+     */
+    private static function replyKey(Collection $batch): string
+    {
+        return substr(hash('sha256', 'whatsapp:'.$batch->pluck('wamid')->implode(',')), 0, 40);
+    }
+
+    /**
+     * A run's messages went to another run while it answered them (it was held up past
+     * STUCK_SECONDS): its reply is not sent, and its credits go back, unless the other run answers
+     * the very same messages in the same conversation (the chat gives it this same reply, charged
+     * once, and it is sent from there).
+     */
+    private function lost(WhatsAppThread $thread, AgentConversation $conversation, string $messageId): void
+    {
+        $answering = WhatsAppMessage::query()->where('whatsapp_thread_id', $thread->id)->where('direction', WhatsAppMessage::IN)
+            ->where('status', WhatsAppMessage::ANSWERING)->orderBy('sent_at')->orderBy('id')->get();
+        $same = WhatsAppMessage::query()->where('whatsapp_thread_id', $thread->id)->where('direction', WhatsAppMessage::OUT)
+            ->where('reply_key', $messageId)->where('agent_conversation_id', $conversation->id)->exists()
+            || ($answering->isNotEmpty() && self::replyKey($answering) === $messageId
+                && (int) $thread->fresh()?->agent_conversation_id === (int) $conversation->id);
+        if (! $same) {
+            $this->chats->unsent($conversation, $messageId);
+        }
     }
 
     /**
@@ -373,11 +419,20 @@ class WhatsAppReplies
             ->orderBy('sent_at')->orderBy('id')->get();
     }
 
-    /** @param  Collection<int, WhatsAppMessage>  $batch */
+    /**
+     * Messages settled: only those still as this run took them (waiting, or answered by it), never
+     * ones another run has taken since.
+     *
+     * @param  Collection<int, WhatsAppMessage>  $batch
+     */
     private function settle(Collection $batch, string $status, string $reason): void
     {
+        $first = $batch->first();
+        if ($first === null) {
+            return;
+        }
         WhatsAppMessage::query()->whereIn('id', $batch->modelKeys())
-            ->whereIn('status', [WhatsAppMessage::PENDING, WhatsAppMessage::ANSWERING])
+            ->where('status', $first->status)->where('claimed_at', $first->claimed_at)
             ->update(['status' => $status, 'reason' => mb_substr($reason, 0, 40), 'claimed_at' => null]);
     }
 
@@ -390,11 +445,12 @@ class WhatsAppReplies
     private function retry(Collection $batch): void
     {
         foreach ($batch as $message) {
-            WhatsAppMessage::query()->whereKey($message->id)->where('status', WhatsAppMessage::ANSWERING)->update(
-                $message->attempts >= self::TRIES
-                    ? ['status' => WhatsAppMessage::FAILED, 'reason' => 'no_answer', 'claimed_at' => null]
-                    : ['status' => WhatsAppMessage::PENDING, 'claimed_at' => null]
-            );
+            WhatsAppMessage::query()->whereKey($message->id)->where('status', WhatsAppMessage::ANSWERING)
+                ->where('claimed_at', $message->claimed_at)->update(
+                    $message->attempts >= self::TRIES
+                        ? ['status' => WhatsAppMessage::FAILED, 'reason' => 'no_answer', 'claimed_at' => null]
+                        : ['status' => WhatsAppMessage::PENDING, 'claimed_at' => null]
+                );
         }
     }
 
@@ -435,16 +491,17 @@ class WhatsAppReplies
         }
         $started = $this->chats->start($agent, null, ['visitor' => 'whatsapp:'.$thread->id, 'country' => self::country($thread)], AgentChats::WHATSAPP);
         if (! $started['ok']) {
-            $error = (string) ($started['error'] ?? 'off');
-
-            // "busy": Listen's own agents gave their replies for the day.
-            return ['ok' => false, 'error' => $error === 'busy' ? 'house_limit' : $error];
+            return ['ok' => false, 'error' => (string) ($started['error'] ?? 'off')];
         }
         $conversation = $started['conversation'];
         $conversation->forceFill(['reservation' => (array) $conversation->reservation + ['whatsapp_thread' => $thread->id]])->save();
         $thread->forceFill(['agent_conversation_id' => $conversation->id])->save();
         // Its conversations a short while apart read as one in the admin (AgentVisits).
-        rescue(fn () => AgentVisits::join($conversation), null, true);
+        try {
+            AgentVisits::join($conversation);
+        } catch (\Throwable $e) {
+            WhatsAppLog::error('WhatsApp: a conversation was not joined to its visit.', $e, ['conversation' => $conversation->id]);
+        }
 
         return ['ok' => true, 'conversation' => $conversation];
     }
@@ -469,7 +526,7 @@ class WhatsAppReplies
             ->where('created_at', '>=', now()->subDays(self::EARLIER_DAYS))
             ->where('created_at', '<', $conversation->started_at ?? now())
             ->where(fn ($q) => $q->whereNull('agent_conversation_id')->orWhere('agent_conversation_id', '!=', $conversation->id))
-            ->whereNotIn('type', self::NOT_WORDS)
+            ->whereNotIn('type', WhatsAppMessage::NOT_ANSWERED)
             ->where(fn ($q) => $q
                 ->where(fn ($q) => $q->where('direction', WhatsAppMessage::IN)->whereIn('status', [WhatsAppMessage::ANSWERED, WhatsAppMessage::SKIPPED, WhatsAppMessage::FAILED]))
                 ->orWhere(fn ($q) => $q->where('direction', WhatsAppMessage::OUT)->whereIn('status', [WhatsAppMessage::SENT, WhatsAppMessage::DELIVERED, WhatsAppMessage::READ])))
@@ -582,13 +639,16 @@ class WhatsAppReplies
         };
         if ($why !== null) {
             $out->forceFill(['status' => WhatsAppMessage::FAILED, 'reason' => $why, 'claimed_at' => null])->save();
+            $this->notCharged($out);
 
             return false;
         }
 
         $sent = $this->cloud->sendText($number, $thread, (string) $out->body, preg_match('#https?://#i', (string) $out->body) === 1);
         if ($sent['ok']) {
-            $out->forceFill(['status' => WhatsAppMessage::SENT, 'wamid' => mb_substr((string) $sent['id'], 0, 191), 'sent_at' => now(), 'reason' => null, 'claimed_at' => null])->save();
+            // Meta's id for it, when Meta gave one (its later statuses find the reply by it).
+            $wamid = mb_substr(trim((string) ($sent['id'] ?? '')), 0, 191);
+            $out->forceFill(['status' => WhatsAppMessage::SENT, 'wamid' => $wamid !== '' ? $wamid : null, 'sent_at' => now(), 'reason' => null, 'claimed_at' => null])->save();
             if ($agent) {
                 $number->forceFill(['last_message_at' => now()])->saveQuietly();
             }
@@ -603,8 +663,27 @@ class WhatsAppReplies
             'reason' => mb_substr((string) ($sent['error'] ?? 'failed'), 0, 40),
             'claimed_at' => null,
         ])->save();
+        $this->notCharged($out);
 
         return false;
+    }
+
+    /**
+     * An agent's reply that failed for good without reaching the customer gives its credits back
+     * (AgentChats::unsent), once: refused before or by Meta, or reported failed by Meta later
+     * (WhatsAppInbox). One that may have reached them (no answer from Meta in time, or cut off
+     * while it was sent) stays charged, as it is never sent again either.
+     */
+    public function notCharged(WhatsAppMessage $out): void
+    {
+        if ($out->sent_by !== self::AGENT || $out->status !== WhatsAppMessage::FAILED || blank($out->reply_key)
+            || in_array((string) $out->reason, self::MAY_HAVE_ARRIVED, true)) {
+            return;
+        }
+        $conversation = $out->agent_conversation_id !== null ? AgentConversation::query()->find($out->agent_conversation_id) : null;
+        if ($conversation !== null) {
+            $this->chats->unsent($conversation, (string) $out->reply_key);
+        }
     }
 
     /**
@@ -645,7 +724,12 @@ class WhatsAppReplies
         if (! $thread->windowOpen()) {
             return ['ok' => false, 'error' => 'window'];
         }
+        // The agent goes quiet first, so a reply it is writing now never goes out over this one;
+        // if this one is not sent, the agent answers the customer as it did before.
+        $thread->refresh();
+        $before = ['paused_until' => $thread->paused_until, 'paused_by' => $thread->paused_by];
         $this->pause($thread, self::OWNER);
+        $set = ['paused_until' => $thread->paused_until, 'paused_by' => $thread->paused_by];
         $out = WhatsAppMessage::query()->create([
             'whatsapp_thread_id' => $thread->id,
             'direction' => WhatsAppMessage::OUT,
@@ -655,13 +739,51 @@ class WhatsAppReplies
             'status' => WhatsAppMessage::QUEUED,
         ]);
         if (! $this->send($out)) {
+            // Unless the pause changed meanwhile (the business wrote from its phone).
+            WhatsAppThread::query()->whereKey($thread->id)
+                ->where('paused_until', $set['paused_until'])->where('paused_by', $set['paused_by'])
+                ->update($before);
+            $thread->refresh();
+
             return ['ok' => false, 'error' => (string) ($out->fresh()?->reason ?? 'failed')];
         }
-        if (($conversation = $this->openConversation($thread)) !== null) {
-            $this->chats->note($conversation, 'agent', $text, self::OWNER);
-        }
+        $this->businessWrote($thread, $out);
 
         return ['ok' => true];
+    }
+
+    /**
+     * What the business sent the customer itself (from Listen, or from its own WhatsApp app),
+     * kept in the agent's open conversation, so the agent knows it when it answers again. A
+     * message deleted or edited, a reaction or a sticker is not.
+     */
+    public function businessWrote(WhatsAppThread $thread, WhatsAppMessage $message): void
+    {
+        $words = self::teamWords($message);
+        if ($words !== '' && ($conversation = $this->openConversation($thread)) !== null) {
+            $this->chats->note($conversation, 'agent', $words, (string) $message->sent_by);
+        }
+    }
+
+    /** What the business sent, as the agent reads it: its words, after what it was when not only words. */
+    private static function teamWords(WhatsAppMessage $message): string
+    {
+        $text = trim((string) $message->body);
+        $what = match ($message->type) {
+            'text' => '',
+            'image' => 'a photo',
+            'video' => 'a video',
+            'document' => 'a file',
+            'audio', 'voice' => 'a voice message',
+            'location' => 'a location',
+            'contacts' => 'a contact card',
+            default => null,
+        };
+        if ($what === null) {
+            return '';
+        }
+
+        return $what === '' ? $text : trim('('.$what.') '.$text);
     }
 
     /**
@@ -728,11 +850,16 @@ class WhatsAppReplies
         $threads = WhatsAppMessage::query()->where('direction', WhatsAppMessage::IN)->where('status', WhatsAppMessage::PENDING)
             ->where('created_at', '<', now()->subSeconds(15))->orderByDesc('id')->limit(500)
             ->pluck('whatsapp_thread_id')->unique()->take(50);
+        // One customer's error never stops the others, nor the replies waiting to be sent.
         foreach ($threads as $threadId) {
             if (microtime(true) > $until) {
                 break;
             }
-            $this->answer((int) $threadId);
+            try {
+                $this->answer((int) $threadId);
+            } catch (\Throwable $e) {
+                WhatsAppLog::error('WhatsApp: a customer could not be answered.', $e, ['thread' => (int) $threadId]);
+            }
             $done['threads']++;
         }
 
@@ -742,8 +869,12 @@ class WhatsAppReplies
             if (microtime(true) > $until) {
                 break;
             }
-            if ($this->send($out)) {
-                $done['sent']++;
+            try {
+                if ($this->send($out)) {
+                    $done['sent']++;
+                }
+            } catch (\Throwable $e) {
+                WhatsAppLog::error('WhatsApp: a reply could not be sent.', $e, ['message' => $out->id]);
             }
         }
 

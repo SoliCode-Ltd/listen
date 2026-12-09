@@ -93,6 +93,9 @@ return new class extends Migration
                 // When Meta says it was written (in) or sent (out).
                 $t->timestamp('sent_at')->nullable();
                 $t->unsignedBigInteger('agent_conversation_id')->nullable();
+                // An agent's reply: the conversation's own id for it (AgentChats::reply), so one
+                // that never reaches the customer is not charged (AgentChats::unsent).
+                $t->string('reply_key', 40)->nullable();
                 $t->timestamps();
                 $t->index(['whatsapp_thread_id', 'direction', 'status']);
                 $t->index(['status', 'created_at']);

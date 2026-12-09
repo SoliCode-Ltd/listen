@@ -97,6 +97,11 @@ class WhatsAppNumberResource extends Resource
                         ->options(fn (?WhatsAppNumber $record): array => self::agentOptions($record))
                         ->required()
                         ->rule(fn (?WhatsAppNumber $record): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($record): void {
+                            // The agent it has can stay (to switch the number off, say), even when it
+                            // may not answer now: every answer is checked again (WhatsAppReplies::blocked).
+                            if ($record !== null && (int) $record->agent_id === (int) $value) {
+                                return;
+                            }
                             $agent = Agent::query()->find((int) $value);
                             if ($agent === null || ! WhatsAppAccess::agentAllowed(self::ownerOf($record), $agent)) {
                                 $fail('Choose one of your own agents or one of Listen\'s.');
@@ -116,7 +121,7 @@ class WhatsAppNumberResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with(['agent', 'user']))
+            ->modifyQueryUsing(fn ($query) => $query->with(['agent.user', 'user']))
             ->defaultSort('id')
             ->columns([
                 TextColumn::make('display_phone_number')->label('Number')
@@ -221,7 +226,7 @@ class WhatsAppNumberResource extends Resource
             return [];
         }
 
-        return Agent::query()
+        $options = Agent::query()
             ->where(fn ($q) => $q->where('user_id', $owner->id)->orWhereNotNull('settings->house'))
             ->with('user')
             ->orderBy('name')
@@ -234,6 +239,14 @@ class WhatsAppNumberResource extends Resource
                 $agent->isLive() ? null : 'not live',
             ]))])
             ->all();
+        // The agent the number has stays in the list, so the number can still be saved (switched
+        // off, say) when its owner is no longer an admin: it does not answer meanwhile.
+        $current = $number?->agent;
+        if ($current !== null && ! isset($options[$current->id])) {
+            $options[$current->id] = implode(' · ', array_filter([$current->name, $current->business_name, 'may not answer now']));
+        }
+
+        return $options;
     }
 
     /** Who a number belongs to: the admin who added it, or the admin adding it now. */

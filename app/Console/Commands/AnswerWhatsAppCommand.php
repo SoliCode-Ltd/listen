@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\WhatsApp\WhatsAppAccess;
+use App\Support\WhatsApp\WhatsAppLog;
 use Illuminate\Console\Command;
 
 /**
@@ -22,7 +23,14 @@ class AnswerWhatsAppCommand extends Command
         if (! WhatsAppAccess::ready()) {
             return self::SUCCESS;
         }
-        $done = array_filter($replies->sweep());
+        try {
+            $done = array_filter($replies->sweep());
+        } catch (\Throwable $e) {
+            // Never the error's own words: they may hold a customer's message or number.
+            WhatsAppLog::error('WhatsApp: the minute\'s run stopped.', $e);
+
+            return self::FAILURE;
+        }
         if ($done !== []) {
             $this->info(implode(', ', array_map(fn (string $what, int $n): string => "{$what}: {$n}", array_keys($done), $done)));
         }

@@ -51,6 +51,10 @@
                     @elseif ($isAgent)
                         <bdi class="lsa-who-name">{{ $agentName }}</bdi>
                         <span class="lsa-tag">{{ $isLinks ? 'links shown' : 'agent' }}</span>
+                        @if (! empty($turn['unsent']))
+                            {{-- Never reached the customer: its credits were given back (AgentChats::unsent). --}}
+                            <span class="lsa-tag">not sent, not charged</span>
+                        @endif
                     @else
                         <span class="lsa-who-name">{{ $isChat ? 'Customer' : 'Caller' }}</span>
                         @if (! empty($turn['noted']))

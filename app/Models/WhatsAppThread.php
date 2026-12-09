@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,10 +49,21 @@ class WhatsAppThread extends Model
         return $this->hasMany(WhatsAppMessage::class, 'whatsapp_thread_id');
     }
 
-    /** The newest message, either way: where the chat stands (the admin's list). */
+    /** The newest message, either way (the admin's list shows it). */
     public function latestMessage(): HasOne
     {
         return $this->hasOne(WhatsAppMessage::class, 'whatsapp_thread_id')->latestOfMany();
+    }
+
+    /**
+     * The newest message that says where the chat stands (the admin's list): a reaction, a
+     * sticker or a notice after an unanswered question never hides it (WhatsAppMessage::NOT_ANSWERED).
+     */
+    public function latestStanding(): HasOne
+    {
+        return $this->hasOne(WhatsAppMessage::class, 'whatsapp_thread_id')->ofMany(['id' => 'max'], function (Builder $query): void {
+            $query->where(fn (Builder $q) => $q->where('direction', WhatsAppMessage::OUT)->orWhereNotIn('type', WhatsAppMessage::NOT_ANSWERED));
+        });
     }
 
     public function conversation(): BelongsTo

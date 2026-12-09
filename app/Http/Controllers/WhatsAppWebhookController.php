@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\WhatsApp\WhatsAppInbox;
 use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\WhatsApp\WhatsAppAccess;
+use App\Support\WhatsApp\WhatsAppLog;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -55,7 +56,8 @@ class WhatsAppWebhookController extends Controller
         try {
             $threads = $inbox->receive($payload);
         } catch (\Throwable $e) {
-            report($e);
+            // Never the error's own words: they may hold the customer's message or number.
+            WhatsAppLog::error('WhatsApp: a delivery from Meta could not be kept.', $e);
 
             // Meta delivers it again a little later; what was kept is kept once.
             return response('', 500);

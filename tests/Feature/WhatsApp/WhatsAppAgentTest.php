@@ -17,9 +17,11 @@ use App\Services\Agents\AgentChats;
 use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Agents\AgentInstructions;
 use App\Support\WhatsApp\WhatsAppAccess;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Client\ResponseSequence;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -370,6 +372,35 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame(2, AgentChats::repliesIn(AgentConversation::query()->sole()), 'what the business wrote is not a reply, and is never charged');
     }
 
+    public function test_what_the_business_sends_from_its_phone_is_known_to_the_agent_after(): void
+    {
+        $this->fake([self::says('Hello! How can I help?'), self::says('Yes, Sunday at 10.')]);
+        $this->number();
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $thread = WhatsAppThread::query()->sole();
+
+        $echo = fn (string $id, string $type, array $content): array => ['message_echoes' => [['from' => '15550001111', 'to' => self::PHONE,
+            'to_user_id' => self::BSUID, 'id' => $id, 'timestamp' => (string) now()->getTimestamp(), 'type' => $type, $type => $content]]];
+        $this->deliver($echo('wamid.E1', 'text', ['body' => 'Dr. Hany here: Sunday at 10 works.']), 'smb_message_echoes')->assertOk();
+        $this->deliver($echo('wamid.E2', 'image', ['caption' => 'Our clinic on the map', 'mime_type' => 'image/jpeg']), 'smb_message_echoes')->assertOk();
+        // Deleted from the phone a moment later: nothing more to tell the agent.
+        $this->deliver($echo('wamid.E3', 'revoke', ['original_message_id' => 'wamid.E2']), 'smb_message_echoes')->assertOk();
+
+        $this->assertTrue($thread->fresh()->isPaused());
+        $this->assertSame(['Dr. Hany here: Sunday at 10 works.', '(a photo) Our clinic on the map'],
+            collect(AgentConversation::query()->sole()->transcript)->where('by', WhatsAppReplies::PHONE)->pluck('text')->values()->all());
+
+        // Let back in: the agent knows what the business wrote, as the team's words.
+        app(WhatsAppReplies::class)->resume($thread->fresh());
+        $this->deliver($this->text('so sunday is fine?', 'wamid.IN2'))->assertOk();
+        $this->assertSame(2, $this->modelCalls());
+        $said = (string) json_encode(data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents'), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('someone from the team wrote to the customer themselves', $said);
+        $this->assertStringContainsString('Dr. Hany here: Sunday at 10 works.', $said);
+        $this->assertStringContainsString('(a photo) Our clinic on the map', $said);
+        $this->assertSame(2, AgentChats::repliesIn(AgentConversation::query()->sole()), 'never a reply of the agent\'s, never charged');
+    }
+
     // ---- Where a reply stands, and when Meta cannot take it ----------------------------------
 
     public function test_a_replys_status_only_moves_forward_and_a_failure_keeps_metas_code(): void
@@ -435,6 +466,246 @@ class WhatsAppAgentTest extends TestCase
 
         $this->assertSame([WhatsAppMessage::FAILED, 'interrupted'], [$out->fresh()->status, $out->fresh()->reason]);
         $this->assertSame([], $this->graphRequests());
+    }
+
+    public function test_a_reply_meta_took_without_giving_its_id_is_sent_once(): void
+    {
+        $sends = 0;
+        $this->fake([self::says('First.'), self::says('Second.')], function (HttpRequest $r) use (&$sends) {
+            if (($r->data()['status'] ?? null) === 'read') {
+                return Http::response(['success' => true]);
+            }
+            $sends++;
+
+            return Http::response(['messaging_product' => 'whatsapp']);
+        });
+        $this->number();
+
+        $this->deliver($this->text('one', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->text('two', 'wamid.IN2'))->assertOk();
+        $this->travel(30)->seconds();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->orderBy('id')->get();
+        $this->assertSame([[WhatsAppMessage::SENT, null], [WhatsAppMessage::SENT, null]], $out->map(fn (WhatsAppMessage $m): array => [$m->status, $m->wamid])->all());
+        $this->assertSame(2, $sends, 'taken by Meta: never sent again');
+    }
+
+    public function test_a_reply_metas_gateway_gave_up_on_is_not_sent_again_and_stays_charged(): void
+    {
+        $sends = 0;
+        $this->fake([self::says('First.'), self::says('Second.'), self::says('Third.')], function (HttpRequest $r) use (&$sends) {
+            if (($r->data()['status'] ?? null) === 'read') {
+                return Http::response(['success' => true]);
+            }
+            $sends++;
+
+            return match ($sends) {
+                1 => Http::response('<html>Gateway Timeout</html>', 504),
+                2 => Http::response('<html>Bad Gateway</html>', 502),
+                3 => Http::response('<html>Service Unavailable</html>', 503),
+                default => Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT'.$sends]]]),
+            };
+        });
+        $number = $this->number();
+
+        foreach (['one', 'two', 'three'] as $i => $words) {
+            $this->deliver($this->text($words, 'wamid.IN'.($i + 1)))->assertOk();
+        }
+        $this->travel(30)->seconds();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+
+        // 504 and 502: it may have reached the customer, so it is never sent again and stays
+        // charged. 503: Meta did not take it, so it is sent again.
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->orderBy('id')->get();
+        $this->assertSame([[WhatsAppMessage::FAILED, 'http_504'], [WhatsAppMessage::FAILED, 'http_502'], [WhatsAppMessage::SENT, null]],
+            $out->map(fn (WhatsAppMessage $m): array => [$m->status, $m->reason])->all());
+        $this->assertSame(4, $sends);
+        $this->assertSame(3 * self::RATE, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_a_numbers_own_token_that_cannot_be_read_gives_way_to_the_sites(): void
+    {
+        $this->fake([self::says('Hello!')]);
+        $number = $this->number();
+        // Kept under another app key: it cannot be read here.
+        DB::table('whatsapp_numbers')->where('id', $number->id)
+            ->update(['token' => (new Encrypter(str_repeat('k', 32), 'aes-256-cbc'))->encryptString('an-old-token')]);
+
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+
+        $send = collect($this->graphRequests())->first(fn (HttpRequest $r): bool => ($r->data()['type'] ?? null) === 'text');
+        $this->assertNotNull($send);
+        $this->assertTrue($send->hasHeader('Authorization', 'Bearer site-token'));
+        $this->assertSame(WhatsAppMessage::SENT, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->value('status'));
+    }
+
+    // ---- A reply that never reaches the customer ---------------------------------------------
+
+    public function test_a_reply_that_never_reaches_the_customer_is_not_charged_or_read_as_said(): void
+    {
+        $sends = 0;
+        $this->fake([self::says('First answer.'), self::says('Second answer.'), self::says('Third answer.')], function (HttpRequest $r) use (&$sends) {
+            if (($r->data()['status'] ?? null) === 'read') {
+                return Http::response(['success' => true]);
+            }
+            $sends++;
+
+            return match ($sends) {
+                1 => Http::response(['error' => ['code' => 131047, 'message' => 'Re-engagement message']], 400),
+                // Sent with no answer in time: it may have arrived.
+                2 => Http::failedConnection('cURL error 28: Operation timed out after 15001 milliseconds with 0 bytes received')($r),
+                default => Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT'.$sends]]]),
+            };
+        });
+        $number = $this->number();
+        $used = fn (): int => (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars');
+        $conversation = fn (): AgentConversation => AgentConversation::query()->sole();
+
+        // Refused by Meta: not charged.
+        $this->deliver($this->text('one', 'wamid.IN1'))->assertOk();
+        $this->assertSame([0, 0], [$conversation()->credits, $used()]);
+        $first = collect($conversation()->transcript)->firstWhere('re');
+        $this->assertSame([true, 0], [$first['unsent'], $first['credits']]);
+
+        // No answer from Meta in time: it may have reached the customer, so it stays charged.
+        $this->deliver($this->text('two', 'wamid.IN2'))->assertOk();
+        $this->assertSame('timeout', WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->orderByDesc('id')->value('reason'));
+        $this->assertSame([self::RATE, self::RATE], [$conversation()->credits, $used()]);
+
+        // Sent, then reported undelivered by Meta: given back, once however often Meta says so.
+        $this->deliver($this->text('three', 'wamid.IN3'))->assertOk();
+        $this->assertSame([2 * self::RATE, 2 * self::RATE], [$conversation()->credits, $used()]);
+        $failed = ['statuses' => [['id' => 'wamid.OUT3', 'status' => 'failed', 'timestamp' => (string) now()->getTimestamp(), 'recipient_id' => self::PHONE,
+            'errors' => [['code' => 131026, 'title' => 'Message undeliverable']]]]];
+        $this->deliver($failed)->assertOk();
+        $this->deliver($failed)->assertOk();
+        $this->assertSame([self::RATE, self::RATE], [$conversation()->credits, $used()]);
+
+        // The agent read the second answer as said (it may have arrived), never the first.
+        $third = Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0];
+        $said = (string) json_encode(data_get($third->data(), 'contents'), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Second answer.', $said);
+        $this->assertStringNotContainsString('First answer.', $said);
+        $this->assertStringContainsString('one', $said);
+
+        // Closed: what it settles is the reply that may have arrived, and nothing more goes back.
+        app(AgentChats::class)->close($conversation());
+        $this->assertSame(AgentConversation::ENDED, $conversation()->status);
+        $this->assertSame([self::RATE, self::RATE], [$conversation()->credits, $used()]);
+    }
+
+    public function test_a_run_held_up_while_another_took_the_same_messages_sends_one_reply_charged_once(): void
+    {
+        $calls = 0;
+        Http::fake([
+            '*:generateContent' => function () use (&$calls) {
+                if (++$calls === 1) {
+                    // Held up so long that the sweep freed its message and another run took it.
+                    WhatsAppMessage::query()->where('wamid', 'wamid.IN1')->update(['claimed_at' => now()->addSeconds(5)]);
+                }
+
+                return Http::response(self::says('Hello! How can I help?'));
+            },
+            'graph.facebook.com/*' => fn () => Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT1']]]),
+        ]);
+        $number = $this->number();
+
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        // The held-up run sends nothing; its reply stays charged for the run that took over.
+        $this->assertSame(0, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->count());
+        $this->assertSame(self::RATE, (int) AgentConversation::query()->sole()->credits);
+
+        // That run answers: the chat gives it the same reply, charged once, and it is sent once.
+        $this->travel(4)->minutes();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame([WhatsAppMessage::SENT, 'Hello! How can I help?'], [$out->status, $out->body]);
+        $this->assertSame(1, $calls);
+        $this->assertSame(self::RATE, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_a_run_held_up_while_another_took_its_messages_with_more_gives_its_reply_back(): void
+    {
+        $calls = 0;
+        Http::fake([
+            '*:generateContent' => function () use (&$calls) {
+                if (++$calls > 1) {
+                    return Http::response(self::says('Whitening is 900 SAR.'));
+                }
+                // Held up so long that another run took its message, with a newer one.
+                $first = WhatsAppMessage::query()->where('wamid', 'wamid.IN1')->sole();
+                $first->forceFill(['claimed_at' => now()->addSeconds(5)])->save();
+                WhatsAppMessage::query()->create(['whatsapp_thread_id' => $first->whatsapp_thread_id, 'direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.IN2',
+                    'type' => 'text', 'body' => 'how much is whitening?', 'status' => WhatsAppMessage::ANSWERING, 'claimed_at' => now()->addSeconds(5), 'attempts' => 1, 'sent_at' => now()]);
+
+                return Http::response(self::says('First answer.'));
+            },
+            'graph.facebook.com/*' => fn () => Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT1']]]),
+        ]);
+        $number = $this->number();
+        $used = fn (): int => (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars');
+
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        // Its reply is never sent: not charged, and never read by the agent as said.
+        $this->assertSame(0, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->count());
+        $turn = collect(AgentConversation::query()->sole()->transcript)->firstWhere('re');
+        $this->assertSame([true, 0], [$turn['unsent'], $turn['credits']]);
+        $this->assertSame(0, $used());
+
+        $this->travel(4)->minutes();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame([WhatsAppMessage::SENT, 'Whitening is 900 SAR.'], [$out->status, $out->body]);
+        $this->assertSame([2, self::RATE], [$calls, $used()]);
+        $said = (string) json_encode(data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents'), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('how much is whitening?', $said);
+        $this->assertStringNotContainsString('First answer.', $said);
+    }
+
+    public function test_a_reply_written_while_the_business_took_over_is_not_sent_or_charged(): void
+    {
+        Http::fake([
+            // The business answers from its phone while the agent writes.
+            '*:generateContent' => function () {
+                app(WhatsAppReplies::class)->pause(WhatsAppThread::query()->sole(), WhatsAppReplies::PHONE);
+
+                return Http::response(self::says('Hello! How can I help?'));
+            },
+            'graph.facebook.com/*' => Http::response(['success' => true]),
+        ]);
+        $number = $this->number();
+
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame([WhatsAppMessage::FAILED, 'paused'], [$out->status, $out->reason]);
+        $this->assertSame([], array_values(array_filter($this->graphRequests(), fn (HttpRequest $r): bool => ($r->data()['type'] ?? null) === 'text')));
+        $this->assertSame(0, (int) AgentConversation::query()->sole()->credits);
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_listens_own_agents_count_their_website_and_whatsapp_replies_apart(): void
+    {
+        $this->fake([self::says('Hello!')]);
+        $number = $this->number();
+        $agent = $number->agent;
+        $agent->forceFill(['settings' => ['house' => 'ar']])->save();
+        $day = fn (string $channel): AgentConversation => AgentConversation::create(['agent_id' => $agent->id, 'user_id' => $agent->user_id, 'channel' => $channel,
+            'status' => AgentConversation::ENDED, 'call_key_hash' => hash('sha256', $channel), 'started_at' => now(), 'free' => true, 'transcript' => [],
+            'usage' => ['chat' => true, 'replies' => AgentChats::houseDailyReplies()]]);
+
+        // The website's chats had all their replies today: WhatsApp still answers (it has its own).
+        $site = $day('chat');
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $this->assertSame(WhatsAppMessage::SENT, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->value('status'));
+
+        // A busy WhatsApp day never turns the website's visitors away.
+        $site->delete();
+        $day(AgentChats::WHATSAPP);
+        $this->assertTrue(app(AgentChats::class)->start($agent->fresh())['ok']);
     }
 
     public function test_no_words_from_the_model_leave_the_messages_waiting_then_failed_after_three_tries(): void
@@ -534,8 +805,6 @@ class WhatsAppAgentTest extends TestCase
         }
     }
 
-    // ---- Helpers -----------------------------------------------------------------------------
-
     public function test_a_customer_who_changes_their_number_or_id_keeps_their_chat(): void
     {
         $this->number();
@@ -571,6 +840,8 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame(['wamid.A1', 'wamid.A2'], WhatsAppMessage::query()->where('direction', WhatsAppMessage::IN)->orderBy('id')->pluck('wamid')->all());
         $this->assertSame(2, $this->modelCalls());
     }
+
+    // ---- Helpers -----------------------------------------------------------------------------
 
     private function owner(bool $admin = true): User
     {

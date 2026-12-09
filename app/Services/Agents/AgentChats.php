@@ -55,6 +55,9 @@ class AgentChats
     /** Every written channel: the website's chat, the link page's, and WhatsApp. */
     public const CHANNELS = ['chat', 'chat_link', self::WHATSAPP];
 
+    /** The chats on a website or link page: what Listen's own agents' replies a day count. */
+    private const SITE_CHANNELS = ['chat', 'chat_link'];
+
     /**
      * Rounds one reply may take: its tools twice at most (it looks something up, then saves a
      * number), then it must answer in words. With one tool round only, a real reply on the test
@@ -172,8 +175,9 @@ class AgentChats
         $free = false;
         if ($house) {
             // Listen's own agents always answer: paid by the account that owns them when it can
-            // pay for the whole conversation, free otherwise, within their own replies a day.
-            if ($this->houseRepliesToday() >= self::houseDailyReplies()) {
+            // pay for the whole conversation, free otherwise, within their own replies a day (on
+            // a website; WhatsApp has its own a day, WhatsAppAccess::dailyReplies).
+            if ($channel !== self::WHATSAPP && $this->houseRepliesToday() >= self::houseDailyReplies()) {
                 return ['ok' => false, 'error' => 'busy'];
             }
             $free = ! AgentAccess::houseCharged() || ! AgentAccess::limitsFor($userId)['included'] || $this->affordableReplies($agent) < $replies;
@@ -265,7 +269,8 @@ class AgentChats
             $conversation->refresh();
             $transcript = array_values(array_filter((array) ($conversation->transcript ?? []), 'is_array'));
             foreach ($transcript as $i => $turn) {
-                if (($turn['role'] ?? '') === 'agent' && ($turn['re'] ?? null) === $messageId) {
+                // (A reply that never reached the customer, unsent(), is not given again: a new one is.)
+                if (($turn['role'] ?? '') === 'agent' && ($turn['re'] ?? null) === $messageId && empty($turn['unsent'])) {
                     $links = isset($transcript[$i - 1]) && ($transcript[$i - 1]['kind'] ?? '') === 'links' ? (array) ($transcript[$i - 1]['links'] ?? []) : [];
 
                     return ['ok' => true, 'reply' => (string) $turn['text'], 'links' => $links, 'left' => $this->left($conversation), 'again' => true];
@@ -290,7 +295,7 @@ class AgentChats
                 return ['ok' => false, 'error' => 'limit'];
             }
             // Listen's own agents stop at their replies a day, a chat already open included.
-            if ($house && $this->houseRepliesToday() >= self::houseDailyReplies()) {
+            if ($house && $conversation->channel !== self::WHATSAPP && $this->houseRepliesToday() >= self::houseDailyReplies()) {
                 return ['ok' => false, 'error' => 'limit'];
             }
             // A conversation whose answers keep failing is over (each try makes the model read
@@ -635,6 +640,10 @@ class AgentChats
     {
         $turns = [];
         foreach ($transcript as $turn) {
+            // A reply that never reached the customer (unsent()) was never said.
+            if (($turn['role'] ?? '') === 'agent' && ! empty($turn['unsent'])) {
+                continue;
+            }
             // What the business wrote itself (note()) is never shown as the model's own words:
             // it is told, as a note, what the team wrote.
             if (($turn['role'] ?? '') === 'agent' && isset($turn['by'])) {
@@ -776,7 +785,64 @@ class AgentChats
             $c->forceFill(['transcript' => $transcript, 'last_seen_at' => now()])->save();
 
             return true;
-        }, 3), false, true);
+        }, 3), function (\Throwable $e) use ($conversation): bool {
+            // Never the error's own words: they hold what was written.
+            Log::error('Agent chat note was not kept.', ['conversation' => $conversation->id, 'error' => class_basename($e)]);
+
+            return false;
+        }, false);
+    }
+
+    /**
+     * A reply that never reached the customer (App\Services\WhatsApp\WhatsAppReplies: the
+     * business took over while it was written, WhatsApp's 24 hours ran out, Meta refused it):
+     * its credits go back to the owner, once, and the agent is never told it said it (history()).
+     * The model's cost stays a cost. Returns the credits given back.
+     */
+    public function unsent(AgentConversation $conversation, string $messageId): int
+    {
+        try {
+            return (int) DB::transaction(function () use ($conversation, $messageId): int {
+                $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
+                if (! $c || ! self::isChat($c) || $messageId === '') {
+                    return 0;
+                }
+                $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
+                $at = null;
+                foreach ($transcript as $i => $turn) {
+                    if (($turn['role'] ?? '') === 'agent' && ($turn['re'] ?? null) === $messageId && empty($turn['unsent'])) {
+                        $at = $i;
+                    }
+                }
+                if ($at === null) {
+                    return 0;
+                }
+                $reservation = (array) ($c->reservation ?? []);
+                $credits = (int) ($transcript[$at]['credits'] ?? 0);
+                $back = $c->free || ! isset($reservation['period']) ? 0 : max(0, min($credits, (int) ($reservation['credits'] ?? 0)));
+                $transcript[$at] = ['unsent' => true, 'credits' => 0] + $transcript[$at];
+                if ($back > 0) {
+                    $this->meter->giveBackPart((int) $c->user_id, $reservation, $back, 0);
+                }
+                if ($c->settled_at === null) {
+                    // Still open: what was taken for it is no longer held, and close() settles the rest.
+                    $c->reservation = ['credits' => (int) ($reservation['credits'] ?? 0) - $back] + $reservation;
+                    $c->credits = self::creditsUsed($transcript);
+                } else {
+                    // Already settled with it counted: the settled number goes down by it.
+                    $c->credits = max(0, (int) $c->credits - $back);
+                }
+                $c->transcript = $transcript;
+                $c->save();
+
+                return $back;
+            }, 3);
+        } catch (\Throwable $e) {
+            // Never the error's own words: they may hold the conversation's.
+            Log::error('Agent chat credits for a reply that was not sent were not given back.', ['conversation' => $conversation->id, 'error' => class_basename($e)]);
+
+            return 0;
+        }
     }
 
     /**
@@ -863,7 +929,7 @@ class AgentChats
             return 0;
         }
 
-        return (int) AgentConversation::query()->whereIn('agent_id', $keys)->whereIn('channel', self::CHANNELS)
+        return (int) AgentConversation::query()->whereIn('agent_id', $keys)->whereIn('channel', self::SITE_CHANNELS)
             ->where('started_at', '>=', now()->startOfDay())->get(['usage'])
             ->sum(fn (AgentConversation $c): int => (int) ($c->usage['replies'] ?? 0));
     }

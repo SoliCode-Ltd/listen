@@ -34,12 +34,6 @@ class WhatsAppInbox
     /** Statuses in the order they come: one never goes back (read, then a late "delivered"). */
     private const STEPS = [WhatsAppMessage::SENT => 1, WhatsAppMessage::DELIVERED => 2, WhatsAppMessage::READ => 3];
 
-    /**
-     * Messages that ask nothing: a reaction, a sticker, WhatsApp's own notices. Kept, never
-     * answered (a reply to every sticker would be a reply to nothing).
-     */
-    private const NOT_ANSWERED = ['reaction', 'sticker', 'system', 'ephemeral', 'request_welcome'];
-
     /** @var array<string, ?WhatsAppNumber> */
     private array $numbers = [];
 
@@ -122,7 +116,7 @@ class WhatsAppInbox
         }
         $at = self::time($message['timestamp'] ?? null);
         $late = $at->lt(now()->subHours(WhatsAppThread::WINDOW_HOURS));
-        $answered = ! in_array($type, self::NOT_ANSWERED, true) && ! $late;
+        $answered = ! in_array($type, WhatsAppMessage::NOT_ANSWERED, true) && ! $late;
 
         try {
             $kept = WhatsAppMessage::query()->create([
@@ -169,6 +163,8 @@ class WhatsAppInbox
         if ($state === WhatsAppMessage::FAILED) {
             $code = data_get($status, 'errors.0.code');
             $sent->forceFill(['status' => WhatsAppMessage::FAILED, 'reason' => is_numeric($code) ? (string) (int) $code : 'failed'])->save();
+            // Meta took it and could not deliver it: an agent's reply that never arrived is not charged.
+            app(WhatsAppReplies::class)->notCharged($sent);
 
             return;
         }
@@ -178,8 +174,8 @@ class WhatsAppInbox
     }
 
     /**
-     * A message the business sent from its own WhatsApp app: kept in the thread, and the agent
-     * stays quiet for that customer for WhatsAppAccess::pauseHours().
+     * A message the business sent from its own WhatsApp app: kept in the thread and in the agent's
+     * open conversation, and the agent stays quiet for that customer for WhatsAppAccess::pauseHours().
      *
      * @param  array<string, mixed>  $value
      * @param  array<string, mixed>  $echo
@@ -198,7 +194,7 @@ class WhatsAppInbox
         }
         $type = self::word((string) ($echo['type'] ?? 'text'));
         try {
-            WhatsAppMessage::query()->create([
+            $kept = WhatsAppMessage::query()->create([
                 'whatsapp_thread_id' => $thread->id,
                 'direction' => WhatsAppMessage::OUT,
                 'wamid' => mb_substr($wamid, 0, 191),
@@ -211,7 +207,10 @@ class WhatsAppInbox
         } catch (UniqueConstraintViolationException) {
             return;
         }
-        app(WhatsAppReplies::class)->pause($thread, 'phone');
+        $replies = app(WhatsAppReplies::class);
+        $replies->pause($thread, WhatsAppReplies::PHONE);
+        // The agent reads it when it answers again in this conversation.
+        $replies->businessWrote($thread, $kept);
     }
 
     /**

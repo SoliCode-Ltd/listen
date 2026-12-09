@@ -7,7 +7,10 @@ use App\Filament\Pages\WhatsAppSettings;
 use App\Filament\Resources\AgentConversationResource;
 use App\Filament\Resources\WhatsAppNumberResource;
 use App\Filament\Resources\WhatsAppNumberResource\Pages\CreateWhatsAppNumber;
+use App\Filament\Resources\WhatsAppNumberResource\Pages\EditWhatsAppNumber;
+use App\Filament\Resources\WhatsAppNumberResource\Pages\ListWhatsAppNumbers;
 use App\Filament\Resources\WhatsAppThreadResource;
+use App\Filament\Resources\WhatsAppThreadResource\Pages\ListWhatsAppThreads;
 use App\Filament\Resources\WhatsAppThreadResource\Pages\ViewWhatsAppThread;
 use App\Models\Agent;
 use App\Models\AgentConversation;
@@ -21,6 +24,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
@@ -277,6 +281,88 @@ class WhatsAppAdminTest extends TestCase
         $this->assertSame(WhatsAppMessage::FAILED, $out->fresh()->status);
         $this->assertSame(WhatsAppMessage::FAILED, $stopped->fresh()->status);
         $this->assertSame('interrupted', $stopped->fresh()->reason);
+    }
+
+    public function test_a_message_that_was_not_sent_leaves_the_agent_as_it_was(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $this->fakeMeta(fn () => Http::response(['error' => ['message' => 'busy']], 503));
+        $this->actingAs($admin);
+
+        Livewire::test(ViewWhatsAppThread::class, ['record' => $thread->getRouteKey()])
+            ->callAction('write', data: ['text' => 'Hello from the clinic.'])
+            ->assertNotified('Not sent');
+        // Nothing reached the customer: the agent answers them as before.
+        $this->assertFalse($thread->fresh()->isPaused());
+
+        // A pause the business set from its phone stays as it was.
+        $replies = app(WhatsAppReplies::class);
+        $replies->pause($thread, WhatsAppReplies::PHONE, 1, true);
+        $until = $thread->fresh()->paused_until->getTimestamp();
+        $this->assertFalse($replies->ownerReply($thread->fresh(), 'Hello again.')['ok']);
+        $thread->refresh();
+        $this->assertSame([WhatsAppReplies::PHONE, $until], [$thread->paused_by, $thread->paused_until->getTimestamp()]);
+    }
+
+    public function test_the_chats_list_shows_a_question_left_unanswered_under_a_reaction(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.Q', 'body' => 'Do you open on Friday?', 'status' => WhatsAppMessage::SKIPPED, 'reason' => 'customer_daily']);
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.R', 'type' => 'reaction', 'body' => '👍', 'status' => WhatsAppMessage::SKIPPED, 'reason' => 'reaction']);
+        $quiet = WhatsAppThread::query()->create(['whatsapp_number_id' => $thread->whatsapp_number_id, 'bsuid' => 'SA.2', 'wa_id' => '966500000002', 'last_in_at' => now()]);
+        $this->message($quiet, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.S', 'type' => 'sticker', 'status' => WhatsAppMessage::SKIPPED, 'reason' => 'sticker']);
+        $this->actingAs($admin);
+
+        $listed = fn (WhatsAppThread $t): WhatsAppThread => WhatsAppThreadResource::getEloquentQuery()->findOrFail($t->id);
+        $this->assertSame('not_answered', WhatsAppThreadResource::state($listed($thread)));
+        $this->assertSame('nothing', WhatsAppThreadResource::state($listed($quiet)));
+        Livewire::test(ListWhatsAppThreads::class)->assertOk()->assertSee('Not answered')->assertSee('Nothing to answer');
+    }
+
+    public function test_a_number_whose_owner_is_no_longer_an_admin_can_still_be_switched_off(): void
+    {
+        $owner = $this->admin();
+        $number = $this->chat($owner)->number;
+        $owner->forceFill(['is_admin' => false])->save();
+        $members = $this->agent(User::factory()->create(), ['name' => 'Huda']);
+        $this->actingAs($this->admin());
+
+        Livewire::test(EditWhatsAppNumber::class, ['record' => $number->getRouteKey()])
+            ->fillForm(['agent_id' => $members->id])
+            ->call('save')
+            ->assertHasFormErrors(['agent_id']);
+
+        Livewire::test(EditWhatsAppNumber::class, ['record' => $number->getRouteKey()])
+            ->fillForm(['status' => false])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame(WhatsAppNumber::OFF, $number->fresh()->status);
+    }
+
+    public function test_the_numbers_list_reads_the_same_whatever_how_many_numbers(): void
+    {
+        $admin = $this->admin();
+        $add = function (int $n) use ($admin): void {
+            foreach (range(1, $n) as $i) {
+                WhatsAppNumber::query()->create(['user_id' => $admin->id, 'agent_id' => $this->agent($admin)->id,
+                    'phone_number_id' => (string) random_int(100000000, 999999999), 'status' => WhatsAppNumber::ON]);
+            }
+        };
+        $this->actingAs($admin);
+        $queries = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            Livewire::test(ListWhatsAppNumbers::class)->assertOk();
+
+            return count(DB::getQueryLog());
+        };
+
+        $add(2);
+        $two = $queries();
+        $add(6);
+        $this->assertLessThanOrEqual($two, $queries());
     }
 
     public function test_writing_is_closed_24_hours_after_the_customer_last_wrote(): void

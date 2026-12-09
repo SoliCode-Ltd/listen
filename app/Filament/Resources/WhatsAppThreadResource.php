@@ -64,7 +64,7 @@ class WhatsAppThreadResource extends Resource
     ];
 
     /** What the customer sent that never waits for an answer. */
-    public const NOTHING_TO_ANSWER = ['reaction', 'sticker', 'system', 'ephemeral', 'request_welcome'];
+    public const NOTHING_TO_ANSWER = WhatsAppMessage::NOT_ANSWERED;
 
     /** Why a customer's message was not answered, or a reply not sent, in plain words. */
     public const REASONS = [
@@ -89,7 +89,6 @@ class WhatsAppThreadResource extends Resource
         'suspended' => 'The agent\'s owner account is suspended',
         'plan' => 'The owner\'s plan does not include agents',
         'credits' => 'The owner\'s credits are used up',
-        'house_limit' => 'Listen\'s own agent had its chats for the day',
         'limit' => 'The conversation reached its reply limit',
         'closed' => 'The conversation closed while it was answered',
         'busy' => 'The agent was busy',
@@ -101,6 +100,8 @@ class WhatsAppThreadResource extends Resource
         'request_welcome' => 'The customer opened the chat: nothing to answer',
         // Meta (WhatsAppCloud).
         'timeout' => 'Meta did not answer in time: not sent again, in case it arrived',
+        'http_502' => 'Meta\'s server gave no clear answer (HTTP 502): not sent again, in case it arrived',
+        'http_504' => 'Meta\'s server did not answer in time (HTTP 504): not sent again, in case it arrived',
         'unreachable' => 'Meta could not be reached',
         'no_token' => 'No access token: WHATSAPP_TOKEN is missing in the server settings',
         '0' => 'Meta could not check the access token (Meta error 0)',
@@ -161,6 +162,7 @@ class WhatsAppThreadResource extends Resource
         return parent::getEloquentQuery()->with([
             'number:id,user_id,agent_id,phone_number_id,display_phone_number,verified_name,status',
             'latestMessage',
+            'latestStanding',
         ]);
     }
 
@@ -186,7 +188,7 @@ class WhatsAppThreadResource extends Resource
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => self::STATES[$state][0] ?? Str::headline($state))
                     ->color(fn (string $state): string => self::STATES[$state][1] ?? 'gray')
-                    ->tooltip(fn (WhatsAppThread $record): ?string => self::reasonLabel($record->latestMessage?->reason)),
+                    ->tooltip(fn (WhatsAppThread $record): ?string => self::reasonLabel($record->latestStanding?->reason)),
                 TextColumn::make('paused_until')->label('The agent')
                     ->state(fn (WhatsAppThread $record): string => $record->isPaused() ? 'quiet' : 'answers')
                     ->badge()
@@ -284,12 +286,15 @@ class WhatsAppThreadResource extends Resource
         ];
     }
 
-    /** Where the chat stands, from its newest message (a key of STATES). */
+    /**
+     * Where the chat stands, from its newest message that asks or answers something (a key of
+     * STATES): a reaction after an unanswered question still shows it unanswered.
+     */
     public static function state(WhatsAppThread $thread): string
     {
-        $last = $thread->latestMessage;
+        $last = $thread->latestStanding;
         if ($last === null) {
-            return 'empty';
+            return $thread->latestMessage === null ? 'empty' : 'nothing';
         }
         if ($last->direction === WhatsAppMessage::OUT) {
             return match ($last->status) {

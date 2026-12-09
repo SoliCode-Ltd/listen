@@ -33,6 +33,13 @@ class WhatsAppCloud
     private const FINAL = [0, 3, 10, 33, 100, 190, 368, 130403, 130472, 130497, 131005, 131008, 131009, 131021, 131026, 131030, 131031, 131037, 131042, 131045, 131047, 131048, 131051, 131064, 133010, 135000];
 
     /**
+     * A message that went out with no clear answer back: no answer in time, or Meta's gateway
+     * gave up waiting for its server (HTTP 502, 504, with no error of Meta's). It may have
+     * reached the customer, so it is never sent again.
+     */
+    public const MAY_HAVE_ARRIVED = ['timeout', 'http_502', 'http_504'];
+
+    /**
      * Sends a text to the customer of $thread: to their phone number when Meta gave it,
      * otherwise to their business-scoped user id.
      *
@@ -57,9 +64,8 @@ class WhatsAppCloud
             'text' => ['preview_url' => $preview, 'body' => $text],
         ]);
         if ($response['ok']) {
-            $id = (string) data_get($response['json'], 'messages.0.id', '');
-
-            return $id !== '' ? ['ok' => true, 'id' => $id] : ['ok' => false, 'error' => 'no_id', 'final' => false];
+            // Meta took it, with or without its id for it: never sent a second time.
+            return ['ok' => true, 'id' => (string) data_get($response['json'], 'messages.0.id', '')];
         }
 
         return $response;
@@ -150,9 +156,15 @@ class WhatsAppCloud
             && preg_match('/cURL error (?:6|7):|cURL error 28: (?:Connection|Resolving) timed out/i', $e->getMessage()) === 1;
     }
 
-    /** Whether Meta's error code says that sending again would fail the same way. */
+    /**
+     * Whether the message is not sent again: Meta's error code says it would fail the same way,
+     * or it may have arrived already.
+     */
     public static function isFinal(string $error): bool
     {
+        if (in_array($error, self::MAY_HAVE_ARRIVED, true)) {
+            return true;
+        }
         if (preg_match('/^\d+$/', $error) !== 1) {
             return false;
         }

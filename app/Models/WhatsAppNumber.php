@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Log;
 
 /**
  * A business's WhatsApp number connected to Listen, and the agent that answers on it
@@ -62,10 +64,18 @@ class WhatsAppNumber extends Model
         return $this->status === self::ON;
     }
 
-    /** The token its messages are sent with: its own, or the site's. */
+    /**
+     * The token its messages are sent with: its own, or the site's. Its own one that cannot be
+     * read (kept under another app key) counts as none.
+     */
     public function accessToken(): string
     {
-        $own = trim((string) $this->token);
+        try {
+            $own = trim((string) $this->token);
+        } catch (DecryptException) {
+            Log::warning('WhatsApp: a number\'s own access token could not be read; the site\'s is used.', ['number' => $this->id]);
+            $own = '';
+        }
 
         return $own !== '' ? $own : trim((string) config('services.whatsapp.token', ''));
     }

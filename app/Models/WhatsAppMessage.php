@@ -38,6 +38,12 @@ class WhatsAppMessage extends Model
 
     public const READ = 'read';
 
+    /**
+     * What a customer sends that asks nothing: a reaction, a sticker, WhatsApp's own notices.
+     * Kept, never answered (a reply to every sticker would be a reply to nothing).
+     */
+    public const NOT_ANSWERED = ['reaction', 'sticker', 'system', 'ephemeral', 'request_welcome'];
+
     protected $table = 'whatsapp_messages';
 
     protected $fillable = [
@@ -53,6 +59,7 @@ class WhatsAppMessage extends Model
         'claimed_at',
         'sent_at',
         'agent_conversation_id',
+        'reply_key',
     ];
 
     protected $casts = [
