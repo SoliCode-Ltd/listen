@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Profit;
+use App\Filament\Widgets\MoneyInAndOut;
 use App\Models\Expense;
 use App\Models\Payment;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Analytics\ApiUsageStats;
+use App\Services\Analytics\BusinessReportPdf;
+use App\Services\Analytics\BusinessStatsExporter;
 use App\Services\Analytics\BusinessStatsService;
 use App\Services\Analytics\ProviderCosts;
 use App\Support\Billing\MonthlyProfit;
@@ -15,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -152,6 +157,33 @@ class MonthlyProfitTest extends TestCase
         $this->conversation('link', 0.80, '2026-12-07 10:00:00');
     }
 
+    /** What was paid in and what was spent, for the scenario every figure below is worked out from. */
+    private function seedMoney(): void
+    {
+        $this->pay(Payment::METHOD_CARD, 24000, 'usd', '2026-10-20 10:00:00', 300);
+        $this->pay(Payment::METHOD_CARD, 100260, 'usd', '2026-11-15 10:00:00');
+        $this->pay(Payment::METHOD_INSTAPAY, 176700, 'EGP', '2026-11-16 10:00:00');
+        $this->pay(Payment::METHOD_GOOGLE_PAY, 38361, 'usd', '2026-12-02 10:00:00');
+        $this->pay(Payment::METHOD_CARD, 999900, 'usd', '2026-11-17 10:00:00', 0, $this->admin); // an admin's own: never income
+
+        // What Google's own bills say: one account in October, two in November, none yet for December.
+        $this->spend(Expense::AI_PROVIDER, 4500, 'USD', '2026-10-31');
+        $this->spend(Expense::AI_PROVIDER, 6000, 'USD', '2026-11-30');
+        $this->spend(Expense::AI_PROVIDER, 726, 'USD', '2026-11-30');
+        // Advertising, paid in pounds, a day at a time.
+        $this->spend(Expense::ADS, 500000, 'EGP', '2026-11-05', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-05:9']);
+        $this->spend(Expense::ADS, 250050, 'EGP', '2026-11-06', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-06:9']);
+        $this->spend(Expense::ADS, 100000, 'egp', '2026-12-01', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-12-01:9']);
+        // A subscription paid on the 28th of each month: October and November so far.
+        $this->spend(Expense::SOFTWARE, 25000, 'USD', '2026-10-28', ['repeats_monthly' => true]);
+        $this->spend(Expense::STORES, 9900, 'USD', '2026-10-01');
+        $this->spend(Expense::STORES, 2500, 'USD', '2026-11-09');
+        // A server paid on the 15th from September, stopped after November's.
+        $this->spend(Expense::HOSTING, 1400, 'USD', '2026-09-15', ['repeats_monthly' => true, 'ends_on' => '2026-11-15']);
+        // Dated later this month: not spent yet.
+        $this->spend(Expense::OTHER, 1000, 'USD', '2026-12-25');
+    }
+
     public function test_the_sites_count_uses_each_features_figure_before_the_record_and_the_record_after_never_both(): void
     {
         $this->seedEverything();
@@ -216,28 +248,7 @@ class MonthlyProfitTest extends TestCase
     {
         $this->seedEverything();
 
-        $this->pay(Payment::METHOD_CARD, 24000, 'usd', '2026-10-20 10:00:00', 300);
-        $this->pay(Payment::METHOD_CARD, 100260, 'usd', '2026-11-15 10:00:00');
-        $this->pay(Payment::METHOD_INSTAPAY, 176700, 'EGP', '2026-11-16 10:00:00');
-        $this->pay(Payment::METHOD_GOOGLE_PAY, 38361, 'usd', '2026-12-02 10:00:00');
-        $this->pay(Payment::METHOD_CARD, 999900, 'usd', '2026-11-17 10:00:00', 0, $this->admin); // an admin's own: never income
-
-        // What Google's own bills say: one account in October, two in November, none yet for December.
-        $this->spend(Expense::AI_PROVIDER, 4500, 'USD', '2026-10-31');
-        $this->spend(Expense::AI_PROVIDER, 6000, 'USD', '2026-11-30');
-        $this->spend(Expense::AI_PROVIDER, 726, 'USD', '2026-11-30');
-        // Advertising, paid in pounds, a day at a time.
-        $this->spend(Expense::ADS, 500000, 'EGP', '2026-11-05', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-05:9']);
-        $this->spend(Expense::ADS, 250050, 'EGP', '2026-11-06', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-11-06:9']);
-        $this->spend(Expense::ADS, 100000, 'egp', '2026-12-01', ['source' => Expense::SOURCE_GOOGLE_ADS, 'reference' => 'google_ads:1:2026-12-01:9']);
-        // A subscription paid on the 28th of each month: October and November so far.
-        $this->spend(Expense::SOFTWARE, 25000, 'USD', '2026-10-28', ['repeats_monthly' => true]);
-        $this->spend(Expense::STORES, 9900, 'USD', '2026-10-01');
-        $this->spend(Expense::STORES, 2500, 'USD', '2026-11-09');
-        // A server paid on the 15th from September, stopped after November's.
-        $this->spend(Expense::HOSTING, 1400, 'USD', '2026-09-15', ['repeats_monthly' => true, 'ends_on' => '2026-11-15']);
-        // Dated later this month: not spent yet.
-        $this->spend(Expense::OTHER, 1000, 'USD', '2026-12-25');
+        $this->seedMoney();
 
         $sheet = MonthlyProfit::sheet();
         $months = collect($sheet['months'])->keyBy('month');
@@ -300,6 +311,9 @@ class MonthlyProfitTest extends TestCase
         $this->assertSame(11226, $t['providers_billed_usd_minor']);
         $this->assertSame(2, $t['months_with_a_bill']);
         $this->assertSame(17001, $t['spending']['ads']);
+        $this->assertSame(['EGP' => 850050], $t['ads_paid'], 'as it was paid: EGP 8,500.50');
+        $this->assertSame(['EGP' => 750050], $november['ads_paid']);
+        $this->assertSame('EGP 8,500.50', MonthlyProfit::paid($t['ads_paid']));
         $this->assertSame(50000, $t['spending']['software']);
         $this->assertSame(12400, $t['spending']['stores']);
         $this->assertSame(4200, $t['spending']['hosting']);
@@ -328,6 +342,106 @@ class MonthlyProfitTest extends TestCase
         $this->assertSame(round(53167 / 103794, 4), $unit['last_month']['profit_margin']);
         $this->assertSame('2026-12', $unit['this_month']['month']);
         $this->assertSame('count', $unit['this_month']['providers_basis']);
+    }
+
+    public function test_the_report_the_spreadsheet_and_the_admin_pages_show_exactly_these_figures(): void
+    {
+        $this->seedEverything();
+        $this->seedMoney();
+        $snapshot = app(BusinessStatsService::class)->build(3);
+        $this->assertSame([], $snapshot['errors']);
+
+        // The investor PDF's Income and spending page: whole cents, oldest month first.
+        $report = app(BusinessReportPdf::class);
+        $data = $report->viewData($snapshot);
+        $rows = collect($data['profit']['rows'])->keyBy('label');
+        $only = fn (array $row): array => array_intersect_key($row, array_flip(['income', 'fees', 'providers', 'ads', 'other', 'profit', 'counted', 'partial']));
+        $this->assertSame(['October 2026', 'November 2026', 'December 2026'], array_column($data['profit']['rows'], 'label'));
+        $this->assertEquals(['income' => 23700, 'fees' => 0, 'providers' => 4500, 'ads' => 0, 'other' => 36300, 'profit' => -17100, 'counted' => false, 'partial' => false], $only($rows['October 2026']));
+        $this->assertEquals(['income' => 103794, 'fees' => 0, 'providers' => 6726, 'ads' => 15001, 'other' => 28900, 'profit' => 53167, 'counted' => false, 'partial' => false], $only($rows['November 2026']));
+        $this->assertEquals(['income' => 38361, 'fees' => 0, 'providers' => 1040, 'ads' => 2000, 'other' => 0, 'profit' => 35321, 'counted' => true, 'partial' => true], $only($rows['December 2026']));
+        $this->assertSame(['income' => 165855, 'fees' => 0, 'providers' => 12266, 'ads' => 17001, 'other' => 65200, 'profit' => 71388], $data['profit']['totals']);
+        foreach ($data['profit']['rows'] as $row) {
+            $this->assertSame($row['income'] - $row['fees'] - $row['providers'] - $row['ads'] - $row['other'], $row['profit'], $row['label'].': a row\'s own arithmetic');
+        }
+        $totals = $data['profit']['totals'];
+        $this->assertSame($totals['income'] - $totals['fees'] - $totals['providers'] - $totals['ads'] - $totals['other'], $totals['profit']);
+
+        $kpi = collect($data['kpis'])->firstWhere('label', 'Margin after AI costs');
+        $this->assertSame('93.5%', $kpi['value'], '($1,037.94 − $67.26) / $1,037.94');
+        $this->assertSame('November 2026: income after AI provider costs', $kpi['note']);
+        $this->assertNull(collect($data['kpis'])->firstWhere('label', 'Gross margin'));
+
+        $html = view('reports.business-analytics', $data)->render();
+        foreach (['$1,037.94', '$67.26', '$150.01', '$289.00', '$531.67', '−$171.00', '$10.40*', '$1,658.55', '$122.66', '$170.01', '$652.00', '$713.88', '$59.27', '08 · Income and spending', '09 · Notes'] as $shown) {
+            $this->assertStringContainsString($shown, $html, $shown);
+        }
+        $this->assertStringNotContainsString('Gross margin', $html);
+        $this->assertStringStartsWith('%PDF-', $report->render($snapshot));
+
+        // An amount with cents shows them at any size, so rows add up to their total.
+        $this->assertSame('$1,234.56', $report->money(1234.56));
+        $this->assertSame('$1,234', $report->money(1234));
+        $this->assertSame('$9', $report->money(9.0));
+        $this->assertSame('−$0.50', $report->money(-0.5));
+
+        // The spreadsheet: the same months, in dollars from the same cents.
+        $sheets = app(BusinessStatsExporter::class)->sheets($snapshot);
+        $profit = collect($sheets['Profit by month'])->keyBy(0);
+        $this->assertSame(['Month', 'Paid by members (after refunds)', 'Payments', 'Stripe fees', 'AI providers', 'AI providers figure used', 'AI providers: counted by the site', 'AI providers: the provider\'s bill',
+            'Advertising', 'Subscriptions and tools', 'App store accounts', 'Servers and domains', 'Other', 'All spending', 'Profit'], $sheets['Profit by month'][0]);
+        $this->assertEquals(['2026-11', 1037.94, 2, 0.0, 67.26, 'the provider\'s bill', 48.87, 67.26, 150.01, 250.0, 25.0, 14.0, 0.0, 506.27, 531.67], $profit['2026-11']);
+        $this->assertEquals(['2026-12 (so far)', 383.61, 1, 0.0, 10.4, 'the site\'s count', 10.4, '', 20.0, 0.0, 0.0, 0.0, 0.0, 30.4, 353.21], $profit['2026-12 (so far)']);
+        $this->assertEquals(713.88, $profit['Total, selected period'][14]);
+        $this->assertEquals(699.88, $profit['Total since the start'][14], 'September\'s $14.00 server is before the period');
+        $byPart = collect($sheets['AI cost by part'])->keyBy(0);
+        $this->assertSame(array_merge(['Month', 'How it was counted'], ProviderCosts::FEATURES, ['Counted (USD)']), $sheets['AI cost by part'][0]);
+        foreach (['2026-10', '2026-11', '2026-12'] as $month) {
+            $this->assertEqualsWithDelta($byPart[$month][count($byPart[$month]) - 1], array_sum(array_slice($byPart[$month], 2, count(ProviderCosts::FEATURES))), 0.000001, $month.': the parts add up to the month');
+        }
+        $this->assertEquals(48.87, $byPart['2026-11'][count($byPart['2026-11']) - 1]);
+        // The last whole month comes first on the sheet, then this month so far.
+        $unitRows = collect($sheets['API usage'])->filter(fn ($row) => isset($row[0]));
+        $this->assertEquals(59.27, $unitRows->firstWhere(0, 'Every part of the site (USD)')[1]);
+        $this->assertSame([531.67, 353.21], $unitRows->where(0, 'Profit (USD)')->pluck(1)->all());
+        $this->assertSame(['93.5%', '97.3%'], $unitRows->where(0, 'Left after AI providers')->pluck(1)->all());
+
+        // The file to download from Billing → Profit.
+        $csv = array_map('str_getcsv', explode("\n", trim(substr(MonthlyProfit::csv(), 3))));
+        $this->assertSame('2026-09', $csv[1][0]);
+        $this->assertSame(['2026-11', '1037.94', '2', '0.00', '67.26', 'the provider\'s bill', '48.87', '67.26', '150.01', '250.00', '25.00', '14.00', '0.00', '506.27', '531.67'], $csv[3]);
+        // Counted by the site: $19.41 + $48.87 + $10.40.
+        $this->assertSame(['Total', '1658.55', '4', '0.00', '122.66', '', '78.68', '112.26', '170.01', '500.00', '124.00', '42.00', '0.00', '958.67', '699.88'], $csv[5]);
+
+        // Billing → Profit and the dashboard's card.
+        $this->actingAs($this->admin);
+        Livewire::test(Profit::class)
+            ->assertSee('November 2026')
+            ->assertSee('$531.67')
+            ->assertSee('−$171.00')
+            ->assertSee('$699.88')
+            ->assertSee('$112.26')
+            ->assertSee('2 of 4 months')
+            ->assertSee('EGP 8,500.50')
+            ->assertSee('From 4 December 2026 the site records every reply');
+        Livewire::test(MoneyInAndOut::class, ['filters' => ['months' => 3]])
+            ->assertSee('Profit in Nov 2026')
+            ->assertSee('$531.67')
+            ->assertSee('$1,037.94 in − $506.27 out')
+            ->assertSee('Dec 2026 so far')
+            ->assertSee('$353.21')
+            ->assertSee('$699.88')
+            ->assertSee('93.5%');
+    }
+
+    public function test_cents_are_shared_between_parts_so_they_add_up_to_the_total(): void
+    {
+        $this->assertSame(['a' => 34, 'b' => 33, 'c' => 33], MonthlyProfit::split(['a' => 1.0, 'b' => 1.0, 'c' => 1.0], 100));
+        $this->assertSame(['a' => 1, 'b' => 0], MonthlyProfit::split(['a' => 0.006, 'b' => 0.004], 1));
+        $this->assertSame(['a' => 0, 'b' => 0], MonthlyProfit::split(['a' => 0.0, 'b' => 0.0], 0));
+        $shares = MonthlyProfit::split(['a' => 27.32, 'b' => 12.35, 'c' => 6.71, 'd' => 2.19, 'e' => 0.27, 'f' => 0.0255], 4887);
+        $this->assertSame(4887, array_sum($shares));
+        $this->assertSame(['a' => 2732, 'b' => 1235, 'c' => 671, 'd' => 219, 'e' => 27, 'f' => 3], $shares);
     }
 
     public function test_a_currency_with_no_rate_is_said_and_left_out_and_a_month_with_nothing_paid_has_no_margin(): void

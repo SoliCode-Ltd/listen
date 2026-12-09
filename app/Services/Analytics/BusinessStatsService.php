@@ -83,7 +83,7 @@ class BusinessStatsService
 
     public static function cacheKey(int $months): string
     {
-        return 'business_stats:v3:'.self::normalizeMonths($months);
+        return 'business_stats:v4:'.self::normalizeMonths($months);
     }
 
     public function forget(): void
@@ -943,11 +943,13 @@ class BusinessStatsService
             ];
         })->values();
 
-        // Card subscriptions on a price no plan knows: listed, never dropped.
+        // Card subscriptions on a price no plan knows, or on a plan not in the list above:
+        // listed, never dropped, so the rows always add up to the monthly revenue.
+        $listed = Plan::query()->subscriptionPlans()->pluck('id')->map(fn ($id): int => (int) $id)->all();
         foreach ($cards as $key => $card) {
-            if (is_string($key)) {
+            if (is_string($key) || ! in_array((int) $key, $listed, true)) {
                 $rows->push([
-                    'plan' => $card['name'].' (price not linked to a plan)',
+                    'plan' => $card['name'].(is_string($key) ? ' (price not linked to a plan)' : ' (no longer sold)'),
                     'active' => false,
                     'price_monthly_usd' => null,
                     'members' => 0,

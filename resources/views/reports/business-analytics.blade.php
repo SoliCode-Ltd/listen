@@ -614,7 +614,7 @@
         </thead>
         <tbody>
           @foreach ($plans as $plan)
-            @continue(! $plan['active'] && ! $plan['members'] && ! $plan['mrr_usd'])
+            @continue(! $plan['active'] && ! $plan['members'] && ! $plan['mrr_usd'] && ! $plan['stripe_monthly'] && ! $plan['stripe_yearly'])
             <tr>
               <td>{{ $plan['plan'] }}</td>
               <td class="num">{{ $plan['price_monthly_usd'] === null ? '—' : ($plan['price_monthly_usd'] > 0 ? $r->money($plan['price_monthly_usd']) : 'Free') }}</td>
@@ -641,13 +641,14 @@
   <table class="two section">
     <tr>
       <td class="l">
-        <div class="h2">Unit economics, last 30 days</div>
+        <div class="h2">AI and voice costs, last 30 days</div>
         <table class="stat-row">
-          <tr><td>Voice API cost</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
-          <tr><td>Cost per 1,000 characters</td><td class="num">{{ $r->money($api['cost_per_1k_chars'] ?? 0, 4) }}</td></tr>
-          <tr><td>Cost per audio minute</td><td class="num">{{ $r->money($api['cost_per_audio_minute'] ?? 0, 4) }}</td></tr>
-          <tr><td>Cost per active member</td><td class="num">{{ $r->money($unit['api_cost_per_active_member'] ?? 0, 4) }}</td></tr>
-          <tr><td>Gross margin after API cost</td><td class="num">{{ ($unit['gross_margin_rate'] ?? null) === null ? '—' : $r->pct($unit['gross_margin_rate']) }}</td></tr>
+          <tr><td>AI provider cost, all features</td><td class="num">{{ $r->money($unit['api_cost_30d'] ?? 0, 2) }}</td></tr>
+          <tr><td>Of which voices</td><td class="num">{{ $r->money($unit['voices_cost_30d'] ?? 0, 2) }}</td></tr>
+          <tr><td>Voice cost per 1,000 characters</td><td class="num">{{ $r->money($api['cost_per_1k_chars'] ?? 0, 4) }}</td></tr>
+          <tr><td>Voice cost per audio minute</td><td class="num">{{ $r->money($api['cost_per_audio_minute'] ?? 0, 4) }}</td></tr>
+          <tr><td>Members' voice cost per active member</td><td class="num">{{ $r->money($unit['api_cost_per_active_member'] ?? 0, 4) }}</td></tr>
+          <tr><td>Margin after AI costs{{ $lastMonth ? ' ('.$lastMonth['label'].')' : '' }}</td><td class="num">{{ ($lastMonth['margin_after_providers'] ?? null) === null ? '—' : $r->pct($lastMonth['margin_after_providers']) }}</td></tr>
           <tr><td>Audio served from cache</td><td class="num">{{ $r->pct($api['cache_hit_rate'] ?? 0) }}</td></tr>
         </table>
       </td>
@@ -674,9 +675,72 @@
   </table>
 </div>
 
+{{-- ======================== Income and spending ======================= --}}
+@if ($profit['available'])
+<div class="page">
+  <div class="eyebrow">08 · Income and spending</div>
+  <div class="h1">Income and spending by month</div>
+  <div class="lead">What members paid each month after refunds, what was spent, and what was left, in US dollars. Calendar months in UTC; every column adds up to its total to the cent.</div>
+
+  <div class="section">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th class="num">Income</th>
+          <th class="num">Payment fees</th>
+          <th class="num">AI providers</th>
+          <th class="num">Advertising</th>
+          <th class="num">Other spending</th>
+          <th class="num">Profit</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach ($profit['rows'] as $row)
+          <tr>
+            <td>{{ $row['label'] }}@if ($row['partial']) <span class="muted">(to date)</span>@endif</td>
+            <td class="num">{{ $r->cents($row['income']) }}</td>
+            <td class="num">{{ $r->cents($row['fees']) }}</td>
+            <td class="num">{{ $r->cents($row['providers']) }}@if ($row['counted'])*@endif</td>
+            <td class="num">{{ $r->cents($row['ads']) }}</td>
+            <td class="num">{{ $r->cents($row['other']) }}</td>
+            <td class="num"><b>{{ $r->cents($row['profit']) }}</b></td>
+          </tr>
+        @endforeach
+        <tr class="total">
+          <td>Total</td>
+          <td class="num">{{ $r->cents($profit['totals']['income']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['fees']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['providers']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['ads']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['other']) }}</td>
+          <td class="num">{{ $r->cents($profit['totals']['profit']) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section small muted">
+    Profit is income less the four kinds of spending beside it. Other spending is subscriptions and tools, app store accounts, servers and domains, and anything else recorded.
+    @if ($profit['counted'])
+      * AI provider cost as counted by the platform per request: the provider's own bill for that month has not been recorded yet, and the count can be lower than the bill.
+    @endif
+    @if (! $profit['fees_known'])
+      Payment fees could not be read in full for some months; there, profit is before those fees.
+    @endif
+    @if (count($profit['rates']))
+      Amounts in other currencies are converted at the platform's exchange rate on the report date ({{ collect($profit['rates'])->map(fn ($rate, $currency) => $currency.' '.rtrim(rtrim(number_format($rate, 2), '0'), '.').' per US dollar')->implode(', ') }}).
+    @endif
+    @if (count($profit['unconverted']))
+      Amounts in {{ implode(', ', $profit['unconverted']) }} have no exchange rate and are not included.
+    @endif
+  </div>
+</div>
+@endif
+
 {{-- ============================ Methodology =========================== --}}
 <div class="page">
-  <div class="eyebrow">08 · Notes</div>
+  <div class="eyebrow">{{ $profit['available'] ? '09' : '08' }} · Notes</div>
   <div class="h1">Definitions and methodology</div>
 
   <div class="section callout">
@@ -693,8 +757,11 @@
     <dt>Monthly recurring revenue (MRR)</dt><dd>What the active card subscriptions charge at their next bill, after discounts and at the price each member kept, read from the payment processor; yearly plans count at one twelfth. Subscriptions set to cancel count until their paid time ends; free trials and overdue renewals do not count. Local (manual) payments are listed separately and are not included in MRR.</dd>
     <dt>Paying member</dt><dd>A member whose paid plan is active now and was paid for, by card or by local payment. Members in a free trial and plans given without a payment are not counted.</dd>
     <dt>Annual run rate</dt><dd>MRR multiplied by twelve.</dd>
-    <dt>Voice API cost</dt><dd>What the speech providers charge for the audio produced, using the cost recorded per request or, where none was recorded, provider list prices.</dd>
-    <dt>Gross margin after API cost</dt><dd>MRR minus voice API cost for the last 30 days, divided by MRR. Hosting and other costs are not included.</dd>
+    <dt>AI provider cost</dt><dd>What the AI and speech providers charge for everything the product does: voices, voice design and cloning, voice agents, speech to text and video dubbing. Counted by the platform per request at the providers' prices; for a month whose provider bill has been recorded, the bill is used instead.</dd>
+    <dt>Voice cost</dt><dd>The part of AI provider cost spent producing members', administrators' and web-demo audio.</dd>
+    <dt>Income</dt><dd>What members paid in a calendar month by card or local payment, after refunds, in US dollars. Administrators' own payments are excluded.</dd>
+    <dt>Margin after AI costs</dt><dd>For the last complete calendar month: income minus AI provider cost, divided by income. Other costs are not included.</dd>
+    <dt>Profit</dt><dd>Income minus everything recorded as spent in the month: payment processing fees, AI provider cost, advertising, subscriptions and tools, app store accounts, servers and domains.</dd>
     <dt>Cohort retention</dt><dd>Of the members who joined in a month, the share who created audio in the following month (+1) and the month after (+2).</dd>
     <dt>Source</dt><dd>The last place a new member came from before signing up, as the page they arrived on reported it: an ad (known by the ad network's own marker in the link), search results, an AI assistant, a social network, an email, an invite link, the phone app or another website. Direct means the address was typed, a bookmark, or an app that hides where the link was. Only the other site's name is kept, never its page, and nothing is kept for visitors from the United Kingdom, the European Economic Area or Switzerland.</dd>
     <dt>Revenue from new members</dt><dd>Everything the members who joined in the period have paid up to the report date, renewals included, refunds taken off, in the currency paid.</dd>

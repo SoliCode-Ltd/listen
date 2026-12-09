@@ -15,6 +15,7 @@ use App\Filament\Widgets\BusinessRevenueKpis;
 use App\Filament\Widgets\BusinessSources;
 use App\Filament\Widgets\BusinessUsageChart;
 use App\Filament\Widgets\ExpectedIncome;
+use App\Filament\Widgets\MoneyInAndOut;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\User;
@@ -206,7 +207,7 @@ class BusinessStatsDashboardTest extends TestCase
         $reader->close();
         unlink($path);
 
-        $this->assertSame(['Summary', 'Monthly', 'Cohorts', 'Plans', 'API usage', 'API by model (30d)', 'API by model (period)', 'API monthly', 'Plan quota usage', 'Countries', 'Regions', 'Member sources', 'Payments by source', 'Breakdowns'], $names);
+        $this->assertSame(['Summary', 'Monthly', 'Cohorts', 'Plans', 'Profit by month', 'AI cost by part', 'API usage', 'API by model (30d)', 'API by model (period)', 'API monthly', 'Plan quota usage', 'Countries', 'Regions', 'Member sources', 'Payments by source', 'Breakdowns'], $names);
         $this->assertEquals(3, $summary['Total members (excl. admins)']);
         // No Stripe key in tests: the list-price estimate, and the sheet says which.
         $this->assertSame('List-price estimate (Stripe not read)', $summary['MRR source']);
@@ -220,7 +221,7 @@ class BusinessStatsDashboardTest extends TestCase
 
         $this->actingAs($admin)->get('/admin')->assertOk()->assertSee('Investor report (PDF)')->assertSee('Raw data (Excel)');
         $this->assertSame(
-            ['ApiCostChart', 'ApiUsageBreakdown', 'ApiUsageKpis', 'BusinessBreakdowns', 'BusinessGrowthChart', 'BusinessGrowthKpis', 'BusinessPaymentMethods', 'BusinessProductKpis', 'BusinessRevenueChart', 'BusinessRevenueKpis', 'BusinessSources', 'BusinessUsageChart', 'ExpectedIncome'],
+            ['ApiCostChart', 'ApiUsageBreakdown', 'ApiUsageKpis', 'BusinessBreakdowns', 'BusinessGrowthChart', 'BusinessGrowthKpis', 'BusinessPaymentMethods', 'BusinessProductKpis', 'BusinessRevenueChart', 'BusinessRevenueKpis', 'BusinessSources', 'BusinessUsageChart', 'ExpectedIncome', 'MoneyInAndOut'],
             collect(Filament::getPanel('admin')->getWidgets())->map(fn ($w) => class_basename($w))->sort()->values()->all(),
             'Only the business widgets should be on the dashboard.'
         );
@@ -234,6 +235,24 @@ class BusinessStatsDashboardTest extends TestCase
             ->test(Dashboard::class)
             ->callAction('downloadInvestorReport')
             ->assertFileDownloaded('listen-studio-business-report-'.now()->format('Y-m-d').'.pdf');
+    }
+
+    public function test_no_report_is_made_when_a_part_of_the_figures_could_not_be_worked_out(): void
+    {
+        ['admin' => $admin] = $this->seedBusinessData();
+        $snapshot = app(BusinessStatsService::class)->build(6);
+        $this->assertSame([], $snapshot['errors']);
+        $snapshot['errors'] = ['profit' => 'The database went away.'];
+        $snapshot['profit'] = [];
+        $this->mock(BusinessStatsService::class, fn ($mock) => $mock->shouldReceive('snapshot')->andReturn($snapshot));
+
+        foreach (['downloadInvestorReport', 'downloadReport'] as $action) {
+            Livewire::actingAs($admin)
+                ->test(Dashboard::class)
+                ->callAction($action)
+                ->assertNotified('The report was not made')
+                ->assertNoFileDownloaded();
+        }
     }
 
     public function test_investor_pdf_is_a_real_pdf_with_the_headline_numbers(): void
@@ -277,7 +296,8 @@ class BusinessStatsDashboardTest extends TestCase
             BusinessGrowthChart::class => 'Growth',
             BusinessUsageChart::class => 'Usage',
             BusinessRevenueChart::class => 'Monetisation',
-            ApiUsageKpis::class => 'Gross margin',
+            ApiUsageKpis::class => 'Every part of the site',
+            MoneyInAndOut::class => 'Money in and out',
             ApiCostChart::class => 'API cost',
             ApiUsageBreakdown::class => 'Gemini · gemini-2.5-flash-preview-tts',
         ] as $widget => $text) {

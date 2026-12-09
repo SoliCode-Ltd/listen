@@ -115,6 +115,9 @@ final class MonthlyProfit
             foreach (self::SPENDING as $category) {
                 $row['spending'][$category] = isset($its[$category]) ? $toUsd($its[$category]) : 0;
             }
+            // Advertising as it was paid, by currency: exact, whatever the exchange rate does.
+            $row['ads_paid'] = $its[Expense::ADS] ?? [];
+            ksort($row['ads_paid']);
             $row['spending_usd_minor'] = $row['fees_usd_minor'] + $row['providers_usd_minor'] + array_sum($row['spending']);
             $row['profit_usd_minor'] = $row['income_usd_minor'] - $row['spending_usd_minor'];
             $rows[] = $row;
@@ -154,7 +157,7 @@ final class MonthlyProfit
             'income_usd_minor' => 0, 'payments' => 0, 'fees_usd_minor' => 0, 'providers_usd_minor' => 0,
             'providers_counted_usd_minor' => 0, 'providers_billed_usd_minor' => 0, 'months_with_a_bill' => 0,
             'spending' => array_fill_keys(self::SPENDING, 0), 'spending_usd_minor' => 0, 'profit_usd_minor' => 0,
-            'months' => count($rows),
+            'ads_paid' => [], 'months' => count($rows),
         ];
         foreach ($rows as $row) {
             foreach (['income_usd_minor', 'payments', 'fees_usd_minor', 'providers_usd_minor', 'providers_counted_usd_minor', 'spending_usd_minor', 'profit_usd_minor'] as $field) {
@@ -167,7 +170,11 @@ final class MonthlyProfit
             foreach (self::SPENDING as $category) {
                 $totals['spending'][$category] += $row['spending'][$category] ?? 0;
             }
+            foreach ($row['ads_paid'] ?? [] as $currency => $minor) {
+                $totals['ads_paid'][$currency] = ($totals['ads_paid'][$currency] ?? 0) + $minor;
+            }
         }
+        ksort($totals['ads_paid']);
 
         return $totals;
     }
@@ -209,6 +216,85 @@ final class MonthlyProfit
         ksort($months);
 
         return $months;
+    }
+
+    /**
+     * Every month, oldest first, then the totals, as a CSV file for Excel or Google
+     * Sheets. Dollars with two decimals; spending as positive amounts.
+     */
+    public static function csv(?array $sheet = null): string
+    {
+        $sheet ??= self::sheet();
+        $amount = fn (?int $minor): string => $minor === null ? '' : number_format($minor / 100, 2, '.', '');
+        $out = fopen('php://temp', 'r+');
+        fputcsv($out, array_merge(
+            ['Month', 'Paid by members (after refunds)', 'Payments', 'Stripe fees', 'AI providers', 'AI providers figure used',
+                'AI providers: counted by the site', 'AI providers: the provider\'s bill'],
+            array_map(fn (string $category): string => Expense::categoryLabel($category), self::SPENDING),
+            ['All spending', 'Profit']
+        ));
+        $line = function (string $label, array $row, string $basis) use ($out, $amount): void {
+            fputcsv($out, array_merge(
+                [$label, $amount($row['income_usd_minor']), $row['payments'], $amount($row['fees_usd_minor']), $amount($row['providers_usd_minor']), $basis,
+                    $amount($row['providers_counted_usd_minor']), $amount($row['providers_billed_usd_minor'])],
+                array_map(fn (string $category): string => $amount($row['spending'][$category] ?? 0), self::SPENDING),
+                [$amount($row['spending_usd_minor']), $amount($row['profit_usd_minor'])]
+            ));
+        };
+        foreach (array_reverse($sheet['months']) as $row) {
+            $line($row['month'].($row['current'] ? ' (so far)' : ''), $row, $row['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count');
+        }
+        $totals = $sheet['totals'];
+        $line('Total', $totals + ['providers_billed_usd_minor' => $totals['months_with_a_bill'] > 0 ? $totals['providers_billed_usd_minor'] : null], '');
+        rewind($out);
+
+        return "\u{FEFF}".stream_get_contents($out);
+    }
+
+    /**
+     * Shares of a total in whole cents that add up to it exactly: each part is
+     * rounded down, and the cents left over go to the parts that lost the most.
+     * (Rounding each part on its own can leave the parts a cent off their total.)
+     *
+     * @param  array<string, float>  $parts  in dollars
+     * @return array<string, int> in cents, summing to $totalMinor
+     */
+    public static function split(array $parts, int $totalMinor): array
+    {
+        $sum = array_sum($parts);
+        if ($parts === [] || $sum <= 0 || $totalMinor <= 0) {
+            return array_map(fn (): int => 0, $parts);
+        }
+        $exact = array_map(fn (float $part): float => max(0.0, $part) / $sum * $totalMinor, $parts);
+        $cents = array_map(fn (float $share): int => (int) floor($share + 1e-9), $exact);
+        $left = $totalMinor - array_sum($cents);
+        $lost = [];
+        foreach ($exact as $key => $share) {
+            $lost[$key] = $share - $cents[$key];
+        }
+        arsort($lost);
+        foreach (array_keys($lost) as $key) {
+            if ($left <= 0) {
+                break;
+            }
+            $cents[$key]++;
+            $left--;
+        }
+
+        return $cents;
+    }
+
+    /**
+     * Amounts by currency as they were paid: "EGP 7,500.50 · USD 50.00".
+     *
+     * @param  array<string, int>  $amounts  smallest unit, by currency
+     */
+    public static function paid(array $amounts): string
+    {
+        return implode(' · ', array_map(
+            fn (string $currency, int $minor): string => strtoupper($currency).' '.number_format($minor / 100, 2),
+            array_keys($amounts), $amounts
+        ));
     }
 
     public static function usd(int $minor): string

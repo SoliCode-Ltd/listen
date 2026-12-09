@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\ExpenseResource\Pages\CreateExpense;
+use App\Filament\Resources\ExpenseResource\Pages\EditExpense;
+use App\Filament\Resources\ExpenseResource\Pages\ListExpenses;
+use App\Models\Expense;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response as AccessResponse;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Billing → Spending: what the business paid for, so that each month's profit can
+ * be worked out (App\Support\Billing\MonthlyProfit). Kept by hand, apart from the
+ * advertising cost the Google Ads account sends by itself
+ * (App\Support\Billing\AdSpendFeed), which can be removed here but not rewritten.
+ */
+class ExpenseResource extends Resource
+{
+    protected static ?string $model = Expense::class;
+
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
+
+    protected static string|\UnitEnum|null $navigationGroup = 'Billing';
+
+    // After Income and Profit in the Billing menu.
+    protected static ?int $navigationSort = 7;
+
+    protected static ?string $navigationLabel = 'Spending';
+
+    protected static ?string $modelLabel = 'spending';
+
+    protected static ?string $pluralModelLabel = 'spending';
+
+    protected static ?string $slug = 'spending';
+
+    public const CURRENCIES = ['USD' => 'USD', 'EGP' => 'EGP', 'SAR' => 'SAR', 'AED' => 'AED', 'GBP' => 'GBP', 'EUR' => 'EUR'];
+
+    // What arrives by itself is corrected by its sender, not by hand. (Filament asks
+    // this for the edit page, its button and canEdit() alike.)
+    public static function getEditAuthorizationResponse(Model $record): AccessResponse
+    {
+        return $record instanceof Expense && $record->isAutomatic()
+            ? AccessResponse::deny('It arrives by itself: it is corrected where it comes from.')
+            : parent::getEditAuthorizationResponse($record);
+    }
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Select::make('category')
+                    ->label('What it is')
+                    ->options(Expense::CATEGORIES)
+                    ->default(Expense::ADS)
+                    ->required()
+                    ->live()
+                    ->helperText(fn ($get): ?string => $get('category') === Expense::AI_PROVIDER
+                        ? 'What the provider\'s own billing page says one month cost (the cost of what was used, not a top-up of credit). One row for each month and billing account. A month with a bill here uses it in place of the site\'s own count.'
+                        : null),
+                TextInput::make('label')
+                    ->label('Name')
+                    ->placeholder('What was paid for')
+                    ->required()
+                    ->maxLength(160),
+                TextInput::make('amount')
+                    ->label('Amount')
+                    ->numeric()
+                    ->minValue(0.01)
+                    ->step(0.01)
+                    ->required()
+                    ->helperText('As it was charged, in the currency paid.'),
+                Select::make('currency')
+                    ->options(self::CURRENCIES)
+                    ->default('USD')
+                    ->required()
+                    ->helperText('Other currencies are turned into dollars at the rate the site uses for its prices today.'),
+                DatePicker::make('spent_on')
+                    ->label(fn ($get): string => $get('category') === Expense::AI_PROVIDER ? 'Any day of the month it is for' : 'Day it was paid')
+                    ->default(fn (): string => now()->format('Y-m-d'))
+                    ->required(),
+                Toggle::make('repeats_monthly')
+                    ->label('Paid again every month')
+                    ->helperText('Counted on the same day of each month after, until the last day below.')
+                    ->live()
+                    ->hidden(fn ($get): bool => $get('category') === Expense::AI_PROVIDER),
+                DatePicker::make('ends_on')
+                    ->label('Last day it is paid')
+                    ->helperText('Leave empty while it is still being paid.')
+                    ->afterOrEqual('spent_on')
+                    ->visible(fn ($get): bool => (bool) $get('repeats_monthly') && $get('category') !== Expense::AI_PROVIDER),
+                Textarea::make('note')
+                    ->maxLength(2000)
+                    ->columnSpanFull(),
+            ]);
+    }
+
+    /** The amount as typed, to the currency's hundredths. */
+    public static function toMinor(mixed $amount): int
+    {
+        return (int) round(((float) str_replace(',', '', (string) $amount)) * 100);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('spent_on')
+                    ->label('Day')
+                    ->date('j M Y')
+                    ->sortable(),
+                TextColumn::make('category')
+                    ->label('What it is')
+                    ->formatStateUsing(fn (string $state): string => Expense::categoryLabel($state))
+                    ->badge()
+                    ->color('gray'),
+                TextColumn::make('label')
+                    ->label('Name')
+                    ->searchable()
+                    ->wrap(),
+                TextColumn::make('amount_minor')
+                    ->label('Amount')
+                    ->formatStateUsing(fn (int $state, Expense $record): string => number_format($state / 100, 2).' '.strtoupper((string) $record->currency))
+                    ->alignEnd()
+                    ->sortable(),
+                IconColumn::make('repeats_monthly')
+                    ->label('Every month')
+                    ->boolean()
+                    ->tooltip(fn (Expense $record): ?string => $record->repeats_monthly
+                        ? ($record->ends_on ? 'Until '.$record->ends_on->format('j M Y') : 'Still being paid')
+                        : null),
+                TextColumn::make('source')
+                    ->label('Kept')
+                    ->formatStateUsing(fn (string $state): string => $state === Expense::SOURCE_MANUAL ? 'By hand' : 'By itself')
+                    ->toggleable(),
+            ])
+            ->defaultSort('spent_on', 'desc')
+            ->filters([
+                SelectFilter::make('category')->label('What it is')->options(Expense::CATEGORIES),
+                SelectFilter::make('source')->label('Kept')->options([
+                    Expense::SOURCE_MANUAL => 'By hand',
+                    Expense::SOURCE_GOOGLE_ADS => 'By itself (advertising)',
+                ]),
+            ])
+            ->recordActions([
+                EditAction::make(),
+                DeleteAction::make(),
+            ])
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
+                ]),
+            ]);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListExpenses::route('/'),
+            'create' => CreateExpense::route('/create'),
+            'edit' => EditExpense::route('/{record}/edit'),
+        ];
+    }
+}

@@ -43,6 +43,12 @@ class Expense extends Model
         'source', 'reference', 'meta', 'note',
     ];
 
+    // Kept by hand unless its sender says otherwise.
+    protected $attributes = [
+        'source' => self::SOURCE_MANUAL,
+        'repeats_monthly' => false,
+    ];
+
     protected $casts = [
         'amount_minor' => 'integer',
         'spent_on' => 'date',
@@ -58,7 +64,7 @@ class Expense extends Model
 
     public function isAutomatic(): bool
     {
-        return $this->source !== self::SOURCE_MANUAL;
+        return ($this->source ?? self::SOURCE_MANUAL) !== self::SOURCE_MANUAL;
     }
 
     /**

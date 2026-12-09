@@ -2,7 +2,9 @@
 
 namespace App\Services\Analytics;
 
+use App\Models\Expense;
 use App\Services\Acquisition\SourceReport;
+use App\Support\Billing\MonthlyProfit;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer;
@@ -146,7 +148,7 @@ class BusinessStatsExporter
             'demo_chars' => 'Characters — demo',
             'admin_chars' => 'Characters — admins',
             'audio_minutes' => 'Audio minutes',
-            'cost' => 'API cost (USD)',
+            'cost' => 'Voices cost (USD)',
             'recorded_cost' => 'Cost logged by the app (USD)',
             'member_cost' => 'Cost — members (USD)',
             'demo_cost' => 'Cost — demo (USD)',
@@ -163,18 +165,77 @@ class BusinessStatsExporter
             ];
         }
         $apiRows[] = [];
-        $apiRows[] = ['Unit economics (last 30 days)', 'Value'];
-        $apiRows[] = ['MRR (USD, list price)', $unit['mrr_usd'] ?? 0];
-        $apiRows[] = ['API cost (USD)', $unit['api_cost_30d'] ?? 0];
-        $apiRows[] = ['Gross margin (USD)', $unit['gross_margin_usd'] ?? 0];
-        $apiRows[] = ['Gross margin', isset($unit['gross_margin_rate']) ? $this->pct($unit['gross_margin_rate']) : '—'];
-        $apiRows[] = ['API cost per active member (USD)', $unit['api_cost_per_active_member'] ?? 0];
+        $apiRows[] = ['AI provider cost (last 30 days)', 'Value'];
+        $apiRows[] = ['Every part of the site (USD)', $unit['api_cost_30d'] ?? 0];
+        $apiRows[] = ['Of which voices (USD)', $unit['voices_cost_30d'] ?? 0];
+        $apiRows[] = ['Members\' voice cost per active member (USD)', $unit['api_cost_per_active_member'] ?? 0];
+        $apiRows[] = ['Demo share of voices cost', $this->pct($unit['demo_cost_share'] ?? 0)];
+        $apiRows[] = ['MRR (USD)', $unit['mrr_usd'] ?? 0];
         $apiRows[] = ['Revenue per paying member (USD / month)', $unit['revenue_per_paying_member'] ?? 0];
-        $apiRows[] = ['Demo share of API cost', $this->pct($unit['demo_cost_share'] ?? 0)];
+        foreach (['last_month' => 'Last whole month', 'this_month' => 'This month so far'] as $key => $title) {
+            $month = $unit[$key] ?? null;
+            if (! $month) {
+                continue;
+            }
+            $apiRows[] = [];
+            $apiRows[] = [$title.' ('.$month['month'].')', 'Value'];
+            $apiRows[] = ['Paid by members, after refunds (USD)', $month['income_usd']];
+            $apiRows[] = ['Stripe fees (USD)', $month['fees_known'] ? $month['fees_usd'] : 'not read in full'];
+            $apiRows[] = ['AI providers (USD)', $month['providers_usd']];
+            $apiRows[] = ['AI providers figure used', $month['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count'];
+            $apiRows[] = ['All spending (USD)', $month['spending_usd']];
+            $apiRows[] = ['Profit (USD)', $month['profit_usd']];
+            $apiRows[] = ['Left after AI providers', $month['margin_after_providers'] === null ? '—' : $this->pct($month['margin_after_providers'])];
+            $apiRows[] = ['Profit margin', $month['profit_margin'] === null ? '—' : $this->pct($month['profit_margin'])];
+        }
 
         $modelRows = fn (array $rows) => $this->table(array_map(fn ($r) => array_merge($r, [
             'failure_rate' => $this->pct($r['failure_rate']),
         ]), $rows));
+
+        // Money in and out by month (MonthlyProfit), oldest first, in dollars from whole cents.
+        $profit = $s['profit'] ?? [];
+        $usd = fn (?int $minor): float|string => $minor === null ? '' : round($minor / 100, 2);
+        $profitRows = [array_merge(
+            ['Month', 'Paid by members (after refunds)', 'Payments', 'Stripe fees', 'AI providers', 'AI providers figure used', 'AI providers: counted by the site', 'AI providers: the provider\'s bill'],
+            array_map(fn (string $category): string => Expense::categoryLabel($category), MonthlyProfit::SPENDING),
+            ['All spending', 'Profit']
+        )];
+        $profitLine = fn (string $label, array $row, string $basis, ?int $billed): array => array_merge(
+            [$label, $usd($row['income_usd_minor']), $row['payments'], $usd($row['fees_usd_minor']), $usd($row['providers_usd_minor']), $basis, $usd($row['providers_counted_usd_minor']), $usd($billed)],
+            array_map(fn (string $category) => $usd((int) ($row['spending'][$category] ?? 0)), MonthlyProfit::SPENDING),
+            [$usd($row['spending_usd_minor']), $usd($row['profit_usd_minor'])]
+        );
+        foreach (array_reverse($profit['period']['months'] ?? []) as $row) {
+            $profitRows[] = $profitLine($row['month'].($row['current'] ? ' (so far)' : ''), $row, $row['providers_basis'] === 'bill' ? 'the provider\'s bill' : 'the site\'s count', $row['providers_billed_usd_minor']);
+        }
+        foreach (['period' => 'Total, selected period', 'all_time' => 'Total since the start'] as $key => $label) {
+            $totals = $key === 'period' ? ($profit['period']['totals'] ?? null) : ($profit['all_time'] ?? null);
+            if ($totals) {
+                $profitRows[] = $profitLine($label, $totals, '', $totals['months_with_a_bill'] > 0 ? $totals['providers_billed_usd_minor'] : null);
+            }
+        }
+        $sheets['Profit by month'] = $profitRows;
+
+        // What the site counted the AI providers cost, by part of the site: each month's cents shared exactly.
+        $costs = $s['costs'] ?? [];
+        $features = $costs['features'] ?? [];
+        $costRows = [array_merge(['Month', 'How it was counted'], $features, ['Counted (USD)'])];
+        foreach ($costs['monthly'] ?? [] as $row) {
+            if ($row['month'] < substr((string) ($s['meta']['since'] ?? ''), 0, 7)) {
+                continue;
+            }
+            $minor = (int) round(((float) $row['total']) * 100);
+            $shares = MonthlyProfit::split($row['by_feature'], $minor);
+            $costRows[] = array_merge(
+                [$row['month'], match ($row['basis']) {
+                    'record' => 'every reply recorded', 'both' => 'part each way', default => 'each feature\'s own figure'
+                }],
+                array_map(fn (string $feature) => $usd($shares[$feature] ?? 0), $features),
+                [$usd($minor)]
+            );
+        }
+        $sheets['AI cost by part'] = $costRows;
 
         $sheets['API usage'] = $apiRows;
         $sheets['API by model (30d)'] = $modelRows($api['by_model_30d'] ?? []);
