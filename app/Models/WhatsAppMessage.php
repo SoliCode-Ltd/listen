@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * One WhatsApp message, in (the customer wrote) or out (sent to them by the agent, by the
+ * business from Listen, or by the business from its own phone). wamid is Meta's id for it:
+ * a message Meta delivers twice is kept, and answered, once.
+ */
+class WhatsAppMessage extends Model
+{
+    public const IN = 'in';
+
+    public const OUT = 'out';
+
+    // A customer's message: waiting for an answer, being answered, answered, left unanswered
+    // (skipped, with the reason), or not answered after its tries (failed).
+    public const PENDING = 'pending';
+
+    public const ANSWERING = 'answering';
+
+    public const ANSWERED = 'answered';
+
+    public const SKIPPED = 'skipped';
+
+    public const FAILED = 'failed';
+
+    // A message going out: written and waiting to be sent (queued; tried again when Meta could
+    // not take it), then as Meta reports it, from sent to read; or failed for good.
+    public const QUEUED = 'queued';
+
+    public const SENT = 'sent';
+
+    public const DELIVERED = 'delivered';
+
+    public const READ = 'read';
+
+    protected $table = 'whatsapp_messages';
+
+    protected $fillable = [
+        'whatsapp_thread_id',
+        'direction',
+        'wamid',
+        'type',
+        'body',
+        'sent_by',
+        'status',
+        'reason',
+        'attempts',
+        'claimed_at',
+        'sent_at',
+        'agent_conversation_id',
+    ];
+
+    protected $casts = [
+        'attempts' => 'integer',
+        'claimed_at' => 'datetime',
+        'sent_at' => 'datetime',
+    ];
+
+    public function thread(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppThread::class, 'whatsapp_thread_id');
+    }
+}

@@ -46,8 +46,8 @@ class AgentController extends Controller
         $since = CreditPeriod::current((int) $request->user()->id)['starts_at'];
         $calls = AgentConversation::query()->where('user_id', $request->user()->id)->where('started_at', '>=', $since)
             // Calls only: a written chat (AgentChats) is not a call and has no minutes.
-            ->whereNotIn('channel', ['test', 'chat', 'chat_link'])->selectRaw('agent_id, count(*) as n, sum(billed_seconds) as s')->groupBy('agent_id')->get()->keyBy('agent_id');
-        $lastCalls = AgentConversation::query()->where('user_id', $request->user()->id)->whereNotIn('channel', ['test', 'chat', 'chat_link'])
+            ->whereNotIn('channel', ['test', ...AgentChats::CHANNELS])->selectRaw('agent_id, count(*) as n, sum(billed_seconds) as s')->groupBy('agent_id')->get()->keyBy('agent_id');
+        $lastCalls = AgentConversation::query()->where('user_id', $request->user()->id)->whereNotIn('channel', ['test', ...AgentChats::CHANNELS])
             ->selectRaw('agent_id, max(started_at) as last')->groupBy('agent_id')->pluck('last', 'agent_id');
         $customers = AgentContact::query()->where('user_id', $request->user()->id)->where('created_at', '>=', $since)
             ->selectRaw('agent_id, count(*) as n')->groupBy('agent_id')->pluck('n', 'agent_id');
@@ -139,7 +139,7 @@ class AgentController extends Controller
             'contacts' => $agent->contacts()->latest('last_contact_at')->limit(100)->get(),
             'stats' => [
                 // Calls and their minutes; the credits are everything customers used, written chats included.
-                'calls' => (clone $month)->whereNotIn('channel', ['chat', 'chat_link'])->count(),
+                'calls' => (clone $month)->whereNotIn('channel', AgentChats::CHANNELS)->count(),
                 'seconds' => (int) (clone $month)->sum('billed_seconds'),
                 'credits' => (int) (clone $month)->sum('credits'),
                 'contacts' => $agent->contacts()->count(),

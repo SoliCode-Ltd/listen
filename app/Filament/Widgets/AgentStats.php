@@ -7,6 +7,7 @@ use App\Filament\Resources\AgentResource;
 use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Services\Agents\AgentCalls;
+use App\Services\Agents\AgentChats;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentCost;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -54,7 +55,7 @@ class AgentStats extends BaseWidget
     {
         $now = now();
         // Voice calls; the written chats (AgentChats) have their own figures below.
-        $chatChannels = ['chat', 'chat_link'];
+        $chatChannels = AgentChats::CHANNELS;
         $month = fn (): Builder => AgentConversation::query()->where('started_at', '>=', $now->copy()->subDays(30))->whereNotIn('channel', $chatChannels);
         $chats = AgentConversation::query()->where('started_at', '>=', $now->copy()->subDays(30))->whereIn('channel', $chatChannels)
             ->get(['id', 'agent_id', 'started_at', 'free', 'credits', 'cost_usd', 'usage']);

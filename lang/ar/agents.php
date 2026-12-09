@@ -445,6 +445,7 @@ return [
     'conversation_channel' => [
         'chat' => 'محادثة',
         'chat_link' => 'محادثة (الرابط)',
+        'whatsapp' => 'محادثة (رسائل)',
         'test' => 'تجربتك',
         'widget' => 'الموقع',
         'link' => 'الرابط',

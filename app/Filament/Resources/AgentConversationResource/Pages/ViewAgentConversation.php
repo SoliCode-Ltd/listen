@@ -4,7 +4,11 @@ namespace App\Filament\Resources\AgentConversationResource\Pages;
 
 use App\Filament\Resources\AgentConversationResource;
 use App\Filament\Resources\AgentResource;
+use App\Filament\Resources\WhatsAppThreadResource;
 use App\Models\AgentConversation;
+use App\Models\WhatsAppThread;
+use App\Services\Agents\AgentChats;
+use App\Support\WhatsApp\WhatsAppAccess;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
@@ -53,7 +57,23 @@ class ViewAgentConversation extends ViewRecord
                 ->color('gray')
                 ->url(fn (): ?string => AgentResource::ownerUrl($this->call()->user_id))
                 ->visible(fn (): bool => $this->call()->user !== null),
+            Action::make('whatsapp')
+                ->label('WhatsApp chat')
+                ->icon('heroicon-o-chat-bubble-oval-left-ellipsis')
+                ->color('gray')
+                ->url(fn (): ?string => ($id = $this->whatsAppThreadId()) !== null ? WhatsAppThreadResource::getUrl('view', ['record' => $id]) : null)
+                ->visible(fn (): bool => $this->whatsAppThreadId() !== null),
         ];
+    }
+
+    /** The WhatsApp chat a conversation on WhatsApp answered, while it is kept. */
+    private function whatsAppThreadId(): ?int
+    {
+        $call = $this->call();
+        $id = (int) (((array) $call->reservation)['whatsapp_thread'] ?? 0);
+
+        return once(fn (): ?int => $call->channel === AgentChats::WHATSAPP && $id > 0 && WhatsAppAccess::ready()
+            && WhatsAppThread::query()->whereKey($id)->exists() ? $id : null);
     }
 
     private function call(): AgentConversation

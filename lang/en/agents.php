@@ -442,6 +442,7 @@ return [
     'conversation_channel' => [
         'chat' => 'Chat',
         'chat_link' => 'Chat (link)',
+        'whatsapp' => 'Chat (messages)',
         'test' => 'Your test',
         'widget' => 'Website',
         'link' => 'Link',

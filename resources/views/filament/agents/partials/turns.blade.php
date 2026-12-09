@@ -44,11 +44,18 @@
             @endphp
             <li class="lsa-turn {{ $isAgent ? 'is-agent' : 'is-caller' }}">
                 <div class="lsa-who">
-                    @if ($isAgent)
+                    @if ($isAgent && isset($turn['by']))
+                        {{-- On WhatsApp: the business wrote to the customer itself (AgentChats::note). --}}
+                        <span class="lsa-who-name">The business</span>
+                        <span class="lsa-tag">{{ ($turn['by'] ?? '') === 'phone' ? 'from its own phone' : 'from the admin' }}</span>
+                    @elseif ($isAgent)
                         <bdi class="lsa-who-name">{{ $agentName }}</bdi>
                         <span class="lsa-tag">{{ $isLinks ? 'links shown' : 'agent' }}</span>
                     @else
                         <span class="lsa-who-name">{{ $isChat ? 'Customer' : 'Caller' }}</span>
+                        @if (! empty($turn['noted']))
+                            <span class="lsa-tag">not answered by the agent</span>
+                        @endif
                     @endif
                     @if (isset($turn['at']) && is_numeric($turn['at']))
                         <span class="lsa-time">{{ \App\Filament\Resources\AgentResource::clock((int) $turn['at']) }}</span>

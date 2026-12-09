@@ -70,6 +70,8 @@ class AgentConversationResource extends Resource
         // A written chat (AgentChats), from a website's button or the link page.
         'chat' => 'Chat (website)',
         'chat_link' => 'Chat (link page)',
+        // A business's WhatsApp number (App\Services\WhatsApp\WhatsAppReplies).
+        AgentChats::WHATSAPP => 'WhatsApp',
     ];
 
     public const STATUSES = [
@@ -665,7 +667,7 @@ class AgentConversationResource extends Resource
         return match ($state) {
             'widget' => 'info',
             'link' => 'primary',
-            'chat', 'chat_link' => 'success',
+            'chat', 'chat_link', AgentChats::WHATSAPP => 'success',
             default => 'gray',
         };
     }
@@ -871,7 +873,7 @@ class AgentConversationResource extends Resource
                 $parts[] = $where !== null ? number_format($count).' '.$where : AgentResource::plural($count, 'owner test');
             }
         }
-        $chats = (int) ($byChannel['chat'] ?? 0) + (int) ($byChannel['chat_link'] ?? 0);
+        $chats = (int) array_sum(array_map(fn (string $channel): int => (int) ($byChannel[$channel] ?? 0), AgentChats::CHANNELS));
         if ($chats > 0) {
             $parts[] = AgentResource::plural($chats, 'written chat');
         }
@@ -937,7 +939,7 @@ class AgentConversationResource extends Resource
     /** "Written chat" or "Voice call", as a visit's parts are named. */
     public static function partName(AgentConversation $part): string
     {
-        return self::isChat($part) ? 'Written chat' : ($part->channel === 'test' ? 'Owner\'s test call' : 'Voice call');
+        return $part->channel === AgentChats::WHATSAPP ? 'WhatsApp chat' : (self::isChat($part) ? 'Written chat' : ($part->channel === 'test' ? 'Owner\'s test call' : 'Voice call'));
     }
 
     /** Replies a written chat has had. */
