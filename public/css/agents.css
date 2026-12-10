@@ -433,8 +433,6 @@ html[dir="rtl"] .ag-input-url:placeholder-shown { direction: rtl; }
 html[dir="rtl"] .ag-platform-go { transform: scaleX(-1); }
 .ag-platform:hover .ag-platform-go { stroke: var(--a); transform: translateX(2px); }
 html[dir="rtl"] .ag-platform:hover .ag-platform-go { transform: scaleX(-1) translateX(2px); }
-.ag-platform.is-soon { cursor: default; opacity: .62; }
-.ag-platform.is-soon:hover { border-color: var(--line); box-shadow: none; transform: none; }
 .ag-platform small { margin-inline-start: auto; color: var(--muted); font-weight: 600; font-size: .74rem; white-space: nowrap; }
 .ag-platform-name { display: grid; gap: .1rem; min-width: 0; text-align: start; }
 .ag-platform-name b { font-weight: 700; line-height: 1.3; }

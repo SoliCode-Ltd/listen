@@ -4,8 +4,8 @@
   $link = route('agent-talk', ['slug' => $widget->slug]);
   // Website builders: WordPress has a plugin; the others take the one line in their own settings, step by step;
   // any other website takes the line itself.
-  // Each name in the page's own language (ووردبريس, سلة and زد on the Arabic page).
-  $platforms = collect(['wordpress' => 'plugin', 'shopify' => 'guide', 'wix' => 'guide', 'laravel' => 'dev', 'html' => 'code', 'salla' => 'soon', 'zid' => 'soon'])
+  // Each name in the page's own language (ووردبريس on the Arabic page).
+  $platforms = collect(['wordpress' => 'plugin', 'shopify' => 'guide', 'wix' => 'guide', 'laravel' => 'dev', 'html' => 'code'])
     ->map(fn ($kind, $key) => [__('agents.install.tabs.'.$key), $kind])->all();
   $seenHost = $widget->last_seen_origin && $widget->last_seen_at ? parse_url($widget->last_seen_origin, PHP_URL_HOST) : null;
 @endphp
@@ -30,21 +30,15 @@
     </div>
     <div class="ag-platforms">
       @foreach($platforms as $key => [$label, $kind])
-        @if($kind === 'soon')
-          <span class="ag-platform is-soon" aria-disabled="true">
-            <img src="{{ asset('images/platforms/'.$key.'.svg') }}" alt="" width="28" height="28"><span class="ag-platform-name"><b>{{ $label }}</b><small>{{ __('agents.soon') }}</small></span>
-          </span>
-        @else
-          <button type="button" class="ag-platform" data-ag-install-open="{{ $key }}">
-            @if($key === 'html')
-              <span class="ag-install-codeicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg></span>
-            @else
-              <img src="{{ asset('images/platforms/'.$key.'.svg') }}" alt="" width="28" height="28">
-            @endif
-            <span class="ag-platform-name"><b>{{ $label }}</b><small>{{ __('agents.platform_kind.'.$kind) }}</small></span>
-            <svg class="ag-platform-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-          </button>
-        @endif
+        <button type="button" class="ag-platform" data-ag-install-open="{{ $key }}">
+          @if($key === 'html')
+            <span class="ag-install-codeicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg></span>
+          @else
+            <img src="{{ asset('images/platforms/'.$key.'.svg') }}" alt="" width="28" height="28">
+          @endif
+          <span class="ag-platform-name"><b>{{ $label }}</b><small>{{ __('agents.platform_kind.'.$kind) }}</small></span>
+          <svg class="ag-platform-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       @endforeach
     </div>
   </section>
