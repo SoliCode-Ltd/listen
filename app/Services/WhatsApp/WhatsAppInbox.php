@@ -58,8 +58,12 @@ class WhatsAppInbox
                     continue;
                 }
                 $field = (string) ($change['field'] ?? '');
+                // A number its owner disconnected keeps nothing new (Meta may still send for a
+                // while, or for another number in the same account); what became of the replies
+                // sent before still counts (a reply that failed gives its credits back).
+                $gone = $number->isDisconnected();
                 if ($field === 'messages') {
-                    foreach ((array) ($value['messages'] ?? []) as $message) {
+                    foreach ($gone ? [] : (array) ($value['messages'] ?? []) as $message) {
                         if (is_array($message) && ($id = $this->message($number, $value, $message)) !== null) {
                             $threads[$id] = $id;
                         }
@@ -69,7 +73,7 @@ class WhatsAppInbox
                             $this->status($status);
                         }
                     }
-                } elseif ($field === 'smb_message_echoes') {
+                } elseif ($field === 'smb_message_echoes' && ! $gone) {
                     foreach ((array) ($value['message_echoes'] ?? []) as $echo) {
                         if (is_array($echo)) {
                             $this->echo($number, $value, $echo);

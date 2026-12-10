@@ -73,6 +73,15 @@ class WhatsAppAccess
     }
 
     /**
+     * Whether this account sees WhatsApp on its agents' pages (Go live, Conversations): an
+     * admin always, a member once "Who can use it" says all members; a blocked account never.
+     */
+    public static function shownTo(?User $user): bool
+    {
+        return self::ready() && self::allows($user);
+    }
+
+    /**
      * Whether $agent may answer on a number $owner connected: the owner's own agent, or on an
      * admin's number one of Listen's with an admin behind it. Never another member's agent,
      * which would answer on that member's credits, and never Listen's on a member's number.
@@ -121,6 +130,24 @@ class WhatsAppAccess
     public static function setting(string $key, mixed $default = null): mixed
     {
         return rescue(fn () => SiteSetting::get($key, $default), $default, false);
+    }
+
+    /**
+     * What Meta's sign-up needs from the server's settings (.env), by name: never their values.
+     * Without them no member can connect a number (the button says so to an admin).
+     */
+    public static function missingSignup(): array
+    {
+        return array_keys(array_filter([
+            'WHATSAPP_APP_ID' => preg_match('/^\d{5,25}$/', trim((string) config('services.whatsapp.app_id', ''))) !== 1,
+            'WHATSAPP_SIGNUP_CONFIG_ID' => preg_match('/^\d{5,25}$/', trim((string) config('services.whatsapp.signup_config_id', ''))) !== 1,
+            'WHATSAPP_APP_SECRET' => trim((string) config('services.whatsapp.app_secret', '')) === '',
+        ]));
+    }
+
+    public static function signupReady(): bool
+    {
+        return self::missingSignup() === [];
     }
 
     /** What the webhook needs from the server's settings (.env), by name: never their values. */

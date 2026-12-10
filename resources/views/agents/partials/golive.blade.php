@@ -49,6 +49,11 @@
     </div>
   </section>
 
+  {{-- WhatsApp, for whom it is shown (AgentWhatsApp::forPage): before "Share it anywhere". --}}
+  @if(! empty($whatsapp) && $whatsapp['section'])
+    @include('agents.partials.whatsapp', ['agent' => $agent, 'whatsapp' => $whatsapp])
+  @endif
+
   <section class="ag-live-section">
     <div class="ag-live-head">
       <h3>{{ __('agents.live_share_title') }}</h3>

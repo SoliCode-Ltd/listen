@@ -235,6 +235,11 @@ return [
         'token' => env('WHATSAPP_TOKEN'),
         'graph_url' => env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com'),
         'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v27.0'),
+        // Meta's sign-up, where a member connects their own number from their agent's page
+        // (App\Services\WhatsApp\WhatsAppConnect): the Meta app's id, and the id of the sign-up's
+        // configuration made in that app (Facebook Login for Business → Configurations).
+        'app_id' => env('WHATSAPP_APP_ID'),
+        'signup_config_id' => env('WHATSAPP_SIGNUP_CONFIG_ID'),
         // Seconds the agent waits for the rest of a burst of messages before it answers them together.
         'gather_seconds' => (int) env('WHATSAPP_GATHER_SECONDS', 3),
     ],

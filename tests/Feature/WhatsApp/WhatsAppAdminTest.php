@@ -600,12 +600,15 @@ class WhatsAppAdminTest extends TestCase
             ->assertSee('Nice smile!')
             ->assertDontSee('Never arrived.')
             ->getContent();
-        // What a member reads on it names no other company: nothing of this channel's does (the
-        // site's own contact button, components/whatsapp-widget, is on every page: left out here).
+        // The owner approved naming WhatsApp to members (10 December 2026): the chat says where it
+        // came from, and the customer's lines are the customer's, not "You" (the site's own contact
+        // button, components/whatsapp-widget, is on every page: left out here).
         $read = preg_replace(['~<div id="whatsappWidget".*?</script>~s', '~<script\b.*?</script>~s', '~<style\b.*?</style>~s'], '', $html);
         $this->assertIsString($read);
         $this->assertStringContainsString('[Photo] this one', $read);
-        $this->assertStringNotContainsString('WhatsApp', $read);
+        $this->assertStringContainsString('WhatsApp', $read);
+        $this->assertStringContainsString('>Customer<', $read);
+        $this->assertStringNotContainsString('Facebook', $read);
     }
 
     public function test_a_visit_of_two_whatsapp_conversations_says_which_replies_were_not_sent(): void

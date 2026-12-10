@@ -11,6 +11,7 @@ use App\Http\Controllers\AdminVideoDubFileController;
 use App\Http\Controllers\AgentCallController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AgentFileController;
+use App\Http\Controllers\AgentWhatsAppController;
 use App\Http\Controllers\AppShellController;
 use App\Http\Controllers\AudioDownloadController;
 use App\Http\Controllers\AuthController;
@@ -765,7 +766,21 @@ Route::group([
             Route::delete('/{agent}/files/{source}', [AgentFileController::class, 'destroy'])->where(['agent' => 'agt_[a-z0-9]{24}', 'source' => '[0-9]+'])->name('voice-agents.files.destroy');
             Route::get('/{agent}/install-status', [AgentController::class, 'installStatus'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:30,1')->name('voice-agents.install-status');
             Route::get('/{agent}/plugin/{platform}', [AgentController::class, 'plugin'])->where(['agent' => 'agt_[a-z0-9]{24}', 'platform' => 'wordpress'])->middleware('throttle:20,1')->name('voice-agents.plugin');
+            // WhatsApp: the owner's own number (App\Http\Controllers\AgentWhatsAppController), for
+            // those WhatsAppAccess::shownTo() lets in.
+            Route::post('/{agent}/whatsapp/connect', [AgentWhatsAppController::class, 'connect'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:10,1,agent-whatsapp-connect')->name('voice-agents.whatsapp.connect');
+            Route::get('/{agent}/whatsapp/connect', [AgentWhatsAppController::class, 'openInBrowser'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:20,1')->name('voice-agents.whatsapp.browser');
+            Route::patch('/{agent}/whatsapp/numbers/{number}', [AgentWhatsAppController::class, 'update'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:30,1')->name('voice-agents.whatsapp.update');
+            // Five tries a minute, as Meta allows few registrations for a number (and a PIN is six digits).
+            Route::post('/{agent}/whatsapp/numbers/{number}/pin', [AgentWhatsAppController::class, 'pin'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:5,1,agent-whatsapp-pin')->name('voice-agents.whatsapp.pin');
+            Route::delete('/{agent}/whatsapp/numbers/{number}', [AgentWhatsAppController::class, 'disconnect'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:10,1')->name('voice-agents.whatsapp.disconnect');
+            Route::post('/{agent}/whatsapp/chats/{thread}/write', [AgentWhatsAppController::class, 'write'])->where(['agent' => 'agt_[a-z0-9]{24}', 'thread' => '[0-9]+'])->middleware('throttle:20,1,agent-whatsapp-write')->name('voice-agents.whatsapp.write');
+            Route::post('/{agent}/whatsapp/chats/{thread}/resume', [AgentWhatsAppController::class, 'resume'])->where(['agent' => 'agt_[a-z0-9]{24}', 'thread' => '[0-9]+'])->middleware('throttle:30,1')->name('voice-agents.whatsapp.resume');
         });
+
+        // Connecting a WhatsApp number in the phone's browser, for the app's members: outside
+        // /agents, which the phone hands back to the app (AgentWhatsAppController::openInBrowser).
+        Route::get('/connect-whatsapp/{agent}', [AgentWhatsAppController::class, 'page'])->where('agent', 'agt_[a-z0-9]{24}')->middleware(EnsureAgentsOpen::class)->name('voice-agents.whatsapp.page');
 
         // Legacy user URL kept as redirect to dashboard voice-cloning section.
         Route::get('/voice-cloning', function () {

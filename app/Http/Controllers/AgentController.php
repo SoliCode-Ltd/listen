@@ -24,6 +24,7 @@ use App\Services\Agents\WordPressPlugin;
 use App\Support\Agents\AgentVoices;
 use App\Support\ArabicDialects;
 use App\Support\CreditPeriod;
+use App\Support\WhatsApp\AgentWhatsApp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -161,6 +162,9 @@ class AgentController extends Controller
             ],
             'missed' => AgentCalls::missedToday($agent),
             'refused' => $widget->lastRefused(),
+            // WhatsApp on Go live and in Conversations, for whom it is shown (admins, and members
+            // once "Who can use it" says all members): null for everyone else.
+            'whatsapp' => AgentWhatsApp::forPage($agent, $conversations, $request->user()),
         ]);
     }
 

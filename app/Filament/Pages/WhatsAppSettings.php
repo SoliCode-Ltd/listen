@@ -83,8 +83,8 @@ class WhatsAppSettings extends Page implements HasForms
                                 WhatsAppAccess::MEMBERS => 'All members',
                             ])
                             ->descriptions([
-                                WhatsAppAccess::ADMINS => 'Only numbers an admin added are answered, each by that admin\'s own agent or one of Listen\'s. Members\' agents never answer on WhatsApp, and members see nothing of it.',
-                                WhatsAppAccess::MEMBERS => 'A member\'s own number may also be answered, only by that member\'s own agent and on their own credits. Members cannot connect a number themselves yet: that page comes once Meta approves Listen, so for now this changes nothing for them.',
+                                WhatsAppAccess::ADMINS => 'Only admins\' numbers are answered, each by that admin\'s own agent or one of Listen\'s. Admins see WhatsApp on their own agents\' pages (Go live and Conversations). Members\' agents never answer on WhatsApp, and members see nothing of it.',
+                                WhatsAppAccess::MEMBERS => 'Members see WhatsApp on their agents\' pages too: they connect their own WhatsApp Business number on Go live (through Meta\'s sign-up, once its keys are set below) and read its chats in Conversations. A member\'s number is answered only by their own agent, on their own credits.',
                             ])
                             ->default(WhatsAppAccess::ADMINS)
                             ->required(),
@@ -116,7 +116,7 @@ class WhatsAppSettings extends Page implements HasForms
                             ->numeric()->integer()->minValue(1)->maxValue(168)
                             ->suffix('hours')
                             ->required()
-                            ->helperText('When someone writes to a customer from a chat\'s page here (or from the business\'s phone, once that is connected), the agent leaves that customer to them for this long.'),
+                            ->helperText('When the business writes to a customer (from Conversations, from a chat\'s page here, or from the WhatsApp Business app on its phone), the agent leaves that customer to them for this long.'),
                     ]),
                 Section::make('Connection with Meta')
                     ->description('What Meta\'s app needs to send customers\' messages here. Set in the Meta app: WhatsApp → Configuration.')
@@ -126,10 +126,13 @@ class WhatsAppSettings extends Page implements HasForms
                             ->readOnly()
                             ->dehydrated(false)
                             ->extraInputAttributes(['dir' => 'ltr', 'onclick' => 'this.select()'])
-                            ->helperText('With the verify token from the server settings (WHATSAPP_VERIFY_TOKEN). Then subscribe to the "messages" field.'),
+                            ->helperText('With the verify token from the server settings (WHATSAPP_VERIFY_TOKEN). Then subscribe to the "messages" field, and for members who keep the WhatsApp Business app on their phone also to "smb_message_echoes", "history", "smb_app_state_sync" and "account_update".'),
                         Placeholder::make('secrets')
                             ->label('Server settings')
                             ->content(fn (): HtmlString => self::secretsLine()),
+                        Placeholder::make('signup')
+                            ->label('Members\' sign-up')
+                            ->content(fn (): HtmlString => self::signupLine()),
                     ]),
             ])
             ->statePath('data');
@@ -152,6 +155,21 @@ class WhatsAppSettings extends Page implements HasForms
         // In one block: Filament draws an entry's value in a box that drops the bare spaces
         // between its tags ("missing(the…" instead of "missing (the…").
         return new HtmlString('<div>'.implode('<br>', $lines).'<br><span style="opacity:.7">Added in System → Environment Editor, never in a chat or an email.</span></div>');
+    }
+
+    /** What Meta's sign-up needs, for members to connect their own number on Go live (never a value). */
+    private static function signupLine(): HtmlString
+    {
+        $missing = WhatsAppAccess::missingSignup();
+        $lines = [];
+        foreach (['WHATSAPP_APP_ID' => 'the Meta app\'s id (App settings → Basic)', 'WHATSAPP_SIGNUP_CONFIG_ID' => 'the id of the sign-up\'s configuration (Facebook Login for Business → Configurations, login variation "WhatsApp Embedded Signup")', 'WHATSAPP_APP_SECRET' => 'the Meta app\'s secret, above'] as $name => $what) {
+            $lines[] = '<b>'.e($name).'</b>: '.(in_array($name, $missing, true) ? '<span style="color:var(--danger-600)">missing</span>' : 'set').' <span style="opacity:.7">('.e($what).')</span>';
+        }
+        $state = $missing === []
+            ? 'Members see "Connect WhatsApp" on their agents\' Go live once "All members" is chosen above.'
+            : 'Until these are set, members cannot connect a number, and admins see the button greyed out.';
+
+        return new HtmlString('<div>'.implode('<br>', $lines).'<br><span style="opacity:.7">'.e($state).' Each domain the button is on goes in the Meta app\'s Facebook Login for Business → Settings → Allowed domains.</span></div>');
     }
 
     public function save(): void
