@@ -199,15 +199,20 @@ class WhatsAppConnect
     }
 
     /**
-     * The member disconnects a number they connected: Meta stops sending its messages here (unless
-     * another of their numbers in the same account is still connected), its token is forgotten,
-     * and the agent's replies there that wait to go out never will (their credits go back). The
-     * number and its chats stay, for Conversations and for connecting it again.
+     * The member disconnects a number from their agent: the agent's replies there that wait to go
+     * out never will (their credits go back), and the number and its chats stay, for
+     * Conversations and for connecting it again. For a number they connected themselves, Meta
+     * also stops sending its messages here (unless another of their numbers in the same account
+     * is still connected) and its token is forgotten. A number Listen's team added only leaves
+     * the agent: it is sent with the site's own token, so nothing is asked of Meta with it (that
+     * would stop the messages of Listen's own WhatsApp account), and whatever token it has stays,
+     * for the team to give it an agent again in the admin (WhatsAppNumber::booted).
      */
     public function disconnect(WhatsAppNumber $number): void
     {
+        $own = $number->isSignup();
         $token = $number->accessToken();
-        if ($token !== '' && ! self::sharesAccount((string) $number->waba_id, (string) $number->phone_number_id)) {
+        if ($own && $token !== '' && ! self::sharesAccount((string) $number->waba_id, (string) $number->phone_number_id)) {
             $this->call($token, 'delete', $number->waba_id.'/subscribed_apps');
         }
         $settings = (array) $number->settings;
@@ -216,9 +221,9 @@ class WhatsAppConnect
         $settings['disconnected_at'] = now()->toIso8601String();
         // Its chats stay in this agent's Conversations (AgentWhatsApp::chats).
         $settings['left_agent_id'] = $number->agent_id;
-        $number->forceFill(['token' => null, 'status' => WhatsAppNumber::OFF, 'agent_id' => null, 'settings' => $settings])->save();
+        $number->forceFill(['status' => WhatsAppNumber::OFF, 'agent_id' => null, 'settings' => $settings] + ($own ? ['token' => null] : []))->save();
         app(WhatsAppReplies::class)->numberGone($number);
-        Log::info('WhatsApp: a member disconnected a number.', ['user' => $number->user_id, 'number' => $number->id]);
+        Log::info('WhatsApp: a member disconnected a number.', ['user' => $number->user_id, 'number' => $number->id, 'via' => $number->connected_via]);
     }
 
     /** The one-time code from the sign-up, for the business's own token. */

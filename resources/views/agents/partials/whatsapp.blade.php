@@ -69,27 +69,25 @@
           @endphp
           <li class="ag-wa-head-row{{ $signup ? '' : ' has-team' }}" data-ag-wa-number="{{ $number->id }}"
             data-update-url="{{ route('voice-agents.whatsapp.update', ['agent' => $agent, 'number' => $number->id]) }}"
-            @if($signup) data-disconnect-url="{{ route('voice-agents.whatsapp.disconnect', ['agent' => $agent, 'number' => $number->id]) }}" @endif>
+            data-disconnect-url="{{ route('voice-agents.whatsapp.disconnect', ['agent' => $agent, 'number' => $number->id]) }}">
             <span class="ag-site-mark is-wa" aria-hidden="true">{!! WA::icon('whatsapp') !!}</span>
             <span class="ag-site-name ag-wa-num">
               <bdi dir="ltr">{{ $label }}</bdi>
               @if($named !== '' && $named !== $label)<small><bdi>{{ $named }}</bdi></small>@endif
             </span>
-            @if($signup)
-              <button type="button" class="ag-sites-remove" data-ag-wa-disconnect aria-label="{{ __('agents.whatsapp.disconnect_label', ['number' => $number->labelInText()]) }}" aria-expanded="false">{{ __('agents.whatsapp.disconnect') }}</button>
-            @else
+            @unless($signup)
               <span class="ag-wa-team">{{ __('agents.whatsapp.added_by_team') }}</span>
-            @endif
+            @endunless
+            <button type="button" class="ag-sites-remove" data-ag-wa-disconnect aria-label="{{ __('agents.whatsapp.disconnect_label', ['number' => $number->labelInText()]) }}" aria-expanded="false">{{ __('agents.whatsapp.disconnect') }}</button>
           </li>
-          @if($signup)
-            <li class="ag-wa-confirm" data-ag-wa-confirm="{{ $number->id }}" hidden>
-              <p role="alert">{{ WA::say('disconnect_confirm', $agent, ['number' => $number->labelInText()]) }}</p>
-              <div>
-                <button type="button" class="ag-btn ag-btn-sm" data-ag-wa-confirm-no>{{ __('agents.whatsapp.cancel') }}</button>
-                <button type="button" class="ag-btn ag-btn-sm ag-btn-danger" data-ag-wa-confirm-yes>{{ __('agents.whatsapp.disconnect') }}</button>
-              </div>
-            </li>
-          @endif
+          {{-- A number Listen's team added leaves the agent too; only the team can give it back. --}}
+          <li class="ag-wa-confirm" data-ag-wa-confirm="{{ $number->id }}" hidden>
+            <p role="alert">{{ WA::say('disconnect_confirm', $agent, ['number' => $number->labelInText()]) }}@unless($signup) {{ __($whatsapp['admin'] ? 'agents.whatsapp.disconnect_team_admin' : 'agents.whatsapp.disconnect_team') }}@endunless</p>
+            <div>
+              <button type="button" class="ag-btn ag-btn-sm" data-ag-wa-confirm-no>{{ __('agents.whatsapp.cancel') }}</button>
+              <button type="button" class="ag-btn ag-btn-sm ag-btn-danger" data-ag-wa-confirm-yes>{{ __('agents.whatsapp.disconnect') }}</button>
+            </div>
+          </li>
           @if($row['state'] === 'pin')
             {{-- Meta asked for the number's own two-step verification PIN to finish connecting it. --}}
             <li class="ag-wa-pin" data-ag-wa-pin="{{ $number->id }}" data-url="{{ route('voice-agents.whatsapp.pin', ['agent' => $agent, 'number' => $number->id]) }}">

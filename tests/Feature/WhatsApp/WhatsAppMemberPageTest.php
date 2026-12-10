@@ -427,7 +427,7 @@ class WhatsAppMemberPageTest extends TestCase
         $this->assertArrayNotHasKey('left_agent_id', $number->settings);
     }
 
-    public function test_a_number_listens_team_added_keeps_the_sites_token_and_cannot_be_disconnected_here(): void
+    public function test_a_number_listens_team_added_keeps_the_sites_token(): void
     {
         $admin = $this->owner(true);
         $agent = $this->agent($admin);
@@ -435,14 +435,81 @@ class WhatsAppMemberPageTest extends TestCase
         $this->assertSame('site-token', $manual->accessToken());
         $signup = WhatsAppNumber::query()->create(['user_id' => $admin->id, 'phone_number_id' => '200000000001', 'token' => null, 'connected_via' => WhatsAppNumber::SIGNUP, 'status' => WhatsAppNumber::OFF]);
         $this->assertSame('', $signup->accessToken());
+    }
 
+    public function test_the_owner_disconnects_a_number_listens_team_added_and_meta_is_asked_nothing(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        // Sent with the site's own token, in a WhatsApp account no other number here shares.
+        $number = $this->number($agent, ['token' => null, 'connected_via' => WhatsAppNumber::MANUAL, 'waba_id' => '777000111222333']);
+        $thread = $this->thread($number);
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.IN1', 'body' => 'Hello', 'status' => WhatsAppMessage::ANSWERED]);
+        $queued = $this->message($thread, ['direction' => WhatsAppMessage::OUT, 'body' => 'Waiting reply', 'sent_by' => WhatsAppReplies::AGENT, 'status' => WhatsAppMessage::QUEUED]);
         Http::fake();
-        $this->actingAs($admin);
-        $this->agentPage($agent)->assertOk()->assertSee('Added by Listen&#039;s team', false)->assertDontSee('data-ag-wa-disconnect', false);
-        $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $manual->id]))->assertStatus(422)
-            ->assertJson(['message' => __('agents.whatsapp.errors.added_by_team')]);
-        $this->assertSame(WhatsAppNumber::ON, $manual->refresh()->status);
+        $this->actingAs($member);
+
+        // Its row says who added it, and has the button and the question like any other number.
+        $this->agentPage($agent)->assertOk()->assertSee('Added by Listen&#039;s team', false)
+            ->assertSee('data-ag-wa-disconnect', false)
+            ->assertSee('data-disconnect-url=', false)->assertSee('/whatsapp/numbers/'.$number->id.'"', false)
+            ->assertSee(__('agents.whatsapp.disconnect_team'))
+            ->assertDontSee('Agents → Numbers');
+
+        $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertOk()
+            ->assertJson(['message' => __('agents.whatsapp.disconnected', ['number' => self::inText('+20 100 555 0142')])]);
+        // Nothing is asked of Meta with the site's token (that would stop Listen's own account).
         Http::assertNothingSent();
+        $number->refresh();
+        $this->assertNull($number->agent_id);
+        $this->assertSame(WhatsAppNumber::OFF, $number->status);
+        $this->assertTrue($number->isDisconnected());
+        $this->assertSame($agent->id, (int) $number->settings['left_agent_id']);
+        $this->assertSame(WhatsAppMessage::FAILED, $queued->refresh()->status);
+
+        // Gone from Go live, where another number can be connected; its chat stays in Conversations.
+        $this->agentPage($agent)->assertOk()->assertDontSee('Sara answers on WhatsApp')->assertDontSee('Added by Listen&#039;s team', false)
+            ->assertSee('Connect WhatsApp')->assertSee('<bdi>Mona</bdi>', false)->assertSee('Hello');
+        // Nothing new is kept for it, and it cannot be disconnected twice.
+        $incoming = fn (string $id): array => ['object' => 'whatsapp_business_account', 'entry' => [['id' => '777000111222333', 'changes' => [[
+            'field' => 'messages',
+            'value' => ['messaging_product' => 'whatsapp', 'metadata' => ['display_phone_number' => '201005550142', 'phone_number_id' => self::PNID],
+                'contacts' => [['profile' => ['name' => 'Mona'], 'wa_id' => self::PHONE]],
+                'messages' => [['from' => self::PHONE, 'id' => $id, 'timestamp' => (string) now()->getTimestamp(), 'type' => 'text', 'text' => ['body' => 'Anyone there?']]]],
+        ]]]]];
+        $this->assertSame([], app(WhatsAppInbox::class)->receive($incoming('wamid.IN2')));
+        $this->assertSame(0, WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->count());
+        $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertNotFound();
+
+        // Listen's team gives it an agent again (the admin's form saves the agent and the switch):
+        // it is connected again, on the agent's page, and its messages are kept again.
+        $number->forceFill(['agent_id' => $agent->id, 'status' => WhatsAppNumber::ON])->save();
+        $number->refresh();
+        $this->assertFalse($number->isDisconnected());
+        $this->assertArrayNotHasKey('left_agent_id', (array) $number->settings);
+        $this->assertSame('site-token', $number->accessToken());
+        $this->agentPage($agent)->assertOk()->assertSee('Sara answers on WhatsApp')->assertSee('Added by Listen&#039;s team', false);
+        app(WhatsAppInbox::class)->receive($incoming('wamid.IN3'));
+        $this->assertSame(1, WhatsAppMessage::query()->where('wamid', 'wamid.IN3')->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_an_admin_reads_where_a_team_number_is_given_back_and_a_sign_up_number_comes_back_only_through_the_sign_up(): void
+    {
+        $admin = $this->owner(true);
+        $agent = $this->agent($admin);
+        $this->number($agent, ['token' => null, 'connected_via' => WhatsAppNumber::MANUAL]);
+        $this->actingAs($admin);
+        $this->agentPage($agent)->assertOk()->assertSee(__('agents.whatsapp.disconnect_team_admin'))->assertDontSee(__('agents.whatsapp.disconnect_team'));
+        $this->agentPage($agent, 'ar')->assertOk()->assertSee(__('agents.whatsapp.disconnect_team_admin', [], 'ar'));
+
+        // One its owner connected and disconnected has no token: an agent chosen for it in the
+        // admin does not bring it back (only Meta's sign-up does, with a token of its own).
+        $own = WhatsAppNumber::query()->create(['user_id' => $admin->id, 'phone_number_id' => '200000000002', 'token' => null, 'connected_via' => WhatsAppNumber::SIGNUP,
+            'status' => WhatsAppNumber::OFF, 'settings' => ['disconnected_at' => now()->subDay()->toIso8601String(), 'left_agent_id' => $agent->id]]);
+        $own->forceFill(['agent_id' => $agent->id])->save();
+        $this->assertTrue($own->refresh()->isDisconnected());
     }
 
     public function test_the_switch_turns_answering_off_and_on(): void
