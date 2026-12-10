@@ -455,7 +455,7 @@ class WhatsAppMemberPageTest extends TestCase
             ->assertSee('data-ag-wa-disconnect', false)
             ->assertSee('data-disconnect-url=', false)->assertSee('/whatsapp/numbers/'.$number->id.'"', false)
             ->assertSee(__('agents.whatsapp.disconnect_team'))
-            ->assertDontSee('Agents → Numbers');
+            ->assertDontSee(__('agents.whatsapp.disconnect_team_admin'));
 
         $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertOk()
             ->assertJson(['message' => __('agents.whatsapp.disconnected', ['number' => self::inText('+20 100 555 0142')])]);
@@ -510,6 +510,31 @@ class WhatsAppMemberPageTest extends TestCase
             'status' => WhatsAppNumber::OFF, 'settings' => ['disconnected_at' => now()->subDay()->toIso8601String(), 'left_agent_id' => $agent->id]]);
         $own->forceFill(['agent_id' => $agent->id])->save();
         $this->assertTrue($own->refresh()->isDisconnected());
+    }
+
+    public function test_after_disconnecting_without_the_sign_up_keys_an_admin_reads_what_is_missing_and_a_member_sees_no_section(): void
+    {
+        // The sign-up is not set up: no number can be connected from the page yet.
+        config(['services.whatsapp.app_id' => '', 'services.whatsapp.signup_config_id' => '']);
+        $this->openToMembers();
+        Http::fake();
+        foreach ([true, false] as $isAdmin) {
+            $owner = $this->owner($isAdmin);
+            $agent = $this->agent($owner);
+            $number = $this->number($agent, ['token' => null, 'connected_via' => WhatsAppNumber::MANUAL, 'phone_number_id' => '30000000000'.(int) $isAdmin]);
+            $this->actingAs($owner);
+            $this->agentPage($agent)->assertOk()->assertSee('data-ag-wa-disconnect', false)->assertDontSee('Connect another number');
+            $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertOk();
+
+            $page = $this->agentPage($agent)->assertOk()->assertDontSee('data-ag-wa-disconnect', false)->assertDontSee('data-ag-wa-connect', false);
+            if ($isAdmin) {
+                // The button is there, switched off, with the two keys to set.
+                $page->assertSee('id="ag-whatsapp"', false)->assertSee('WHATSAPP_APP_ID')->assertSee('WHATSAPP_SIGNUP_CONFIG_ID')->assertSee('is-off" disabled', false);
+            } else {
+                $page->assertDontSee('id="ag-whatsapp"', false)->assertDontSee('WHATSAPP_APP_ID');
+            }
+        }
+        Http::assertNothingSent();
     }
 
     public function test_the_switch_turns_answering_off_and_on(): void

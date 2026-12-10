@@ -825,7 +825,7 @@ BLADE],
         'disconnect_label' => 'Disconnect :number',
         'disconnect_confirm' => 'Disconnect :number? :name stops answering on it. Its chats stay in Conversations.',
         'disconnect_team' => 'Listen\'s team added this number: to connect it again later, write to us.',
-        'disconnect_team_admin' => 'Listen\'s team added this number: to connect it again later, give it an agent in the admin, under Agents → Numbers.',
+        'disconnect_team_admin' => 'Listen\'s team added this number: to connect it again later, give it an agent in the admin, under Agents → Numbers.',
         'cancel' => 'Cancel',
         'pin' => [
             'needed' => ':number is connected, but has a two-step verification PIN. Enter it to finish.',
