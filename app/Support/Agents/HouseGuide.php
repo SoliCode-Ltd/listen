@@ -94,7 +94,7 @@ final class HouseGuide
                 - الدخول: [[ui.nav.sign_in]]، ثم البريد وكلمة المرور، و[[ui.auth.remember_me]] يُبقيه داخلًا على هذا المتصفح.
                 - نسيان كلمة المرور أو تغييرها: في صفحة الدخول [[ui.reset_password.forgot_link]]، ثم البريد و[[ui.reset_password.send_button]]. الرابط يعمل مرة واحدة ولمدة 60 دقيقة. بعد [[ui.reset_password.reset_button]] يخرج الحساب من كل الأجهزة، ثم يدخل بكلمة المرور الجديدة. هذه هي الطريقة الوحيدة لتغيير كلمة المرور.
                 - لا توجد صفحة إعدادات للحساب في الموقع. تغيير الاسم أو البريد يكون بمراسلة الفريق من صفحة التواصل، موضوع [[ui.contact.topic_account]].
-                - قائمة الاسم أعلى اليمين فيها: [[ui.nav.dashboard]]، والفوترة، و[[ui.nav.manage_subscription]]، والأسعار، وإضافة المتصفح، والمطورين، و[[ui.nav.sign_out]].
+                - قائمة الاسم في أعلى الصفحة فيها: [[ui.nav.dashboard]]، والفوترة، و[[ui.nav.manage_subscription]]، والأسعار، وإضافة المتصفح، والمطورين، و[[ui.nav.sign_out]].
                 - اللغة: قائمة اللغة في أعلى الصفحة (العربية أو الإنجليزية). الوضع الفاتح أو الداكن: زر الشمس والقمر في الأعلى، ويُحفظ في المتصفح نفسه.
                 - إيقاف النشرة البريدية: رابط إلغاء الاشتراك أسفل أي نشرة.
                 - حذف الحساب: صفحة [[account.delete.title]] (رابطها في سياسة الخصوصية، وفي صفحة التواصل عند اختيار [[ui.contact.topic_delete]]). يُقرأ ما يُحذف وما يُحفظ، ثم تُعلَّم خانة الموافقة و[[account.delete.button]]. الحذف نهائي: الأصوات والنصوص والأصوات المستنسخة والمصمَّمة والوكلاء والرصيد كله. الاشتراك يتوقف فورًا دون استرداد للمدة الباقية. تُحفظ سجلات الدفع فقط لأن القانون يطلبها.
@@ -185,7 +185,7 @@ final class HouseGuide
                 - الترقية: تبدأ فورًا ويصبح تاريخ الفوترة ذلك اليوم. يُدفع سعر الباقة الجديدة ناقص قيمة الرصيد غير المستخدم، وتبدأ الباقة الجديدة برصيدها كاملًا.
                 - النزول لباقة أقل: يبدأ عند التجديد التالي، وتبقى الباقة الحالية حتى ذلك الحين.
                 - [[ui.manage_subscription.title]] (من قائمة الاسم): الباقة والحالة وموعد الفوترة القادم، و[[ui.manage_subscription.change_plan]]، و[[ui.manage_subscription.update_saved_card]]، و[[ui.manage_subscription.invoice_history]].
-                - الإلغاء: [[ui.manage_subscription.title]] ثم [[ui.manage_subscription.cancel_subscription]]، ثم اختيار السبب و[[ui.manage_subscription.cancel_confirm]]. تبقى الباقة بكل مزاياها حتى نهاية الفترة المدفوعة ولا يُخصم شيء بعدها. قبل ذلك التاريخ يمكن [[ui.manage_subscription.resume_subscription]].
+                - الإلغاء: [[ui.manage_subscription.title]] ثم [[ui.manage_subscription.cancel_subscription]]، ثم اختيار السبب و[[ui.manage_subscription.cancel_confirm]]. تبقى الباقة بكل مزاياها حتى نهاية الفترة المدفوعة ولا يُخصم شيء بعدها. قبل ذلك التاريخ يمكن [[ui.manage_subscription.resume_subscription]]. إلا إذا لم تُدفع آخر دفعة تجديد: عندها ينهي الإلغاء الباقة فورًا وينتقل الحساب إلى الباقة المجانية، ولا يُخصم شيء.
                 - الشهر: رصيد الباقة يتجدد مع بداية كل شهر فوترة. يُستخدم رصيد الباقة أولًا، ثم أي رصيد هدية.
                 TXT,
                 'extra:extra' => <<<'TXT'
@@ -195,8 +195,8 @@ final class HouseGuide
                 'more' => <<<'TXT'
                 # أدوات أخرى
                 - إضافة المتصفح: تقرأ أي نص تحدده في أي صفحة ويب بأصوات إسمع، من القائمة التي تظهر بالزر الأيمن. تستخدم رصيد الاستوديو نفسه. صفحة إضافة المتصفح في الأعلى: التثبيت، ثم إنشاء مفتاح شخصي يُلصق في الإضافة.
-                - المطورون: صفحة المطورين فيها الشرح ومفاتيح الواجهة البرمجية، وطريقة ربط إسمع بتطبيقات الذكاء الاصطناعي. الواجهة البرمجية في الباقات التي تشملها (مذكورة في تفاصيل كل باقة)، وتستخدم الرصيد نفسه.
-                - تطبيقات الهاتف: للآيفون والأندرويد، روابطها في أسفل الموقع. داخل التطبيق لا تُباع الباقات: تُشترى من الموقع وتظهر في التطبيق مباشرة.
+                - المطورون: صفحة المطورين فيها الشرح وطريقة ربط إسمع بتطبيقات الذكاء الاصطناعي. الواجهة البرمجية في الباقات التي تشملها (مذكورة في تفاصيل كل باقة)، وتستخدم الرصيد نفسه. مفاتيحها تُنشأ في لوحة التحكم من قسم [[developers.dashboard.menu]]، ويظهر لمن تشمل باقته الواجهة البرمجية.
+                - تطبيقات الهاتف: روابطها في أسفل الموقع. داخل التطبيق لا تُباع الباقات: تُشترى من الموقع وتظهر في التطبيق مباشرة.
                 TXT,
                 'help' => <<<'TXT'
                 # المساعدة والسياسات
@@ -221,7 +221,7 @@ final class HouseGuide
             - Signing in: [[ui.nav.sign_in]], then email and password. [[ui.auth.remember_me]] keeps them signed in on that browser.
             - Forgotten or changing the password: on the sign-in page, [[ui.reset_password.forgot_link]], then the email and [[ui.reset_password.send_button]]. The link works once, for 60 minutes. After [[ui.reset_password.reset_button]] the account is signed out on every device, then they sign in with the new password. This is the only way to change a password.
             - There is no account settings page on the website. To change the name or email, write to the team from the contact page, topic [[ui.contact.topic_account]].
-            - The name menu at the top right has [[ui.nav.dashboard]], billing, [[ui.nav.manage_subscription]], pricing, the browser extension, developers and [[ui.nav.sign_out]].
+            - The name menu at the top of the page has [[ui.nav.dashboard]], billing, [[ui.nav.manage_subscription]], pricing, the browser extension, developers and [[ui.nav.sign_out]].
             - Language: the language menu at the top (English or Arabic). Light or dark: the sun and moon button at the top, saved in that browser.
             - Stopping newsletters: the unsubscribe link at the bottom of any newsletter.
             - Deleting the account: the [[account.delete.title]] page (linked from the privacy policy, and from the contact page when [[ui.contact.topic_delete]] is chosen). Read what is deleted and what is kept, tick the box, then [[account.delete.button]]. It is permanent: voices, texts, cloned and designed voices, agents and all credits. A subscription stops at once, with no refund for the time left. Only payment records are kept, because the law requires them.
@@ -312,7 +312,7 @@ final class HouseGuide
             - Moving up: starts right away and the billing date becomes that day. The new plan's price less the value of the unused credits is paid, and the new plan starts with its full credits.
             - Moving down: starts at the next renewal; the current plan stays until then.
             - [[ui.manage_subscription.title]] (from the name menu): the plan, its status and next billing date, [[ui.manage_subscription.change_plan]], [[ui.manage_subscription.update_saved_card]] and [[ui.manage_subscription.invoice_history]].
-            - Cancelling: [[ui.manage_subscription.title]], then [[ui.manage_subscription.cancel_subscription]], choose a reason and [[ui.manage_subscription.cancel_confirm]]. The plan keeps all its features until the end of the paid period, and nothing is charged after that. Before that date, [[ui.manage_subscription.resume_subscription]] turns renewal back on.
+            - Cancelling: [[ui.manage_subscription.title]], then [[ui.manage_subscription.cancel_subscription]], choose a reason and [[ui.manage_subscription.cancel_confirm]]. The plan keeps all its features until the end of the paid period, and nothing is charged after that. Before that date, [[ui.manage_subscription.resume_subscription]] turns renewal back on. The exception: if the last renewal payment did not go through, cancelling ends the plan straight away and the account moves to the free plan, with nothing more charged.
             - The month: the plan's credits start again with each billing month. The plan's credits are used first, then any gift credits.
             TXT,
             'extra:extra' => <<<'TXT'
@@ -322,8 +322,8 @@ final class HouseGuide
             'more' => <<<'TXT'
             # Other tools
             - Browser extension: reads any text selected on any web page aloud with Listen voices, from the right-click menu. It uses the same credits as the studio. The browser extension page at the top: install it, then make a personal key and paste it into the extension.
-            - Developers: the developers page has the documentation, the API keys, and how to connect Listen to AI apps. The API comes with the plans that include it (listed in each plan's details) and uses the same credits.
-            - Phone apps: for iPhone and Android, linked at the bottom of the site. Plans are not sold inside the apps: they are bought on the website and show in the app straight away.
+            - Developers: the developers page has the documentation and how to connect Listen to AI apps. The API comes with the plans that include it (listed in each plan's details) and uses the same credits. Its keys are made in the dashboard, in the [[developers.dashboard.menu]] section, shown to members whose plan includes the API.
+            - Phone apps: linked at the bottom of the site. Plans are not sold inside the apps: they are bought on the website and show in the app straight away.
             TXT,
             'help' => <<<'TXT'
             # Help and policies
