@@ -3,6 +3,9 @@
   <link rel="stylesheet" href="{{ asset('css/voice-studio.css') }}?v={{ filemtime(public_path('css/voice-studio.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/agents.css') }}?v={{ filemtime(public_path('css/agents.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/agents-phone.css') }}?v={{ filemtime(public_path('css/agents-phone.css')) }}">
+  @if(! empty($whatsapp))
+    <link rel="stylesheet" href="{{ asset('css/agents-whatsapp.css') }}?v={{ filemtime(public_path('css/agents-whatsapp.css')) }}">
+  @endif
 </head>
 <body>
   @include('components.header')
@@ -28,6 +31,13 @@
     $speaks = $english ? \App\Support\EnglishAccents::ALL : \App\Support\ArabicDialects::ALL;
     $speaksCode = isset($speaks[$agent->dialect ?? '']) ? $agent->dialect : ($english ? 'en-US' : 'ar-XA-WH');
     $speaksLabel = $speaks[$speaksCode][$arabicUi ? 'ar' : 'en'] ?? '';
+    // Conversations: the calls and chats, and on WhatsApp one card for each customer (their chats
+    // with the agent inside it, AgentWhatsApp::chats), the latest first.
+    $waShown = $whatsapp['shown'] ?? [];
+    $feed = $conversations->reject(fn ($c) => in_array($c->id, $waShown, true))
+      ->map(fn ($c) => ['at' => $c->started_at, 'c' => $c])
+      ->concat(collect($whatsapp['chats'] ?? [])->map(fn ($chat) => ['at' => $chat['at'], 'chat' => $chat]))
+      ->sortByDesc(fn ($item) => $item['at']?->getTimestamp() ?? 0)->values();
   @endphp
 
   <main class="ag ag-page" id="agents">
@@ -50,7 +60,7 @@
               ];
             @endphp
             @foreach(['overview', 'setup', 'knowledge', 'design', 'live', 'conversations', 'customers'] as $tab)
-              @php $n = ['conversations' => $conversations->count(), 'customers' => $stats['contacts']][$tab] ?? 0; @endphp
+              @php $n = ['conversations' => $feed->count(), 'customers' => $stats['contacts']][$tab] ?? 0; @endphp
               <button type="button" role="tab" class="ag-tab" data-ag-tab="{{ $tab }}"><svg viewBox="0 0 24 24" aria-hidden="true">{!! $tabIcons[$tab] !!}</svg><span>{{ __('agents.tabs.'.$tab) }}</span>@if($n > 0)<small class="ag-tab-count">{{ $n > 99 ? '99+' : $n }}</small>@endif</button>
             @endforeach
           </nav>
@@ -406,12 +416,12 @@
 
     {{-- Go live. --}}
     <section class="ag-panel" data-ag-panel="live">
-      @include('agents.partials.golive', ['agent' => $agent, 'widget' => $widget, 'embed' => $embed])
+      @include('agents.partials.golive', ['agent' => $agent, 'widget' => $widget, 'embed' => $embed, 'whatsapp' => $whatsapp ?? null])
     </section>
 
     {{-- Conversations. --}}
     <section class="ag-panel" data-ag-panel="conversations">
-      @if($conversations->isEmpty())
+      @if($feed->isEmpty())
         <div class="ag-card ag-empty-state">
           <span class="ag-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></span>
           <h3>{{ __('agents.conversations_empty_title') }}</h3>
@@ -420,10 +430,19 @@
         </div>
       @else
         <div class="ag-list">
-          @foreach($conversations as $c)
+          @foreach($feed as $item)
+            @if(isset($item['chat']))
+              @include('agents.partials.whatsapp-chat', ['agent' => $agent, 'chat' => $item['chat']])
+              @continue
+            @endif
+            @php $c = $item['c']; @endphp
             <article class="ag-card ag-convo">
               <header class="ag-convo-top">
-                <span class="ag-convo-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></span>
+                @if($c->channel === \App\Services\Agents\AgentChats::WHATSAPP)
+                  <span class="ag-convo-icon is-wa" aria-hidden="true">{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}</span>
+                @else
+                  <span class="ag-convo-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></span>
+                @endif
                 <div class="ag-convo-meta">
                   <b>{{ __('agents.conversation_channel.'.$c->channel) }}</b>
                   @if(\App\Services\Agents\AgentChats::isChat($c))
@@ -464,7 +483,9 @@
                         {{-- The links the agent wrote in the chat when the caller asked for them. --}}
                         <div class="ag-bubble is-agent is-links" style="opacity:1;transform:none"><small>{{ $agent->name }} · {{ __('agents.links_shown') }}</small><bdi dir="ltr">{{ (string) $t['text'] }}</bdi></div>
                       @else
-                        <div class="ag-bubble is-{{ $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $t['role'] === 'agent' ? $agent->name : __('agents.talk_you') }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) ($t['shown'] ?? $t['text']), $agent->language !== 'en') }}</div>
+                        {{-- Who said it: the agent; the business itself, on WhatsApp ("You"); the owner in their own test ("You"); the customer. --}}
+                        @php $team = ! empty($t['by']) && $t['role'] === 'agent'; @endphp
+                        <div class="ag-bubble is-{{ $team ? 'team' : $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $team ? __('agents.whatsapp.by.'.($t['by'] === 'phone' ? 'phone' : 'owner')) : ($t['role'] === 'agent' ? $agent->name : ($c->channel === 'test' ? __('agents.talk_you') : __('agents.talk_customer'))) }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) ($t['shown'] ?? $t['text']), $agent->language !== 'en') }}</div>
                       @endif
                     @endforeach
                   </div>
@@ -608,5 +629,8 @@
   <script src="{{ asset('js/voice-studio-icons.js') }}?v={{ filemtime(public_path('js/voice-studio-icons.js')) }}" defer></script>
   <script src="{{ asset('js/voice-studio.js') }}?v={{ filemtime(public_path('js/voice-studio.js')) }}" defer></script>
   <script src="{{ asset('js/agents.js') }}?v={{ filemtime(public_path('js/agents.js')) }}" defer></script>
+  @if(! empty($whatsapp))
+    <script src="{{ asset('js/agents-whatsapp.js') }}?v={{ filemtime(public_path('js/agents-whatsapp.js')) }}" defer></script>
+  @endif
 </body>
 </html>

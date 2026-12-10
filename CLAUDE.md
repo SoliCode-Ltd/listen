@@ -115,6 +115,19 @@ These are the owner's standing instructions. Follow them in every session.
   it: the sitemap, one line in llms.txt and a link from the developers page's
   Claude section. Nowhere else on the site: not on the home page, the pricing
   page or the footer, and no link on other pages whose words carry the name.
+  An eleventh exception the owner approved (10 December 2026): WhatsApp, for
+  the agents' WhatsApp channel. Its name, and its mark (the same glyph as the
+  site's own WhatsApp contact button), in the agent studio: the WhatsApp section
+  on the Go live tab, the WhatsApp chats in Conversations and the page that
+  connects a number in a browser (`/connect-whatsapp/{agent}`), in English and
+  Arabic (`lang/*/agents.php` → `whatsapp`, `conversation_channel.whatsapp`);
+  and the privacy policy's lines on what WhatsApp keeps (`lang/*/ui.php` →
+  `legal.privacy.s1_18`, `s5_whatsapp`). Shown only to whom WhatsApp Settings
+  lets use it (`App\Support\WhatsApp\WhatsAppAccess::shownTo`: admins, and every
+  member once "Who can use it" is "All members"). The connect button opens the
+  WhatsApp sign-up window of its maker, as it comes; the site's own text names
+  neither that company nor Facebook. Nowhere else on the site: not on the home
+  page, the pricing page or the footer.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

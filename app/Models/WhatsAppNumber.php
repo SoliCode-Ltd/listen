@@ -21,6 +21,11 @@ class WhatsAppNumber extends Model
 
     public const OFF = 'off';
 
+    /** How it was connected: entered by an admin, or by its owner through Meta's sign-up. */
+    public const MANUAL = 'manual';
+
+    public const SIGNUP = 'signup';
+
     protected $table = 'whatsapp_numbers';
 
     protected $fillable = [
@@ -76,18 +81,35 @@ class WhatsAppNumber extends Model
 
     /**
      * The token its messages are sent with: its own, or the site's. Its own one that cannot be
-     * read (kept under another app key) counts as none.
+     * read (kept under another app key) counts as none. A number its owner connected through
+     * Meta's sign-up has only its own: the site's token belongs to Listen's own WhatsApp
+     * account, never to a member's number (one disconnected has none, and sends nothing).
      */
     public function accessToken(): string
     {
         try {
             $own = trim((string) $this->token);
         } catch (DecryptException) {
-            Log::warning('WhatsApp: a number\'s own access token could not be read; the site\'s is used.', ['number' => $this->id]);
+            Log::warning('WhatsApp: a number\'s own access token could not be read.', ['number' => $this->id]);
             $own = '';
         }
+        if ($own !== '' || $this->isSignup()) {
+            return $own;
+        }
 
-        return $own !== '' ? $own : trim((string) config('services.whatsapp.token', ''));
+        return trim((string) config('services.whatsapp.token', ''));
+    }
+
+    /** Connected by its owner through Meta's sign-up (not entered by an admin). */
+    public function isSignup(): bool
+    {
+        return $this->connected_via === self::SIGNUP;
+    }
+
+    /** Its owner disconnected it from their agent's page: kept, with its chats, and never answered. */
+    public function isDisconnected(): bool
+    {
+        return ! empty(($this->settings ?? [])['disconnected_at']);
     }
 
     /** The number as people read it, or Meta's id while it is not known. */

@@ -1,0 +1,163 @@
+/*
+ * Listen Agents: WhatsApp on an agent's page (agents/partials/whatsapp, the Conversations cards)
+ * and the page that connects a number in the phone's browser (agents/whatsapp-connect).
+ * Built on agents.css: its settings card (Allowed websites), its pills, switch and bubbles,
+ * light and dark, right to left. Loaded after agents.css and agents-phone.css.
+ */
+.ag {
+  /* WhatsApp's own green for its mark; text in green is darker on light pages (4.5:1 and more). */
+  --ag-wa: #25D366;
+  --ag-wa-text: #3fdb7e;
+}
+html[data-theme="light"] .ag { --ag-wa-text: #11793f; }
+
+/* The WhatsApp mark: a filled glyph, wherever it sits (the page's icon rules draw outlines). */
+.ag svg.ag-wa-glyph, .ag .ag-wa-glyph path { fill: currentColor !important; stroke: none !important; }
+.ag-wa-logo { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; border-radius: 10px; background: var(--ag-wa); color: #fff; }
+.ag-wa-logo svg { width: 19px; height: 19px; }
+
+/* The card: the page's settings card (Allowed websites), with WhatsApp's state inside it. */
+.ag-wa { display: block; padding: 0; overflow: hidden; }
+.ag-wa .ag-sites-head { padding-block: .9rem; }
+.ag-wa .ag-sites-head h4 { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.ag-wa .ag-pill { font-size: .8rem; }
+.ag-wa .ag-pill.is-warn { background: color-mix(in srgb, var(--ag-warn) 16%, transparent); color: var(--ag-warn); }
+html[data-theme="light"] .ag-wa .ag-pill.is-warn { color: #855a17; }
+
+/* Not connected: what it does, beside how to connect. */
+.ag-wa-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ag-wa-col { display: grid; align-content: start; gap: .9rem; min-width: 0; padding: 1.25rem 1.25rem 1.35rem; }
+.ag-wa-col.is-connect { border-inline-start: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, var(--surface)); }
+.ag-wa-label { margin: 0; color: var(--muted); font-size: .8rem; font-weight: 800; }
+
+.ag-wa-points { display: grid; gap: .8rem; margin: 0; padding: 0; list-style: none; }
+.ag-wa-points li { display: flex; align-items: flex-start; gap: .75rem; font-size: .9rem; line-height: 1.55; }
+.ag-wa-points li > i { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 50%; background: var(--ag-soft); color: var(--accent-text, var(--a)); }
+.ag-wa-points li > i svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ag-wa-points li > span { min-width: 0; padding-top: .22rem; overflow-wrap: anywhere; }
+/* Arrows that point "back" mirror on Arabic pages. */
+html[dir="rtl"] .ag-wa-flip { transform: scaleX(-1); }
+
+.ag-wa .ag-steps { gap: .7rem; }
+.ag-wa .ag-steps li { padding-top: .12rem; font-size: .9rem; line-height: 1.55; }
+.ag-wa .ag-steps b { font-weight: 700; }
+.ag-wa-go { display: grid; justify-items: start; gap: .55rem; margin-top: .35rem; }
+.ag-wa-go small { color: var(--muted); font-size: .84rem; line-height: 1.5; }
+.ag-wa-go .ag-btn .ag-wa-glyph { width: 19px; height: 19px; }
+.ag-wa-go .ag-btn.is-busy { cursor: progress; }
+.ag-wa-go .ag-btn.is-busy .ag-wa-glyph { animation: ag-wa-breathe 1.2s ease-in-out infinite; }
+@keyframes ag-wa-breathe { 50% { opacity: .35; } }
+/* What the connect says while it works, and what went wrong. */
+.ag-wa-status { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.ag-wa-status.is-bad { color: var(--ag-bad); font-weight: 600; }
+/* Before the sign-up is set up: an admin sees what is missing (members never see this). */
+.ag-wa-setup { display: grid; gap: .35rem; padding: .75rem .9rem; border-radius: 12px; border: 1px dashed var(--line-strong, var(--line)); background: var(--surface); font-size: .84rem; line-height: 1.55; }
+.ag-wa-setup b { font-weight: 800; }
+.ag-wa-setup code { padding: .05rem .38rem; border-radius: 6px; background: var(--ag-soft); font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: .82em; overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+/* Connected: the number, the switch, how it works. */
+.ag-wa .ag-sites-list li { min-height: 74px; }
+.ag-wa-num > bdi { font-size: 1.05rem; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+/* The page bolds every bdi in a row's name; the business's name under the number stays plain. */
+.ag-wa-num small bdi { font-weight: 400; overflow: visible; white-space: normal; }
+.ag-wa .ag-site-mark.is-wa { background: color-mix(in srgb, var(--ag-wa) 15%, transparent); color: var(--ag-wa-text); }
+.ag-wa .ag-site-mark.is-wa svg { width: 20px; height: 20px; }
+.ag-wa .ag-site-mark.is-way svg { width: 19px; height: 19px; stroke-width: 2; }
+.ag-wa .ag-switch { margin-inline-start: .25rem; }
+.ag-wa-team { flex: 0 0 auto; max-width: 15rem; color: var(--muted); font-size: .8rem; line-height: 1.45; text-align: end; }
+/* The rows under a number (asking before disconnecting, why it does not answer, its PIN) are as tall as their words. */
+.ag-wa .ag-sites-list li:is(.ag-wa-why, .ag-wa-confirm) { min-height: 0; }
+/* Meta asks for the number's own PIN to finish connecting it. */
+.ag-wa .ag-sites-list li.ag-wa-pin { align-items: flex-start; }
+.ag-wa-pin-form { display: grid; flex: 1; gap: .6rem; min-width: 0; }
+.ag-wa-pin-form label { display: grid; gap: .15rem; }
+.ag-wa-pin-form label b { font-weight: 700; }
+.ag-wa-pin-form label small { color: var(--muted); font-size: .84rem; line-height: 1.5; }
+.ag-wa-pin-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.ag-wa-pin-row .ag-input { flex: 0 1 11rem; min-width: 0; min-height: 46px; font-size: 1.05rem; letter-spacing: .3em; font-variant-numeric: tabular-nums; text-align: center; }
+.ag-wa-pin-row .ag-input::placeholder { letter-spacing: normal; }
+.ag-wa-pin-row .ag-btn { min-height: 46px; }
+.ag-wa-pin-form .ag-error { font-size: .86rem; }
+/* What went wrong with a number's switch or disconnecting, under its rows. */
+.ag-wa-row-error { margin: 0; padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); font-size: .86rem; }
+.ag-wa-row-error[hidden] { display: none; }
+/* Why the agent does not answer now, under its switch. */
+.ag-wa-why { display: flex; align-items: flex-start; gap: .6rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--ag-warn) 8%, var(--surface)); color: var(--text); font-size: .86rem; line-height: 1.55; }
+.ag-wa-why[hidden] { display: none; }
+.ag-wa-why::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; margin-top: .45rem; border-radius: 50%; background: var(--ag-warn); }
+.ag-wa-why a { color: var(--accent-text, var(--a)); font-weight: 700; }
+/* Disconnecting asks once, in the row itself. */
+.ag-wa-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .8rem 1.25rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--ag-bad) 6%, var(--surface)); }
+.ag-wa-confirm[hidden] { display: none; }
+.ag-wa-confirm p { flex: 1 1 16rem; min-width: 0; font-size: .88rem; line-height: 1.55; }
+.ag-wa-confirm div { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ag-wa-foot { gap: .9rem; padding-block: 1.15rem 1.25rem; }
+.ag-wa-foot .ag-wa-points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.75rem; }
+.ag-wa-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .6rem; }
+.ag-wa-go.is-more { margin: 0; }
+.ag-wa-actions .ag-btn svg { width: 16px; height: 16px; stroke-width: 2.4; }
+html[dir="rtl"] .ag-wa-actions .ag-btn svg.is-go { transform: scaleX(-1); }
+
+/* ===== Conversations: one card for each WhatsApp customer, beside the calls and chats ===== */
+.ag-convo-icon.is-wa { background: color-mix(in srgb, var(--ag-wa) 15%, transparent); color: var(--ag-wa-text); }
+.ag-convo-icon.is-wa svg { width: 19px; height: 19px; }
+.ag-convo-meta b bdi { font-weight: inherit; }
+.ag-convo-last { display: flex; gap: .5rem; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.55; }
+.ag-convo-last span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+/* What the business wrote itself: on its own side, plainly not the agent. */
+.ag-bubble.is-team { justify-self: start; background: transparent; border: 1px dashed var(--line-strong, var(--line)); border-end-start-radius: 6px; }
+.ag-bubble.is-agent + .ag-bubble.is-team, .ag-bubble.is-team + .ag-bubble.is-caller, .ag-bubble.is-caller + .ag-bubble.is-team { margin-top: .5rem; }
+.ag-bubble .ag-wa-text { white-space: pre-line; overflow-wrap: anywhere; }
+/* A photo or a voice message the agent cannot open. */
+.ag-wa-media { display: flex; align-items: center; gap: .45rem; width: max-content; max-width: 100%; margin: .1rem 0 .4rem; padding: .35rem .65rem; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: .82rem; font-weight: 700; }
+.ag-wa-media svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Under a message the agent did not answer, or that did not reach the customer: why, quietly. */
+.ag-bubble .ag-wa-note { display: flex; align-items: center; gap: .35rem; margin-top: .35rem; color: var(--muted); font-size: .78rem; font-weight: 600; line-height: 1.45; }
+.ag-bubble .ag-wa-note::before { content: ""; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ag-warn); }
+.ag-wa-older { justify-self: center; color: var(--muted); font-size: .8rem; }
+/* The agent stays quiet with this customer: until when, and a way to let it answer again. */
+.ag-wa-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .9rem; padding: .7rem .9rem; border-radius: 12px; background: var(--ag-soft); font-size: .88rem; line-height: 1.5; }
+.ag-wa-quiet[hidden] { display: none; }
+.ag-wa-quiet p { flex: 1 1 14rem; min-width: 0; }
+/* Writing to the customer from Listen. */
+.ag-wa-write { display: grid; gap: .5rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.ag-wa-write-row { display: flex; align-items: flex-end; gap: .6rem; }
+.ag-wa-write-row textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 180px; padding: .75rem 1.1rem; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; line-height: 1.45; resize: none; outline: none; transition: border-color .18s ease, box-shadow .18s ease; }
+.ag-wa-write-row textarea:focus { border-color: var(--a); box-shadow: 0 0 0 4px var(--ag-soft); }
+.ag-wa-write-row textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+.ag-wa-write-row .ag-btn { flex: 0 0 auto; min-height: 48px; }
+.ag-wa-write > p { color: var(--muted); font-size: .84rem; line-height: 1.5; }
+.ag-wa-write .ag-error { font-size: .86rem; }
+.ag-wa-closed { padding-top: .9rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem; line-height: 1.55; }
+
+/* ===== The connect page in a browser (from the app) ===== */
+.ag-wa-page { max-width: 760px; }
+.ag-wa-page-head { display: grid; gap: .4rem; margin-bottom: 1.2rem; }
+.ag-wa-page-head h1 { font-size: 1.5rem; font-weight: 800; }
+.ag-wa-page-head p { color: var(--muted); line-height: 1.6; }
+.ag-wa-page .ag-wa-body { grid-template-columns: minmax(0, 1fr); }
+.ag-wa-page .ag-wa-col.is-connect { border-inline-start: 0; border-top: 1px solid var(--line); }
+.ag-wa-done { display: grid; justify-items: start; gap: .7rem; padding: 1.25rem; }
+.ag-wa-done p { line-height: 1.6; }
+
+@media (max-width: 920px) {
+  .ag-wa-body { grid-template-columns: minmax(0, 1fr); }
+  .ag-wa-col.is-connect { border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 640px) {
+  .ag-wa .ag-sites-head, .ag-wa-col, .ag-wa-why, .ag-wa-confirm, .ag-wa-row-error { padding-inline: 1rem; }
+  .ag-wa-pin-row .ag-input { flex: 1 1 8rem; }
+  .ag-wa-pin-row .ag-btn { flex: 1 1 auto; }
+  .ag-wa .ag-sites-head { flex-wrap: wrap; row-gap: .5rem; }
+  .ag-wa-foot .ag-wa-points { grid-template-columns: minmax(0, 1fr); }
+  .ag .ag-wa-points li, .ag .ag-wa .ag-steps li { font-size: .88rem; }
+  .ag-wa-go .ag-btn { width: 100%; }
+  /* A number added by Listen's team: the note goes under the number, not beside it. */
+  .ag-wa .ag-sites-list li.has-team { flex-wrap: wrap; row-gap: .4rem; }
+  .ag-wa-team { flex-basis: 100%; max-width: none; padding-inline-start: calc(40px + .9rem); text-align: start; }
+  .ag-wa-actions, .ag-wa-go.is-more { width: 100%; }
+  .ag-wa-actions .ag-btn { width: 100%; }
+  .ag-wa-write-row .ag-btn { padding-inline: 1rem; }
+  .ag-wa-page-head h1 { font-size: 1.4rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ag-wa-go .ag-btn.is-busy .ag-wa-glyph { animation: none; } }
