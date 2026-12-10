@@ -828,7 +828,7 @@ BLADE],
         'see_chats' => 'See WhatsApp chats',
         'setup' => [
             'title' => 'Only you see this, as an admin',
-            'text' => 'Members can\'t connect a number until the sign-up keys are set. Add :keys in System → Environment Editor.',
+            'text' => 'Set :keys once, for the whole site, in System → Environment Editor. Until then the button is off for everyone. Members never see this and never need any keys: they only press :button.',
         ],
         // Conversations.
         'customer' => 'Customer',

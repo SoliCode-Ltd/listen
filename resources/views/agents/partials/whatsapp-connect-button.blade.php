@@ -9,7 +9,7 @@
     @if($primary && $whatsapp['admin'])
       <div class="ag-wa-setup">
         <b>{{ __('agents.whatsapp.setup.title') }}</b>
-        <span>{!! __('agents.whatsapp.setup.text', ['keys' => collect($whatsapp['missing'])->map(fn ($key) => '<code>'.e($key).'</code>')->implode(' ')]) !!}</span>
+        <span>{!! __('agents.whatsapp.setup.text', ['keys' => collect($whatsapp['missing'])->map(fn ($key) => '<code>'.e($key).'</code>')->implode(' '), 'button' => '<b>'.e($label ?? __('agents.whatsapp.connect')).'</b>']) !!}</span>
       </div>
     @endif
     <button type="button" class="{{ $class }}" disabled>{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}{{ $label }}</button>
