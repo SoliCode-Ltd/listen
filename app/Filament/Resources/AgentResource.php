@@ -483,7 +483,7 @@ class AgentResource extends Resource
                 ]),
 
             Section::make('What it knows')
-                ->description(fn (Agent $record): string => number_format(mb_strlen((string) $record->knowledge)).' characters. The agent answers only from these facts; up to '.number_format(AgentInstructions::knowledgeLimit($record)).' characters go into every call.')
+                ->description(fn (Agent $record): string => number_format(mb_strlen((string) $record->knowledge)).' characters. The agent answers only from these facts; up to '.number_format(AgentInstructions::MAX_KNOWLEDGE_CHARS).' characters go into every call.')
                 ->collapsible()
                 ->collapsed(fn (Agent $record): bool => mb_strlen((string) $record->knowledge) > 1500)
                 ->schema([
