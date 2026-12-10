@@ -5,6 +5,9 @@ namespace App\Console\Commands;
 use App\Models\Agent;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Services\Agents\GeminiClient;
+use App\Services\Agents\LiveSession;
+use App\Support\Agents\AgentInstructions;
 use App\Support\Agents\AgentVoices;
 use App\Support\Agents\HouseAgent;
 use Illuminate\Console\Command;
@@ -18,12 +21,32 @@ use Illuminate\Console\Command;
  */
 class HouseAgentCommand extends Command
 {
-    protected $signature = 'agents:house {--owner= : the admin who owns them (email); the first admin otherwise} {--off : take them off the pages}';
+    protected $signature = 'agents:house {--owner= : the admin who owns them (email); the first admin otherwise} {--off : take them off the pages} {--knowledge : only rewrite what the agents already set up know (every hour), nothing else}
+        {--print : print the guide they would be given now, without saving it}
+        {--check : make a one-use call key with each agent\'s whole call setup, to see it is taken (no call, no audio)}';
 
     protected $description = 'Set up (or update) Listen\'s own voice agents for its public pages';
 
+    /** A new guide shorter than this share of the one saved is taken for a failed read and not saved. */
+    private const SHORTEST_SHARE = 0.8;
+
     public function handle(): int
     {
+        if ($this->option('print')) {
+            foreach (['ar', 'en'] as $language) {
+                $sheet = HouseAgent::knowledge($language);
+                $this->line("===== {$language}: ".mb_strlen($sheet).' characters (up to '.HouseAgent::MAX_KNOWLEDGE_CHARS.' go into a call)');
+                $this->line($sheet);
+            }
+
+            return self::SUCCESS;
+        }
+        if ($this->option('check')) {
+            return $this->checkSetups();
+        }
+        if ($this->option('knowledge')) {
+            return $this->knowledgeOnly();
+        }
         if ($this->option('off')) {
             SiteSetting::set(HouseAgent::SETTING, '', 'agents');
             $this->info('Listen\'s agents are off the pages.');
@@ -67,7 +90,7 @@ class HouseAgentCommand extends Command
                 'dialect' => $existing && $agent->dialect ? $agent->dialect : ($ar ? 'ar-EG' : null),
                 'speaker_id' => $voice['id'] ?? null,
                 'live_voice' => $voice['voice'] ?? 'Achernar',
-                'knowledge' => HouseAgent::knowledge($language),
+                'knowledge' => HouseAgent::knowledgeFor($agent, $language),
                 // Paused by the owner, it stays paused.
                 'status' => $existing && $agent->status === Agent::PAUSED ? Agent::PAUSED : Agent::LIVE,
                 'max_call_seconds' => HouseAgent::MAX_SECONDS,
@@ -98,6 +121,73 @@ class HouseAgentCommand extends Command
         $this->info('Listen\'s agents are on the public pages.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * What the agents set up know, rewritten from the plans, prices and features as they are now,
+     * with the owner's corrections kept: their voice, words, state and call buttons stay as they
+     * are, agents taken off the pages stay off, and none is made or brought back.
+     */
+    private function knowledgeOnly(): int
+    {
+        $saved = json_decode((string) SiteSetting::get(HouseAgent::SETTING, ''), true) ?: [];
+        foreach (['ar', 'en'] as $language) {
+            $agent = isset($saved[$language]['agent']) ? Agent::query()->where('public_id', $saved[$language]['agent'])->first() : null;
+            if (! $agent) {
+                continue;
+            }
+            try {
+                $sheet = HouseAgent::knowledge($language);
+            } catch (\Throwable $e) {
+                report($e);
+                $this->warn("{$language}: not rewritten (the guide could not be read).");
+
+                continue;
+            }
+            // A part of the guide that failed to read makes it much shorter: the saved one stays (a
+            // guide made much shorter on purpose is saved by running the command without --knowledge).
+            $old = HouseAgent::sheetOf($agent);
+            if ($old !== '' && mb_strlen($sheet) < self::SHORTEST_SHARE * mb_strlen($old)) {
+                $this->warn(sprintf('%s: not rewritten (%d characters instead of %d).', $language, mb_strlen($sheet), mb_strlen($old)));
+
+                continue;
+            }
+            $knowledge = HouseAgent::knowledgeFor($agent, $language, $sheet);
+            if ($knowledge !== (string) $agent->knowledge) {
+                $agent->knowledge = $knowledge;
+                $agent->save();
+            }
+            $this->line(sprintf('%s: %d characters of knowledge', $language, mb_strlen($knowledge)));
+        }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Each agent's whole call setup (its instructions with all it knows) locked into a one-use call
+     * key, as a real call makes it: a setup the voice service will not take would leave its call
+     * button dead. The key is never used: no call is made and no audio is spoken.
+     */
+    private function checkSetups(): int
+    {
+        $saved = json_decode((string) SiteSetting::get(HouseAgent::SETTING, ''), true) ?: [];
+        $ok = true;
+        foreach (['ar', 'en'] as $language) {
+            $agent = isset($saved[$language]['agent']) ? Agent::query()->where('public_id', $saved[$language]['agent'])->first() : null;
+            if (! $agent) {
+                $this->line("{$language}: not set up");
+
+                continue;
+            }
+            $setup = LiveSession::setupFor($agent);
+            $instructions = (string) data_get($setup, 'systemInstruction.parts.0.text', '');
+            $key = app(GeminiClient::class)->liveToken($setup, 60);
+            $ok = $ok && $key !== null;
+            $this->line(sprintf('%s: %d characters of knowledge (up to %d go into a call), %d characters of instructions, call key %s',
+                $language, mb_strlen((string) $agent->knowledge), AgentInstructions::knowledgeLimit($agent), mb_strlen($instructions), $key !== null ? 'made' : 'NOT made'));
+        }
+
+        return $ok ? self::SUCCESS : self::FAILURE;
     }
 
     /** A woman's voice: Egyptian for the Arabic agent, the first English one otherwise. */

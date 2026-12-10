@@ -127,5 +127,8 @@ Schedule::command('listen:warm-business-stats')->cron('2-59/10 * * * *')->withou
 Schedule::command('agents:read-links')->hourlyAt(33)->withoutOverlapping(30);
 // Every page of live agents' websites, for what callers ask (AgentSite): never read, or not for a week.
 Schedule::command('agents:read-websites')->hourlyAt(48)->withoutOverlapping(30);
+// Listen's own agents: their guide to Listen rewritten from the plans, prices and features as they
+// are now, so a change in the admin reaches what they say within the hour (HouseAgentCommand).
+Schedule::command('agents:house --knowledge')->hourlyAt(41)->withoutOverlapping(10);
 // Listen Agents: call recordings older than CallRecordings::KEEP_DAYS days go (the call's words stay).
 Schedule::call(fn () => CallRecordings::prune())->name('agents:prune-recordings')->dailyAt('04:10')->withoutOverlapping(60);

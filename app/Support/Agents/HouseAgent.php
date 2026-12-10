@@ -24,6 +24,16 @@ final class HouseAgent
     public const MAX_SECONDS = 180;
 
     /**
+     * What of their knowledge goes into a call: the whole guide to Listen (every page, feature and
+     * plan) is longer than a member's agent keeps (AgentInstructions::MAX_KNOWLEDGE_CHARS), and
+     * still less than a member's agent carries with its files.
+     */
+    public const MAX_KNOWLEDGE_CHARS = 48_000;
+
+    /** Where the owner's corrections begin (AgentController::correct): kept when the guide is rewritten. */
+    private const CORRECTIONS = '# Corrected by the owner';
+
+    /**
      * The database ids of Listen's own agents, deleted ones too: set up as one, or listed in the
      * setting.
      *
@@ -159,8 +169,12 @@ final class HouseAgent
         $support = trim((string) SiteSetting::get('whatsapp_number', ''));
         $dubbing = StudioFacts::dubbing();
 
-        $dubbingAr = $dubbing ? '، ودبلجة الفيديو' : '';
-        $dubbingEn = $dubbing ? ', video dubbing' : '';
+        // Only the tools open to members on this site (the guide below has their steps).
+        $open = HouseGuide::open();
+        $toolsAr = implode('، ', array_filter([$open['cloning'] ? 'استنساخ الصوت' : '', $open['design'] ? 'تصميم صوت من وصف' : '', $dubbing ? 'دبلجة الفيديو' : '', $open['stt'] ? 'تحويل الكلام إلى نص' : '']));
+        $toolsAr = $toolsAr === '' ? '' : $toolsAr.'، ';
+        $toolsEn = implode(', ', array_filter([$open['cloning'] ? 'Voice cloning' : '', $open['design'] ? 'designing a voice from a description' : '', $dubbing ? 'video dubbing' : '', $open['stt'] ? 'speech to text' : '']));
+        $toolsEn = ucfirst(($toolsEn === '' ? '' : $toolsEn.', ').'a browser extension and a developer API');
 
         if ($ar) {
             return trim(<<<TXT
@@ -170,8 +184,8 @@ final class HouseAgent
 # الاستوديو (تحويل النص إلى صوت)
 - {$voices} صوتًا، بأكثر من {$dialects} لهجة عربية وأكثر من {$accents} لكنة إنجليزية.
 - مشاعر وأساليب أداء، وأماكن صوتية (مثل الراديو والهاتف والكهف)، وحوار بين أكثر من صوت.
-- استنساخ الصوت وتصميم صوت من وصف{$dubbingAr}، وإضافة للمتصفح، وواجهة برمجية للمطورين.
-- الملفات بصيغة MP3، وفي الباقات الأعلى WAV وM4A وOGG.
+- {$toolsAr}إضافة للمتصفح، وواجهة برمجية للمطورين.
+- الملفات بصيغة MP3 دائمًا، وأنواع الملفات الأخرى مذكورة في تفاصيل كل باقة.
 
 # الوكلاء
 - وكيل صوتي للنشاط التجاري يرد على العملاء بلهجتهم في موقعه أو عبر رابط أو رمز استجابة سريعة، ليلًا ونهارًا.
@@ -182,7 +196,7 @@ final class HouseAgent
 
 # الباقات
 {$planLines}
-- يمكن الترقية أو الإلغاء في أي وقت من صفحة الباقات.
+- الترقية تبدأ فورًا، والنزول لباقة أقل يبدأ عند التجديد، والإلغاء في أي وقت من «إدارة الاشتراك» وتبقى الباقة حتى نهاية الفترة المدفوعة.
 - الدفع بالبطاقة أو Apple Pay أو Google Pay، وفي مصر عبر InstaPay أو فودافون كاش.
 
 # التواصل
@@ -197,8 +211,8 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 # The studio (text to speech)
 - {$voices} voices, in more than {$dialects} Arabic dialects and more than {$accents} English accents.
 - Emotions and performance styles, sound places (such as radio, phone and cave), and dialogue between several voices.
-- Voice cloning, designing a voice from a description{$dubbingEn}, a browser extension and a developer API.
-- Files as MP3, and on higher plans WAV, M4A and OGG.
+- {$toolsEn}.
+- Files as MP3 always; each plan's other file types are listed in its details.
 
 # Agents
 - A voice agent for a business: it answers its customers in their dialect, on its website, a link or a QR code, day and night.
@@ -209,7 +223,7 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 
 # Plans
 {$planLines}
-- Members can move up or cancel any time from the pricing page.
+- Moving up starts right away, moving down starts at the renewal, and cancelling is any time from Manage Subscription, with the plan kept until the end of the paid period.
 - Payment by card, Apple Pay or Google Pay, and in Egypt by InstaPay or Vodafone Cash.
 
 # Contact
@@ -217,10 +231,37 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 TXT).($support !== '' ? "\n- WhatsApp: {$support}" : '').self::details(false);
     }
 
+    /**
+     * The knowledge to save on one of Listen's agents: the guide as it is now, then the corrections
+     * the owner made in its test calls, as they were (the guide is rewritten; they are not).
+     */
+    public static function knowledgeFor(Agent $agent, string $language, ?string $sheet = null): string
+    {
+        return trim(($sheet ?? self::knowledge($language))."\n\n".self::corrections($agent));
+    }
+
+    /** The owner's corrections at the end of an agent's knowledge, or ''. */
+    public static function corrections(Agent $agent): string
+    {
+        $old = (string) $agent->knowledge;
+        $at = mb_strpos($old, self::CORRECTIONS);
+
+        return $at === false ? '' : trim(mb_substr($old, $at));
+    }
+
+    /** An agent's knowledge without the owner's corrections: the guide as it was last written. */
+    public static function sheetOf(Agent $agent): string
+    {
+        $old = (string) $agent->knowledge;
+        $at = mb_strpos($old, self::CORRECTIONS);
+
+        return trim($at === false ? $old : mb_substr($old, 0, $at));
+    }
+
     /** The full product sheet after the summary (HouseKnowledge), kept within what goes into a call. */
     private static function details(bool $ar): string
     {
-        $details = rescue(fn () => HouseKnowledge::details($ar), '', false);
+        $details = trim(rescue(fn () => HouseGuide::for($ar ? 'ar' : 'en'), '', false)."\n\n".rescue(fn () => HouseKnowledge::details($ar), '', false));
 
         return $details === '' ? '' : "\n\n".$details;
     }
