@@ -451,7 +451,7 @@ return [
         'link' => 'الرابط',
     ],
     'conversation_duration' => ':m دقيقة :s ثانية',
-    'conversation_replies' => '{0} بلا ردود|{1} رد واحد|{2} ردّان|[3,10] :count ردود|[11,*] :count ردًّا',
+    'conversation_replies' => 'بلا ردود|رد واحد|ردّان|:count ردود|:count ردًّا|:count رد',
     'conversation_summary' => 'الملخص',
     'conversation_transcript' => 'ما قيل في المكالمة',
     'conversation_details' => 'بيانات العميل',

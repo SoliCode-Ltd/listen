@@ -1605,9 +1605,140 @@ class WhatsAppAgentTest extends TestCase
     public function test_the_agent_page_counts_replies_in_arabic_as_the_usage_page_does(): void
     {
         app()->setLocale('ar');
-        foreach ([0, 1, 2, 3, 11] as $n) {
-            $this->assertSame(trans_choice('usage.replies', $n, ['count' => $n]), trans_choice('agents.conversation_replies', $n, ['count' => $n]), 'count '.$n);
+        $forms = [0 => 'بلا ردود', 1 => 'رد واحد', 2 => 'ردّان', 3 => '3 ردود', 10 => '10 ردود', 11 => '11 ردًّا', 99 => '99 ردًّا',
+            100 => '100 رد', 102 => '102 رد', 103 => '103 ردود', 111 => '111 ردًّا'];
+        foreach ($forms as $n => $words) {
+            $this->assertSame($words, trans_choice('agents.conversation_replies', $n, ['count' => $n]), 'agent page, count '.$n);
+            $this->assertSame($words, trans_choice('usage.replies', $n, ['count' => $n]), 'usage page, count '.$n);
         }
+    }
+
+    public function test_a_reply_that_waits_is_not_sent_once_its_chat_kept_a_newer_reply_a_stopped_run_never_sent(): void
+    {
+        $sends = [];
+        $this->fake([self::says('Whitening costs 900 SAR.'), self::says('Cleaning is 300 SAR, and whitening 900 SAR.')], function (HttpRequest $r) use (&$sends) {
+            if (($r->data()['status'] ?? null) === 'read') {
+                return Http::response(['success' => true]);
+            }
+            $sends[] = (string) data_get($r->data(), 'text.body');
+
+            return $this->metaUp
+                ? Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT'.count($sends)]]])
+                : Http::response(['error' => ['code' => 131016, 'message' => 'Service unavailable']], 503);
+        });
+        $number = $this->number();
+        $this->deliver($this->text('how much is whitening?', 'wamid.IN1'))->assertOk();
+        $waiting = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame(WhatsAppMessage::QUEUED, $waiting->status);
+
+        // The customer asks again: the newer reply is written (as if the waiting one was never
+        // said) and kept in the chat, and the server stops before it is kept here.
+        $stop = true;
+        WhatsAppMessage::creating(function (WhatsAppMessage $m) use (&$stop): void {
+            if ($stop && $m->direction === WhatsAppMessage::OUT) {
+                $stop = false;
+                throw new \RuntimeException('server stopped');
+            }
+        });
+        $this->travel(5)->seconds();
+        $threads = app(WhatsAppInbox::class)->receive((array) json_decode($this->payload($this->text('and cleaning?', 'wamid.IN2')), true));
+        try {
+            app(WhatsAppReplies::class)->answer((int) $threads[0]);
+            $this->fail('The run was to stop.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('server stopped', $e->getMessage());
+        }
+        $this->assertSame(WhatsAppMessage::QUEUED, $waiting->fresh()->status);
+
+        // Meta takes messages again; the minute's job finds the stopped run's message.
+        $this->metaUp = true;
+        $this->travel(4)->minutes();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+
+        // Only the reply the chat kept goes out (it answers both questions): the waiting one is
+        // left, its credits back, and no reply was written twice.
+        $this->assertSame([WhatsAppMessage::FAILED, 'superseded'], [$waiting->fresh()->status, $waiting->fresh()->reason]);
+        $this->assertSame(['Whitening costs 900 SAR.', 'Whitening costs 900 SAR.', 'Cleaning is 300 SAR, and whitening 900 SAR.'], $sends);
+        $this->assertSame(2, $this->modelCalls());
+        $this->assertSame(self::RATE, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_a_reply_that_waits_is_tried_for_minutes_however_quickly_its_tries_come(): void
+    {
+        // The model answers "hello", then gives no words.
+        [$number, $out] = $this->queuedReply();
+        $this->travel(5)->seconds();
+        $this->deliver($this->text('are you there?', 'wamid.IN2'))->assertOk();
+
+        // The minute's job, Meta still down: the reply has had its four tries within its first
+        // minute (the customer's run, then the job twice), and still waits.
+        $this->travel(60)->seconds();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+        $this->assertSame(WhatsAppMessage::QUEUED, $out->fresh()->status);
+        $this->assertGreaterThanOrEqual(4, $out->fresh()->attempts);
+
+        $this->metaUp = true;
+        $this->travel(60)->seconds();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+        $this->assertSame(WhatsAppMessage::SENT, $out->fresh()->status);
+        $this->assertSame(self::RATE, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_a_reply_meta_cannot_take_for_minutes_is_given_up_and_its_credits_go_back(): void
+    {
+        [$number, $out] = $this->queuedReply();
+        foreach ([1, 2] as $minute) {
+            $this->travel(61)->seconds();
+            $this->artisan('agents:whatsapp')->assertSuccessful();
+        }
+        $this->assertSame([WhatsAppMessage::QUEUED, 3], [$out->fresh()->status, $out->fresh()->attempts]);
+
+        // Its fourth try, three minutes after it was written.
+        $this->travel(61)->seconds();
+        $this->artisan('agents:whatsapp')->assertSuccessful();
+        $this->assertSame([WhatsAppMessage::FAILED, '131016', 4], [$out->fresh()->status, $out->fresh()->reason, $out->fresh()->attempts]);
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $number->user_id)->sum('total_chars'));
+    }
+
+    public function test_a_chats_summary_is_written_without_the_replies_that_never_reached_the_customer(): void
+    {
+        $prompt = null;
+        $sends = 0;
+        $model = 0;
+        Http::fake([
+            '*:generateContent' => function (HttpRequest $r) use (&$prompt, &$model) {
+                $body = (string) json_encode($r->data(), JSON_UNESCAPED_UNICODE);
+                if (str_contains($body, 'Summarise this written chat')) {
+                    $prompt = $body;
+
+                    return Http::response(['candidates' => [['content' => ['role' => 'model', 'parts' => [['text' => json_encode(['summary' => 'Asked about hours.', 'outcome' => 'answered'])]]]]],
+                        'usageMetadata' => ['promptTokenCount' => 300, 'candidatesTokenCount' => 20]]);
+                }
+
+                return Http::response(self::says(++$model === 1 ? 'Whitening is 900 SAR, book now.' : 'Our hours are 9 to 5.'));
+            },
+            'graph.facebook.com/*' => function (HttpRequest $r) use (&$sends) {
+                if (($r->data()['status'] ?? null) === 'read') {
+                    return Http::response(['success' => true]);
+                }
+                $sends++;
+
+                // Meta refuses the first reply for good: it never reaches the customer.
+                return $sends === 1
+                    ? Http::response(['error' => ['code' => 131026, 'message' => 'Message undeliverable']], 400)
+                    : Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.OUT'.$sends]]]);
+            },
+        ]);
+        $this->number();
+        $this->deliver($this->text('how much is whitening?', 'wamid.IN1'))->assertOk();
+        $this->travel(5)->seconds();
+        $this->deliver($this->text('and your hours?', 'wamid.IN2'))->assertOk();
+        $this->assertSame(1, (int) (AgentConversation::query()->sole()->usage['unsent'] ?? 0));
+
+        $this->travel(AgentChats::idleMinutes() + 1)->minutes();
+        $this->assertSame(1, app(AgentChats::class)->closeQuiet());
+        $this->assertStringContainsString('Our hours are 9 to 5.', (string) $prompt);
+        $this->assertStringNotContainsString('900 SAR', (string) $prompt);
     }
 
     // ---- Helpers -----------------------------------------------------------------------------

@@ -61,8 +61,11 @@ class WhatsAppReplies
     /** Tries for one batch of messages when the model gave no words, before they are left. */
     private const TRIES = 3;
 
-    /** Tries to send one reply when Meta could not take it. */
+    /** Tries to send one reply when Meta could not take it... */
     private const SEND_TRIES = 4;
+
+    /** ... over this long at least, however quickly they come (the minute's job, the customer writing). */
+    private const SEND_SECONDS = 180;
 
     /** A batch still being answered after this long was cut off (its server stopped): it waits again. */
     private const STUCK_SECONDS = 180;
@@ -437,10 +440,24 @@ class WhatsAppReplies
             && ((bool) $agent->setting('house') || ! $agent->setting('suspended'));
     }
 
-    /** The agent that wrote this reply: its conversation's, also when it was deleted since. */
-    private static function writer(WhatsAppMessage $out): ?Agent
+    /**
+     * Whether the chat kept a newer reply after this one (and did not take it back): one written as
+     * if this one was never said, whose run stopped before it was sent.
+     */
+    private static function keptAfter(?AgentConversation $chat, string $replyKey): bool
     {
-        return $out->agent_conversation_id !== null ? AgentConversation::query()->find($out->agent_conversation_id)?->agent : null;
+        $after = false;
+        foreach ((array) ($chat?->transcript ?? []) as $turn) {
+            if (! is_array($turn) || ($turn['role'] ?? '') !== 'agent' || ! isset($turn['re'])) {
+                continue;
+            }
+            if ($after && empty($turn['unsent'])) {
+                return true;
+            }
+            $after = $after || ($replyKey !== '' && (string) $turn['re'] === $replyKey);
+        }
+
+        return false;
     }
 
     /** Replies the agent wrote since then: to one customer, or on every number. */
@@ -737,11 +754,15 @@ class WhatsAppReplies
         $thread = $out->thread;
         $number = $thread?->number;
         $agent = $out->sent_by === self::AGENT;
-        $writer = $agent ? self::writer($out) : null;
+        $chat = $agent && $out->agent_conversation_id !== null ? AgentConversation::query()->find($out->agent_conversation_id) : null;
+        // The agent that wrote it, also when it was deleted since.
+        $writer = $chat?->agent;
         $why = match (true) {
             $thread === null || $number === null => 'gone',
             // A newer reply to this customer was written meanwhile: this one never goes out after it.
-            $agent && self::newerReply($out) => 'superseded',
+            // Also one only its chat kept so far (its run stopped before it was sent: the same
+            // messages asked again send it).
+            $agent && (self::newerReply($out) || self::keptAfter($chat, (string) $out->reply_key)) => 'superseded',
             ! WhatsAppAccess::allows($number->user) => 'access',
             $agent && (WhatsAppAccess::stopped() || AgentAccess::callsStopped()) => 'stopped',
             $agent && ! $number->isOn() => 'off',
@@ -775,7 +796,8 @@ class WhatsAppReplies
         }
         // A message the business wrote from the admin goes out at once or not at all: the admin is
         // told it was not sent and may write again, so it is never sent later as well.
-        $final = (bool) ($sent['final'] ?? true) || $out->attempts >= self::SEND_TRIES || ! $agent;
+        $final = (bool) ($sent['final'] ?? true) || ! $agent
+            || ($out->attempts >= self::SEND_TRIES && ($out->created_at === null || $out->created_at->lte(now()->subSeconds(self::SEND_SECONDS))));
         $out->forceFill([
             'status' => $final ? WhatsAppMessage::FAILED : WhatsAppMessage::QUEUED,
             'reason' => mb_substr((string) ($sent['error'] ?? 'failed'), 0, 40),

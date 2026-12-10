@@ -32,11 +32,12 @@ class SummarizeAgentCall implements ShouldQueue
         }
         $lines = array_map(fn ($t) => ($t['role'] === 'agent' ? 'Agent' : 'Caller').': '.$t['text'], $c->transcript);
         $language = $c->agent?->language === 'en' ? 'English' : 'Arabic';
-        // A written chat is summed up as one (the lines the links made are not words).
+        // A written chat is summed up as one (the lines the links made are not words), as the
+        // customer had it: without the replies that never reached them.
         $chat = \App\Services\Agents\AgentChats::isChat($c);
         if ($chat) {
             $lines = array_map(fn ($t) => ($t['role'] === 'agent' ? 'Assistant' : 'Customer').': '.$t['text'],
-                array_values(array_filter($c->transcript, fn ($t) => ($t['kind'] ?? '') !== 'links')));
+                array_values(array_filter(\App\Services\Agents\AgentChats::shownTranscript($c), fn ($t) => ($t['kind'] ?? '') !== 'links')));
         }
         $prompt = ($chat
             ? "Summarise this written chat between a business's AI assistant and a customer on its website for the business owner.\n"
