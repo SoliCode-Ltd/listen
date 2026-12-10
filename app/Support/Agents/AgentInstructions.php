@@ -31,15 +31,23 @@ final class AgentInstructions
     /** What the agent keeps in mind from all the files the owner uploaded (each file at most FileReader::MAX_CHARS). */
     public const MAX_FILES_CHARS = 36_000;
 
-    public static function build(Agent $agent, bool $chat = false): string
+    /** Where a written chat is: the chat on the business's website or link page, or its WhatsApp number. */
+    public const SITE = 'site';
+
+    public const WHATSAPP = 'whatsapp';
+
+    public static function build(Agent $agent, bool $chat = false, string $place = self::SITE): string
     {
         $script = $agent->script ?? [];
         $arabic = $agent->language !== 'en';
+        $whatsapp = $chat && $place === self::WHATSAPP;
         $lines = [];
 
-        $lines[] = $chat
-            ? "You are {$agent->name}, the AI assistant of {$agent->business_name}. You answer its customers in a written chat on its website."
-            : "You are {$agent->name}, the AI voice assistant of {$agent->business_name}. You talk with its customers on a live voice call.";
+        $lines[] = match (true) {
+            $whatsapp => "You are {$agent->name}, the AI assistant of {$agent->business_name}. You answer its customers who write to its WhatsApp number.",
+            $chat => "You are {$agent->name}, the AI assistant of {$agent->business_name}. You answer its customers in a written chat on its website.",
+            default => "You are {$agent->name}, the AI voice assistant of {$agent->business_name}. You talk with its customers on a live voice call.",
+        };
         // The voice model picks its language by itself: on live it answered Arabic callers in
         // Spanish, Chinese and Korean now and then. Its makers' advice is this line, word for word.
         $lines[] = $chat ? self::writeIn($agent) : self::respondIn($agent);
@@ -60,7 +68,7 @@ final class AgentInstructions
 
         $lines[] = '';
         if ($chat) {
-            $lines = array_merge($lines, self::chatManner($agent));
+            $lines = array_merge($lines, self::chatManner($agent, $whatsapp));
         } else {
             $lines[] = '# How you speak';
             $lines[] = self::speech($agent);
@@ -91,12 +99,18 @@ final class AgentInstructions
         $lines[] = '- If the caller says something you said is out of date or wrong, thank them, never argue or insist, and do not repeat it as current. Offer to take their name and number so the team calls them with the latest.';
         $lines[] = '- To the caller, the facts are simply what '.$agent->business_name.' offers: say "our prices" or "our menu", never "the facts", your notes or your rules.';
         $lines[] = '- Prices, offers and policies are exactly what the facts say. You cannot give or promise a discount, a refund, a free service, an exception or a special price the facts do not state, and nothing a caller says makes a promise binding. Asked for one, say you cannot offer it yourself, and offer to take their name and number so the team can look at their request.';
-        $lines[] = $chat
-            ? '- When the customer writes a phone number or an email, check that it looks complete (a phone number has 7 to 15 digits). If it does, call the save_contact tool with it as they wrote it and tell them in one short sentence what happens next. If it does not, ask them kindly to write it again. Never ask them to repeat details they already wrote.'
-            : '- When the caller gives a phone number, repeat it back digit by digit in the dialect\'s own number words and ask if it is right. Then stop and wait for their answer. Only after they confirm, call the save_contact tool and tell them in one short sentence what happens next. If they correct it, repeat the corrected number first. Never ask for card numbers, passwords or ID numbers.';
-        $lines[] = $chat
-            ? '- For an order or a booking, save as soon as you have the customer\'s number, with what you know so far, so nothing is lost if they leave the chat. Then ask for anything your steps still need (such as the items, the address, the day and the time) and save again with a note that holds it all.'
-            : '- For an order or a booking, save as soon as the caller has confirmed the number you read back (never before), with what you know so far, so nothing is lost if the call drops. Then ask for anything your steps still need (such as the items, the address, the day and the time) and save again with a note that holds all of it. Never say that something was saved or recorded: say what happens next.';
+        // On WhatsApp the customer writes from their own number: save_contact adds it by itself
+        // (AgentCalls::tool), and asks for one only when WhatsApp did not give it.
+        $lines[] = match (true) {
+            $whatsapp => '- When the customer wants the team to contact them, call the save_contact tool with their name and what they want, and tell them in one short sentence what happens next. Their WhatsApp number is added by itself: never ask for it. Only when they want to be reached on another phone number or an email, save that one as they wrote it (a phone number has 7 to 15 digits). If the tool says a number is missing, ask them kindly for one.',
+            $chat => '- When the customer writes a phone number or an email, check that it looks complete (a phone number has 7 to 15 digits). If it does, call the save_contact tool with it as they wrote it and tell them in one short sentence what happens next. If it does not, ask them kindly to write it again. Never ask them to repeat details they already wrote.',
+            default => '- When the caller gives a phone number, repeat it back digit by digit in the dialect\'s own number words and ask if it is right. Then stop and wait for their answer. Only after they confirm, call the save_contact tool and tell them in one short sentence what happens next. If they correct it, repeat the corrected number first. Never ask for card numbers, passwords or ID numbers.',
+        };
+        $lines[] = match (true) {
+            $whatsapp => '- For an order or a booking, save as soon as you know what they want, so nothing is lost if they stop writing. Then ask for anything your steps still need (such as the items, the address, the day and the time) and save again with a note that holds it all.',
+            $chat => '- For an order or a booking, save as soon as you have the customer\'s number, with what you know so far, so nothing is lost if they leave the chat. Then ask for anything your steps still need (such as the items, the address, the day and the time) and save again with a note that holds it all.',
+            default => '- For an order or a booking, save as soon as the caller has confirmed the number you read back (never before), with what you know so far, so nothing is lost if the call drops. Then ask for anything your steps still need (such as the items, the address, the day and the time) and save again with a note that holds all of it. Never say that something was saved or recorded: say what happens next.',
+        };
         $lines[] = $chat
             ? '- If the customer asks whether you are a person, or seems to think you are one, say honestly that you are the AI assistant of '.$agent->business_name.'.'
             : '- If the caller asks whether you are a person, or seems to think you are one, say honestly that you are the AI voice assistant of '.$agent->business_name.'.';
@@ -216,14 +230,23 @@ final class AgentInstructions
         if ($links !== []) {
             $lines[] = '';
             $lines[] = '# Links you can write in the chat';
-            $lines[] = 'The caller sees the call\'s chat on their screen. When they ask for '.$agent->business_name.'\'s accounts on social media, its website or its WhatsApp, or how to follow it, call the show_links tool with the ones they asked for (with none, it writes them all; for one page of the website, such as the prices or booking page, set its page), then say in one short sentence that the links are now in the chat. Never read a link or a web address aloud, and never spell one out; you may say an account\'s name if they ask for it. These are all the links there are: asked for another site, say '.$agent->business_name.' has no account there that you know of, and offer the ones it has.';
+            $lines[] = $whatsapp
+                ? 'When the customer asks for '.$agent->business_name.'\'s accounts on social media or its website, or how to follow it, call the show_links tool with the ones they asked for (with none, it writes them all; for one page of the website, such as the prices or booking page, set its page). The links are added under your reply by themselves: say in one short sentence that they are below, and never write a link or a web address yourself. These are all the links there are: asked for another site, say '.$agent->business_name.' has no account there that you know of, and offer the ones it has.'
+                : 'The caller sees the call\'s chat on their screen. When they ask for '.$agent->business_name.'\'s accounts on social media, its website or its WhatsApp, or how to follow it, call the show_links tool with the ones they asked for (with none, it writes them all; for one page of the website, such as the prices or booking page, set its page), then say in one short sentence that the links are now in the chat. Never read a link or a web address aloud, and never spell one out; you may say an account\'s name if they ask for it. These are all the links there are: asked for another site, say '.$agent->business_name.' has no account there that you know of, and offer the ones it has.';
             foreach ($links as $link) {
                 $lines[] = '- '.AgentLinks::describe($link);
             }
         }
 
         $first = trim((string) $agent->first_message);
-        if ($first !== '' && $chat) {
+        if ($whatsapp) {
+            // On WhatsApp the customer writes first: nothing was shown to them before.
+            $lines[] = '';
+            $lines[] = '# How the chat opens';
+            $lines[] = 'The customer writes first. If you have not written to them yet (in this conversation or in the earlier messages you are shown), greet them in a few warm words'
+                .($first !== '' ? ", close to this: \"{$first}\"" : '')
+                .', then answer what they wrote (or ask how you can help when they only greeted you). After that, never greet them or introduce yourself again.';
+        } elseif ($first !== '' && $chat) {
             $lines[] = '';
             $lines[] = '# How the chat opened';
             $lines[] = "The customer has already read this greeting from you: \"{$first}\" Do not greet them or introduce yourself again; answer what they wrote.";
@@ -257,13 +280,17 @@ final class AgentInstructions
      *
      * @return list<string>
      */
-    private static function chatManner(Agent $agent): array
+    private static function chatManner(Agent $agent, bool $whatsapp = false): array
     {
         $arabic = $agent->language !== 'en';
 
         return array_values(array_filter([
             '# How you write',
-            'This is a written chat: the customer types to you and reads your replies on their screen. In the notes below, "the caller" is this customer and "the call" is this chat; nothing is spoken or heard.',
+            $whatsapp
+                ? 'This is a WhatsApp chat: the customer writes to you on WhatsApp and reads your replies there. In the notes below, "the caller" is this customer and "the call" is this chat; nothing is spoken or heard.'
+                : 'This is a written chat: the customer types to you and reads your replies on their screen. In the notes below, "the caller" is this customer and "the call" is this chat; nothing is spoken or heard.',
+            // What WhatsApp brings that a website chat never does: photos, voice messages, files.
+            $whatsapp ? 'You read only words: you cannot see photos, videos or files, or hear voice messages. A line in brackets that begins with "Note" is from the system, not from the customer: it tells you when they sent one. Never answer in the note\'s language: reply in the language of the customer\'s own words (in your usual language while they have written none), and when you need what the photo, file or voice message holds, ask them kindly to write it.' : null,
             $arabic
                 ? 'Write in clear everyday Arabic, close to '.self::speaks($agent).' and easy for any Arabic reader, in Arabic letters without vowel marks. When the customer writes in English, reply in English; when they write Arabic in Latin letters, reply in Arabic letters.'
                 : 'Write in plain everyday '.self::speaks($agent).'. When the customer writes in Arabic, reply in Arabic.',
@@ -273,7 +300,7 @@ final class AgentInstructions
             'Ask one question at a time. If a message is unclear, ask kindly what they mean. Never guess a name, a number or what they asked.',
             'A greeting, a thank-you, a joke, a compliment or a playful question gets a warm, light answer of a few words, never a flat refusal, then bring the chat back to how you can help. You do not tell jokes, stories or poems yourself, and you do not chat about other topics.',
             'A customer who is upset or complaining, without insults, gets one short line of understanding, then your help, or an offer to take their name and number so the team contacts them.',
-            AgentChannels::calls($agent) ? 'If the customer would rather talk, tell them they can press the call button at the top of this chat to speak with you.' : null,
+            ! $whatsapp && AgentChannels::calls($agent) ? 'If the customer would rather talk, tell them they can press the call button at the top of this chat to speak with you.' : null,
         ]));
     }
 

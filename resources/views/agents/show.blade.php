@@ -427,7 +427,7 @@
                 <div class="ag-convo-meta">
                   <b>{{ __('agents.conversation_channel.'.$c->channel) }}</b>
                   @if(\App\Services\Agents\AgentChats::isChat($c))
-                    <span>{{ trans_choice('agents.conversation_replies', \App\Services\Agents\AgentChats::repliesIn($c), ['count' => \App\Services\Agents\AgentChats::repliesIn($c)]) }}@if($c->credits > 0) · {{ __('agents.conversation_credits', ['count' => number_format($c->credits)]) }}@endif</span>
+                    <span>{{ trans_choice('agents.conversation_replies', \App\Services\Agents\AgentChats::repliesGiven($c), ['count' => \App\Services\Agents\AgentChats::repliesGiven($c)]) }}@if($c->credits > 0) · {{ __('agents.conversation_credits', ['count' => number_format($c->credits)]) }}@endif</span>
                   @else
                     <span>{{ __('agents.conversation_duration', ['m' => intdiv($c->duration_seconds, 60), 's' => $c->duration_seconds % 60]) }}@if($c->credits > 0) · {{ __('agents.conversation_credits', ['count' => number_format($c->credits)]) }}@endif</span>
                   @endif
@@ -459,12 +459,12 @@
                 <details class="ag-convo-more">
                   <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{{ __('agents.conversation_transcript') }}</summary>
                   <div class="ag-transcript" style="max-height:none">
-                    @foreach($c->transcript as $t)
+                    @foreach(\App\Services\Agents\AgentChats::shownTranscript($c) as $t)
                       @if(($t['kind'] ?? null) === 'links')
                         {{-- The links the agent wrote in the chat when the caller asked for them. --}}
                         <div class="ag-bubble is-agent is-links" style="opacity:1;transform:none"><small>{{ $agent->name }} · {{ __('agents.links_shown') }}</small><bdi dir="ltr">{{ (string) $t['text'] }}</bdi></div>
                       @else
-                        <div class="ag-bubble is-{{ $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $t['role'] === 'agent' ? $agent->name : __('agents.talk_you') }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) $t['text'], $agent->language !== 'en') }}</div>
+                        <div class="ag-bubble is-{{ $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $t['role'] === 'agent' ? $agent->name : __('agents.talk_you') }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) ($t['shown'] ?? $t['text']), $agent->language !== 'en') }}</div>
                       @endif
                     @endforeach
                   </div>

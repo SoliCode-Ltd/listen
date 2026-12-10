@@ -226,4 +226,17 @@ return [
         'test_members' => env('VOICE_RATINGS_TEST_MEMBERS', '8215'),
     ],
 
+    // Agents on WhatsApp (App\Services\WhatsApp): Meta's webhook at /api/whatsapp/webhook signs
+    // every delivery with the app's secret and is set up with the verify token; the token sends
+    // the replies (a system user's, that does not expire). Set in the admin's System → Environment Editor.
+    'whatsapp' => [
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'graph_url' => env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v27.0'),
+        // Seconds the agent waits for the rest of a burst of messages before it answers them together.
+        'gather_seconds' => (int) env('WHATSAPP_GATHER_SECONDS', 3),
+    ],
+
 ];

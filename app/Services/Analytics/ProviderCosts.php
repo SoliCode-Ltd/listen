@@ -3,6 +3,7 @@
 namespace App\Services\Analytics;
 
 use App\Models\VideoDub;
+use App\Services\Agents\AgentChats;
 use App\Support\ProviderSpendLedger;
 use App\Support\VideoDubbing;
 use Illuminate\Support\Carbon;
@@ -52,7 +53,7 @@ class ProviderCosts
     /** The order the parts are shown in. */
     public const FEATURES = [self::MEMBER_VOICES, self::DEMO, self::DESIGN, self::AGENTS, self::SPEECH_TO_TEXT, self::DUBBING, self::TEAM, self::OTHER];
 
-    private const CHAT_CHANNELS = ['chat', 'chat_link'];
+    private const CHAT_CHANNELS = AgentChats::CHANNELS;
 
     public function __construct(
         private readonly ApiUsageStats $voices,

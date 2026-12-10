@@ -107,6 +107,10 @@ Schedule::command('voice-design:prune')->cron('16,46 * * * *')->withoutOverlappi
 // Listen Agents: calls whose browser went quiet are charged up to their last sign of life.
 Schedule::command('agents:settle-calls')->everyMinute()->withoutOverlapping(5);
 
+// Agents on WhatsApp: messages still waiting are answered, replies Meta could not take are sent
+// again (App\Console\Commands\AnswerWhatsAppCommand). In the background: an answer can take a while.
+Schedule::command('agents:whatsapp')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
 // Admin → Suspicious Users' list and its badge, worked out ahead of time (App\Services\DemoSuspects),
 // every ten minutes: well within the 15 minutes the list is kept, so an admin never waits for it.
 Schedule::command('listen:warm-demo-suspects')->cron('4-59/10 * * * *')->withoutOverlapping(10);

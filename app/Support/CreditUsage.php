@@ -6,6 +6,7 @@ use App\Models\AgentConversation;
 use App\Models\AudioGeneration;
 use App\Models\User;
 use App\Models\VideoDub;
+use App\Services\Agents\AgentChats;
 use App\Services\PlanAccessService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -48,7 +49,7 @@ final class CreditUsage
             ->latest('id')->limit(500)
             ->get(['id', 'agent_id', 'channel', 'credits', 'billed_seconds', 'started_at', 'usage']) : collect();
         // A written chat is not a call: it has replies, not minutes.
-        [$chats, $calls] = $calls->partition(fn (AgentConversation $c): bool => in_array($c->channel, ['chat', 'chat_link'], true));
+        [$chats, $calls] = $calls->partition(fn (AgentConversation $c): bool => AgentChats::isChat($c));
         $dubs = rescue(fn () => VideoDub::query()
             ->where('user_id', $id)->where('status', 'done')->where('is_free', false)->where('created_at', '>=', $from)
             ->latest('id')->limit(200)->get(['id', 'original_name', 'video_seconds', 'reservation', 'created_at']), collect(), false);
@@ -78,7 +79,9 @@ final class CreditUsage
                 'title' => (string) ($c->agent->name ?? ''),
                 'at' => $c->started_at,
                 'seconds' => 0,
-                'replies' => (int) ($c->usage['replies'] ?? 0),
+                // The replies charged: one that never reached the customer gave its credits back
+                // (AgentChats::unsent).
+                'replies' => max(0, (int) ($c->usage['replies'] ?? 0) - (int) ($c->usage['unsent'] ?? 0)),
                 'credits' => max(0, (int) $c->credits),
             ]);
         }

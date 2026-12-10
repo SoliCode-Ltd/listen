@@ -5,6 +5,7 @@ namespace App\Support\Agents;
 use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Models\Plan;
+use App\Services\Agents\AgentChats;
 use App\Support\Credits;
 use Illuminate\Support\Carbon;
 
@@ -266,7 +267,7 @@ final class AgentCost
      */
     public static function measuredChat(int $days = 30): array
     {
-        $rows = rescue(fn () => AgentConversation::query()->whereIn('channel', ['chat', 'chat_link'])->whereNotNull('cost_usd')
+        $rows = rescue(fn () => AgentConversation::query()->whereIn('channel', AgentChats::CHANNELS)->whereNotNull('cost_usd')
             ->where('started_at', '>=', now()->subDays($days))->get(['usage', 'cost_usd']), collect(), false);
         $replies = (int) $rows->sum(fn (AgentConversation $c): int => (int) ($c->usage['replies'] ?? 0));
         $dollars = (float) $rows->sum(fn (AgentConversation $c): float => (float) $c->cost_usd);

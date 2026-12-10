@@ -44,18 +44,30 @@
             @endphp
             <li class="lsa-turn {{ $isAgent ? 'is-agent' : 'is-caller' }}">
                 <div class="lsa-who">
-                    @if ($isAgent)
+                    @if ($isAgent && isset($turn['by']))
+                        {{-- On WhatsApp: the business wrote to the customer itself (AgentChats::note). --}}
+                        <span class="lsa-who-name">The business</span>
+                        <span class="lsa-tag">{{ ($turn['by'] ?? '') === 'phone' ? 'from its own phone' : 'from the admin' }}</span>
+                    @elseif ($isAgent)
                         <bdi class="lsa-who-name">{{ $agentName }}</bdi>
                         <span class="lsa-tag">{{ $isLinks ? 'links shown' : 'agent' }}</span>
+                        @if (! empty($turn['unsent']))
+                            {{-- Never reached the customer: its credits were given back (AgentChats::unsent). --}}
+                            <span class="lsa-tag">not sent, not charged</span>
+                        @endif
                     @else
                         <span class="lsa-who-name">{{ $isChat ? 'Customer' : 'Caller' }}</span>
+                        @if (! empty($turn['noted']))
+                            <span class="lsa-tag">not answered by the agent</span>
+                        @endif
                     @endif
                     @if (isset($turn['at']) && is_numeric($turn['at']))
                         <span class="lsa-time">{{ \App\Filament\Resources\AgentResource::clock((int) $turn['at']) }}</span>
                     @endif
                 </div>
                 <div class="lsa-bubble">
-                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['text'] ?? '') }}</div>
+                    {{-- shown: on WhatsApp, the message as the admin reads it ("[Photo] …"), where the model was given a note instead. --}}
+                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['shown'] ?? $turn['text'] ?? '') }}</div>
                 </div>
                 @if ($used !== [])
                     <div class="lsa-used">
