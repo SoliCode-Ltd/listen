@@ -22,7 +22,9 @@ use Illuminate\Support\Facades\Log;
  *
  *  1. The code (it lives five minutes) becomes the business's own token.
  *  2. Meta says the token is this app's and covers the account the browser named.
- *  3. The number is in that account (its number and name as Meta knows them).
+ *  3. The number is in that account (its number and name as Meta knows them). When the browser
+ *     did not hear which account or number was chosen, Meta's own list says it, but only when
+ *     it holds just one: otherwise the business is asked to try again.
  *  4. A number another Listen account holds is refused.
  *  5. The account sends this app its messages (subscribed_apps).
  *  6. A number that left the WhatsApp Business app is registered for the Cloud API; one the
@@ -52,10 +54,28 @@ class WhatsAppConnect
         if ($token === null) {
             return self::fail('failed');
         }
-        if (! $this->tokenCovers($token, $wabaId)) {
+        // The account and the number the business chose, as the browser said; or, when the
+        // browser did not hear them, as Meta says (only when there is one of each to choose).
+        $scope = $this->tokenScope($token);
+        if ($scope === null) {
             return self::fail('not_found');
         }
-        $info = $this->numberIn($token, $wabaId, $phoneId);
+        if ($wabaId === '') {
+            if (count($scope) !== 1) {
+                return self::fail($scope === [] ? 'not_found' : 'which');
+            }
+            $wabaId = $scope[0];
+        } elseif ($scope !== [] && ! in_array($wabaId, $scope, true)) {
+            return self::fail('not_found');
+        }
+        $listed = $this->numbersIn($token, $wabaId);
+        if ($phoneId === '') {
+            if (count($listed) !== 1) {
+                return self::fail($listed === [] ? 'no_number' : 'which');
+            }
+            $phoneId = (string) array_key_first($listed);
+        }
+        $info = $listed[$phoneId] ?? null;
         if ($info === null) {
             return self::fail('not_found');
         }
@@ -63,7 +83,8 @@ class WhatsAppConnect
         if ($held !== null && (int) $held->user_id !== (int) $user->id) {
             Log::notice('WhatsApp: a member tried to connect a number another account holds.', ['user' => $user->id, 'number' => $held->id]);
 
-            return self::fail('taken');
+            // Still connected there, or left there by its owner (Listen's team can free it).
+            return self::fail($held->isDisconnected() ? 'taken_before' : 'taken');
         }
         // Whether the business keeps the WhatsApp Business app: Meta's word when it gives it, the
         // sign-up's otherwise. Registering a number that stays on the app is never tried.
@@ -73,7 +94,7 @@ class WhatsAppConnect
         }
 
         $settings = (array) ($held?->settings ?? []);
-        unset($settings['disconnected_at'], $settings['needs_pin']);
+        unset($settings['disconnected_at'], $settings['left_agent_id'], $settings['needs_pin']);
         $settings['app_kept'] = $onApp;
         $status = WhatsAppNumber::ON;
         if (! $onApp) {
@@ -84,6 +105,12 @@ class WhatsAppConnect
                 $settings['needs_pin'] = true;
                 $status = WhatsAppNumber::OFF;
             } elseif ($registered !== 'ok') {
+                // Not connected after all: Meta stops sending the account's messages here again,
+                // unless another number of that account is connected here.
+                if (! self::sharesAccount($wabaId, $phoneId)) {
+                    $this->call($token, 'delete', $wabaId.'/subscribed_apps');
+                }
+
                 return self::fail('failed');
             } else {
                 $settings['pin'] = Crypt::encryptString($pin);
@@ -114,8 +141,8 @@ class WhatsAppConnect
         Log::info('WhatsApp: a member connected a number.', ['user' => $user->id, 'agent' => $agent->id, 'number' => $number->id, 'app_kept' => $onApp, 'needs_pin' => ! empty($settings['needs_pin'])]);
 
         return ['ok' => true, 'number' => $number, 'message' => ! empty($settings['needs_pin'])
-            ? (string) __('agents.whatsapp.pin.needed', ['number' => $number->label()])
-            : AgentWhatsApp::say('connected', $agent, ['number' => $number->label()])];
+            ? (string) __('agents.whatsapp.pin.needed', ['number' => $number->labelInText()])
+            : AgentWhatsApp::connectedLine($number, $agent)];
     }
 
     /**
@@ -139,8 +166,36 @@ class WhatsAppConnect
         unset($settings['needs_pin']);
         $settings['pin'] = Crypt::encryptString($pin);
         $number->forceFill(['settings' => $settings, 'status' => WhatsAppNumber::ON])->save();
+        $this->resubscribe($number);
 
         return null;
+    }
+
+    /**
+     * Meta sends this number's account's messages here (again): asked each time a number its
+     * owner connected starts answering, in case another number of the account stopped them.
+     * Meta's answer changes nothing here: the number answers as soon as messages come.
+     */
+    public function resubscribe(WhatsAppNumber $number): void
+    {
+        $token = $number->accessToken();
+        if ($number->isSignup() && $token !== '' && (string) $number->waba_id !== '') {
+            $this->call($token, 'post', $number->waba_id.'/subscribed_apps');
+        }
+    }
+
+    /**
+     * Whether another number of this WhatsApp account is connected here (switched on or off, by
+     * a member or by Listen's team): Meta keeps sending the account's messages while one is.
+     */
+    public static function sharesAccount(string $wabaId, string $exceptPhoneId): bool
+    {
+        if ($wabaId === '') {
+            return false;
+        }
+
+        return WhatsAppNumber::query()->where('waba_id', $wabaId)->where('phone_number_id', '!=', $exceptPhoneId)->get()
+            ->contains(fn (WhatsAppNumber $other): bool => ! $other->isDisconnected());
     }
 
     /**
@@ -152,14 +207,15 @@ class WhatsAppConnect
     public function disconnect(WhatsAppNumber $number): void
     {
         $token = $number->accessToken();
-        $shared = WhatsAppNumber::query()->whereKeyNot($number->id)->where('waba_id', $number->waba_id)->where('status', WhatsAppNumber::ON)
-            ->whereNotNull('token')->exists();
-        if ($token !== '' && (string) $number->waba_id !== '' && ! $shared) {
+        if ($token !== '' && ! self::sharesAccount((string) $number->waba_id, (string) $number->phone_number_id)) {
             $this->call($token, 'delete', $number->waba_id.'/subscribed_apps');
         }
         $settings = (array) $number->settings;
-        unset($settings['needs_pin']);
+        // Synced again when it is connected again (Meta asks for it within a day of each connecting).
+        unset($settings['needs_pin'], $settings['synced_at']);
         $settings['disconnected_at'] = now()->toIso8601String();
+        // Its chats stay in this agent's Conversations (AgentWhatsApp::chats).
+        $settings['left_agent_id'] = $number->agent_id;
         $number->forceFill(['token' => null, 'status' => WhatsAppNumber::OFF, 'agent_id' => null, 'settings' => $settings])->save();
         app(WhatsAppReplies::class)->numberGone($number);
         Log::info('WhatsApp: a member disconnected a number.', ['user' => $number->user_id, 'number' => $number->id]);
@@ -190,10 +246,12 @@ class WhatsAppConnect
     }
 
     /**
-     * Whether Meta says the token is this app's, still valid, and covers the account the browser
-     * named (when Meta lists the accounts it covers).
+     * The WhatsApp accounts the token covers, as Meta lists them ([] when Meta does not list
+     * them), or null when the token is not this app's or not valid.
+     *
+     * @return list<string>|null
      */
-    private function tokenCovers(string $token, string $wabaId): bool
+    private function tokenScope(string $token): ?array
     {
         $app = trim((string) config('services.whatsapp.app_id'));
         try {
@@ -202,41 +260,43 @@ class WhatsAppConnect
                 'access_token' => $app.'|'.config('services.whatsapp.app_secret'),
             ]);
         } catch (ConnectionException) {
-            return false;
+            return null;
         }
         $data = (array) $response->json('data', []);
         if (! $response->successful() || empty($data['is_valid']) || (string) ($data['app_id'] ?? '') !== $app) {
             Log::warning('WhatsApp: a sign-up token was not this app\'s, or not valid.', ['status' => $response->status(), 'error' => self::errorOf($response)]);
 
-            return false;
+            return null;
         }
         foreach ((array) ($data['granular_scopes'] ?? []) as $scope) {
             if (is_array($scope) && ($scope['scope'] ?? '') === 'whatsapp_business_management' && is_array($scope['target_ids'] ?? null)) {
-                return in_array($wabaId, array_map('strval', $scope['target_ids']), true);
+                return array_values(array_unique(array_filter(array_map('strval', $scope['target_ids']), fn (string $id): bool => preg_match('/^\d{5,25}$/', $id) === 1)));
             }
         }
 
-        return true;
+        return [];
     }
 
     /**
-     * The number as Meta lists it in the account, or null when it is not there.
+     * The account's numbers as Meta lists them, by their id.
      *
-     * @return array{display_phone_number: string, verified_name: string}|null
+     * @return array<string, array{display_phone_number: string, verified_name: string}>
      */
-    private function numberIn(string $token, string $wabaId, string $phoneId): ?array
+    private function numbersIn(string $token, string $wabaId): array
     {
         $answer = $this->call($token, 'get', $wabaId.'/phone_numbers', ['fields' => 'id,display_phone_number,verified_name', 'limit' => 100]);
+        $numbers = [];
         foreach ((array) ($answer['json']['data'] ?? []) as $row) {
-            if (is_array($row) && (string) ($row['id'] ?? '') === $phoneId) {
-                return [
+            $id = is_array($row) ? (string) ($row['id'] ?? '') : '';
+            if (preg_match('/^\d{5,25}$/', $id) === 1) {
+                $numbers[$id] = [
                     'display_phone_number' => mb_substr(trim((string) ($row['display_phone_number'] ?? '')), 0, 40),
                     'verified_name' => mb_substr(trim(strip_tags((string) ($row['verified_name'] ?? ''))), 0, 120),
                 ];
             }
         }
 
-        return null;
+        return $numbers;
     }
 
     /** Whether the number stays on the WhatsApp Business app, as Meta says; null when it did not say. */

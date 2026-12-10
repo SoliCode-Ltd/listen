@@ -435,16 +435,22 @@
               @include('agents.partials.whatsapp-chat', ['agent' => $agent, 'chat' => $item['chat']])
               @continue
             @endif
-            @php $c = $item['c']; @endphp
+            @php
+              $c = $item['c'];
+              // A WhatsApp chat is named, with its mark, only for whom WhatsApp is shown (admins, and
+              // members once "Who can use it" says all members); otherwise a plain "Chat (messages)".
+              $waNamed = $c->channel === \App\Services\Agents\AgentChats::WHATSAPP && ! empty($whatsapp);
+              $channelKey = $c->channel === \App\Services\Agents\AgentChats::WHATSAPP && ! $waNamed ? 'messages' : $c->channel;
+            @endphp
             <article class="ag-card ag-convo">
               <header class="ag-convo-top">
-                @if($c->channel === \App\Services\Agents\AgentChats::WHATSAPP)
+                @if($waNamed)
                   <span class="ag-convo-icon is-wa" aria-hidden="true">{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}</span>
                 @else
                   <span class="ag-convo-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></span>
                 @endif
                 <div class="ag-convo-meta">
-                  <b>{{ __('agents.conversation_channel.'.$c->channel) }}</b>
+                  <b>{{ __('agents.conversation_channel.'.$channelKey) }}</b>
                   @if(\App\Services\Agents\AgentChats::isChat($c))
                     <span>{{ trans_choice('agents.conversation_replies', \App\Services\Agents\AgentChats::repliesGiven($c), ['count' => \App\Services\Agents\AgentChats::repliesGiven($c)]) }}@if($c->credits > 0) · {{ __('agents.conversation_credits', ['count' => number_format($c->credits)]) }}@endif</span>
                   @else

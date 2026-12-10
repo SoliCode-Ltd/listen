@@ -27,6 +27,8 @@
       throw new Error(errors.network || 'error');
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
+        // Too many tries: the site's own words for it, in the page's language.
+        if (r.status === 429) throw new Error(errors.too_many || errors.failed || 'error');
         if (!r.ok) throw new Error((data && data.message) || errors.failed || 'error');
         return data;
       });
@@ -45,7 +47,8 @@
   function say(el, text, bad) {
     if (!el) return;
     el.textContent = text || '';
-    el.hidden = !text;
+    // A live region stays on the page (only its words change), so screen readers announce them.
+    if (!el.hasAttribute('aria-live')) el.hidden = !text;
     el.classList.toggle('is-bad', !!bad);
   }
   // The page again, at the same place, after a number was connected or disconnected.
@@ -56,11 +59,15 @@
 
   /* ---------- Connecting: Meta's sign-up ---------- */
   var sdk = null, fb = null;
+  // Facebook's SDK, loaded once; it fails after a while when something keeps it from loading
+  // (often an ad or tracking blocker), rather than leaving the button waiting.
   function loadSdk() {
     if (sdk) return sdk;
     var appId = section.getAttribute('data-app-id'), version = section.getAttribute('data-graph') || 'v27.0';
     sdk = new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { sdk = null; reject(new Error(errors.sdk_blocked || errors.network || 'error')); }, 15000);
       function init() {
+        clearTimeout(timer);
         // The sign-up in a window of its own (Meta's newer sign-in prompt is not for sign-ups yet).
         window.FB.init({ appId: appId, autoLogAppEvents: false, xfbml: false, version: version, fedCM: false });
         fb = window.FB;
@@ -73,14 +80,15 @@
       s.defer = true;
       s.crossOrigin = 'anonymous';
       s.src = 'https://connect.facebook.net/' + (document.documentElement.lang === 'ar' ? 'ar_AR' : 'en_US') + '/sdk.js';
-      s.onerror = function () { sdk = null; reject(new Error(errors.network || 'error')); };
+      s.onerror = function () { clearTimeout(timer); sdk = null; reject(new Error(errors.sdk_blocked || errors.network || 'error')); };
       document.head.appendChild(s);
     });
     return sdk;
   }
 
-  // What the sign-up's window says about the number the business chose. Only Meta's own pages.
-  var chosen = null;
+  // What the sign-up's window says (Meta's own pages only): the number the business chose when it
+  // finishes, the step it was on when it is closed, or the problem it showed.
+  var chosen = null, told = null;
   window.addEventListener('message', function (e) {
     var host = '';
     try { host = new URL(e.origin).hostname; } catch (x) { return; }
@@ -88,17 +96,23 @@
     var data = e.data;
     if (typeof data === 'string') { try { data = JSON.parse(data); } catch (x) { return; } }
     if (!data || data.type !== 'WA_EMBEDDED_SIGNUP') return;
-    var d = data.data || {};
-    if (/^FINISH/.test(String(data.event || ''))) {
+    var d = data.data || {}, ev = String(data.event || '');
+    if (/^FINISH/.test(ev)) {
       chosen = {
-        phone: String(d.phone_number_id || ''),
-        waba: String(d.waba_id || (d.messaging_account_ids && d.messaging_account_ids[0]) || ''),
+        phone: /^\d{5,25}$/.test(String(d.phone_number_id || '')) ? String(d.phone_number_id) : '',
+        waba: /^\d{5,25}$/.test(String(d.waba_id || '')) ? String(d.waba_id) : '',
         // The business keeps the WhatsApp Business app on its phone (the server asks Meta too).
-        appKept: data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' || d.is_on_biz_app === true,
+        appKept: ev === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' || d.is_on_biz_app === true,
       };
+      told = { kind: 'finish' };
+    } else if (ev === 'ERROR') {
+      told = { kind: 'error', code: String(d.error_code || d.session_id || '').slice(0, 40) };
+    } else if (ev === 'CANCEL') {
+      told = { kind: 'cancel' };
     }
   });
-  // The number usually arrives before the code; a moment's wait for it when it does not.
+  // The number usually arrives before the code; a moment's wait for it when it does not. Without
+  // it, the server asks Meta which number was chosen (when there is only one).
   function waitForChosen(ms) {
     return new Promise(function (resolve) {
       var waited = 0;
@@ -114,12 +128,12 @@
     var go = button.closest('.ag-wa-go');
     var status = go && $('[data-ag-wa-status]', go);
     var label = $('span', button);
-    var busy = false;
-    function working(on) {
+    var busy = false, sending = false;
+    function working(on, text) {
       busy = on;
       button.classList.toggle('is-busy', on);
       button.setAttribute('aria-busy', on ? 'true' : 'false');
-      if (label) label.textContent = on ? section.getAttribute('data-busy') : button.getAttribute('data-label');
+      if (label) label.textContent = on ? (text || section.getAttribute('data-busy')) : button.getAttribute('data-label');
     }
     // Loaded before the press, so the window opens from the press itself (browsers block it later).
     ['pointerenter', 'focus', 'touchstart'].forEach(function (ev) {
@@ -132,16 +146,25 @@
       seen.observe(button);
     }
 
+    // The window closed with no answer: what it said, in a few words for the member.
+    function closedWithout() {
+      if (told && told.kind === 'error') return (errors.signup_error || errors.failed || '').replace(':code', told.code || '—');
+      if (told && told.kind === 'finish') return errors.closed_early || errors.cancelled;
+      return errors.cancelled;
+    }
+
     function launch(FB) {
       chosen = null;
+      told = null;
       FB.login(function (response) {
         var code = response && response.authResponse && response.authResponse.code;
-        if (!code) { working(false); say(status, errors.cancelled, true); return; }
+        if (!code) { working(false); say(status, closedWithout(), true); return; }
+        sending = true;
         waitForChosen(5000).then(function (picked) {
-          if (!picked || !picked.phone || !picked.waba) { working(false); say(status, errors.failed, true); return; }
-          api('POST', section.getAttribute('data-connect-url'), { code: code, phone_number_id: picked.phone, waba_id: picked.waba, app_kept: picked.appKept })
+          picked = picked || {};
+          api('POST', section.getAttribute('data-connect-url'), { code: code, phone_number_id: picked.phone || null, waba_id: picked.waba || null, app_kept: !!picked.appKept })
             .then(function (d) { say(status, d.message, false); toast(d.message); setTimeout(reload, 900); })
-            .catch(function (e) { working(false); say(status, e.message, true); });
+            .catch(function (e) { sending = false; working(false); say(status, e.message, true); });
         });
       }, {
         config_id: section.getAttribute('data-config-id'),
@@ -152,17 +175,27 @@
       });
     }
 
+    // Back on the page with the sign-up's window gone and no answer from it (a window the browser
+    // never opened, for one): the button works again.
+    window.addEventListener('focus', function () {
+      if (!busy || sending) return;
+      setTimeout(function () { if (busy && !sending && !chosen) working(false); }, 1500);
+    });
+
     button.addEventListener('click', function () {
       if (busy) return;
       say(status, '');
-      working(true);
-      // Ready: the window opens straight from the press (Safari allows it no later).
+      // Ready: the window opens straight from the press (browsers block a window opened later).
       if (fb) {
+        working(true);
         try { launch(fb); } catch (e) { working(false); say(status, errors.blocked, true); }
         return;
       }
-      loadSdk().then(function (FB) {
-        try { launch(FB); } catch (e) { working(false); say(status, errors.blocked, true); }
+      // Not loaded yet: get it ready, then the next press opens the window.
+      working(true, errors.loading);
+      loadSdk().then(function () {
+        working(false);
+        say(status, errors.ready_now, false);
       }, function (e) { working(false); say(status, e.message, true); });
     });
   }
@@ -191,14 +224,20 @@
     $$('[data-ag-wa-switch]').forEach(function (sw) {
       var id = sw.getAttribute('data-ag-wa-switch');
       var row = $('[data-ag-wa-number="' + id + '"]');
+      // While its change is on its way the switch keeps the focus (aria-disabled, not disabled,
+      // which would drop the focus to the page) and ignores presses.
+      var waiting = false;
+      sw.addEventListener('click', function (e) { if (waiting) e.preventDefault(); });
       sw.addEventListener('change', function () {
         var want = sw.checked;
-        sw.disabled = true;
+        waiting = true;
+        sw.setAttribute('aria-disabled', 'true');
+        sw.classList.add('is-waiting');
         rowError('');
         api('PATCH', row.getAttribute('data-update-url'), { on: want })
           .then(function (d) { sw.checked = !!d.on; applyState(id, d); toast(d.message); })
           .catch(function (e) { sw.checked = !want; rowError(e.message); })
-          .then(function () { sw.disabled = false; });
+          .then(function () { waiting = false; sw.removeAttribute('aria-disabled'); sw.classList.remove('is-waiting'); });
       });
     });
 
@@ -208,8 +247,10 @@
       var ask = $('[data-ag-wa-confirm="' + id + '"]');
       if (!ask) return;
       var no = $('[data-ag-wa-confirm-no]', ask), yes = $('[data-ag-wa-confirm-yes]', ask);
+      // The question takes the button's place while it is open (one Disconnect on screen at a time).
       function toggle(open) {
         ask.hidden = !open;
+        button.hidden = open;
         button.setAttribute('aria-expanded', open ? 'true' : 'false');
         (open ? no : button).focus();
       }
@@ -225,15 +266,17 @@
 
     $$('[data-ag-wa-pin-form]').forEach(function (form) {
       var row = form.closest('[data-ag-wa-pin]');
-      var input = $('input', form), submit = $('button[type="submit"]', form), err = $('[data-ag-wa-error]', form);
+      var input = $('input', form), submit = $('button[type="submit"]', form), err = $('[data-ag-wa-error]', form), saving = false;
       input.addEventListener('input', function () { input.value = input.value.replace(/\D+/g, '').slice(0, 6); say(err, ''); });
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        if (saving) return;
         if (input.value.length !== 6) { say(err, form.getAttribute('data-six') || '', true); input.focus(); return; }
+        saving = true;
         submit.disabled = true;
         api('POST', row.getAttribute('data-url'), { pin: input.value })
           .then(function (d) { toast(d.message); setTimeout(reload, 700); })
-          .catch(function (x) { submit.disabled = false; say(err, x.message, true); input.select(); });
+          .catch(function (x) { saving = false; submit.disabled = false; say(err, x.message, true); input.select(); });
       });
     });
   }
@@ -243,35 +286,45 @@
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight + 2, 180) + 'px';
   }
-  function now() {
-    try { return new Intl.DateTimeFormat(document.documentElement.lang || undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date()); } catch (e) { return ''; }
-  }
   function chats() {
     $$('[data-ag-wa-chat]').forEach(function (card) {
       var quiet = $('[data-ag-wa-quiet]', card);
       var resume = quiet && $('[data-ag-wa-resume]', quiet);
       if (resume) {
         resume.addEventListener('click', function () {
-          resume.disabled = true;
+          if (resume.getAttribute('aria-disabled') === 'true') return;
+          resume.setAttribute('aria-disabled', 'true');
           api('POST', card.getAttribute('data-resume-url'))
-            .then(function (d) { quiet.hidden = true; toast(d.message); })
+            .then(function (d) {
+              quiet.hidden = true;
+              toast(d.message);
+              // The box with the focused button is gone: the focus goes to the chat's own control.
+              var next = $('textarea', card) || $('summary', card);
+              if (next) next.focus();
+            })
             .catch(function (e) { toast(e.message); })
-            .then(function () { resume.disabled = false; });
+            .then(function () { resume.removeAttribute('aria-disabled'); });
         });
       }
 
       var form = $('[data-ag-wa-write]', card);
       if (!form) return;
-      var ta = $('textarea', form), send = $('button[type="submit"]', form), err = $('[data-ag-wa-error]', form);
+      var ta = $('textarea', form), send = $('button[type="submit"]', form), err = $('[data-ag-wa-error]', form), sending = false;
       ta.addEventListener('input', function () { grow(ta); say(err, ''); });
       // Ctrl+Enter (⌘+Enter on a Mac) sends; Enter alone starts a new line, as on WhatsApp's web page.
       ta.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : send.click(); }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          if (!e.repeat) form.requestSubmit ? form.requestSubmit() : send.click();
+        }
       });
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        // One message at a time: a second press while it goes out sends nothing.
+        if (sending) return;
         var text = ta.value.trim();
         if (!text) { ta.focus(); return; }
+        sending = true;
         send.disabled = true;
         api('POST', card.getAttribute('data-write-url'), { text: text }).then(function (d) {
           var list = $('[data-ag-wa-messages]', card);
@@ -280,9 +333,20 @@
             bubble.className = 'ag-bubble is-team';
             bubble.style.opacity = '1';
             bubble.style.transform = 'none';
+            // As the server writes the chat's other times (in the business's time zone).
             var who = document.createElement('small');
-            var at = now();
-            who.textContent = (d.label || '') + (at ? ' · ' + at : '');
+            var by = document.createElement('bdi');
+            by.textContent = d.label || '';
+            who.appendChild(by);
+            if (d.at) {
+              who.appendChild(document.createTextNode(' · '));
+              var time = document.createElement('time');
+              if (d.at_iso) time.setAttribute('datetime', d.at_iso);
+              var at = document.createElement('bdi');
+              at.textContent = d.at;
+              time.appendChild(at);
+              who.appendChild(time);
+            }
             var words = document.createElement('span');
             words.className = 'ag-wa-text';
             words.setAttribute('dir', 'auto');
@@ -297,7 +361,7 @@
           grow(ta);
           if (quiet && d.quiet) { $('[data-ag-wa-quiet-text]', quiet).textContent = d.quiet; quiet.hidden = false; }
           toast(d.message);
-        }).catch(function (x) { say(err, x.message, true); }).then(function () { send.disabled = false; });
+        }).catch(function (x) { say(err, x.message, true); }).then(function () { sending = false; send.disabled = false; });
       });
     });
   }

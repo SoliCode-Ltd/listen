@@ -117,4 +117,13 @@ class WhatsAppNumber extends Model
     {
         return trim((string) $this->display_phone_number) !== '' ? (string) $this->display_phone_number : (string) $this->phone_number_id;
     }
+
+    /**
+     * The number inside a sentence: kept left to right as one piece (an Arabic sentence would
+     * otherwise turn its groups of digits around). Works in plain text, where a <bdi> cannot.
+     */
+    public function labelInText(): string
+    {
+        return "\u{2066}".$this->label()."\u{2069}";
+    }
 }

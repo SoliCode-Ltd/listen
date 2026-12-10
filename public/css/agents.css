@@ -366,6 +366,9 @@ html[dir="rtl"] .ag-input-url:placeholder-shown { direction: rtl; }
 .ag-bubble small { display: block; font-size: .76rem; color: var(--muted); font-weight: 700; margin-bottom: .15rem; }
 /* A change of speaker gets more room than two lines of the same one. */
 .ag-bubble.is-agent + .ag-bubble.is-caller, .ag-bubble.is-caller + .ag-bubble.is-agent { margin-top: .5rem; }
+/* What the business wrote itself (on WhatsApp, from Listen or its phone): on the agent's side, plainly not the agent. */
+.ag-bubble.is-team { justify-self: start; background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border: 1px solid var(--line-strong, var(--line)); border-end-start-radius: 6px; }
+.ag-bubble.is-agent + .ag-bubble.is-team, .ag-bubble.is-team + .ag-bubble.is-agent, .ag-bubble.is-team + .ag-bubble.is-caller, .ag-bubble.is-caller + .ag-bubble.is-team { margin-top: .5rem; }
 /* A line written again (from the caller's voice, or the agent's in Arabic letters) settles in softly. */
 .ag-bubble.is-fixed { animation: ag-fixed .5s ease; opacity: 1; transform: none; }
 /* The agent's words as it says them, each fading in as it comes; three dots hold a line's place

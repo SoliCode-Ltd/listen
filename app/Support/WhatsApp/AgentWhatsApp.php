@@ -11,6 +11,7 @@ use App\Models\WhatsAppThread;
 use App\Services\Agents\AgentChats;
 use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Agents\AgentAccess;
+use App\Support\Agents\AgentInstructions;
 use App\Support\Agents\AgentVoices;
 use App\Support\Agents\Gendered;
 use App\Support\InApp\InApp;
@@ -112,7 +113,8 @@ final class AgentWhatsApp
             if (! AgentAccess::limitsFor((int) $agent->user_id)['included']) {
                 return 'plan';
             }
-            if (app(AgentChats::class)->affordableReplies($agent) < 1) {
+            // As a new chat needs (AgentChats::start): credits for two replies.
+            if (app(AgentChats::class)->affordableReplies($agent) < 2) {
                 return 'credits';
             }
         }
@@ -139,7 +141,10 @@ final class AgentWhatsApp
             ->with('number')
             ->whereIn('whatsapp_number_id', WhatsAppNumber::query()->where('user_id', $agent->user_id)->select('id'))
             ->where(fn ($q) => $q
-                ->whereIn('whatsapp_number_id', WhatsAppNumber::query()->where('agent_id', $agent->id)->select('id'))
+                // The owner's numbers that answer for this agent, or did until they were disconnected.
+                ->whereIn('whatsapp_number_id', WhatsAppNumber::query()->where(fn ($n) => $n
+                    ->where('agent_id', $agent->id)
+                    ->orWhere(fn ($left) => $left->whereNull('agent_id')->where('settings->left_agent_id', $agent->id)))->select('id'))
                 ->orWhereIn('id', $listed))
             ->has('messages')
             ->withMax('messages', 'id')
@@ -172,6 +177,9 @@ final class AgentWhatsApp
                 'name' => $name,
                 'phone' => preg_match('/^\d{7,15}$/', (string) $thread->wa_id) === 1 ? '+'.$thread->wa_id : null,
                 'number' => $number?->label(),
+                // The business keeps the WhatsApp Business app on its phone: photos and voice
+                // messages the agent can't open are there.
+                'on_phone' => ! empty(((array) ($number?->settings ?? []))['app_kept']),
                 'messages' => $messages->map(fn (WhatsAppMessage $m): array => self::line($m, $agent, $name))->filter()->values(),
                 'more' => $messages->count() >= self::MESSAGES,
                 'replies' => (int) $mine->sum(fn (AgentConversation $c): int => AgentChats::repliesGiven($c)),
@@ -212,7 +220,7 @@ final class AgentWhatsApp
      * (in the page's language), its words, and a short note when the agent did not answer it or
      * it did not reach the customer. WhatsApp's own notices show nothing.
      *
-     * @return array{side: string, label: string, kind: ?string, type: string, text: string, note: ?string, at: ?Carbon}|null
+     * @return array{side: string, label: string, kind: ?string, type: string, media: bool, text: string, note: ?string, at: ?Carbon}|null
      */
     public static function line(WhatsAppMessage $message, Agent $agent, ?string $name): ?array
     {
@@ -242,6 +250,8 @@ final class AgentWhatsApp
             'label' => $label,
             'kind' => $kind,
             'type' => (string) $message->type,
+            // A photo, video, voice message, file or sticker: something to look at or listen to.
+            'media' => in_array($message->type, ['image', 'video', 'audio', 'voice', 'document', 'sticker'], true),
             'text' => trim((string) $message->body),
             'note' => $note,
             'at' => $message->sent_at ?? $message->created_at,
@@ -304,7 +314,12 @@ final class AgentWhatsApp
             'on' => $number->isOn(),
             'label' => self::say('state.'.$state, $agent),
             'pill' => self::pill($state),
-            'switch_line' => self::stateLine($state === 'off' ? 'off' : 'answering', $agent),
+            // The cost while it answers; that it is off; or that it is on but held back (the band
+            // under it says why).
+            'switch_line' => self::stateLine(match ($state) {
+                'off', 'answering' => $state,
+                default => 'on_held',
+            }, $agent),
             'why' => in_array($state, ['answering', 'off', 'pin'], true) ? null : self::stateLine($state, $agent),
         ];
     }
@@ -314,8 +329,50 @@ final class AgentWhatsApp
     {
         return self::say('state_line.'.$state, $agent, [
             'credits' => number_format(AgentChats::creditsPerReply($agent)),
-            'button' => (string) __($state === 'paused' ? 'agents.live_resume' : 'agents.live_go'),
+            // The button's name stays on one line.
+            'button' => str_replace(' ', "\u{00A0}", (string) __($state === 'paused' ? 'agents.live_resume' : 'agents.live_go')),
         ]);
+    }
+
+    /**
+     * What to say once a number is connected: that the agent answers on it now, or, when it
+     * cannot yet (not live, no credits…), that it is connected and the row says why.
+     */
+    public static function connectedLine(WhatsAppNumber $number, Agent $agent): string
+    {
+        return self::say(self::state($number, $agent) === 'answering' ? 'connected' : 'connected_held', $agent, ['number' => $number->labelInText()]);
+    }
+
+    /** How long the agent stays quiet after the business writes ("12 hours", «12 ساعة», «ساعتين»). */
+    public static function hours(): string
+    {
+        $hours = WhatsAppAccess::pauseHours();
+
+        return trans_choice('agents.whatsapp.hours', $hours, ['count' => $hours]);
+    }
+
+    /**
+     * A time in the business's own time zone (AgentInstructions::timezone), in the page's
+     * language: "8:40 pm" today, "Tue 8:40 pm" (Arabic «الثلاثاء») within the week, else with
+     * its date ("3 Dec, 8:40 pm").
+     */
+    public static function when(?\DateTimeInterface $at, Agent $agent): string
+    {
+        if ($at === null) {
+            return '';
+        }
+        $zone = AgentInstructions::timezone($agent);
+        $at = Carbon::instance($at)->setTimezone($zone)->locale(app()->getLocale());
+        $now = Carbon::now($zone);
+        $arabic = app()->getLocale() === 'ar';
+        if ($at->isSameDay($now)) {
+            return $at->translatedFormat('g:i a');
+        }
+        if (abs($now->copy()->startOfDay()->diffInDays($at->copy()->startOfDay())) < 6) {
+            return $at->translatedFormat(($arabic ? 'l' : 'D').' g:i a');
+        }
+
+        return $at->translatedFormat($arabic ? 'j F، g:i a' : 'j M, g:i a');
     }
 
     /** One of the agents.whatsapp lines, about the agent: in its voice's form (an Arabic line for a woman's voice says "she"). */

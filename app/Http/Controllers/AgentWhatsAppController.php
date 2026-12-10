@@ -14,7 +14,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 
 /**
@@ -39,15 +38,18 @@ class AgentWhatsAppController extends Controller
         $this->guard($request, $agent);
         $data = $request->validate([
             'code' => ['required', 'string', 'max:2000'],
-            'phone_number_id' => ['required', 'string', 'regex:/^\d{5,25}$/'],
-            'waba_id' => ['required', 'string', 'regex:/^\d{5,25}$/'],
+            // The number and account the sign-up's window named (sometimes the browser does not
+            // hear them: then Meta's own list says which, when there is just one).
+            'phone_number_id' => ['nullable', 'string', 'regex:/^\d{5,25}$/'],
+            'waba_id' => ['nullable', 'string', 'regex:/^\d{5,25}$/'],
             // The business kept the WhatsApp Business app on its phone (Meta's "coexistence").
             'app_kept' => ['sometimes', 'boolean'],
         ]);
-        $done = $this->connector->connect($request->user(), $agent, $data['code'], $data['phone_number_id'], $data['waba_id'], (bool) ($data['app_kept'] ?? false));
+        $done = $this->connector->connect($request->user(), $agent, $data['code'], (string) ($data['phone_number_id'] ?? ''), (string) ($data['waba_id'] ?? ''), (bool) ($data['app_kept'] ?? false));
         if (! $done['ok']) {
             return response()->json(['message' => $done['message']], 422);
         }
+        self::justConnected($request, $done['number'] ?? null);
 
         return response()->json(['ok' => true, 'message' => $done['message']]);
     }
@@ -59,14 +61,23 @@ class AgentWhatsAppController extends Controller
         $on = (bool) $request->validate(['on' => ['required', 'boolean']])['on'];
         $row = $this->numberOf($agent, $number);
         if ($on && ! empty(((array) $row->settings)['needs_pin'])) {
-            return response()->json(['message' => __('agents.whatsapp.pin.needed', ['number' => $row->label()])], 422);
+            return response()->json(['message' => __('agents.whatsapp.pin.needed', ['number' => $row->labelInText()])], 422);
         }
         if ($on && $row->accessToken() === '') {
             return response()->json(['message' => __('agents.whatsapp.errors.reconnect')], 422);
         }
+        $was = $row->isOn();
         $row->forceFill(['status' => $on ? WhatsAppNumber::ON : WhatsAppNumber::OFF])->save();
+        if ($on && ! $was) {
+            $this->connector->resubscribe($row);
+        }
+        $state = self::stateOf($row, $agent);
 
-        return response()->json(['ok' => true, 'message' => AgentWhatsApp::say($on ? 'turned_on' : 'turned_off', $agent)] + self::stateOf($row, $agent));
+        // What the switch did, as it stands now: answering, or on but held back (the agent is not
+        // live, no credits…: the row's reason says why).
+        $said = ! $on ? 'turned_off' : ($state['state'] === 'answering' ? 'turned_on' : 'turned_on_held');
+
+        return response()->json(['ok' => true, 'message' => AgentWhatsApp::say($said, $agent)] + $state);
     }
 
     /**
@@ -78,15 +89,16 @@ class AgentWhatsAppController extends Controller
         $this->guard($request, $agent);
         $pin = (string) $request->validate(['pin' => ['required', 'string', 'regex:/^\d{6}$/']])['pin'];
         $row = $this->numberOf($agent, $number);
-        if (empty(((array) $row->settings)['needs_pin'])) {
-            return response()->json(['ok' => true, 'message' => AgentWhatsApp::say('connected', $agent, ['number' => $row->label()])] + self::stateOf($row, $agent));
+        if (! empty(((array) $row->settings)['needs_pin'])) {
+            $refused = $this->connector->registerWithPin($row, $pin);
+            if ($refused !== null) {
+                return response()->json(['message' => $refused], 422);
+            }
+            $row->refresh();
         }
-        $refused = $this->connector->registerWithPin($row, $pin);
-        if ($refused !== null) {
-            return response()->json(['message' => $refused], 422);
-        }
+        self::justConnected($request, $row);
 
-        return response()->json(['ok' => true, 'message' => AgentWhatsApp::say('connected', $agent, ['number' => $row->label()])] + self::stateOf($row->refresh(), $agent));
+        return response()->json(['ok' => true, 'message' => AgentWhatsApp::connectedLine($row, $agent)] + self::stateOf($row, $agent));
     }
 
     /**
@@ -104,7 +116,7 @@ class AgentWhatsAppController extends Controller
         }
         $this->connector->disconnect($row);
 
-        return response()->json(['ok' => true, 'message' => __('agents.whatsapp.disconnected', ['number' => $row->label()])]);
+        return response()->json(['ok' => true, 'message' => __('agents.whatsapp.disconnected', ['number' => $row->labelInText()])]);
     }
 
     /**
@@ -128,7 +140,10 @@ class AgentWhatsAppController extends Controller
             'ok' => true,
             'text' => trim($text),
             'label' => __('agents.whatsapp.by.owner'),
-            'quiet' => $row->isPaused() ? AgentWhatsApp::say('quiet_until', $agent, ['time' => self::when($row->paused_until)]) : null,
+            // When it was sent, as the chat's other messages say it (in the business's time zone).
+            'at' => AgentWhatsApp::when(now(), $agent),
+            'at_iso' => now()->toIso8601String(),
+            'quiet' => $row->isPaused() ? AgentWhatsApp::say('quiet_until', $agent, ['time' => AgentWhatsApp::when($row->paused_until, $agent)]) : null,
             'message' => __('agents.whatsapp.sent'),
         ]);
     }
@@ -166,6 +181,9 @@ class AgentWhatsAppController extends Controller
         $whatsapp = ['page' => true] + (array) AgentWhatsApp::forPage($agent, collect(), $request->user());
         // Nothing to connect with yet (the sign-up is not set up) and nothing connected: not shown.
         abort_unless($whatsapp['section'] ?? false, 404);
+        // "Connected: go back to the app", only just after a number was connected (and needs no PIN).
+        $just = (int) $request->session()->get('wa_just_connected', 0);
+        $whatsapp['just_connected'] = $just > 0 && $whatsapp['numbers']->contains(fn (WhatsAppNumber $n): bool => $n->id === $just && empty(((array) $n->settings)['needs_pin']));
 
         return view('agents.whatsapp-connect', ['agent' => $agent, 'whatsapp' => $whatsapp]);
     }
@@ -185,15 +203,12 @@ class AgentWhatsAppController extends Controller
         ];
     }
 
-    /** "8:40 pm" today, or "Tue 8:40 pm", in the page's language. */
-    public static function when(?\DateTimeInterface $at): string
+    /** The number connected (and needing no PIN), for the page the browser loads next. */
+    private static function justConnected(Request $request, ?WhatsAppNumber $number): void
     {
-        if ($at === null) {
-            return '';
+        if ($number !== null && empty(((array) $number->settings)['needs_pin']) && $request->hasSession()) {
+            $request->session()->flash('wa_just_connected', $number->id);
         }
-        $at = Carbon::instance($at)->locale(app()->getLocale());
-
-        return $at->isToday() ? $at->translatedFormat('g:i a') : $at->translatedFormat('D g:i a');
     }
 
     private function guard(Request $request, Agent $agent): void

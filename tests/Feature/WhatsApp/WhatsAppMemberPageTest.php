@@ -12,12 +12,16 @@ use App\Models\Voice;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppNumber;
 use App\Models\WhatsAppThread;
+use App\Services\Agents\AgentChats;
+use App\Services\WhatsApp\WhatsAppInbox;
 use App\Services\WhatsApp\WhatsAppReplies;
+use App\Support\WhatsApp\AgentWhatsApp;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -186,7 +190,7 @@ class WhatsAppMemberPageTest extends TestCase
         $admin = $this->owner(true);
         $this->actingAs($admin);
         $this->agentPage($this->agent($admin))->assertOk()
-            ->assertSee('Let it answer your WhatsApp')
+            ->assertSee('Let her answer your WhatsApp')
             ->assertSee('data-ag-wa', false)
             ->assertSee('Connect WhatsApp')
             ->assertSee('data-config-id="'.self::CONFIG.'"', false)
@@ -196,14 +200,14 @@ class WhatsAppMemberPageTest extends TestCase
         $agent = $this->agent($member);
         $this->actingAs($member);
         $this->agentPage($agent)->assertOk()
-            ->assertDontSee('Let it answer your WhatsApp')
+            ->assertDontSee('answer your WhatsApp')
             ->assertDontSee('data-ag-wa', false)
             ->assertDontSee('agents-whatsapp.js', false);
         $this->connect($agent)->assertNotFound();
         $this->get($this->localizedRoute('voice-agents.whatsapp.page', ['agent' => $agent]))->assertNotFound();
 
         $this->openToMembers();
-        $this->agentPage($agent)->assertOk()->assertSee('Let it answer your WhatsApp')->assertSee('Connect WhatsApp');
+        $this->agentPage($agent)->assertOk()->assertSee('Let her answer your WhatsApp')->assertSee('Connect WhatsApp');
 
         // A blocked account never (the site turns it away before it gets here).
         $member->forceFill(['is_blocked' => true])->save();
@@ -222,13 +226,15 @@ class WhatsAppMemberPageTest extends TestCase
             ->assertSee('<code>WHATSAPP_SIGNUP_CONFIG_ID</code>', false)
             ->assertDontSee('data-ag-wa-connect', false)
             ->getContent();
-        $this->assertMatchesRegularExpression('~<button type="button" class="ag-btn ag-btn-primary" disabled>~', $html);
+        $this->assertMatchesRegularExpression('~<button type="button" class="ag-btn ag-btn-primary is-off" disabled>~', $html);
+        // The two keys read as a sentence ("… and …").
+        $this->assertStringContainsString('<code>WHATSAPP_APP_ID</code> and <code>WHATSAPP_SIGNUP_CONFIG_ID</code>', $html);
 
         $this->openToMembers();
         $member = $this->owner();
         $agent = $this->agent($member);
         $this->actingAs($member);
-        $this->agentPage($agent)->assertOk()->assertDontSee('Let it answer your WhatsApp')->assertDontSee('WHATSAPP_APP_ID');
+        $this->agentPage($agent)->assertOk()->assertDontSee('answer your WhatsApp')->assertDontSee('WHATSAPP_APP_ID');
         $this->connect($agent)->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.not_ready')]);
         Http::assertNothingSent();
     }
@@ -365,7 +371,7 @@ class WhatsAppMemberPageTest extends TestCase
         }]);
         $this->actingAs($member);
 
-        $this->connect($agent)->assertOk()->assertJson(['message' => __('agents.whatsapp.pin.needed', ['number' => '+20 100 555 0142'])]);
+        $this->connect($agent)->assertOk()->assertJson(['message' => __('agents.whatsapp.pin.needed', ['number' => self::inText('+20 100 555 0142')])]);
         $number = WhatsAppNumber::query()->sole();
         $this->assertSame(WhatsAppNumber::OFF, $number->status);
         $this->assertTrue($number->settings['needs_pin']);
@@ -376,7 +382,8 @@ class WhatsAppMemberPageTest extends TestCase
         $pin = $this->url('voice-agents.whatsapp.pin', $agent, ['number' => $number->id]);
         $this->postJson($pin, ['pin' => '12345'])->assertStatus(422);
         $this->postJson($pin, ['pin' => '111111'])->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.pin.wrong')]);
-        $this->postJson($pin, ['pin' => '246810'])->assertOk();
+        $this->postJson($pin, ['pin' => '246810'])->assertOk()
+            ->assertJson(['message' => self::inText('+20 100 555 0142').' is connected. Sara answers on it now.', 'state' => 'answering']);
         $number->refresh();
         $this->assertSame(WhatsAppNumber::ON, $number->status);
         $this->assertArrayNotHasKey('needs_pin', $number->settings);
@@ -397,7 +404,7 @@ class WhatsAppMemberPageTest extends TestCase
         $this->actingAs($member);
 
         $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertOk()
-            ->assertJson(['message' => __('agents.whatsapp.disconnected', ['number' => '+20 100 555 0142'])]);
+            ->assertJson(['message' => __('agents.whatsapp.disconnected', ['number' => self::inText('+20 100 555 0142')])]);
         $number->refresh();
         $this->assertSame('', $number->accessToken());
         $this->assertNull($number->agent_id);
@@ -405,8 +412,11 @@ class WhatsAppMemberPageTest extends TestCase
         $this->assertNotEmpty($number->settings['disconnected_at']);
         $this->assertSame(WhatsAppMessage::FAILED, $queued->refresh()->status);
         Http::assertSent(fn (HttpRequest $r): bool => $r->method() === 'DELETE' && str_ends_with($r->url(), '/'.self::WABA.'/subscribed_apps'));
-        // Gone from Go live; its chat stays in Conversations.
-        $this->agentPage($agent)->assertOk()->assertDontSee('Sara answers on WhatsApp')->assertSee('Connect WhatsApp')->assertSee('Mona');
+        // Gone from Go live; its chat stays in Conversations (Mona's, whom the agent never answered
+        // in a conversation of its own, too). Meta is asked to stop: no other number of the account is here.
+        $this->agentPage($agent)->assertOk()->assertDontSee('Sara answers on WhatsApp')->assertSee('Connect WhatsApp')
+            ->assertSee('<bdi>Mona</bdi>', false)->assertSee('Hello');
+        $this->assertSame($agent->id, (int) $number->settings['left_agent_id']);
 
         $this->connect($agent)->assertOk();
         $this->assertSame(1, WhatsAppNumber::query()->count());
@@ -414,6 +424,7 @@ class WhatsAppMemberPageTest extends TestCase
         $this->assertSame('business-token', $number->accessToken());
         $this->assertSame($agent->id, (int) $number->agent_id);
         $this->assertArrayNotHasKey('disconnected_at', $number->settings);
+        $this->assertArrayNotHasKey('left_agent_id', $number->settings);
     }
 
     public function test_a_number_listens_team_added_keeps_the_sites_token_and_cannot_be_disconnected_here(): void
@@ -440,18 +451,27 @@ class WhatsAppMemberPageTest extends TestCase
         $member = $this->owner();
         $agent = $this->agent($member);
         $number = $this->number($agent);
+        $this->fakeMeta();
         $this->actingAs($member);
         $url = $this->url('voice-agents.whatsapp.update', $agent, ['number' => $number->id]);
 
         $this->patchJson($url, ['on' => false])->assertOk()->assertJson(['state' => 'off', 'on' => false, 'label' => 'Off', 'why' => null]);
         $this->assertSame(WhatsAppNumber::OFF, $number->refresh()->status);
-        $this->patchJson($url, ['on' => true])->assertOk()->assertJson(['state' => 'answering', 'on' => true, 'overall' => ['pill' => 'is-live']]);
+        $this->assertSame([], $this->calls());
+        $this->patchJson($url, ['on' => true])->assertOk()->assertJson(['state' => 'answering', 'on' => true, 'overall' => ['pill' => 'is-live'], 'message' => 'Sara answers on WhatsApp now.']);
         $this->assertSame(WhatsAppNumber::ON, $number->refresh()->status);
+        // Switched on, Meta is asked again to send the account's messages here (another number of the account may have stopped them).
+        $this->assertSame(['POST /v27.0/'.self::WABA.'/subscribed_apps'], $this->calls());
 
-        // A paused agent: the number stays on, and the page says why it does not answer.
+        // A paused agent: the number stays on, the switch's line and the message say it does not
+        // answer yet, and the band says why.
         $agent->forceFill(['status' => Agent::PAUSED])->save();
+        $nb = "\u{00A0}";
+        $this->patchJson($url, ['on' => false])->assertOk();
         $this->patchJson($url, ['on' => true])->assertOk()->assertJson(['state' => 'paused'])
-            ->assertJsonPath('why', 'Sara is paused, so doesn\'t answer here. Press “Go live again” at the top of this page.');
+            ->assertJsonPath('message', 'Switched on, but Sara can\'t answer yet: see why below.')
+            ->assertJsonPath('switch_line', 'On, but Sara can\'t answer yet: see why below.')
+            ->assertJsonPath('why', "Sara is paused, so doesn't answer here. Press “Go{$nb}live{$nb}again” on the agent's page to start the replies.");
     }
 
     public function test_every_change_is_the_owners_own(): void
@@ -504,15 +524,15 @@ class WhatsAppMemberPageTest extends TestCase
 
         $html = $this->agentPage($agent)->assertOk()
             ->assertSee('ag-wa-chat', false)
-            ->assertSee('Mona')
-            ->assertSee('+'.self::PHONE)
+            ->assertSee('<bdi>Mona</bdi>', false)
+            ->assertSee('dir="ltr" class="is-beside">+'.self::PHONE.'</a>', false)
             ->assertSee('&lt;b&gt;Do you accept insurance?&lt;/b&gt;', false)
             ->assertDontSee('<b>Do you accept insurance?</b>', false)
             ->assertSee('We work with most insurers.')
             ->assertSee('You · from your phone')
             ->assertSee('This is Dr. Hany, send me your card.')
-            ->assertSee('Photo')
-            ->assertSee('my card')
+            ->assertSee('Photo · see it in WhatsApp on your phone')
+            ->assertSee('>my card<', false)
             ->assertSee('Not answered: Sara was quiet, because you wrote to them')
             ->assertSee('Not answered: no credits were left')
             ->assertSee('Sara stays quiet with this customer until')
@@ -557,6 +577,12 @@ class WhatsAppMemberPageTest extends TestCase
         $this->postJson($this->url('voice-agents.whatsapp.write', $agent, ['thread' => $thread->id]), ['text' => 'Still there?'])->assertStatus(422)
             ->assertJson(['message' => __('agents.whatsapp.errors.window')]);
         $this->agentPage($agent)->assertOk()->assertSee(__('agents.whatsapp.closed'))->assertDontSee('data-ag-wa-write', false);
+    }
+
+    /** A number inside a sentence, kept in one piece (WhatsAppNumber::labelInText). */
+    private static function inText(string $number): string
+    {
+        return "\u{2066}".$number."\u{2069}";
     }
 
     public function test_the_arabic_page_speaks_of_a_womans_voice_as_she(): void
@@ -613,18 +639,34 @@ class WhatsAppMemberPageTest extends TestCase
         };
         $en = $flat((array) trans('agents.whatsapp', [], 'en'));
         $ar = $flat((array) trans('agents.whatsapp', [], 'ar'));
-        $arBase = array_filter($ar, fn (string $key): bool => ! str_ends_with($key, '_female'), ARRAY_FILTER_USE_KEY);
-        $this->assertSame([], array_keys(array_diff_key($en, $arBase)), 'missing in Arabic');
-        $this->assertSame([], array_keys(array_diff_key($arBase, $en)), 'missing in English');
-        foreach (array_keys($ar) as $key) {
-            if (str_ends_with($key, '_female')) {
-                $this->assertArrayHasKey(substr($key, 0, -7), $ar, $key.' has no line to replace');
+        // A woman's-voice form (_female) may be in one language only (Arabic has many, English few).
+        $base = fn (array $lines): array => array_filter($lines, fn (string $key): bool => ! str_ends_with($key, '_female'), ARRAY_FILTER_USE_KEY);
+        $enBase = $base($en);
+        $arBase = $base($ar);
+        $this->assertSame([], array_keys(array_diff_key($enBase, $arBase)), 'missing in Arabic');
+        $this->assertSame([], array_keys(array_diff_key($arBase, $enBase)), 'missing in English');
+        foreach ([$en, $ar] as $lines) {
+            foreach (array_keys($lines) as $key) {
+                if (str_ends_with($key, '_female')) {
+                    $this->assertArrayHasKey(substr($key, 0, -7), $lines, $key.' has no line to replace');
+                }
             }
         }
-        // Placeholders match.
-        foreach ($en as $key => $line) {
+        // Placeholders match: each line its other language's, and a woman's-voice form its own line's.
+        $pairs = [];
+        foreach ($enBase as $key => $line) {
+            $pairs[$key] = [$line, $ar[$key]];
+        }
+        foreach (['en' => $en, 'ar' => $ar] as $locale => $lines) {
+            foreach ($lines as $key => $line) {
+                if (str_ends_with($key, '_female')) {
+                    $pairs[$locale.':'.$key] = [$line, $lines[substr($key, 0, -7)]];
+                }
+            }
+        }
+        foreach ($pairs as $key => [$line, $other]) {
             preg_match_all('/:([a-z_]+)/', $line, $a);
-            preg_match_all('/:([a-z_]+)/', $ar[$key], $b);
+            preg_match_all('/:([a-z_]+)/', $other, $b);
             sort($a[1]);
             sort($b[1]);
             $this->assertSame(array_unique($a[1]), array_unique($b[1]), $key);
@@ -633,5 +675,225 @@ class WhatsAppMemberPageTest extends TestCase
         foreach ($en + $ar as $key => $line) {
             $this->assertDoesNotMatchRegularExpression('/facebook|meta\b|ميتا|فيسبوك/i', $line, $key);
         }
+    }
+
+    public function test_once_whatsapp_is_for_admins_again_a_members_chats_no_longer_name_it(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $thread = $this->thread($this->number($agent));
+        AgentConversation::query()->forceCreate(['agent_id' => $agent->id, 'user_id' => $member->id, 'channel' => 'whatsapp', 'status' => AgentConversation::ENDED,
+            'started_at' => now()->subMinutes(20), 'reservation' => ['whatsapp_thread' => $thread->id],
+            'transcript' => [['role' => 'caller', 'text' => 'Are you open on Friday?', 'at' => 1], ['role' => 'agent', 'text' => 'Yes, from 2 pm.', 'at' => 2]]]);
+        $this->actingAs($member);
+
+        // The owner closes WhatsApp to members again: the chat stays, as a plain chat.
+        SiteSetting::set('whatsapp_audience', WhatsAppAccess::ADMINS, WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $html = $this->agentPage($agent)->assertOk()
+            ->assertSee('Are you open on Friday?')
+            ->assertSee('Chat (messages)')
+            ->assertDontSee('ag-convo-icon is-wa', false)
+            ->assertDontSee('agents-whatsapp.css', false)
+            ->getContent();
+        $read = preg_replace(['~<div id="whatsappWidget".*?</script>~s', '~<script\b.*?</script>~s', '~<style\b.*?</style>~s'], '', $html);
+        $this->assertStringNotContainsString('WhatsApp', (string) $read);
+
+        $this->agentPage($agent, 'ar')->assertOk()->assertSee('محادثة (رسائل)')->assertDontSee('ag-convo-icon is-wa', false);
+    }
+
+    public function test_a_disconnected_number_keeps_nothing_new_but_its_failed_replies_still_count(): void
+    {
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $number = $this->number($agent, ['token' => null, 'agent_id' => null, 'status' => WhatsAppNumber::OFF,
+            'settings' => ['disconnected_at' => now()->subHour()->toIso8601String(), 'left_agent_id' => $agent->id]]);
+        $thread = $this->thread($number);
+        $sent = $this->message($thread, ['direction' => WhatsAppMessage::OUT, 'wamid' => 'wamid.OUT1', 'body' => 'Before', 'sent_by' => WhatsAppReplies::AGENT, 'status' => WhatsAppMessage::SENT]);
+        Http::fake();
+        $value = fn (array $more): array => ['object' => 'whatsapp_business_account', 'entry' => [['id' => self::WABA, 'changes' => [[
+            'field' => $more['field'] ?? 'messages',
+            'value' => ['messaging_product' => 'whatsapp', 'metadata' => ['display_phone_number' => '201005550142', 'phone_number_id' => self::PNID]] + $more['value'],
+        ]]]]];
+
+        $waiting = app(WhatsAppInbox::class)->receive($value(['value' => [
+            'contacts' => [['profile' => ['name' => 'Mona'], 'wa_id' => self::PHONE]],
+            'messages' => [['from' => self::PHONE, 'id' => 'wamid.IN9', 'timestamp' => (string) now()->getTimestamp(), 'type' => 'text', 'text' => ['body' => 'Anyone there?']]],
+            'statuses' => [['id' => 'wamid.OUT1', 'status' => 'failed', 'timestamp' => (string) now()->getTimestamp(), 'recipient_id' => self::PHONE,
+                'errors' => [['code' => 131026, 'title' => 'Message undeliverable']]]],
+        ]]));
+        app(WhatsAppInbox::class)->receive($value(['field' => 'smb_message_echoes', 'value' => [
+            'message_echoes' => [['from' => '201005550142', 'to' => self::PHONE, 'id' => 'wamid.ECHO1', 'timestamp' => (string) now()->getTimestamp(), 'type' => 'text', 'text' => ['body' => 'From the phone']]],
+        ]]));
+
+        $this->assertSame([], $waiting);
+        $this->assertSame(0, WhatsAppMessage::query()->whereIn('wamid', ['wamid.IN9', 'wamid.ECHO1'])->count());
+        $this->assertSame(WhatsAppMessage::FAILED, $sent->refresh()->status);
+    }
+
+    public function test_disconnecting_leaves_meta_sending_while_another_number_of_the_account_is_here(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $number = $this->number($agent);
+        // A second number of the same WhatsApp account, switched off.
+        $this->number($agent, ['phone_number_id' => '106540352242999', 'display_phone_number' => '+20 100 555 0199', 'status' => WhatsAppNumber::OFF]);
+        $this->fakeMeta();
+        $this->actingAs($member);
+
+        $this->deleteJson($this->url('voice-agents.whatsapp.disconnect', $agent, ['number' => $number->id]))->assertOk();
+        $this->assertSame([], $this->calls('DELETE'));
+        $this->assertNotEmpty($number->refresh()->settings['disconnected_at']);
+    }
+
+    public function test_a_registration_that_fails_undoes_the_subscription_unless_the_account_is_shared(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $this->fakeMeta(['/register' => Http::response(['error' => ['code' => 1, 'message' => 'An unknown error occurred']], 500)]);
+        $this->actingAs($member);
+
+        $this->connect($agent)->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.failed')]);
+        $this->assertSame(0, WhatsAppNumber::query()->count());
+        $this->assertSame(['DELETE /v27.0/'.self::WABA.'/subscribed_apps'], $this->calls('DELETE'));
+
+        // Another number of the same account is connected here: Meta keeps sending.
+        $this->number($agent, ['phone_number_id' => '106540352242999', 'display_phone_number' => '+20 100 555 0199']);
+        $this->fakeMeta(['/register' => Http::response(['error' => ['code' => 1, 'message' => 'An unknown error occurred']], 500)]);
+        $this->connect($agent)->assertStatus(422);
+        $this->assertSame([], $this->calls('DELETE'));
+    }
+
+    public function test_when_the_browser_did_not_hear_which_number_meta_says_it_if_there_is_one(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $this->actingAs($member);
+        $two = Http::response(['data' => [
+            ['id' => self::PNID, 'display_phone_number' => '+20 100 555 0142', 'verified_name' => 'Cairo Smiles'],
+            ['id' => '106540352242999', 'display_phone_number' => '+20 100 555 0199', 'verified_name' => 'Cairo Smiles'],
+        ]]);
+
+        // Two numbers in the account: which one is not guessed.
+        $this->fakeMeta(['/'.self::WABA.'/phone_numbers' => $two]);
+        $this->connect($agent, ['phone_number_id' => null, 'waba_id' => null])->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.which')]);
+        // Two accounts covered by the token, and none named: not guessed either.
+        $this->fakeMeta(['/debug_token' => Http::response(['data' => ['app_id' => self::APP, 'is_valid' => true, 'granular_scopes' => [
+            ['scope' => 'whatsapp_business_management', 'target_ids' => [self::WABA, '102290129340111']],
+        ]]])]);
+        $this->connect($agent, ['phone_number_id' => null, 'waba_id' => null])->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.which')]);
+        // An account with no number yet.
+        $this->fakeMeta(['/'.self::WABA.'/phone_numbers' => Http::response(['data' => []])]);
+        $this->connect($agent, ['phone_number_id' => null])->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.no_number')]);
+        $this->assertSame(0, WhatsAppNumber::query()->count());
+        $this->assertSame([], array_values(array_filter($this->calls(), fn (string $call): bool => str_contains($call, 'subscribed_apps') || str_contains($call, '/register'))));
+
+        // One account, one number: that one.
+        $this->fakeMeta();
+        $this->connect($agent, ['phone_number_id' => null, 'waba_id' => null])->assertOk();
+        $number = WhatsAppNumber::query()->sole();
+        $this->assertSame([self::PNID, self::WABA], [$number->phone_number_id, $number->waba_id]);
+    }
+
+    public function test_a_number_another_account_left_is_refused_with_its_own_words(): void
+    {
+        $this->openToMembers();
+        $other = $this->owner();
+        $this->number($this->agent($other), ['token' => null, 'agent_id' => null, 'status' => WhatsAppNumber::OFF,
+            'settings' => ['disconnected_at' => now()->subDay()->toIso8601String()]]);
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $this->fakeMeta();
+        $this->actingAs($member);
+
+        $this->connect($agent)->assertStatus(422)->assertJson(['message' => __('agents.whatsapp.errors.taken_before')]);
+        $this->assertSame($other->id, (int) WhatsAppNumber::query()->sole()->user_id);
+    }
+
+    public function test_connected_says_whether_the_agent_answers_yet(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member, ['status' => Agent::DRAFT]);
+        $this->fakeMeta();
+        $this->actingAs($member);
+
+        $this->connect($agent)->assertOk()->assertJson(['message' => self::inText('+20 100 555 0142').' is connected, but Sara can\'t answer on it yet: see why below.']);
+    }
+
+    public function test_the_connect_page_says_connected_only_just_after_a_number_is_connected(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $this->fakeMeta();
+        $this->actingAs($member);
+        $page = $this->localizedRoute('voice-agents.whatsapp.page', ['agent' => $agent]);
+
+        $this->localGet($page)->assertOk()->assertSee('Connect WhatsApp to Sara')->assertDontSee(__('agents.whatsapp.page.done'))
+            // One heading on the page: the section's own is left out.
+            ->assertDontSee('answer your WhatsApp');
+        $this->connect($agent)->assertOk();
+        $this->localGet($page)->assertOk()->assertSee(__('agents.whatsapp.page.done'))->assertSee('WhatsApp for Sara');
+        $this->localGet($page)->assertOk()->assertDontSee(__('agents.whatsapp.page.done'));
+    }
+
+    public function test_credits_for_one_reply_are_not_enough_to_answer_a_new_customer(): void
+    {
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $number = $this->number($agent);
+        $this->partialMock(AgentChats::class, fn ($mock) => $mock->shouldReceive('affordableReplies')->andReturn(1));
+        $this->assertSame('credits', AgentWhatsApp::state($number, $agent));
+
+        $this->partialMock(AgentChats::class, fn ($mock) => $mock->shouldReceive('affordableReplies')->andReturn(2));
+        $this->assertSame('answering', AgentWhatsApp::state($number, $agent));
+    }
+
+    public function test_times_are_the_businesss_own_and_hours_are_counted_in_each_language(): void
+    {
+        // Thursday 10 December 2026, 21:30 in London; 23:30 in Cairo, where the agent's business is.
+        $this->travelTo(Carbon::parse('2026-12-10 21:30:00', 'UTC'));
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $thread = $this->thread($this->number($agent));
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.IN1', 'body' => 'Late question', 'status' => WhatsAppMessage::ANSWERED, 'sent_at' => now()->subMinutes(5)]);
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.IN0', 'body' => 'Monday question', 'status' => WhatsAppMessage::ANSWERED, 'sent_at' => now()->subDays(3)]);
+        $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.INOLD', 'body' => 'Old question', 'status' => WhatsAppMessage::ANSWERED, 'sent_at' => now()->subDays(20)]);
+        $this->fakeMeta();
+        $this->actingAs($member);
+
+        $this->agentPage($agent)->assertOk()->assertSee('11:25 pm')->assertDontSee('9:25 pm')->assertSee('Mon 11:30 pm')->assertSee('20 Nov, 11:30 pm');
+        // The reply written now carries the same clock.
+        $this->postJson($this->url('voice-agents.whatsapp.write', $agent, ['thread' => $thread->id]), ['text' => 'Yes'])->assertOk()->assertJson(['at' => '11:30 pm']);
+        $this->agentPage($agent, 'ar')->assertOk()->assertSee('الاثنين')->assertDontSee('>اثنين ', false);
+
+        // The quiet hours as each language counts them.
+        SiteSetting::set('whatsapp_pause_hours', 1, WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->agentPage($agent)->assertOk()->assertSee("for 1\u{00A0}hour,", false);
+        SiteSetting::set('whatsapp_pause_hours', 2, WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->agentPage($agent, 'ar')->assertOk()->assertSee('عن الرد عليه ساعتين');
+    }
+
+    public function test_numbers_inside_sentences_keep_their_order_and_each_switch_names_its_number(): void
+    {
+        $admin = $this->owner(true);
+        $agent = $this->agent($admin);
+        $this->number($agent);
+        $this->number($agent, ['phone_number_id' => '106540352242999', 'display_phone_number' => '+20 100 555 0199']);
+        $this->actingAs($admin);
+
+        $this->agentPage($agent, 'ar')->assertOk()
+            ->assertSee('تفصل '.self::inText('+20 100 555 0142').'؟')
+            ->assertSee('Sara تردّ على '.self::inText('+20 100 555 0199'))
+            ->assertSee('ag-wa-numbers is-many', false)
+            ->assertSee('autocomplete="off"', false);
     }
 }

@@ -9,10 +9,10 @@
     @if($primary && $whatsapp['admin'])
       <div class="ag-wa-setup">
         <b>{{ __('agents.whatsapp.setup.title') }}</b>
-        <span>{!! __('agents.whatsapp.setup.text', ['keys' => collect($whatsapp['missing'])->map(fn ($key) => '<code>'.e($key).'</code>')->implode(' '), 'button' => '<b>'.e($label ?? __('agents.whatsapp.connect')).'</b>']) !!}</span>
+        <span>{!! __('agents.whatsapp.setup.text', ['keys' => collect($whatsapp['missing'])->map(fn ($key) => '<code>'.e($key).'</code>')->implode(' '.e(__('agents.whatsapp.setup.and')).' '), 'button' => '<b>'.e(str_replace(' ', "\u{00A0}", $label ?? __('agents.whatsapp.connect'))).'</b>']) !!}</span>
       </div>
     @endif
-    <button type="button" class="{{ $class }}" disabled>{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}{{ $label }}</button>
+    <button type="button" class="{{ $class }} is-off" disabled>{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}{{ $label }}</button>
   @elseif($whatsapp['in_app'])
     <a class="{{ $class }}" href="{{ route('voice-agents.whatsapp.browser', $agent) }}">{!! \App\Support\WhatsApp\AgentWhatsApp::icon('whatsapp') !!}{{ $label }}</a>
     @if($primary)<small>{{ __('agents.whatsapp.in_app') }}</small>@endif
@@ -22,5 +22,6 @@
   @if($primary)
     <small>{{ __('agents.whatsapp.cost', ['credits' => number_format(\App\Services\Agents\AgentChats::creditsPerReply($agent))]) }}</small>
   @endif
-  <p class="ag-wa-status" role="status" aria-live="polite" data-ag-wa-status hidden></p>
+  {{-- Always on the page, so a screen reader hears what connecting says (empty, it takes no room). --}}
+  <p class="ag-wa-status" role="status" aria-live="polite" data-ag-wa-status></p>
 </div>

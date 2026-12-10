@@ -15,23 +15,26 @@
     data-write-url="{{ route('voice-agents.whatsapp.write', ['agent' => $agent, 'thread' => $thread->id]) }}"
     data-resume-url="{{ route('voice-agents.whatsapp.resume', ['agent' => $agent, 'thread' => $thread->id]) }}"
   @endif>
+  {{-- The customer is the card's title (the cards differ by who wrote); WhatsApp is its mark. --}}
   <header class="ag-convo-top">
-    <span class="ag-convo-icon is-wa" aria-hidden="true">{!! $wa::icon('whatsapp') !!}</span>
-    <div class="ag-convo-meta">
-      <b>{{ __('agents.whatsapp.name') }}</b>
+    <span class="ag-convo-icon is-wa" role="img" aria-label="{{ __('agents.whatsapp.name') }}">{!! $wa::icon('whatsapp') !!}</span>
+    <div class="ag-convo-meta ag-wa-who">
+      <b>
+        @if($name)<bdi>{{ $name }}</bdi>@endif
+        @if($chat['phone'])<a href="tel:{{ $chat['phone'] }}" dir="ltr" class="{{ $name ? 'is-beside' : '' }}">{{ $chat['phone'] }}</a>@elseif(! $name){{ __('agents.whatsapp.customer') }}@endif
+      </b>
       <span>{{ trans_choice('agents.conversation_replies', $chat['replies'], ['count' => $chat['replies']]) }}@if($chat['credits'] > 0) · {{ __('agents.conversation_credits', ['count' => number_format($chat['credits'])]) }}@endif</span>
     </div>
     @if($chat['at'])<time datetime="{{ $chat['at']->toIso8601String() }}">{{ $chat['at']->diffForHumans() }}</time>@endif
   </header>
-  <p class="ag-convo-caller">
-    {!! $wa::icon('person') !!}
-    @if($name)<b><bdi>{{ $name }}</bdi></b>@endif
-    @if($chat['phone'])<a href="tel:{{ $chat['phone'] }}" dir="ltr">{{ $chat['phone'] }}</a>@elseif(! $name)<span>{{ __('agents.whatsapp.customer') }}</span>@endif
-  </p>
   @if($chat['summary'])
     <p class="ag-convo-summary" dir="auto">{{ $chat['summary'] }}</p>
   @elseif($last)
-    <p class="ag-convo-last"><span>{{ $last['label'] }}: <bdi>{{ $last['text'] !== '' ? $last['text'] : $last['kind'] }}</bdi></span></p>
+    {{-- The newest message: whose it is, then its words in their own direction. --}}
+    <div class="ag-convo-last">
+      <b><bdi>{{ $last['label'] }}</bdi></b>
+      <span dir="auto">{{ $last['text'] !== '' ? $last['text'] : $last['kind'] }}</span>
+    </div>
   @endif
   @if($last && $last['note'])
     {{-- The newest message was not answered, or the reply did not arrive: said before it is opened. --}}
@@ -48,8 +51,9 @@
       </ul>
     </div>
   @endif
+  {{-- Above the thread while it is closed; once it is open, just under the write box (agents-whatsapp.css). --}}
   <div class="ag-wa-quiet" data-ag-wa-quiet @if(! $chat['quiet_until']) hidden @endif>
-    <p data-ag-wa-quiet-text>@if($chat['quiet_until']){{ $wa::say('quiet_until', $agent, ['time' => \App\Http\Controllers\AgentWhatsAppController::when($chat['quiet_until'])]) }}@endif</p>
+    <p data-ag-wa-quiet-text>@if($chat['quiet_until']){{ $wa::say('quiet_until', $agent, ['time' => $wa::when($chat['quiet_until'], $agent)]) }}@endif</p>
     @if($chat['can_write'])<button type="button" class="ag-btn ag-btn-sm" data-ag-wa-resume>{{ $wa::say('resume', $agent) }}</button>@endif
   </div>
   <details class="ag-convo-more" @if(! empty($open)) open @endif>
@@ -58,8 +62,11 @@
       @if($chat['more'])<p class="ag-wa-older">{{ __('agents.whatsapp.older', ['count' => \App\Support\WhatsApp\AgentWhatsApp::MESSAGES]) }}</p>@endif
       @foreach($messages as $m)
         <div class="ag-bubble is-{{ $sides[$m['side']] ?? 'caller' }}" style="opacity:1;transform:none">
-          <small>{{ $m['label'] }}@if($m['at']) · <time datetime="{{ $m['at']->toIso8601String() }}">{{ \App\Http\Controllers\AgentWhatsAppController::when($m['at']) }}</time>@endif</small>
-          @if($m['kind'])<span class="ag-wa-media">{!! $wa::kindIcon($m['type']) !!}{{ $m['kind'] }}</span>@endif
+          <small><bdi>{{ $m['label'] }}</bdi>@if($m['at']) · <time datetime="{{ $m['at']->toIso8601String() }}"><bdi>{{ $wa::when($m['at'], $agent) }}</bdi></time>@endif</small>
+          @if($m['kind'])
+            {{-- A photo, a voice message…: the agent can't open it; on a number kept on the phone's app, the business can. --}}
+            <span class="ag-wa-media">{!! $wa::kindIcon($m['type']) !!}<span>{{ $m['kind'] }}@if($m['side'] === 'customer' && $chat['on_phone'] && $m['media']) · {{ __('agents.whatsapp.on_phone') }}@endif</span></span>
+          @endif
           @if($m['text'] !== '')<span class="ag-wa-text" dir="auto">{{ $m['text'] }}</span>@endif
           @if($m['note'])<span class="ag-wa-note">{{ $m['note'] }}</span>@endif
         </div>
@@ -71,7 +78,7 @@
           <textarea rows="1" maxlength="4096" dir="auto" placeholder="{{ __('agents.whatsapp.write_placeholder', ['customer' => $who]) }}" aria-label="{{ __('agents.whatsapp.write_label', ['customer' => $who]) }}" required></textarea>
           <button type="submit" class="ag-btn ag-btn-primary">{{ __('agents.whatsapp.send') }}</button>
         </div>
-        <p>{{ __('agents.whatsapp.write_until', ['time' => \App\Http\Controllers\AgentWhatsAppController::when($chat['window_ends'])]) }}</p>
+        <p>{{ __('agents.whatsapp.write_until', ['time' => $wa::when($chat['window_ends'], $agent)]) }}</p>
         <p class="ag-error" role="alert" data-ag-wa-error hidden></p>
       </form>
     @elseif($chat['can_write'])
