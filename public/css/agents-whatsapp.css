@@ -107,7 +107,7 @@ html[dir="rtl"] .ag-wa-actions .ag-btn svg.is-go { transform: scaleX(-1); }
 /* What the business wrote itself: on its own side, plainly not the agent. */
 .ag-bubble.is-team { justify-self: start; background: transparent; border: 1px dashed var(--line-strong, var(--line)); border-end-start-radius: 6px; }
 .ag-bubble.is-agent + .ag-bubble.is-team, .ag-bubble.is-team + .ag-bubble.is-caller, .ag-bubble.is-caller + .ag-bubble.is-team { margin-top: .5rem; }
-.ag-bubble .ag-wa-text { white-space: pre-line; overflow-wrap: anywhere; }
+.ag-bubble .ag-wa-text { display: block; white-space: pre-line; overflow-wrap: anywhere; text-align: start; }
 /* A photo or a voice message the agent cannot open. */
 .ag-wa-media { display: flex; align-items: center; gap: .45rem; width: max-content; max-width: 100%; margin: .1rem 0 .4rem; padding: .35rem .65rem; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: .82rem; font-weight: 700; }
 .ag-wa-media svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -120,7 +120,10 @@ html[dir="rtl"] .ag-wa-actions .ag-btn svg.is-go { transform: scaleX(-1); }
 .ag-wa-quiet[hidden] { display: none; }
 .ag-wa-quiet p { flex: 1 1 14rem; min-width: 0; }
 /* Writing to the customer from Listen. */
-.ag-wa-write { display: grid; gap: .5rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.ag-wa-flag { display: flex; align-items: baseline; gap: .55rem; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.ag-wa-flag::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ag-warn); transform: translateY(-1px); }
+.ag-wa-write { display: grid; gap: .5rem; margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.ag-convo-more > .ag-wa-closed { margin-top: .8rem; }
 .ag-wa-write-row { display: flex; align-items: flex-end; gap: .6rem; }
 .ag-wa-write-row textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 180px; padding: .75rem 1.1rem; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; line-height: 1.45; resize: none; outline: none; transition: border-color .18s ease, box-shadow .18s ease; }
 .ag-wa-write-row textarea:focus { border-color: var(--a); box-shadow: 0 0 0 4px var(--ag-soft); }

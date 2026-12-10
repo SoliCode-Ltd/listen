@@ -280,12 +280,12 @@
             bubble.className = 'ag-bubble is-team';
             bubble.style.opacity = '1';
             bubble.style.transform = 'none';
-            bubble.setAttribute('dir', 'auto');
             var who = document.createElement('small');
             var at = now();
             who.textContent = (d.label || '') + (at ? ' · ' + at : '');
             var words = document.createElement('span');
             words.className = 'ag-wa-text';
+            words.setAttribute('dir', 'auto');
             words.textContent = d.text || text;
             bubble.appendChild(who);
             bubble.appendChild(words);
