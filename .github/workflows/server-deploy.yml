@@ -372,7 +372,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -519,6 +519,13 @@ jobs:
           if [ "$MODE" = house-agent ] || [ "$MODE" = house-agent-off ]; then
             # Listen's own agents on its public pages (php artisan agents:house), or off them.
             $S "$FIND; php artisan agents:house $([ "$MODE" = house-agent-off ] && echo --off)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = house-agent-print ] || [ "$MODE" = house-agent-check ]; then
+            # Read-only: the guide Listen's own agents would be given now (print), or a one-use call key
+            # made with each one's whole setup, never used: no call, no audio (check).
+            $S "$FIND; php artisan agents:house $([ "$MODE" = house-agent-print ] && echo --print || echo --check)"
             rm -f ~/.ssh/id_deploy
             exit 0
           fi

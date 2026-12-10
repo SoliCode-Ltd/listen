@@ -3,7 +3,6 @@
 namespace Tests\Feature\Agents;
 
 use App\Models\Voice;
-use App\Support\Agents\AgentInstructions;
 use App\Support\Agents\HouseAgent;
 use App\Support\ArabicDialects;
 use App\Support\EnglishAccents;
@@ -88,7 +87,7 @@ class HouseKnowledgeTest extends TestCase
     {
         foreach (['ar', 'en'] as $language) {
             $sheet = HouseAgent::knowledge($language);
-            $this->assertLessThanOrEqual(AgentInstructions::MAX_KNOWLEDGE_CHARS, mb_strlen($sheet));
+            $this->assertLessThanOrEqual(HouseAgent::MAX_KNOWLEDGE_CHARS, mb_strlen($sheet));
             $this->assertStringNotContainsStringIgnoringCase('gemini', $sheet);
             $this->assertStringNotContainsString('✓', $sheet);
         }
