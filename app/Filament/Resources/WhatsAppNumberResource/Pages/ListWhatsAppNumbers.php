@@ -4,6 +4,7 @@ namespace App\Filament\Resources\WhatsAppNumberResource\Pages;
 
 use App\Filament\Pages\WhatsAppSettings;
 use App\Filament\Resources\WhatsAppNumberResource;
+use App\Support\WhatsApp\WhatsAppAccess;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -16,7 +17,12 @@ class ListWhatsAppNumbers extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return 'The numbers an agent answers on WhatsApp, and which agent. "Check connection" asks Meta for the number with the server\'s token, to see both are right.';
+        $missing = WhatsAppAccess::missingSecrets();
+
+        return implode(' ', array_filter([
+            'The numbers an agent answers on WhatsApp, and which agent. "Check connection" asks Meta for the number with the server\'s token, to see both are right.',
+            $missing !== [] ? 'Not set up yet: '.implode(', ', $missing).' missing in the server settings.' : null,
+        ]));
     }
 
     protected function getHeaderActions(): array

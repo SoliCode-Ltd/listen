@@ -8,12 +8,14 @@ use App\Filament\Resources\AgentConversationResource\Pages\ViewAgentConversation
 use App\Filament\Resources\Concerns\ReadOnlyResource;
 use App\Models\Agent;
 use App\Models\AgentConversation;
+use App\Models\WhatsAppThread;
 use App\Services\Agents\AgentCalls;
 use App\Services\Agents\AgentChats;
 use App\Support\Agents\AgentCost;
 use App\Support\Agents\AgentVisits;
 use App\Support\Agents\CallRecordings;
 use App\Support\Countries;
+use App\Support\WhatsApp\WhatsAppAccess;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
@@ -62,6 +64,9 @@ class AgentConversationResource extends Resource
     protected static ?string $pluralModelLabel = 'calls';
 
     protected static ?string $slug = 'agent-calls';
+
+    /** @var \WeakMap<AgentConversation, WhatsAppThread|false>|null whatsAppThread(), for each conversation shown */
+    private static ?\WeakMap $threads = null;
 
     public const CHANNELS = [
         'widget' => 'Website button',
@@ -113,6 +118,8 @@ class AgentConversationResource extends Resource
         'idle' => 'Nobody wrote for a while',
         'empty' => 'Opened, never written in',
         'cost' => 'Closed: cost more than it earned',
+        // On WhatsApp (App\Services\WhatsApp\WhatsAppReplies).
+        'replies' => 'Out of replies',
     ];
 
     /** The same, said in full on a call's page. */
@@ -128,6 +135,7 @@ class AgentConversationResource extends Resource
         'idle' => 'Nobody wrote in the chat for a while, so it was closed. Its replies stay charged; nothing else was taken.',
         'empty' => 'The chat was opened and no message was ever answered. Nothing was taken from the owner\'s plan.',
         'cost' => 'The conversation had cost Listen more than its credits earn (look-ups and long messages every time), so it was closed. The visitor\'s next message starts a new chat.',
+        'replies' => 'It had all the replies it may have: its most, or as many as the owner\'s credits allowed. The customer\'s next message goes on in a new conversation.',
     ];
 
     public const PAID_BY = [
@@ -430,7 +438,8 @@ class AgentConversationResource extends Resource
                     TextEntry::make('started_at')->label('Started')->dateTime(),
                     TextEntry::make('ended_at')->label('Ended')->dateTime()
                         ->placeholder(fn (AgentConversation $record): string => $record->isLive() ? 'Still on' : '—'),
-                    TextEntry::make('last_seen_at')->label('Browser last reported')
+                    // On WhatsApp: when the customer or the business last wrote (there is no browser).
+                    TextEntry::make('last_seen_at')->label(fn (AgentConversation $record): string => $record->channel === AgentChats::WHATSAPP ? 'Last message' : 'Browser last reported')
                         ->dateTime()
                         ->placeholder('—'),
                     TextEntry::make('duration_seconds')->label('Length')
@@ -441,25 +450,46 @@ class AgentConversationResource extends Resource
                         ->visible(fn (AgentConversation $record): bool => self::isChat($record))
                         ->state(fn (AgentConversation $record): string => number_format(self::replies($record)).' of '.number_format((int) ($record->reservation['max'] ?? $record->reservation['replies'] ?? 0)).' it may have')
                         ->helperText(fn (AgentConversation $record): ?string => ($span = (int) ($record->usage['seconds'] ?? 0)) > 0 ? 'First message to last: '.AgentResource::clock($span) : null),
+                    // A website's, never WhatsApp's: there it is the customer below.
                     TextEntry::make('origin')->label('Website')
+                        ->visible(fn (AgentConversation $record): bool => $record->channel !== AgentChats::WHATSAPP)
                         ->url(fn (AgentConversation $record): ?string => self::safeUrl($record->origin), true)
                         ->placeholder('—'),
                     TextEntry::make('page_url')->label('Page')
+                        ->visible(fn (AgentConversation $record): bool => $record->channel !== AgentChats::WHATSAPP)
                         ->url(fn (AgentConversation $record): ?string => self::safeUrl($record->page_url), true)
                         ->placeholder('—')
                         ->columnSpan(2),
-                    TextEntry::make('visitor_hash')->label(fn (AgentConversation $record): string => self::isChat($record) ? 'Visitor (anonymous id)' : 'Caller (anonymous id)')
+                    // On WhatsApp: the customer, by their name and number, with their chat.
+                    TextEntry::make('whatsapp_customer')->label('Customer')
+                        ->visible(fn (AgentConversation $record): bool => self::whatsAppThread($record) !== null)
+                        ->state(fn (AgentConversation $record): ?string => self::whatsAppThread($record)?->label())
+                        ->formatStateUsing(fn (?string $state): ?HtmlString => AgentResource::isolate($state))
+                        ->helperText(fn (AgentConversation $record): ?HtmlString => filled($waId = self::whatsAppThread($record)?->wa_id)
+                            ? new HtmlString('<span dir="ltr">+'.e((string) $waId).'</span>')
+                            : null)
+                        ->url(fn (AgentConversation $record): ?string => ($thread = self::whatsAppThread($record)) !== null
+                            ? WhatsAppThreadResource::getUrl('view', ['record' => $thread->id])
+                            : null),
+                    TextEntry::make('visitor_hash')->label(fn (AgentConversation $record): string => match (true) {
+                        $record->channel === AgentChats::WHATSAPP => 'Customer (anonymous id)',
+                        self::isChat($record) => 'Visitor (anonymous id)',
+                        default => 'Caller (anonymous id)',
+                    })
+                        ->visible(fn (AgentConversation $record): bool => self::whatsAppThread($record) === null)
                         ->formatStateUsing(fn (?string $state): string => Str::limit((string) $state, 12, '…'))
                         ->helperText(fn (AgentConversation $record): ?string => self::callsFromCaller($record))
                         ->fontFamily('mono')
                         ->placeholder('—'),
                     // Who called, when the website said who is signed in (CallerIdentity).
                     TextEntry::make('caller_email')->label('Signed in as')
+                        ->visible(fn (AgentConversation $record): bool => $record->channel !== AgentChats::WHATSAPP)
                         ->state(fn (AgentConversation $record): ?string => is_array($record->caller) ? ($record->caller['email'] ?? null) : null)
                         ->helperText(fn (AgentConversation $record): ?string => is_array($record->caller) ? ($record->caller['name'] ?? null) : null)
                         ->copyable()
                         ->placeholder('Not signed in, or the website did not say'),
                     TextEntry::make('widget.slug')->label('Call button / link page')
+                        ->visible(fn (AgentConversation $record): bool => $record->channel !== AgentChats::WHATSAPP)
                         ->state(fn (AgentConversation $record): ?string => $record->widget?->slug)
                         ->helperText(fn (AgentConversation $record): ?string => $record->widget ? 'Key '.$record->widget->public_key : null)
                         ->placeholder(fn (AgentConversation $record): string => $record->channel === 'test' ? 'The owner\'s test screen' : '—')
@@ -615,7 +645,7 @@ class AgentConversationResource extends Resource
                 ]),
 
             Section::make('Everything stored')
-                ->description('The row as it is saved, apart from the conversation (above) and the secret key of the caller\'s browser.')
+                ->description('The row as it is saved, apart from the conversation (above) and its secret key.')
                 ->collapsed()
                 ->schema([
                     ViewEntry::make('raw')->hiddenLabel()
@@ -759,7 +789,7 @@ class AgentConversationResource extends Resource
         $turns = array_values(array_filter((array) $call->transcript, 'is_array'));
         if (self::isChat($call)) {
             return $turns === [] ? 'Nothing was written in this chat.'
-                : AgentResource::plural(self::replies($call), 'reply', 'replies').' to '.AgentResource::plural(count(array_filter($turns, fn (array $t): bool => ($t['role'] ?? '') !== 'agent')), 'message').', in order. Times are from when the chat opened. Under each reply: its credits, the tokens the model read and wrote, what it cost us, and how long it took.';
+                : self::repliesLine(self::replies($call), self::unsentReplies($call)).' to '.AgentResource::plural(count(array_filter($turns, fn (array $t): bool => ($t['role'] ?? '') !== 'agent')), 'message').', in order. Times are from when the chat opened. Under each reply: its credits, the tokens the model read and wrote, what it cost us, and how long it took.';
         }
         if ($turns === []) {
             return 'Nothing was written down for this call.';
@@ -841,7 +871,10 @@ class AgentConversationResource extends Resource
         return [number_format($total), $detail !== '' ? $detail : null];
     }
 
-    /** "3 calls from this caller in all (2 with this agent)", for spotting the same caller again. */
+    /**
+     * "3 conversations from them in all (2 with this agent)", for spotting the same caller again.
+     * Conversations, not calls: one visitor may both call and chat.
+     */
     public static function callsFromCaller(AgentConversation $call): ?string
     {
         if (blank($call->visitor_hash)) {
@@ -850,7 +883,27 @@ class AgentConversationResource extends Resource
         $all = AgentConversation::query()->where('visitor_hash', $call->visitor_hash)->count();
         $here = AgentConversation::query()->where('visitor_hash', $call->visitor_hash)->where('agent_id', $call->agent_id)->count();
 
-        return $all <= 1 ? 'Their first call' : number_format($all).' calls from this caller ('.number_format($here).' with this agent)';
+        return $all <= 1 ? 'Their first conversation' : number_format($all).' conversations from them ('.number_format($here).' with this agent)';
+    }
+
+    /**
+     * The WhatsApp chat a conversation on WhatsApp answered, while it is kept (null on any other
+     * channel, and before the WhatsApp tables exist). Looked up once for each conversation shown.
+     */
+    public static function whatsAppThread(AgentConversation $call): ?WhatsAppThread
+    {
+        if ($call->channel !== AgentChats::WHATSAPP) {
+            return null;
+        }
+        self::$threads ??= new \WeakMap;
+        if (! isset(self::$threads[$call])) {
+            $id = (int) (((array) $call->reservation)['whatsapp_thread'] ?? 0);
+            self::$threads[$call] = $id > 0 && WhatsAppAccess::ready()
+                ? (WhatsAppThread::query()->find($id) ?? false)
+                : false;
+        }
+
+        return self::$threads[$call] ?: null;
     }
 
     /** @return array<int, string> every agent, deleted ones too, as "Sara · Cairo Smiles" */
@@ -926,7 +979,10 @@ class AgentConversationResource extends Resource
         $calls = $parts->reject(fn (AgentConversation $part): bool => self::isChat($part));
         $said = [];
         if ($chats->isNotEmpty()) {
-            $said[] = AgentResource::plural((int) $chats->sum(fn (AgentConversation $part): int => self::replies($part)), 'reply', 'replies');
+            $said[] = self::repliesLine(
+                (int) $chats->sum(fn (AgentConversation $part): int => self::replies($part)),
+                (int) $chats->sum(fn (AgentConversation $part): int => self::unsentReplies($part)),
+            );
         }
         if ($calls->isNotEmpty()) {
             $said[] = AgentResource::clock((int) $calls->sum(fn (AgentConversation $part): int => $part->isLive() ? self::secondsSoFar($part) : (int) $part->duration_seconds))
@@ -956,6 +1012,21 @@ class AgentConversationResource extends Resource
     }
 
     /**
+     * "3 replies", "3 replies, 1 not sent", "1 reply, not sent": the replies written, and those
+     * that never reached the customer. (Every one written counts in the conversation's cap.)
+     */
+    public static function repliesLine(int $replies, int $unsent): string
+    {
+        $line = AgentResource::plural($replies, 'reply', 'replies');
+
+        return match (true) {
+            $unsent < 1 => $line,
+            $unsent >= $replies => $line.($replies === 1 ? ', not sent' : ', none sent'),
+            default => $line.', '.number_format($unsent).' not sent',
+        };
+    }
+
+    /**
      * Under "Charged": the replies it is for, "3 replies × 90", and those never sent, which are
      * not in it: "0 replies × 90 · 1 not sent, not charged".
      */
@@ -968,7 +1039,10 @@ class AgentConversationResource extends Resource
         return $unsent > 0 ? $line.' · '.number_format($unsent).' not sent, not charged' : $line;
     }
 
-    /** Under "Taken from the plan": what went back, if anything did. */
+    /**
+     * Under "Taken from the plan": what went back, if anything did: for replies that never reached
+     * the customer (given back at once, AgentChats::unsent), and what was left when it closed.
+     */
     public static function chatBackLine(AgentConversation $call): ?string
     {
         if ($call->free) {
@@ -976,12 +1050,18 @@ class AgentConversationResource extends Resource
         }
         $taken = (int) ($call->reservation['credits'] ?? 0);
         $back = max(0, $taken - (int) $call->credits);
+        $lines = [];
+        $unsent = array_filter((array) $call->transcript, fn (mixed $turn): bool => is_array($turn)
+            && ($turn['role'] ?? '') === 'agent' && ! empty($turn['unsent']));
+        if ($unsent !== []) {
+            $returned = array_sum(array_map(fn (array $turn): int => (int) ($turn['back'] ?? 0), $unsent));
+            $lines[] = number_format($returned).' given back: '.AgentResource::plural(count($unsent), 'reply', 'replies').' not delivered';
+        }
+        if ($back > 0) {
+            $lines[] = $call->settled_at === null ? number_format($back).' for a reply being written now' : number_format($back).' given back when it closed';
+        }
 
-        return match (true) {
-            $call->settled_at === null => $back > 0 ? number_format($back).' for a reply being written now' : 'All of it used by its replies',
-            $back > 0 => number_format($back).' given back when it closed',
-            default => 'All of it used by its replies',
-        };
+        return $lines !== [] ? implode(' · ', $lines) : 'All of it used by its replies';
     }
 
     /** "$0.0123 (62%)": what a paid chat earned at the least, less what it cost us. */

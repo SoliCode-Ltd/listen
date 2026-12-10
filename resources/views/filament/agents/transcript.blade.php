@@ -45,7 +45,7 @@
                 <span class="lsa-part-name">{{ $R::partName($part) }}{{ $block['again'] ? ', continued' : '' }}</span>
                 <span>{{ \Illuminate\Support\Carbon::createFromTimestamp($block['at'], config('app.timezone'))->format('j M, H:i') }}</span>
                 @if (! $block['again'])
-                    <span>{{ $R::isChat($part) ? \App\Filament\Resources\AgentResource::plural($R::replies($part), 'reply', 'replies') : \App\Filament\Resources\AgentResource::clock((int) $part->duration_seconds) }}</span>
+                    <span>{{ $R::isChat($part) ? $R::repliesLine($R::replies($part), $R::unsentReplies($part)) : \App\Filament\Resources\AgentResource::clock((int) $part->duration_seconds) }}</span>
                 @endif
                 @if ($part->is($record))
                     <span class="lsa-tag">this page</span>

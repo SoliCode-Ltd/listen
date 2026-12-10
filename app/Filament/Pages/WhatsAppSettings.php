@@ -17,7 +17,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
 
 /**
- * Agents → WhatsApp → Settings: who can use it (only admins until Meta approves Listen, or all
+ * Agents → WhatsApp → WhatsApp settings: who can use it (only admins until Meta approves Listen, or all
  * members), the switch that stops every WhatsApp reply at once, the ceilings on replies (one
  * customer in an hour and a day, every number in a day), how long the agent stays quiet once the
  * business answers a customer itself, and what Meta's app needs to reach Listen (the webhook's
@@ -35,7 +35,8 @@ class WhatsAppSettings extends Page implements HasForms
 
     protected static ?int $navigationSort = 6;
 
-    protected static ?string $navigationLabel = 'Settings';
+    // Not "Settings": Agents' own settings sit right under it in the menu.
+    protected static ?string $navigationLabel = 'WhatsApp settings';
 
     protected static ?string $title = 'WhatsApp Settings';
 

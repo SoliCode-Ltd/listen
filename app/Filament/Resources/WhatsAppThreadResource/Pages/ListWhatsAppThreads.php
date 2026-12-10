@@ -21,8 +21,8 @@ class ListWhatsAppThreads extends ListRecords
 
         return implode(' ', array_filter([
             'Customers who wrote to a connected WhatsApp number, and what the agent answered.',
-            WhatsAppAccess::audience() === WhatsAppAccess::ADMINS ? 'Only admins\' numbers are answered (WhatsApp → Settings → Who can use it).' : null,
-            WhatsAppAccess::stopped() ? 'All WhatsApp replies are stopped now (WhatsApp → Settings).' : null,
+            WhatsAppAccess::audience() === WhatsAppAccess::ADMINS ? 'Only admins\' numbers are answered (WhatsApp settings → Who can use it).' : null,
+            WhatsAppAccess::stopped() ? 'All WhatsApp replies are stopped now (WhatsApp settings).' : null,
             $missing !== [] ? 'Not set up yet: '.implode(', ', $missing).' missing in the server settings.' : null,
         ]));
     }

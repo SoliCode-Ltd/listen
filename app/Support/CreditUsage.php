@@ -79,7 +79,9 @@ final class CreditUsage
                 'title' => (string) ($c->agent->name ?? ''),
                 'at' => $c->started_at,
                 'seconds' => 0,
-                'replies' => (int) ($c->usage['replies'] ?? 0),
+                // The replies charged: one that never reached the customer gave its credits back
+                // (AgentChats::unsent).
+                'replies' => max(0, (int) ($c->usage['replies'] ?? 0) - (int) ($c->usage['unsent'] ?? 0)),
                 'credits' => max(0, (int) $c->credits),
             ]);
         }

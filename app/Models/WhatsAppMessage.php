@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 /**
  * One WhatsApp message, in (the customer wrote) or out (sent to them by the agent, by the
@@ -68,8 +69,47 @@ class WhatsAppMessage extends Model
         'sent_at' => 'datetime',
     ];
 
+    /**
+     * What a message is, when it is not words alone, as the admin reads it. The owner's agent
+     * page shows these too (the customer's messages as sent), so none names another company.
+     */
+    public const KINDS = [
+        'image' => 'Photo',
+        'video' => 'Video',
+        'audio' => 'Voice message',
+        'voice' => 'Voice message',
+        'document' => 'File',
+        'sticker' => 'Sticker',
+        'location' => 'Location',
+        'contacts' => 'Contact card',
+        'reaction' => 'Reaction',
+        'order' => 'Order',
+        'request_welcome' => 'Opened the chat',
+        'revoke' => 'Deleted a message',
+        'edit' => 'Edited a message',
+        'unsupported' => 'A message that cannot be shown',
+        'unknown' => 'A message that cannot be shown',
+    ];
+
     public function thread(): BelongsTo
     {
         return $this->belongsTo(WhatsAppThread::class, 'whatsapp_thread_id');
+    }
+
+    /** What it is when it is not words alone ("Photo"), or null. */
+    public function kind(): ?string
+    {
+        $type = (string) $this->type;
+
+        return in_array($type, ['text', 'button', 'interactive'], true) ? null : (self::KINDS[$type] ?? Str::headline($type));
+    }
+
+    /** One line for it, as the admin reads it: its words, after what it is ("[Photo] Here's my card"). */
+    public function preview(): string
+    {
+        $words = trim((string) $this->body);
+        $kind = $this->kind();
+
+        return $kind === null ? ($words !== '' ? $words : '—') : '['.$kind.']'.($words !== '' ? ' '.$words : '');
     }
 }

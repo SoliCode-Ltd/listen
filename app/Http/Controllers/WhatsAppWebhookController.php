@@ -25,10 +25,16 @@ class WhatsAppWebhookController extends Controller
     public function verify(Request $request): Response
     {
         $token = (string) config('services.whatsapp.verify_token', '');
-        // PHP reads "hub.mode" as "hub_mode".
-        $mode = (string) ($request->query('hub_mode') ?? $request->query('hub.mode') ?? '');
-        $given = (string) ($request->query('hub_verify_token') ?? $request->query('hub.verify_token') ?? '');
-        $challenge = (string) ($request->query('hub_challenge') ?? $request->query('hub.challenge') ?? '');
+        // PHP reads "hub.mode" as "hub_mode". Only plain text is read: anything else (a list sent
+        // as hub_mode[]) is refused like a wrong token.
+        $read = function (string $key) use ($request): string {
+            $value = $request->query($key) ?? $request->query(str_replace('hub_', 'hub.', $key));
+
+            return is_string($value) ? $value : '';
+        };
+        $mode = $read('hub_mode');
+        $given = $read('hub_verify_token');
+        $challenge = $read('hub_challenge');
         if ($token === '' || $mode !== 'subscribe' || ! hash_equals($token, $given) || preg_match('/^[A-Za-z0-9_-]{1,128}$/', $challenge) !== 1) {
             return response('', 403);
         }

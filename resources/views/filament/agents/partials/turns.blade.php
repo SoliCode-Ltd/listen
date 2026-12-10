@@ -66,7 +66,8 @@
                     @endif
                 </div>
                 <div class="lsa-bubble">
-                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['text'] ?? '') }}</div>
+                    {{-- shown: on WhatsApp, the message as the admin reads it ("[Photo] …"), where the model was given a note instead. --}}
+                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['shown'] ?? $turn['text'] ?? '') }}</div>
                 </div>
                 @if ($used !== [])
                     <div class="lsa-used">

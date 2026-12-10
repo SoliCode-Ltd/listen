@@ -242,9 +242,11 @@ class AgentChats
      * charged.
      *
      * $context, on WhatsApp (App\Services\WhatsApp\WhatsAppReplies): earlier, a record of the
-     * messages with this customer before this conversation, to read as context.
+     * messages with this customer before this conversation, to read as context; shown, the
+     * message as the admin reads it ("[Photo] Here's my card"), kept beside the words the model
+     * reads ("(Note: the customer sent a photo…)") when they differ.
      *
-     * @param  array{earlier?: string}  $context
+     * @param  array{earlier?: string, shown?: string}  $context
      * @return array{ok: bool, error?: string, reply?: string, links?: array<int, array<string, mixed>>, left?: int, again?: bool}
      */
     public function reply(AgentConversation $conversation, string $messageId, string $text, array $context = []): array
@@ -315,6 +317,11 @@ class AgentChats
                 return ['ok' => false, 'error' => 'limit'];
             }
             $taken = (int) $taken;
+            // Where this reply's credits came from (the month, or a pack), kept with it: a reply that
+            // never reaches the customer gives them back there (unsent()), wherever others came from.
+            $from = $taken > 0 && isset($conversation->reservation['period'])
+                ? ['period' => (string) $conversation->reservation['period'], 'pack' => (bool) ($conversation->reservation['billed_to_pack'] ?? false)]
+                : [];
 
             $afterCall = isset($conversation->reservation['after_call']) ? AgentConversation::find((int) $conversation->reservation['after_call']) : null;
             $started = microtime(true);
@@ -328,9 +335,11 @@ class AgentChats
                 return ['ok' => false, 'error' => 'failed', 'asked' => $answer['in'] + $answer['out'] > 0];
             }
 
+            $shown = self::clean((string) ($context['shown'] ?? ''), self::maxChars());
+            $shown = $shown !== '' && $shown !== $text ? ['shown' => $shown] : [];
             // The reply is kept and charged in one step, against a close() at the same moment:
             // a conversation closed meanwhile keeps what it settled, and this reply is not given.
-            $kept = DB::transaction(function () use ($conversation, $answer, $text, $messageId, $started, $taken): ?AgentConversation {
+            $kept = DB::transaction(function () use ($conversation, $answer, $text, $shown, $messageId, $started, $taken, $from): ?AgentConversation {
                 $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
                 if (! $c || $c->status !== self::OPEN || $c->settled_at !== null) {
                     return null;
@@ -338,7 +347,7 @@ class AgentChats
                 $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
                 $at = (int) $c->started_at->diffInSeconds(now());
                 $cost = AgentCost::replyCost($answer['in'], $answer['out'], $answer['cached']);
-                $transcript[] = ['role' => 'caller', 'text' => $text, 'at' => $at, 'id' => $messageId];
+                $transcript[] = ['role' => 'caller', 'text' => $text, 'at' => $at, 'id' => $messageId] + $shown;
                 if ($answer['links'] !== []) {
                     $transcript[] = ['role' => 'agent', 'kind' => 'links', 'text' => implode("\n", array_column($answer['links'], 'url')), 'links' => $answer['links'], 'at' => $at];
                 }
@@ -347,7 +356,7 @@ class AgentChats
                     // out: everything the model wrote, its thinking included (it is billed as written).
                     'tokens' => ['in' => $answer['in'], 'out' => $answer['out'], 'thoughts' => $answer['thoughts'], 'cached' => $answer['cached']],
                     'cost' => $cost, 'model' => $answer['model'], 'rounds' => $answer['rounds'], 'tools' => $answer['tools'],
-                    'ms' => (int) round((microtime(true) - $started) * 1000)];
+                    'ms' => (int) round((microtime(true) - $started) * 1000)] + $from;
                 $usage = (array) ($c->usage ?? []);
                 $replies = (int) ($usage['replies'] ?? 0) + 1;
                 $usage = ['chat' => true, 'replies' => $replies] + self::added($usage, $answer) + $usage;
@@ -765,22 +774,25 @@ class AgentChats
      * it with the rest when it answers again (App\Services\WhatsApp\WhatsAppReplies): what the
      * customer wrote while the business answered them itself ($role "caller"), and what the
      * business wrote ($role "agent", $by who: "owner" from Listen, "phone" from its own app).
+     * $shown: the message as the admin reads it, when it differs from $text (as in reply()).
      * Nothing is charged for it. Returns whether it was kept (a closed conversation keeps nothing).
      */
-    public function note(AgentConversation $conversation, string $role, string $text, string $by): bool
+    public function note(AgentConversation $conversation, string $role, string $text, string $by, string $shown = ''): bool
     {
         $text = self::clean($text, 4000);
         if ($text === '' || ! in_array($role, ['caller', 'agent'], true)) {
             return false;
         }
+        $shown = self::clean($shown, 4000);
+        $shown = $shown !== '' && $shown !== $text ? ['shown' => $shown] : [];
 
-        return (bool) rescue(fn (): bool => DB::transaction(function () use ($conversation, $role, $text, $by): bool {
+        return (bool) rescue(fn (): bool => DB::transaction(function () use ($conversation, $role, $text, $shown, $by): bool {
             $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
             if (! $c || $c->status !== self::OPEN || $c->settled_at !== null || ! self::isChat($c)) {
                 return false;
             }
             $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
-            $turn = ['role' => $role, 'text' => $text, 'at' => (int) $c->started_at->diffInSeconds(now())];
+            $turn = ['role' => $role, 'text' => $text, 'at' => (int) $c->started_at->diffInSeconds(now())] + $shown;
             $transcript[] = $role === 'agent' ? $turn + ['by' => Str::limit(preg_replace('/[^a-z_]/', '', $by) ?? '', 16, '') ?: 'owner'] : $turn + ['noted' => true];
             $c->forceFill(['transcript' => $transcript, 'last_seen_at' => now()])->save();
 
@@ -818,20 +830,26 @@ class AgentChats
                     return 0;
                 }
                 $reservation = (array) ($c->reservation ?? []);
-                $credits = (int) ($transcript[$at]['credits'] ?? 0);
-                $back = $c->free || ! isset($reservation['period']) ? 0 : max(0, min($credits, (int) ($reservation['credits'] ?? 0)));
-                $transcript[$at] = ['unsent' => true, 'credits' => 0] + $transcript[$at];
+                $turn = $transcript[$at];
+                // Back where its own credits came from (kept with it by reply()): the month may have
+                // changed since, or the plan run out and a pack paid for later replies.
+                $source = isset($turn['period']) ? ['period' => (string) $turn['period'], 'billed_to_pack' => (bool) ($turn['pack'] ?? false)] + $reservation : $reservation;
+                $credits = (int) ($turn['credits'] ?? 0);
+                $back = $c->free || ! isset($source['period']) ? 0 : max(0, min($credits, (int) ($reservation['credits'] ?? 0)));
+                // back: what went back to the owner for it, for the admin's page.
+                $transcript[$at] = ['unsent' => true, 'credits' => 0, 'back' => $back] + $turn;
                 if ($back > 0) {
-                    $this->meter->giveBackPart((int) $c->user_id, $reservation, $back, 0);
+                    $this->meter->giveBackPart((int) $c->user_id, $source, $back, 0);
                 }
-                if ($c->settled_at === null) {
-                    // Still open: what was taken for it is no longer held, and close() settles the rest.
-                    $c->reservation = ['credits' => (int) ($reservation['credits'] ?? 0) - $back] + $reservation;
-                    $c->credits = self::creditsUsed($transcript);
-                } else {
-                    // Already settled with it counted: the settled number goes down by it.
-                    $c->credits = max(0, (int) $c->credits - $back);
-                }
+                // The member's usage page counts only the replies charged (App\Support\CreditUsage).
+                $usage = (array) ($c->usage ?? []);
+                $c->usage = ['unsent' => (int) ($usage['unsent'] ?? 0) + 1] + $usage;
+                // What was taken for it is no longer held, whether the chat is open or closed: the
+                // admin's page then counts it once, as not delivered (never as given back at close).
+                $c->reservation = ['credits' => (int) ($reservation['credits'] ?? 0) - $back] + $reservation;
+                // Still open: close() settles the rest. Already settled with it counted: the settled
+                // number goes down by it.
+                $c->credits = $c->settled_at === null ? self::creditsUsed($transcript) : max(0, (int) $c->credits - $back);
                 $c->transcript = $transcript;
                 $c->save();
 

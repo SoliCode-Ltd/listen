@@ -40,8 +40,9 @@ class WhatsAppCloud
     public const MAY_HAVE_ARRIVED = ['timeout', 'http_502', 'http_504'];
 
     /**
-     * Sends a text to the customer of $thread: to their phone number when Meta gave it,
-     * otherwise to their business-scoped user id.
+     * Sends a text to the customer of $thread: to their phone number when Meta gave it, with its
+     * + (Meta's advice: without it Meta may put the business number's country code in front, and
+     * the message goes to another number), otherwise to their business-scoped user id.
      *
      * @return array{ok: bool, id?: string, error?: string, final?: bool}
      */
@@ -54,7 +55,8 @@ class WhatsAppCloud
         if (mb_strlen($text) > self::MAX_TEXT) {
             $text = mb_substr($text, 0, self::MAX_TEXT - 1).'…';
         }
-        $to = trim((string) $thread->wa_id) !== '' ? ['to' => (string) $thread->wa_id] : ['recipient' => (string) $thread->bsuid];
+        $phone = preg_replace('/\D+/', '', (string) $thread->wa_id) ?? '';
+        $to = $phone !== '' ? ['to' => '+'.$phone] : ['recipient' => trim((string) $thread->bsuid)];
         if (($to['to'] ?? $to['recipient'] ?? '') === '') {
             return ['ok' => false, 'error' => 'no_recipient', 'final' => true];
         }

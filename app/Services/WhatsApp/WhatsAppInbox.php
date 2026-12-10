@@ -25,9 +25,6 @@ use Illuminate\Support\Facades\Log;
  */
 class WhatsAppInbox
 {
-    /** Messages one delivery may hold that are kept: more is not a real customer's. */
-    private const MAX_MESSAGES = 100;
-
     /** Characters of a message that are kept (WhatsApp's own limit). */
     private const MAX_CHARS = 4096;
 
@@ -37,9 +34,10 @@ class WhatsAppInbox
     /** @var array<string, ?WhatsAppNumber> */
     private array $numbers = [];
 
-    private int $kept = 0;
-
     /**
+     * Every message in a delivery is kept, however many it holds: one Meta signed is Meta's, which
+     * batches up to 1,000 updates in one, and never sends again one it was told it was taken.
+     *
      * @param  array<string, mixed>  $payload
      * @return list<int> ids of the threads with a new message waiting for an answer
      */
@@ -93,7 +91,7 @@ class WhatsAppInbox
     private function message(WhatsAppNumber $number, array $value, array $message): ?int
     {
         $wamid = trim((string) ($message['id'] ?? ''));
-        if ($wamid === '' || ++$this->kept > self::MAX_MESSAGES) {
+        if ($wamid === '') {
             return null;
         }
         $type = self::word((string) ($message['type'] ?? 'unknown'));
@@ -134,10 +132,11 @@ class WhatsAppInbox
             return null;
         }
 
-        // The 24-hour window runs from their latest message, whatever its kind.
-        if ($thread->last_in_at === null || $at->gt($thread->last_in_at)) {
-            $thread->forceFill(['last_in_at' => $at])->save();
-        }
+        // The 24-hour window runs from their latest message, whatever its kind: never moved back by
+        // an older one Meta delivers late, also while another of theirs is kept at the same moment.
+        WhatsAppThread::query()->whereKey($thread->id)
+            ->where(fn ($q) => $q->whereNull('last_in_at')->orWhere('last_in_at', '<', $at))
+            ->update(['last_in_at' => $at]);
         $number->forceFill(['last_message_at' => now()])->saveQuietly();
 
         return $kept->status === WhatsAppMessage::PENDING ? $thread->id : null;
@@ -145,7 +144,8 @@ class WhatsAppInbox
 
     /**
      * Where a message sent to a customer stands. A status only moves forward; a failure is kept
-     * with Meta's error code (never its words, which may quote the message).
+     * with Meta's error code (never its words, which may quote the message), unless the message
+     * had already reached the customer.
      *
      * @param  array<string, mixed>  $status
      */
@@ -162,14 +162,21 @@ class WhatsAppInbox
         }
         if ($state === WhatsAppMessage::FAILED) {
             $code = data_get($status, 'errors.0.code');
-            $sent->forceFill(['status' => WhatsAppMessage::FAILED, 'reason' => is_numeric($code) ? (string) (int) $code : 'failed'])->save();
-            // Meta took it and could not deliver it: an agent's reply that never arrived is not charged.
-            app(WhatsAppReplies::class)->notCharged($sent);
+            // One that reached the customer (delivered, read) stays so: a failure after it changes nothing.
+            $failed = WhatsAppMessage::query()->whereKey($sent->id)
+                ->whereNotIn('status', [WhatsAppMessage::DELIVERED, WhatsAppMessage::READ, WhatsAppMessage::FAILED])
+                ->update(['status' => WhatsAppMessage::FAILED, 'reason' => is_numeric($code) ? (string) (int) $code : 'failed']);
+            if ($failed === 1) {
+                // Meta took it and could not deliver it: an agent's reply that never arrived is not charged.
+                app(WhatsAppReplies::class)->notCharged($sent->refresh());
+            }
 
             return;
         }
-        if ((self::STEPS[$sent->status] ?? 0) < self::STEPS[$state] && $sent->status !== WhatsAppMessage::FAILED) {
-            $sent->forceFill(['status' => $state])->save();
+        // Only forward, also when two statuses are handled at once (read, then delivered).
+        $before = array_keys(array_filter(self::STEPS, fn (int $step): bool => $step < self::STEPS[$state]));
+        if ($before !== []) {
+            WhatsAppMessage::query()->whereKey($sent->id)->whereIn('status', $before)->update(['status' => $state]);
         }
     }
 
@@ -185,7 +192,7 @@ class WhatsAppInbox
         $wamid = trim((string) ($echo['id'] ?? ''));
         $phone = self::digits((string) ($echo['to'] ?? ''));
         $bsuid = self::bsuid((string) ($echo['to_user_id'] ?? ''));
-        if ($wamid === '' || ($phone === null && $bsuid === null) || ++$this->kept > self::MAX_MESSAGES) {
+        if ($wamid === '' || ($phone === null && $bsuid === null)) {
             return;
         }
         $thread = $this->thread($number, $bsuid, $phone, self::contactFor((array) ($value['contacts'] ?? []), $phone, $bsuid));
@@ -267,16 +274,20 @@ class WhatsAppInbox
     }
 
     /**
-     * A system message: the customer changed their number (user_changed_number) or Meta changed
-     * its id for them (user_changed_user_id). Meta names them by the id they had before
-     * (system.previous_user_id) and, when it may share it, the number they wrote from (from);
-     * their thread takes the new id (system.user_id) and number (system.wa_id), so the
-     * conversation goes on.
+     * A system message: the customer changed their number. Meta sends user_changed_number with
+     * the new number (system.wa_id), or user_changed_user_id when it may not share it, and in both
+     * a new id for them (system.user_id). It names them by
+     * the id they had before (system.previous_user_id) and, when it may share it, the number they
+     * left (from). Their thread takes what the notice gives and keeps nothing older: a reply never
+     * goes to the number they left, which may be someone else's later. The conversation goes on.
      *
      * @param  array<string, mixed>  $message
      */
     private function renamed(WhatsAppNumber $number, array $message, ?string $phone, ?string $bsuid): void
     {
+        if (! in_array((string) data_get($message, 'system.type', ''), ['user_changed_number', 'user_changed_user_id'], true)) {
+            return;
+        }
         $newBsuid = self::bsuid((string) data_get($message, 'system.user_id', ''));
         $newPhone = self::digits((string) data_get($message, 'system.wa_id', ''));
         if ($newBsuid === null && $newPhone === null) {
@@ -288,9 +299,15 @@ class WhatsAppInbox
         if ($thread === null) {
             return;
         }
+        $left = $thread->wa_id;
         try {
-            $thread->forceFill(array_filter(['bsuid' => $newBsuid, 'wa_id' => $newPhone]))->save();
+            $thread->forceFill(['bsuid' => $newBsuid, 'wa_id' => $newPhone])->save();
         } catch (UniqueConstraintViolationException) {
+            // They wrote from the new number or id before Meta's notice came, which made another
+            // thread: that one goes on, and this one lets go of the number they left.
+            if ($left !== null && $left !== $newPhone) {
+                WhatsAppThread::query()->whereKey($thread->id)->update(['wa_id' => null]);
+            }
             Log::info('WhatsApp: a customer\'s new id is already another thread\'s.', ['thread' => $thread->id]);
         }
     }

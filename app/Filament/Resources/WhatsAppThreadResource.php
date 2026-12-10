@@ -21,6 +21,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 /**
@@ -66,15 +67,55 @@ class WhatsAppThreadResource extends Resource
     /** What the customer sent that never waits for an answer. */
     public const NOTHING_TO_ANSWER = WhatsAppMessage::NOT_ANSWERED;
 
-    /** Why a customer's message was not answered, or a reply not sent, in plain words. */
+    /**
+     * Reasons that are no fault (the business took over, the messages were answered together, a
+     * stop switch the admin chose): shown grey, never red like a failure.
+     */
+    public const EXPECTED = ['paused', 'many', 'empty', 'stopped'];
+
+    /** In the list, under "Where it stands": why, in a few words (a phone has no tooltip). */
+    public const SHORT_REASONS = [
+        'stopped' => 'Replies were stopped',
+        'off' => 'Number or agent off',
+        'access' => 'Not allowed (Who can use it)',
+        'no_agent' => 'No agent chosen',
+        'agent_off' => 'Agent not live',
+        'paused' => 'The business took over',
+        'late' => 'Too late (24 hours)',
+        'window' => 'Too late (24 hours)',
+        '131047' => 'Too late (24 hours)',
+        'customer_hourly' => 'Customer\'s hourly limit',
+        'customer_daily' => 'Customer\'s daily limit',
+        'daily' => 'Daily limit of all numbers',
+        'no_answer' => 'The agent could not answer',
+        'suspended' => 'Owner suspended',
+        'plan' => 'Plan without agents',
+        'credits' => 'Credits used up',
+        'limit' => 'Reply limit reached',
+        'gone' => 'Chat or number removed',
+        'no_token' => 'No access token',
+        'many' => 'Answered with later ones',
+        'empty' => 'No words to answer',
+        'closed' => 'Conversation closed',
+        'busy' => 'The agent was busy',
+        'timeout' => 'Meta did not answer in time',
+        'unreachable' => 'Meta could not be reached',
+        'interrupted' => 'Cut off while sent',
+        'superseded' => 'Left for the next reply',
+    ];
+
+    /**
+     * Why a customer's message was not answered, or a reply not sent, in plain words. Each is kept
+     * with the message, so it says how things stood then, not now (a switch may be off again).
+     */
     public const REASONS = [
         // Held back on Listen's side (WhatsAppReplies::blocked, ::send).
-        'stopped' => 'All replies are stopped (a stop switch is on)',
-        'off' => 'The number is switched off, or the agent cannot chat',
-        'access' => 'Not answered: the number\'s owner or its agent may not answer on WhatsApp (see Settings → Who can use it)',
-        'no_agent' => 'No agent is chosen for this number',
-        'agent_off' => 'The agent is not live',
-        'paused' => 'The business took over: the agent stays quiet for this customer',
+        'stopped' => 'Replies were stopped at the time (a stop switch was on: WhatsApp settings, or "Stop all calls now" in Agents → Settings)',
+        'off' => 'The number was switched off, or the agent could not chat at the time',
+        'access' => 'The number\'s owner or its agent was not allowed to answer on WhatsApp (WhatsApp settings → Who can use it)',
+        'no_agent' => 'No agent was chosen for this number',
+        'agent_off' => 'The agent was not live: paused, suspended or deleted',
+        'paused' => 'The business had taken over: the agent was leaving this customer to it',
         'late' => 'Too late: more than 24 hours after the customer wrote',
         'window' => 'More than 24 hours since the customer last wrote: WhatsApp allows no reply',
         'customer_hourly' => 'This customer had all the replies allowed in an hour',
@@ -85,10 +126,11 @@ class WhatsAppThreadResource extends Resource
         'no_answer' => 'The agent could not answer it (tried 3 times)',
         'gone' => 'The chat or the number was removed',
         'interrupted' => 'Cut off while it was being sent: not sent again, in case it arrived',
+        'superseded' => 'Meta could not take it, and the customer wrote again before it went out: it was left so that the agent\'s next reply answers both, and it is not charged',
         // The agent's written chat (AgentChats::start, ::reply).
-        'suspended' => 'The agent\'s owner account is suspended',
-        'plan' => 'The owner\'s plan does not include agents',
-        'credits' => 'The owner\'s credits are used up',
+        'suspended' => 'The agent\'s owner account was suspended',
+        'plan' => 'The owner\'s plan did not include agents',
+        'credits' => 'The owner\'s credits were used up',
         'limit' => 'The conversation reached its reply limit',
         'closed' => 'The conversation closed while it was answered',
         'busy' => 'The agent was busy',
@@ -116,7 +158,7 @@ class WhatsAppThreadResource extends Resource
         '131008' => 'Meta refused the message: something was missing (Meta error 131008)',
         '131009' => 'Meta refused the message: a value was wrong (Meta error 131009)',
         '131021' => 'The customer\'s number is the business\'s own (Meta error 131021)',
-        '131026' => 'The customer cannot receive it: not on WhatsApp, or an old version (Meta error 131026)',
+        '131026' => 'WhatsApp could not deliver it to this customer: their WhatsApp may be an old version, or they have not accepted WhatsApp\'s new terms (Meta error 131026)',
         '131030' => 'Not on the test number\'s list of allowed recipients (Meta error 131030)',
         '131031' => 'The WhatsApp account is locked (Meta error 131031)',
         '131042' => 'A payment problem on the WhatsApp account (Meta error 131042)',
@@ -129,23 +171,7 @@ class WhatsAppThreadResource extends Resource
     ];
 
     /** What a message is, when it is not words alone. */
-    public const TYPES = [
-        'image' => 'Photo',
-        'video' => 'Video',
-        'audio' => 'Voice message',
-        'voice' => 'Voice message',
-        'document' => 'File',
-        'sticker' => 'Sticker',
-        'location' => 'Location',
-        'contacts' => 'Contact card',
-        'reaction' => 'Reaction',
-        'order' => 'Order',
-        'request_welcome' => 'Opened the chat',
-        'revoke' => 'Deleted a message',
-        'edit' => 'Edited a message',
-        'unsupported' => 'Something WhatsApp could not show',
-        'unknown' => 'Something WhatsApp could not show',
-    ];
+    public const TYPES = WhatsAppMessage::KINDS;
 
     public static function canAccess(): bool
     {
@@ -177,24 +203,30 @@ class WhatsAppThreadResource extends Resource
                     ->description(fn (WhatsAppThread $record): ?string => self::idLine($record))
                     ->searchable(['name', 'username', 'wa_id']),
                 TextColumn::make('latest')->label('Last message')
-                    ->state(fn (WhatsAppThread $record): string => $record->latestMessage ? self::preview($record->latestMessage) : '—')
+                    // Cut here, not by the column, so the words keep their own direction (an Arabic
+                    // message reads right to left, its "…" on its left).
+                    ->state(fn (WhatsAppThread $record): string => $record->latestMessage ? Str::limit(self::preview($record->latestMessage), 90) : '—')
+                    ->formatStateUsing(fn (string $state): HtmlString => new HtmlString('<bdi>'.e($state).'</bdi>'))
                     ->description(fn (WhatsAppThread $record): ?string => $record->latestMessage
                         ? self::who($record->latestMessage).' · '.$record->latestMessage->created_at?->diffForHumans()
                         : null)
-                    ->limit(90)
                     ->wrap(),
                 TextColumn::make('state')->label('Where it stands')
                     ->state(fn (WhatsAppThread $record): string => self::state($record))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => self::STATES[$state][0] ?? Str::headline($state))
                     ->color(fn (string $state): string => self::STATES[$state][1] ?? 'gray')
+                    // Why, under the badge as well as on hover: a phone has no hover.
+                    ->description(fn (WhatsAppThread $record): ?string => in_array(self::state($record), ['not_answered', 'not_sent'], true)
+                        ? self::shortReason($record->latestStanding?->reason)
+                        : null)
                     ->tooltip(fn (WhatsAppThread $record): ?string => self::reasonLabel($record->latestStanding?->reason)),
                 TextColumn::make('paused_until')->label('The agent')
                     ->state(fn (WhatsAppThread $record): string => $record->isPaused() ? 'quiet' : 'answers')
                     ->badge()
                     ->formatStateUsing(fn (string $state, WhatsAppThread $record): string => $state === 'quiet'
                         ? 'Quiet until '.$record->paused_until?->format('j M, H:i')
-                        : 'Answers')
+                        : 'Answers this customer')
                     ->color(fn (string $state): string => $state === 'quiet' ? 'warning' : 'success'),
                 TextColumn::make('last_in_at')->label('Customer last wrote')
                     ->since()
@@ -202,10 +234,12 @@ class WhatsAppThreadResource extends Resource
                     ->description(fn (WhatsAppThread $record): string => $record->windowOpen()
                         ? 'Replies allowed until '.$record->last_in_at?->copy()->addHours(WhatsAppThread::WINDOW_HOURS)->format('j M, H:i')
                         : 'No reply allowed now (24 hours passed)')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
                 TextColumn::make('number.display_phone_number')->label('Your number')
                     ->state(fn (WhatsAppThread $record): string => $record->number?->label() ?? '—')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('md'),
             ])
             ->filters([
                 SelectFilter::make('whatsapp_number_id')->label('Number')
@@ -245,7 +279,8 @@ class WhatsAppThreadResource extends Resource
                         ->state(fn (WhatsAppThread $record): string => $record->number?->label() ?? '—')
                         ->helperText(fn (WhatsAppThread $record): ?string => $record->number?->verified_name)
                         ->url(fn (WhatsAppThread $record): ?string => $record->number ? WhatsAppNumberResource::getUrl('edit', ['record' => $record->number]) : null),
-                    TextEntry::make('agent')->label('Answered by')
+                    // The agent chosen for the number now, which is not always the one that answered.
+                    TextEntry::make('agent')->label('Agent chosen for that number')
                         ->state(fn (WhatsAppThread $record): ?string => $record->number?->agent?->name)
                         ->formatStateUsing(fn (?string $state) => AgentResource::isolate($state))
                         ->url(fn (WhatsAppThread $record): ?string => $record->number?->agent ? AgentResource::getUrl('view', ['record' => $record->number->agent]) : null)
@@ -327,6 +362,31 @@ class WhatsAppThreadResource extends Resource
         return preg_match('/^\d+$/', $reason) === 1 ? 'Meta error '.$reason : Str::headline($reason);
     }
 
+    /** The reason in a few words, for the list; a Meta error by its number. */
+    public static function shortReason(?string $reason): ?string
+    {
+        $reason = trim((string) $reason);
+        if ($reason === '') {
+            return null;
+        }
+        if (isset(self::SHORT_REASONS[$reason])) {
+            return self::SHORT_REASONS[$reason];
+        }
+        if (preg_match('/^http_(\d{3})$/', $reason, $m) === 1) {
+            return 'Meta\'s server: HTTP '.$m[1];
+        }
+
+        return preg_match('/^\d+$/', $reason) === 1 ? 'Meta error '.$reason : Str::limit((string) self::reasonLabel($reason), 32);
+    }
+
+    /** Whether a message's reason is a failure to look at (red), not an expected skip. */
+    public static function isFailure(WhatsAppMessage $message): bool
+    {
+        return in_array($message->status, [WhatsAppMessage::FAILED, WhatsAppMessage::SKIPPED], true)
+            && ! in_array((string) $message->reason, self::NOTHING_TO_ANSWER, true)
+            && ! in_array((string) $message->reason, self::EXPECTED, true);
+    }
+
     /** Who wrote a message, as the admin reads it. */
     public static function who(WhatsAppMessage $message): string
     {
@@ -345,11 +405,7 @@ class WhatsAppThreadResource extends Resource
     /** One line for a message: its words, after what it is when it is not only words. */
     public static function preview(WhatsAppMessage $message): string
     {
-        $words = trim((string) $message->body);
-        $type = (string) $message->type;
-        $what = in_array($type, ['text', 'button', 'interactive'], true) ? null : (self::TYPES[$type] ?? Str::headline($type));
-
-        return $what === null ? ($words !== '' ? $words : '—') : '['.$what.']'.($words !== '' ? ' '.$words : '');
+        return $message->preview();
     }
 
     /** Under the customer's name: their number or username, when the name is shown above it. */

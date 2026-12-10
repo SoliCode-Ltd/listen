@@ -2,6 +2,7 @@
 @php
     use App\Filament\Resources\WhatsAppThreadResource as Chats;
     use App\Models\WhatsAppMessage;
+    use App\Services\WhatsApp\WhatsAppReplies;
 
     $thread = $getRecord();
     $messages = $thread->messages()->orderByDesc('id')->limit(200)->get()->reverse()->values();
@@ -21,6 +22,22 @@
             WhatsAppMessage::FAILED => 'Not sent',
         ],
     ];
+    // The agent's replies that surely never reached the customer, by the messages they answered
+    // (reply_key): those messages say so, as the list does, rather than only "Answered by the
+    // agent". (One that may have arrived, Meta not answering in time, is not counted.) One left so
+    // that the agent's next reply answers its messages too (superseded) says that, once a later
+    // reply went out or waits to; with none, its messages were not answered either.
+    $agentReplies = $messages->filter(fn (WhatsAppMessage $m): bool => $m->direction === WhatsAppMessage::OUT && $m->sent_by === WhatsAppReplies::AGENT)->values();
+    $lost = fn (WhatsAppMessage $m): bool => $m->status === WhatsAppMessage::FAILED && ! in_array((string) $m->reason, WhatsAppReplies::MAY_HAVE_ARRIVED, true);
+    $notSent = [];
+    foreach ($agentReplies as $i => $reply) {
+        if (filled($reply->reply_key) && $lost($reply)) {
+            $notSent[$reply->reply_key] = $reply->reason === 'superseded'
+                && $agentReplies->slice($i + 1)->contains(fn (WhatsAppMessage $next): bool => ! $lost($next)) ? 'next' : 'lost';
+        }
+    }
+    // What Listen keeps of a photo, video, voice message or file: only its words, if any.
+    $media = ['image', 'video', 'audio', 'voice', 'document'];
 @endphp
 
 @include('filament.agents.partials.styles')
@@ -37,8 +54,16 @@
                 $words = trim((string) $message->body);
                 $quiet = ! $out && in_array((string) $message->reason, Chats::NOTHING_TO_ANSWER, true);
                 $state = $quiet ? null : ($standing[$message->direction][$message->status] ?? null);
+                $its = ! $out && $message->status === WhatsAppMessage::ANSWERED && filled($message->reply_key) ? ($notSent[$message->reply_key] ?? null) : null;
+                $replyLost = $its === 'lost';
+                if ($its === 'next') {
+                    $state = 'Answered in the agent\'s next reply';
+                } elseif ($replyLost) {
+                    $state = 'Answered by the agent: the reply was not sent';
+                }
                 $reason = Chats::reasonLabel($message->reason);
-                $bad = in_array($message->status, [WhatsAppMessage::FAILED, WhatsAppMessage::SKIPPED], true) && ! $quiet;
+                // Red only for what went wrong, not for what is expected (the business took over).
+                $bad = Chats::isFailure($message);
                 $at = $message->sent_at ?? $message->created_at;
             @endphp
             <li class="lsa-turn {{ $out ? 'is-agent' : 'is-caller' }}">
@@ -54,10 +79,13 @@
                 <div class="lsa-bubble">
                     <div class="lsa-bubble-text" dir="auto">{{ $words !== '' ? $words : '—' }}</div>
                 </div>
+                @if (in_array($type, $media, true))
+                    <div class="lsa-used"><span>The {{ \Illuminate\Support\Str::lower((string) $what) }} itself is not kept here, so it cannot be opened.</span></div>
+                @endif
                 @if ($state !== null || $reason !== null)
                     <div class="lsa-used">
                         @if ($state !== null)
-                            <span>{{ $state }}</span>
+                            <span @class(['lsa-error' => $replyLost])>{{ $state }}</span>
                         @endif
                         @if ($reason !== null)
                             <span @class(['lsa-error' => $bad])>{{ $reason }}</span>

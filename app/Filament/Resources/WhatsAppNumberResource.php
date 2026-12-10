@@ -9,6 +9,8 @@ use App\Models\Agent;
 use App\Models\User;
 use App\Models\WhatsAppNumber;
 use App\Services\WhatsApp\WhatsAppCloud;
+use App\Services\WhatsApp\WhatsAppReplies;
+use App\Support\Agents\AgentAccess;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -59,6 +61,7 @@ class WhatsAppNumberResource extends Resource
         'no_agent' => ['No agent', 'warning'],
         'agent_off' => ['Agent not live', 'warning'],
         'access' => ['Not answered: owner or agent not allowed', 'danger'],
+        'setup' => ['Not set up: server settings missing', 'danger'],
     ];
 
     public static function canAccess(): bool
@@ -204,11 +207,14 @@ class WhatsAppNumberResource extends Resource
 
         return match (true) {
             ! WhatsAppAccess::allows($number->user) => 'access',
-            WhatsAppAccess::stopped() => 'stopped',
+            WhatsAppAccess::stopped() || AgentAccess::callsStopped() => 'stopped',
+            // Without the app secret every message from Meta is refused, and without a token no
+            // reply can go (WhatsAppWebhookController::receive, WhatsAppCloud).
+            trim((string) config('services.whatsapp.app_secret', '')) === '' || $number->accessToken() === '' => 'setup',
             ! $number->isOn() => 'off',
             $agent === null => 'no_agent',
             ! WhatsAppAccess::agentAllowed($number->user, $agent) => 'access',
-            ! $agent->isLive() => 'agent_off',
+            ! WhatsAppReplies::agentSpeaks($agent) => 'agent_off',
             default => 'answers',
         };
     }

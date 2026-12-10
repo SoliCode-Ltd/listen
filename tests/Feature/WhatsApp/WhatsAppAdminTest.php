@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Tests\TestCase;
 
 /**
@@ -140,6 +143,8 @@ class WhatsAppAdminTest extends TestCase
         $this->get(WhatsAppThreadResource::getUrl('index'))->assertOk()
             ->assertSee('Ahmed')
             ->assertSee('Reply not sent')
+            // Why, in a few words under it (a phone has no tooltip).
+            ->assertSee('Too late (24 hours)')
             ->assertSee('Late reply');
 
         $this->get(WhatsAppThreadResource::getUrl('view', ['record' => $thread]))->assertOk()
@@ -148,7 +153,8 @@ class WhatsAppAdminTest extends TestCase
             ->assertSee('Whitening is 900 pounds.')
             ->assertSee('Read')
             ->assertSee('Photo')
-            ->assertSee('The business took over: the agent stays quiet for this customer')
+            ->assertSee('The photo itself is not kept here, so it cannot be opened.')
+            ->assertSee('The business had taken over: the agent was leaving this customer to it')
             ->assertSee('More than 24 hours since the customer last wrote (Meta error 131047)')
             ->assertSee('+'.self::PHONE);
 
@@ -247,7 +253,7 @@ class WhatsAppAdminTest extends TestCase
         $this->assertSame('wamid.OWNER1', $out->wamid);
         $sends = $this->sends();
         $this->assertCount(1, $sends);
-        $this->assertSame(self::PHONE, $sends[0]->data()['to']);
+        $this->assertSame('+'.self::PHONE, $sends[0]->data()['to']);
         $this->assertSame('We open at 9 tomorrow.', data_get($sends[0]->data(), 'text.body'));
 
         $thread->refresh();
@@ -499,6 +505,126 @@ class WhatsAppAdminTest extends TestCase
         $this->assertSame('1 reply × 90 · 1 not sent, not charged', AgentConversationResource::chargedLine($conversation));
         $conversation->forceFill(['transcript' => array_slice($conversation->transcript, 0, 2), 'usage' => ['chat' => true, 'replies' => 1]])->save();
         $this->assertSame('1 reply × 90', AgentConversationResource::chargedLine($conversation->fresh()));
+    }
+
+    public function test_a_message_whose_reply_never_went_out_says_so(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $pair = function (int $i, string $status, ?string $reason) use ($thread): void {
+            $this->message($thread, ['direction' => WhatsAppMessage::IN, 'wamid' => 'wamid.IN'.$i, 'body' => 'question '.$i, 'status' => WhatsAppMessage::ANSWERED, 'reply_key' => 'k'.$i]);
+            $this->message($thread, ['direction' => WhatsAppMessage::OUT, 'body' => 'Reply '.$i.'.', 'sent_by' => WhatsAppReplies::AGENT, 'status' => $status, 'reason' => $reason, 'reply_key' => 'k'.$i]);
+        };
+        // Left for the agent's next reply, which went out: answered there.
+        $pair(1, WhatsAppMessage::FAILED, 'superseded');
+        $pair(2, WhatsAppMessage::SENT, null);
+        // One that may have arrived is not said to be lost.
+        $pair(3, WhatsAppMessage::FAILED, 'timeout');
+        // Refused by Meta for good, and one left for a next reply that never came: not answered.
+        $pair(4, WhatsAppMessage::FAILED, '131026');
+        $pair(5, WhatsAppMessage::FAILED, 'superseded');
+        $this->actingAs($admin);
+
+        $html = (string) $this->get(WhatsAppThreadResource::getUrl('view', ['record' => $thread]))->assertOk()
+            ->assertSee(WhatsAppThreadResource::REASONS['superseded'])
+            ->assertSee('Meta did not answer in time: not sent again, in case it arrived')
+            ->getContent();
+        $next = e('Answered in the agent\'s next reply');
+        $this->assertSame(1, substr_count($html, $next));
+        $this->assertSame(0, substr_count($html, 'lsa-error">'.$next), 'answered after all: not red');
+        $this->assertSame(2, substr_count($html, 'Answered by the agent</span>'), 'its reply sent, or perhaps arrived');
+        $this->assertSame(2, substr_count($html, '<span class="lsa-error">Answered by the agent: the reply was not sent</span>'));
+        $this->get(WhatsAppThreadResource::getUrl('index'))->assertOk()->assertSee('Reply not sent')->assertSee('Left for the next reply');
+    }
+
+    public function test_a_number_says_when_the_server_settings_are_missing(): void
+    {
+        $admin = $this->admin();
+        $this->chat($admin);
+        $this->actingAs($admin);
+        $this->get(WhatsAppNumberResource::getUrl('index'))->assertOk()->assertSee('Answers')->assertDontSee('Not set up');
+
+        config(['services.whatsapp.app_secret' => '']);
+        $this->get(WhatsAppNumberResource::getUrl('index'))->assertOk()
+            ->assertSee('Not set up: server settings missing')
+            ->assertSee('Not set up yet: WHATSAPP_APP_SECRET missing in the server settings.');
+    }
+
+    public function test_a_whatsapp_conversation_names_the_customer_and_what_its_replies_did(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $conversation = AgentConversation::query()->forceCreate([
+            'agent_id' => $thread->number->agent_id, 'user_id' => $admin->id, 'channel' => 'whatsapp', 'status' => AgentConversation::ENDED, 'end_reason' => 'replies',
+            'origin' => 'https://example.com', 'page_url' => 'https://example.com/pricing',
+            'started_at' => now()->subMinutes(5), 'last_seen_at' => now()->subMinutes(4), 'ended_at' => now()->subMinutes(4), 'settled_at' => now()->subMinutes(4),
+            'credits' => 90,
+            'usage' => ['chat' => true, 'replies' => 2, 'unsent' => 1, 'in' => 0, 'out' => 0],
+            // As AgentChats::unsent() leaves it: the reply's 90 no longer held, so counted once.
+            'reservation' => ['credits' => 90, 'rate' => 90, 'replies' => 2, 'max' => 2, 'period' => now()->format('Y-m'), 'billed_to_pack' => false, 'whatsapp_thread' => $thread->id],
+            'transcript' => [
+                ['role' => 'caller', 'text' => '(Note: the customer sent a photo.) this one', 'shown' => '[Photo] this one', 'at' => 1, 'id' => 'm1'],
+                ['role' => 'agent', 'text' => 'Nice smile!', 'at' => 2, 're' => 'm1', 'credits' => 90],
+                ['role' => 'caller', 'text' => 'and?', 'at' => 3, 'id' => 'm2'],
+                ['role' => 'agent', 'text' => 'Never arrived.', 'at' => 4, 're' => 'm2', 'credits' => 0, 'unsent' => true, 'back' => 90],
+            ],
+        ]);
+        $this->actingAs($admin);
+
+        $this->get(AgentConversationResource::getUrl('view', ['record' => $conversation]))->assertOk()
+            ->assertSee('WhatsApp with')
+            ->assertSee('2 replies, 1 not sent')
+            ->assertSee('Out of replies')
+            ->assertSee('Last message')
+            ->assertSee('+'.self::PHONE)
+            ->assertSee(WhatsAppThreadResource::getUrl('view', ['record' => $thread]), false)
+            // The customer's message as they sent it, not the note the agent read.
+            ->assertSee('[Photo] this one')
+            ->assertDontSee('(Note: the customer sent a photo.)')
+            ->assertSee('90 given back: 1 reply not delivered')
+            ->assertDontSee('given back when it closed')
+            // A website's details, never WhatsApp's (only the stored row below still holds them, as text).
+            ->assertDontSee('href="https://example.com/pricing"', false)
+            ->assertDontSee('Signed in as');
+
+        // The owner's studio page shows the message as sent too.
+        $html = (string) $this->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->get($this->localizedRoute('voice-agents.show', ['agent' => $thread->number->agent]))->assertOk()
+            ->assertSee('[Photo] this one')
+            ->assertDontSee('(Note: the customer sent a photo.)')
+            ->getContent();
+        // What a member reads on it names no other company: nothing of this channel's does (the
+        // site's own contact button, components/whatsapp-widget, is on every page: left out here).
+        $read = preg_replace(['~<div id="whatsappWidget".*?</script>~s', '~<script\b.*?</script>~s', '~<style\b.*?</style>~s'], '', $html);
+        $this->assertIsString($read);
+        $this->assertStringContainsString('[Photo] this one', $read);
+        $this->assertStringNotContainsString('WhatsApp', $read);
+    }
+
+    public function test_a_visit_of_two_whatsapp_conversations_says_which_replies_were_not_sent(): void
+    {
+        $admin = $this->admin();
+        $thread = $this->chat($admin);
+        $chat = fn (array $attributes): AgentConversation => AgentConversation::query()->forceCreate($attributes + [
+            'agent_id' => $thread->number->agent_id, 'user_id' => $admin->id, 'channel' => 'whatsapp', 'status' => AgentConversation::ENDED,
+            'last_seen_at' => now()->subMinutes(4), 'ended_at' => now()->subMinutes(4), 'settled_at' => now()->subMinutes(4),
+        ]);
+        $first = $chat([
+            'started_at' => now()->subMinutes(30), 'credits' => 90, 'usage' => ['chat' => true, 'replies' => 1],
+            'reservation' => ['credits' => 90, 'rate' => 90, 'whatsapp_thread' => $thread->id],
+            'transcript' => [['role' => 'caller', 'text' => 'hi', 'at' => 1, 'id' => 'm1'], ['role' => 'agent', 'text' => 'Hello!', 'at' => 2, 're' => 'm1', 'credits' => 90]],
+        ]);
+        $chat([
+            'started_at' => now()->subMinutes(5), 'credits' => 0, 'usage' => ['chat' => true, 'replies' => 1, 'unsent' => 1],
+            'reservation' => ['credits' => 0, 'rate' => 90, 'whatsapp_thread' => $thread->id, 'visit' => $first->id],
+            'transcript' => [['role' => 'caller', 'text' => 'and?', 'at' => 1, 'id' => 'm2'], ['role' => 'agent', 'text' => 'Never arrived.', 'at' => 2, 're' => 'm2', 'credits' => 0, 'unsent' => true, 'back' => 90]],
+        ]);
+        $this->actingAs($admin);
+
+        $this->get(AgentConversationResource::getUrl('view', ['record' => $first]))->assertOk()
+            ->assertSee('One visit of 2 conversations')
+            ->assertSee('1 reply, not sent')
+            ->assertSee('2 replies, 1 not sent');
     }
 
     public function test_a_whatsapp_conversation_in_calls_leads_to_its_chat(): void
