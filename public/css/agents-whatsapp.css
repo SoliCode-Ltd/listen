@@ -188,9 +188,9 @@ html[dir="rtl"] .ag-wa-actions .ag-btn svg.is-go { transform: scaleX(-1); }
   .ag-wa-foot .ag-wa-points { grid-template-columns: minmax(0, 1fr); }
   .ag .ag-wa-points li, .ag .ag-wa .ag-steps li { font-size: .88rem; }
   .ag-wa-go .ag-btn { width: 100%; }
-  /* A number added by Listen's team: the note goes under the number, not beside it. */
+  /* A number added by Listen's team: the note goes under the number and its button, not beside them. */
   .ag-wa .ag-sites-list li.has-team { flex-wrap: wrap; row-gap: .4rem; }
-  .ag-wa-team { flex-basis: 100%; max-width: none; padding-inline-start: calc(40px + .9rem); text-align: start; }
+  .ag-wa-team { order: 1; flex-basis: 100%; max-width: none; padding-inline-start: calc(40px + .9rem); text-align: start; }
   .ag-wa-actions, .ag-wa-go.is-more { width: 100%; }
   .ag-wa-actions .ag-btn { width: 100%; }
   .ag-wa-write-row .ag-btn { padding-inline: 1rem; }

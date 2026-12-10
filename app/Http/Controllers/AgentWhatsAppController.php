@@ -102,18 +102,15 @@ class AgentWhatsAppController extends Controller
     }
 
     /**
-     * The owner disconnects a number they connected: Meta stops sending its messages here, its
-     * token is forgotten, and the agent's replies there that wait to go out never will (their
-     * credits go back). Its chats stay, in Conversations. A number Listen's team added is
-     * changed in the admin, not here.
+     * The owner disconnects a number from their agent: the agent's replies there that wait to go
+     * out never will (their credits go back), and its chats stay, in Conversations. For a number
+     * they connected themselves, Meta also stops sending its messages here and its token is
+     * forgotten; one Listen's team added only leaves the agent (WhatsAppConnect::disconnect).
      */
     public function disconnect(Request $request, Agent $agent, int $number): JsonResponse
     {
         $this->guard($request, $agent);
         $row = $this->numberOf($agent, $number);
-        if (! $row->isSignup()) {
-            return response()->json(['message' => __('agents.whatsapp.errors.added_by_team')], 422);
-        }
         $this->connector->disconnect($row);
 
         return response()->json(['ok' => true, 'message' => __('agents.whatsapp.disconnected', ['number' => $row->labelInText()])]);

@@ -57,6 +57,17 @@ class WhatsAppNumber extends Model
         static::deleting(function (WhatsAppNumber $number): void {
             rescue(fn () => app(WhatsAppReplies::class)->numberGone($number), null, false);
         });
+        // A number Listen's team added, which its owner disconnected from their agent's page, is
+        // connected again the moment the team gives it an agent in the admin: it shows on that
+        // agent's page and keeps its messages again. One its owner connected through Meta's
+        // sign-up comes back only through the sign-up (it has no token until then).
+        static::saving(function (WhatsAppNumber $number): void {
+            if ($number->agent_id !== null && $number->isDirty('agent_id') && ! $number->isSignup() && $number->isDisconnected()) {
+                $settings = (array) $number->settings;
+                unset($settings['disconnected_at'], $settings['left_agent_id']);
+                $number->settings = $settings;
+            }
+        });
     }
 
     public function user(): BelongsTo

@@ -347,6 +347,32 @@ class WhatsAppAdminTest extends TestCase
         $this->assertSame(WhatsAppNumber::OFF, $number->fresh()->status);
     }
 
+    public function test_a_team_number_its_owner_disconnected_is_connected_again_when_the_admin_gives_it_an_agent(): void
+    {
+        $admin = $this->admin();
+        $agent = $this->agent($admin);
+        // As the owner's "Disconnect" on the agent's page leaves it (WhatsAppConnect::disconnect).
+        $number = WhatsAppNumber::query()->create([
+            'user_id' => $admin->id, 'agent_id' => null, 'phone_number_id' => self::PNID, 'display_phone_number' => '+1 555 000 1111',
+            'status' => WhatsAppNumber::OFF, 'connected_via' => WhatsAppNumber::MANUAL,
+            'settings' => ['disconnected_at' => now()->subHour()->toIso8601String(), 'left_agent_id' => $agent->id],
+        ]);
+        $this->assertTrue($number->isDisconnected());
+        $this->actingAs($admin);
+
+        Livewire::test(EditWhatsAppNumber::class, ['record' => $number->getRouteKey()])
+            ->fillForm(['agent_id' => $agent->id, 'status' => true])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $number->refresh();
+        $this->assertFalse($number->isDisconnected());
+        $this->assertArrayNotHasKey('left_agent_id', (array) $number->settings);
+        $this->assertSame((int) $agent->id, (int) $number->agent_id);
+        $this->assertSame(WhatsAppNumber::ON, $number->status);
+        $this->assertSame('answers', WhatsAppNumberResource::standing($number));
+    }
+
     public function test_the_numbers_list_reads_the_same_whatever_how_many_numbers(): void
     {
         $admin = $this->admin();
