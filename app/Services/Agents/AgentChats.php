@@ -237,6 +237,36 @@ class AgentChats
     }
 
     /**
+     * Replies given to the customer, as the owner's pages count them: those that never reached
+     * them (unsent()) gave their credits back and are not counted (as in App\Support\CreditUsage).
+     */
+    public static function repliesGiven(AgentConversation $conversation): int
+    {
+        return count(array_filter((array) ($conversation->transcript ?? []), fn ($t): bool => is_array($t) && ($t['role'] ?? '') === 'agent' && isset($t['re']) && empty($t['unsent'])));
+    }
+
+    /**
+     * The conversation as its owner reads it: without the replies that never reached the customer
+     * (unsent()), nor the links that would have gone with them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function shownTranscript(AgentConversation $conversation): array
+    {
+        $turns = array_values(array_filter((array) ($conversation->transcript ?? []), 'is_array'));
+        $shown = [];
+        foreach ($turns as $i => $turn) {
+            $unsent = fn (array $t): bool => ($t['role'] ?? '') === 'agent' && ! empty($t['unsent']);
+            if ($unsent($turn) || (($turn['kind'] ?? '') === 'links' && isset($turns[$i + 1]) && $unsent($turns[$i + 1]))) {
+                continue;
+            }
+            $shown[] = $turn;
+        }
+
+        return $shown;
+    }
+
+    /**
      * The visitor's message, answered. $messageId is the browser's own id for the message: sent
      * again (a lost connection, a second tap), the same answer comes back and nothing more is
      * charged.
@@ -244,9 +274,11 @@ class AgentChats
      * $context, on WhatsApp (App\Services\WhatsApp\WhatsAppReplies): earlier, a record of the
      * messages with this customer before this conversation, to read as context; shown, the
      * message as the admin reads it ("[Photo] Here's my card"), kept beside the words the model
-     * reads ("(Note: the customer sent a photo…)") when they differ.
+     * reads ("(Note: the customer sent a photo…)") when they differ; unsaid, the ids of earlier
+     * messages whose replies still wait to go out (Meta could not take them yet): the model reads
+     * those replies as never said, so this reply answers their messages too.
      *
-     * @param  array{earlier?: string, shown?: string}  $context
+     * @param  array{earlier?: string, shown?: string, unsaid?: list<string>}  $context
      * @return array{ok: bool, error?: string, reply?: string, links?: array<int, array<string, mixed>>, left?: int, again?: bool}
      */
     public function reply(AgentConversation $conversation, string $messageId, string $text, array $context = []): array
@@ -325,7 +357,11 @@ class AgentChats
 
             $afterCall = isset($conversation->reservation['after_call']) ? AgentConversation::find((int) $conversation->reservation['after_call']) : null;
             $started = microtime(true);
-            $answer = $this->answer($agent, $conversation, $transcript, $text, $afterCall, (string) ($context['earlier'] ?? ''));
+            // Replies still waiting to go out are read as never said (they may never arrive).
+            $unsaid = array_map('strval', (array) ($context['unsaid'] ?? []));
+            $read = $unsaid === [] ? $transcript : array_values(array_filter($transcript, fn (array $turn): bool => ! (($turn['role'] ?? '') === 'agent'
+                && isset($turn['re']) && in_array((string) $turn['re'], $unsaid, true))));
+            $answer = $this->answer($agent, $conversation, $read, $text, $afterCall, (string) ($context['earlier'] ?? ''));
             if ($answer['text'] === null) {
                 // Nothing was said, so no reply is kept or charged and the same message can be
                 // sent again; what the model counted for nothing is still kept as a cost.

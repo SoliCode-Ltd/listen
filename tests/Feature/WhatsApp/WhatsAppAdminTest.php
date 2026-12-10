@@ -581,6 +581,8 @@ class WhatsAppAdminTest extends TestCase
             // The customer's message as they sent it, not the note the agent read.
             ->assertSee('[Photo] this one')
             ->assertDontSee('(Note: the customer sent a photo.)')
+            // Taken from the plan 180, less 90 given back: the 90 charged.
+            ->assertSee('180 credits')
             ->assertSee('90 given back: 1 reply not delivered')
             ->assertDontSee('given back when it closed')
             // A website's details, never WhatsApp's (only the stored row below still holds them, as text).
@@ -592,6 +594,11 @@ class WhatsAppAdminTest extends TestCase
             ->get($this->localizedRoute('voice-agents.show', ['agent' => $thread->number->agent]))->assertOk()
             ->assertSee('[Photo] this one')
             ->assertDontSee('(Note: the customer sent a photo.)')
+            // The reply that never arrived is not counted, as on the usage page, nor shown as said.
+            ->assertSee('1 reply · 90 credits')
+            ->assertDontSee('2 replies ·')
+            ->assertSee('Nice smile!')
+            ->assertDontSee('Never arrived.')
             ->getContent();
         // What a member reads on it names no other company: nothing of this channel's does (the
         // site's own contact button, components/whatsapp-widget, is on every page: left out here).

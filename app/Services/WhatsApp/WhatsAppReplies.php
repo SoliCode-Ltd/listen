@@ -12,6 +12,7 @@ use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentVisits;
 use App\Support\WhatsApp\WhatsAppAccess;
 use App\Support\WhatsApp\WhatsAppLog;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -187,8 +188,6 @@ class WhatsAppReplies
 
             return self::DONE;
         }
-        // A reply Meta could not take a moment ago goes out before the next one is written.
-        $this->sendWaiting($threadId);
 
         // The customer sees their message read, with the typing dots while the reply is written.
         $newest = WhatsAppMessage::query()->where('whatsapp_thread_id', $threadId)->where('direction', WhatsAppMessage::IN)
@@ -213,6 +212,8 @@ class WhatsAppReplies
 
         $result = ['ok' => false, 'error' => 'closed'];
         $conversation = null;
+        // The agent's replies Meta still could not take (sendWaiting()).
+        $waiting = new Collection;
         for ($try = 0; $try < 2; $try++) {
             $opened = $this->conversationFor($thread, $agent, $try > 0);
             if (! $opened['ok']) {
@@ -221,7 +222,20 @@ class WhatsAppReplies
                 return self::DONE;
             }
             $conversation = $opened['conversation'];
-            $result = $this->chats->reply($conversation, $messageId, $words, ['earlier' => $this->earlier($thread, $conversation), 'shown' => self::shown($batch)]);
+            // A reply Meta could not take a moment ago goes out before the next one is written.
+            // Only now that one will be: a message the agent writes no reply to (no words, or no
+            // conversation for it) leaves the waiting reply to the sweep, never given up.
+            if ($try === 0) {
+                $tried = $this->sendWaiting($threadId);
+                $waiting = $tried['waiting'];
+                // A reply sent ends the typing dots: they show again while the newer one is written.
+                if ($tried['sent'] > 0) {
+                    $wamid = (string) $batch->sortByDesc('id')->first()?->wamid;
+                    rescue(fn () => $this->cloud->markRead($number, $wamid), null, false);
+                }
+            }
+            $result = $this->chats->reply($conversation, $messageId, $words, ['earlier' => $this->earlier($thread, $conversation), 'shown' => self::shown($batch),
+                'unsaid' => $waiting->pluck('reply_key')->filter()->map(fn ($key): string => (string) $key)->values()->all()]);
             if ($result['ok'] || ! in_array($result['error'] ?? '', ['limit', 'closed'], true)) {
                 break;
             }
@@ -249,12 +263,22 @@ class WhatsAppReplies
         // The reply is kept with its messages answered in one step: a run stopped after it sends
         // it from the sweep, never answers them twice. Only while its messages are still this
         // run's: a run held up past STUCK_SECONDS loses them to the sweep, for another run.
+        // The replies still waiting, which it was written without, are left in the same step: it
+        // answers their messages too, and is the one that goes out.
         $claimedAt = $batch->first()->claimed_at;
-        $out = DB::transaction(function () use ($thread, $batch, $claimedAt, $conversation, $result, $messageId): ?WhatsAppMessage {
+        $left = [];
+        $out = DB::transaction(function () use ($thread, $batch, $claimedAt, $conversation, $result, $messageId, $waiting, &$left): ?WhatsAppMessage {
+            $left = [];
             $held = WhatsAppMessage::query()->whereIn('id', $batch->modelKeys())->where('status', WhatsAppMessage::ANSWERING)
                 ->where('claimed_at', $claimedAt)->lockForUpdate()->pluck('id');
             if ($held->count() !== $batch->count()) {
                 return null;
+            }
+            foreach ($waiting as $old) {
+                if (WhatsAppMessage::query()->whereKey($old->id)->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')
+                    ->update(['status' => WhatsAppMessage::FAILED, 'reason' => 'superseded']) === 1) {
+                    $left[] = $old->id;
+                }
             }
             $out = WhatsAppMessage::query()->create([
                 'whatsapp_thread_id' => $thread->id,
@@ -277,6 +301,12 @@ class WhatsAppReplies
 
             return self::DONE;
         }
+        foreach ($left as $id) {
+            $old = WhatsAppMessage::query()->find($id);
+            if ($old !== null) {
+                $this->notCharged($old);
+            }
+        }
         $this->send($out);
 
         return self::MORE;
@@ -284,22 +314,27 @@ class WhatsAppReplies
 
     /**
      * The agent's replies to this customer that wait to go out again (Meta could not take them a
-     * moment ago), sent before a newer reply is written. One Meta still cannot take is never sent
-     * after the newer one: it is left, its credits go back, and the agent is not told it said it
-     * (AgentChats::unsent), so the newer reply answers its messages too.
+     * moment ago), sent before a newer reply is written. Those Meta still cannot take are returned:
+     * the newer reply is written as if they were never said (AgentChats::reply's unsaid), and they
+     * are left, their credits back (AgentChats::unsent), only once it is kept. A message that gets
+     * no reply leaves them waiting, sent by the sweep.
+     *
+     * @return array{sent: int, waiting: Collection<int, WhatsAppMessage>}
      */
-    private function sendWaiting(int $threadId): void
+    private function sendWaiting(int $threadId): array
     {
-        $waiting = WhatsAppMessage::query()->where('whatsapp_thread_id', $threadId)->where('direction', WhatsAppMessage::OUT)
+        $replies = WhatsAppMessage::query()->where('whatsapp_thread_id', $threadId)->where('direction', WhatsAppMessage::OUT)
             ->where('sent_by', self::AGENT)->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')->orderBy('id')->get();
-        foreach ($waiting as $out) {
-            $this->send($out);
-            $left = WhatsAppMessage::query()->whereKey($out->id)->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')
-                ->update(['status' => WhatsAppMessage::FAILED, 'reason' => 'superseded']);
-            if ($left === 1) {
-                $this->notCharged($out->refresh());
+        $sent = 0;
+        foreach ($replies as $out) {
+            if ($this->send($out)) {
+                $sent++;
             }
         }
+        $waiting = $replies->isEmpty() ? new Collection : WhatsAppMessage::query()->whereIn('id', $replies->modelKeys())
+            ->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')->orderBy('id')->get();
+
+        return ['sent' => $sent, 'waiting' => $waiting];
     }
 
     /** Whether the agent has written this customer a newer reply than this one. */
@@ -352,6 +387,10 @@ class WhatsAppReplies
         }
         if (! $number->isOn()) {
             return 'off';
+        }
+        // A reply written now could never go out (nothing is written or charged for it).
+        if ($number->accessToken() === '') {
+            return 'no_token';
         }
         // "Who can use it" (only admins until Meta approves Listen): a number is answered by its
         // owner's own agent, or an admin's by one of Listen's; never by another member's agent,
@@ -698,6 +737,7 @@ class WhatsAppReplies
         $thread = $out->thread;
         $number = $thread?->number;
         $agent = $out->sent_by === self::AGENT;
+        $writer = $agent ? self::writer($out) : null;
         $why = match (true) {
             $thread === null || $number === null => 'gone',
             // A newer reply to this customer was written meanwhile: this one never goes out after it.
@@ -705,8 +745,11 @@ class WhatsAppReplies
             ! WhatsAppAccess::allows($number->user) => 'access',
             $agent && (WhatsAppAccess::stopped() || AgentAccess::callsStopped()) => 'stopped',
             $agent && ! $number->isOn() => 'off',
-            // Its agent was paused, suspended or deleted while the reply waited.
-            $agent && ! self::agentSpeaks(self::writer($out)) => 'agent_off',
+            // Its agent, or the one the number answers with now, was paused, suspended or deleted
+            // while the reply waited.
+            $agent && (! self::agentSpeaks($writer) || ! self::agentSpeaks($number->agent)) => 'agent_off',
+            // ... or is no longer one this number may answer with ("Who can use it").
+            $agent && (! WhatsAppAccess::agentAllowed($number->user, $writer) || ! WhatsAppAccess::agentAllowed($number->user, $number->agent)) => 'access',
             // The business started answering this customer itself while the reply was written.
             $agent && $thread->isPaused() => 'paused',
             ! $thread->windowOpen() => 'window',
@@ -738,6 +781,10 @@ class WhatsAppReplies
             'reason' => mb_substr((string) ($sent['error'] ?? 'failed'), 0, 40),
             'claimed_at' => null,
         ])->save();
+        // Its number was deleted while it was sent (and the reply with it): it never goes out again.
+        if (! $final && ! WhatsAppMessage::query()->whereKey($out->id)->exists()) {
+            $out->forceFill(['status' => WhatsAppMessage::FAILED, 'reason' => 'gone']);
+        }
         $this->notCharged($out);
 
         return false;
@@ -759,6 +806,50 @@ class WhatsAppReplies
         if ($conversation !== null) {
             $this->chats->unsent($conversation, (string) $out->reply_key);
         }
+    }
+
+    /**
+     * A number is being deleted (Admin → WhatsApp numbers → Delete): the agent's replies there
+     * that wait to go out never will, and go with it, so their credits go back now.
+     */
+    public function numberGone(WhatsAppNumber $number): int
+    {
+        return $this->giveUp(WhatsAppMessage::query()->whereIn('whatsapp_thread_id',
+            WhatsAppThread::query()->where('whatsapp_number_id', $number->id)->select('id')), 'gone');
+    }
+
+    /**
+     * An agent is being deleted for good (App\Support\Agents\AgentPurge): its replies that wait to
+     * go out never will, so their credits go back now, while its conversations (which go with it)
+     * are still there to give them back from.
+     */
+    public function agentGone(Agent $agent): int
+    {
+        return $this->giveUp(WhatsAppMessage::query()->whereIn('agent_conversation_id',
+            AgentConversation::query()->where('agent_id', $agent->id)->select('id')), 'agent_off');
+    }
+
+    /**
+     * Replies waiting to go out that never will: each fails, once, and its credits go back
+     * (notCharged()). One being sent at this moment is left to its sender.
+     *
+     * @param  Builder<WhatsAppMessage>  $replies
+     */
+    private function giveUp(Builder $replies, string $reason): int
+    {
+        $given = 0;
+        $waiting = $replies->where('direction', WhatsAppMessage::OUT)->where('sent_by', self::AGENT)
+            ->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')->orderBy('id')->get();
+        foreach ($waiting as $out) {
+            $left = WhatsAppMessage::query()->whereKey($out->id)->where('status', WhatsAppMessage::QUEUED)->whereNull('claimed_at')
+                ->update(['status' => WhatsAppMessage::FAILED, 'reason' => $reason]);
+            if ($left === 1) {
+                $this->notCharged($out->refresh());
+                $given++;
+            }
+        }
+
+        return $given;
     }
 
     /**

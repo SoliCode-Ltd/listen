@@ -6,6 +6,7 @@ use App\Models\AgentConversation;
 use App\Services\Agents\GeminiClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -61,12 +62,24 @@ class SummarizeAgentCall implements ShouldQueue
         ];
         // A chat's summary is one more reading by the text model: its tokens and cost are kept
         // with the chat's own, so the chat's cost is everything it made the model do.
+        $summary = null;
         if ($chat && is_array($gemini->lastUsage)) {
             $used = $gemini->lastUsage;
             $cost = \App\Support\Agents\AgentCost::replyCost($used['in'], $used['out'], $used['cached']);
-            $fill['usage'] = ['summary' => ['in' => $used['in'], 'out' => $used['out'], 'cached' => $used['cached'], 'cost' => $cost, 'model' => $used['model']]] + (array) ($c->usage ?? []);
-            $fill['cost_usd'] = \App\Services\Agents\AgentChats::costOf((array) $c->transcript, $fill['usage']);
+            $summary = ['in' => $used['in'], 'out' => $used['out'], 'cached' => $used['cached'], 'cost' => $cost, 'model' => $used['model']];
         }
-        $c->forceFill($fill)->save();
+        // Saved on the row as it is now, not as it was before the summary was written: a reply
+        // reported not delivered meanwhile (AgentChats::unsent) keeps its count in the usage.
+        DB::transaction(function () use ($fill, $summary): void {
+            $now = AgentConversation::query()->lockForUpdate()->find($this->conversationId);
+            if (! $now) {
+                return;
+            }
+            if ($summary !== null) {
+                $fill['usage'] = ['summary' => $summary] + (array) ($now->usage ?? []);
+                $fill['cost_usd'] = \App\Services\Agents\AgentChats::costOf((array) $now->transcript, $fill['usage']);
+            }
+            $now->forceFill($fill)->save();
+        }, 3);
     }
 }

@@ -574,7 +574,7 @@ class AgentConversationResource extends Resource
                         ->state(fn (AgentConversation $record): string => number_format((int) $record->credits).' credits')
                         ->helperText(fn (AgentConversation $record): string => self::chargedLine($record)),
                     TextEntry::make('chat_taken')->label('Taken from the plan')
-                        ->state(fn (AgentConversation $record): string => $record->free ? 'Nothing' : number_format((int) ($record->reservation['credits'] ?? 0)).' credits')
+                        ->state(fn (AgentConversation $record): string => $record->free ? 'Nothing' : number_format(self::chatTaken($record)).' credits')
                         ->helperText(fn (AgentConversation $record): ?string => self::chatBackLine($record)),
                     TextEntry::make('chat_from')->label('Taken from')
                         ->state(fn (AgentConversation $record): string => self::PAID_BY[self::paidBy($record)] ?? '—')
@@ -1037,6 +1037,19 @@ class AgentConversationResource extends Resource
             .($call->free ? '' : ' × '.number_format((int) ($call->reservation['rate'] ?? 0)));
 
         return $unsent > 0 ? $line.' · '.number_format($unsent).' not sent, not charged' : $line;
+    }
+
+    /**
+     * "Taken from the plan": all a paid chat took, so that it, less what went back (chatBackLine),
+     * is what it was charged. The hold still kept, and what went back for replies that never
+     * reached the customer (AgentChats::unsent takes those out of the hold).
+     */
+    public static function chatTaken(AgentConversation $call): int
+    {
+        $back = array_sum(array_map(fn (mixed $turn): int => is_array($turn) && ($turn['role'] ?? '') === 'agent' && ! empty($turn['unsent'])
+            ? (int) ($turn['back'] ?? 0) : 0, (array) $call->transcript));
+
+        return (int) ($call->reservation['credits'] ?? 0) + $back;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\WhatsApp\WhatsAppReplies;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -43,6 +44,15 @@ class WhatsAppNumber extends Model
         'settings' => 'array',
         'last_message_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Its chats and their messages go with it (the database's links): the agent's replies
+        // there still waiting to go out never will, so their credits go back first.
+        static::deleting(function (WhatsAppNumber $number): void {
+            rescue(fn () => app(WhatsAppReplies::class)->numberGone($number), null, false);
+        });
+    }
 
     public function user(): BelongsTo
     {
