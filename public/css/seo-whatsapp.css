@@ -1,0 +1,157 @@
+/*
+ * An AI agent for WhatsApp (resources/views/seo/whatsapp.blade.php), on top of seo-page.css:
+ * a customer's message and the agent's answer in a small chat, the questions customers ask as
+ * quotes, and the three steps to connect. Theme tokens only, in the site's own colours.
+ */
+
+/* ───────────── Opening: one message, one answer ───────────── */
+.wl-phone { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; overflow: hidden; }
+.wl-top {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .95rem 1.2rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.wl-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: var(--vs-soft);
+  color: var(--vs-brand-text);
+  font-weight: 700;
+}
+.wl-who { display: grid; min-width: 0; line-height: 1.35; }
+.wl-who b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-who small { color: var(--muted); font-size: .82rem; }
+.wl-chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  padding: 1.35rem 1.2rem 1.4rem;
+  background: color-mix(in oklab, var(--vs-soft) 55%, var(--surface));
+}
+.wl-msg {
+  max-width: 86%;
+  padding: .75rem 1rem .55rem;
+  border-radius: 18px;
+  font-size: 1.02rem;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+.wl-msg time {
+  display: block;
+  margin-top: .2rem;
+  font-size: .72rem;
+  color: var(--muted);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.wl-msg.is-in {
+  justify-self: start;
+  border-end-start-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.wl-msg.is-out {
+  justify-self: end;
+  border-end-end-radius: 6px;
+  background: var(--brand-accent);
+  color: #fff;
+  box-shadow: 0 18px 40px -28px rgba(40, 24, 120, .55);
+}
+.wl-msg.is-out time { color: rgba(255, 255, 255, .78); }
+.wl-saved {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: .84rem;
+  font-weight: 600;
+}
+.wl-saved svg { flex: none; }
+
+/* ───────────── What it answers ───────────── */
+.wl-asks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+.wl-asks li {
+  display: grid;
+  align-content: start;
+  gap: .7rem;
+  padding: 1.25rem 1.3rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+}
+.wl-ask {
+  justify-self: start;
+  max-width: 100%;
+  padding: .6rem .95rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  border-end-start-radius: 6px;
+  background: color-mix(in oklab, var(--vs-soft) 55%, var(--surface));
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+/* Said to screen readers only: whose words the quote is. */
+.wl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wl-does { color: var(--muted); line-height: 1.7; text-wrap: pretty; }
+
+/* ───────────── Connect in three steps ───────────── */
+.wl-steps { counter-reset: wl-step; display: grid; }
+.wl-steps li {
+  counter-increment: wl-step;
+  position: relative;
+  padding-block: .95rem;
+  padding-inline: 2.9rem 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+.wl-steps li::before {
+  content: counter(wl-step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: .95rem;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 50%;
+  background: var(--vs-soft);
+  color: var(--vs-brand-text);
+  font-size: .9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.wl-note {
+  margin-top: 1.2rem !important;
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: .92rem;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+@media (max-width: 760px) {
+  .wl-asks { grid-template-columns: minmax(0, 1fr); }
+  .wl-chat { padding: 1.1rem 1rem 1.2rem; }
+  .wl-msg { max-width: 92%; font-size: 1rem; }
+}

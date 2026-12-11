@@ -42,6 +42,11 @@
       fn ($l) => ['url' => route('seo.feature', ['feature' => $l['slug']]), 'label' => $l['label']],
       \App\Support\SeoFeaturePages::links($guideLocale)
     );
+    // The agent on WhatsApp among the features, only while members can connect a number
+    // (App\Support\SeoWhatsAppPage): a link under the guide, never in the guide's own text.
+    if (\App\Support\SeoWhatsAppPage::mentioned()) {
+      $featureLinks[] = ['url' => route('seo.whatsapp'), 'label' => \App\Support\SeoWhatsAppPage::linkLabel($guideLocale)];
+    }
   @endphp
   @include('components.header')
 

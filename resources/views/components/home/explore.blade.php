@@ -26,6 +26,10 @@
       $exUses[] = ['url' => route('seo.feature', ['feature' => $exSlug]), 'label' => __('ui.landing.'.$exKey)];
     }
   }
+  // The agent on WhatsApp, only while members can connect a number (CLAUDE.md).
+  if (\App\Support\SeoWhatsAppPage::mentioned()) {
+    $exUses[] = ['url' => route('seo.whatsapp'), 'label' => __('ui.landing.explore_whatsapp')];
+  }
   $exUses[] = ['url' => route('seo.guides'), 'label' => __('ui.landing.explore_guides')];
 @endphp
 <section class="section explore reveal" aria-labelledby="exploreTitle">

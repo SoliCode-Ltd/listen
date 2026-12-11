@@ -129,6 +129,21 @@ return [
     'flow_title' => 'One agent, wherever your customers find you',
     'flow_text' => 'The same agent answers on your website, its link and its QR code. Change it once and it changes everywhere.',
     'flow_sources' => ['Call button on your website', 'Its own link', 'QR code on paper', 'Plugin for your website builder'],
+    // WhatsApp, said only while members can connect a number (WhatsAppAccess::advertised).
+    'flow_text_whatsapp' => 'The same agent answers on your website, its link, its QR code and your WhatsApp. Change it once and it changes everywhere.',
+    'flow_source_whatsapp' => 'Your WhatsApp messages',
+    'home_chip_whatsapp' => 'Answers WhatsApp too',
+    'whatsapp' => [
+        'title' => 'It answers your WhatsApp too',
+        'text' => 'Connect your WhatsApp Business number in three steps, and the same agent answers the messages your customers send, day and night.',
+        'points' => [
+            'Writes in the dialect you chose, and English in English',
+            'You can step in from your phone at any time',
+            'From :credits credits a reply',
+        ],
+        'link' => 'How it works on WhatsApp',
+    ],
+    'faq_whatsapp' => ['Can the agent answer WhatsApp?', 'Yes. Connect your WhatsApp Business number from the agent\'s Go live tab, in three steps, and it answers the messages customers send, day and night. Each reply uses from :credits credits.'],
     'flow_agent' => 'Listen Agent',
     'flow_agent_sub' => 'In your customers\' dialect',
     'flow_lines' => [

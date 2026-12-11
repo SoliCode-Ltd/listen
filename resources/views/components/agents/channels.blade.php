@@ -10,20 +10,31 @@
   ];
   $flowLogo = '<svg viewBox="0 0 128 128"><rect x="5" y="59" width="10" height="10" rx="5"/><rect x="23" y="42" width="10" height="44" rx="5"/><rect x="41" y="28" width="10" height="72" rx="5"/><rect x="59" y="14" width="10" height="100" rx="5"/><rect x="77" y="28" width="10" height="72" rx="5"/><rect x="95" y="42" width="10" height="44" rx="5"/><rect x="113" y="59" width="10" height="10" rx="5"/></svg>';
   $titleId = $home ? 'agentsHomeFlowTitle' : 'agl-flow-title';
+  // WhatsApp joins the channels only while members can connect a number (CLAUDE.md): its name in
+  // plain text beside a plain chat icon, never its mark.
+  $flowSources = (array) __('agents_landing.flow_sources');
+  $onWhatsApp = \App\Support\SeoWhatsAppPage::mentioned();
+  if ($onWhatsApp) {
+    $flowSources[] = __('agents_landing.flow_source_whatsapp');
+    $channelIcons[count($flowSources) - 1] = '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>';
+  }
+  // One line from each row's middle to the agent: the rows share the drawing's 320 of height.
+  $flowRows = max(2, count($flowSources));
+  $flowYs = array_map(fn (int $i): int => (int) round(26 + $i * (268 / ($flowRows - 1))), range(0, $flowRows - 1));
 @endphp
 <section {{ $attributes->class(['agl-section', 'agl-channels', 'agl', 'agl-channels-home' => $home]) }} data-agl-reveal aria-labelledby="{{ $titleId }}">
   <div class="agl-head">
     <h2 id="{{ $titleId }}">{{ __('agents_landing.flow_title') }}</h2>
-    <p>{{ __('agents_landing.flow_text') }}</p>
+    <p>{{ __($onWhatsApp ? 'agents_landing.flow_text_whatsapp' : 'agents_landing.flow_text') }}</p>
   </div>
   <div class="agl-flow" aria-hidden="true">
     <ul class="agl-flow-sources">
-      @foreach(__('agents_landing.flow_sources') as $i => $label)
+      @foreach($flowSources as $i => $label)
         <li><span class="agl-flow-icon"><svg viewBox="0 0 24 24">{!! $channelIcons[$i] ?? '' !!}</svg></span>{{ $label }}</li>
       @endforeach
     </ul>
     <svg class="agl-flow-lines" viewBox="0 0 120 320" preserveAspectRatio="none">
-      @foreach([26, 115, 205, 294] as $y)
+      @foreach($flowYs as $y)
         <path d="M0 {{ $y }} C 62 {{ $y }}, 58 160, 120 160" />
       @endforeach
     </svg>

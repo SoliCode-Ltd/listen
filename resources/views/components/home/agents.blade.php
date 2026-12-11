@@ -8,12 +8,20 @@
       <p class="section-lead">{{ __('agents_landing.home_text') }}</p>
     </div>
     <ul class="agl-home-chips">
-      @foreach(__('agents_landing.home_chips') as $i => $chip)
+      @php
+        // "Answers WhatsApp too", only while members can connect a number (CLAUDE.md).
+        $homeChips = (array) __('agents_landing.home_chips');
+        if (\App\Support\SeoWhatsAppPage::mentioned()) {
+          $homeChips[] = __('agents_landing.home_chip_whatsapp');
+        }
+      @endphp
+      @foreach($homeChips as $i => $chip)
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true">{!! [
             '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
             '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
             '<path d="M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+            '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
           ][$i] ?? '' !!}</svg>
           <span>{{ $chip }}</span>
         </li>

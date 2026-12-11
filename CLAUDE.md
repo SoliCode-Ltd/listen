@@ -126,8 +126,29 @@ These are the owner's standing instructions. Follow them in every session.
   lets use it (`App\Support\WhatsApp\WhatsAppAccess::shownTo`: admins, and every
   member once "Who can use it" is "All members"). The connect button opens the
   WhatsApp sign-up window of its maker, as it comes; the site's own text names
-  neither that company nor Facebook. Nowhere else on the site: not on the home
-  page, the pricing page or the footer.
+  neither that company nor Facebook.
+  Extended at the owner's request (10 December 2026: "add all possible seo to
+  mention WhatsApp connection to get people attention everywhere", and "show
+  only when members can connect and index it to all engines and browsers") to
+  the public site, by its name in plain text (the mark stays in the studio):
+  one page for people who search for an AI agent on WhatsApp
+  (`/whatsapp-ai-agent`, `App\Support\SeoWhatsAppPage`,
+  `resources/views/seo/whatsapp.blade.php`), in English and Arabic, its chat
+  drawn in Listen's own colours and never as a picture of WhatsApp's screen; on
+  the voice agents page, a WhatsApp section and a question in its FAQ; on the
+  home page, a WhatsApp row (with a plain chat icon) in the drawing of the
+  agent's channels, a chip in the agents section and a link among the features;
+  on the pricing page, a row in the voice agents comparison and a question in
+  its FAQ; one link in the footer; a link among the related pages of the search
+  landing pages and under the guides (never in a guide's own text); and, for
+  search engines and AI tools, the sitemap, llms.txt, the structured data and
+  IndexNow (`seo:announce-whatsapp`). All of it only while any member can really
+  connect a number (`App\Support\WhatsApp\WhatsAppAccess::advertised`: "Who can
+  use it" is "All members", the sign-up keys are set, agents are open to
+  everyone, and a plan with agents is on sale), gone again when they cannot,
+  and never inside the apps. What a reply costs is said in credits, never as a
+  price in money. Still never its maker's name or Facebook, and nowhere else on
+  the site.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

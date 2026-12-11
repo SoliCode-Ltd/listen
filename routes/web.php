@@ -57,6 +57,7 @@ use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
 use App\Support\SeoGuides;
 use App\Support\SeoHelper;
+use App\Support\SeoWhatsAppPage;
 use App\Support\VoiceCloningAccess;
 use Carbon\Carbon;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -464,6 +465,8 @@ Route::group([
     Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
     // Text to speech in Claude (App\Support\SeoClaudePage).
     Route::get('/'.SeoClaudePage::SLUG, [HomeController::class, 'claudePage'])->name('seo.claude');
+    // An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): there only while members can connect a number.
+    Route::get('/'.SeoWhatsAppPage::SLUG, [HomeController::class, 'whatsappPage'])->name('seo.whatsapp');
     Route::get('/{feature}', [HomeController::class, 'featurePage'])
         ->whereIn('feature', SeoFeaturePages::slugs())
         ->name('seo.feature');

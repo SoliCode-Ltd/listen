@@ -111,6 +111,11 @@ Schedule::command('agents:settle-calls')->everyMinute()->withoutOverlapping(5);
 // again (App\Console\Commands\AnswerWhatsAppCommand). In the background: an answer can take a while.
 Schedule::command('agents:whatsapp')->everyMinute()->withoutOverlapping(5)->runInBackground();
 
+// The public site says an agent answers WhatsApp only while members can connect a number. When
+// that changes (a setting, or the sign-up keys in .env), the kept sitemap and page copies are let
+// go and the search engines are told (App\Console\Commands\AnnounceWhatsAppPagesCommand).
+Schedule::command('seo:announce-whatsapp')->cron('6-59/10 * * * *')->withoutOverlapping(10);
+
 // Admin → Suspicious Users' list and its badge, worked out ahead of time (App\Services\DemoSuspects),
 // every ten minutes: well within the 15 minutes the list is kept, so an admin never waits for it.
 Schedule::command('listen:warm-demo-suspects')->cron('4-59/10 * * * *')->withoutOverlapping(10);

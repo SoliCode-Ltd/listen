@@ -1,7 +1,14 @@
 @php
   $faqNumbers = [1, 2, 5, 6, 3, 4];
+  // Whether an agent answers WhatsApp: asked and shown only while members can connect a number
+  // (App\Support\SeoWhatsAppPage), and never inside the apps.
+  $whatsappShown = \App\Support\SeoWhatsAppPage::mentioned();
+  $faqList = array_map(fn ($n) => ['question' => __('ui.pricing.faq'.$n.'_q'), 'answer' => __('ui.pricing.faq'.$n.'_a')], $faqNumbers);
+  if ($whatsappShown) {
+    $faqList[] = ['question' => __('ui.pricing.faq_whatsapp_q'), 'answer' => __('ui.pricing.faq_whatsapp_a', ['credits' => number_format(\App\Support\Agents\AgentAccess::chatCreditsPerReply())])];
+  }
 @endphp
-@include('components.page-head', ['pageTitle' => __('ui.seo.pricing_title'), 'page' => 'pricing', 'faqItems' => array_map(fn ($n) => ['question' => __('ui.pricing.faq'.$n.'_q'), 'answer' => __('ui.pricing.faq'.$n.'_a')], $faqNumbers)])
+@include('components.page-head', ['pageTitle' => __('ui.seo.pricing_title'), 'page' => 'pricing', 'faqItems' => $faqList])
   <style>
     /* ── Pricing page ───────────────────────────────────────────────
        Every plan as a card, its parts lined up with its neighbours' (CSS subgrid),
@@ -1277,7 +1284,11 @@
       // call rate (Plans → Voice agents), in place of the single line the cards carry.
       $agentRows = [];
       if (collect($comparePlans)->contains(fn ($p) => ! empty($p['agent_compare']))) {
-        foreach (['agents' => 'compare_agents_count', 'minutes' => 'compare_agents_minutes', 'concurrent' => 'compare_agents_concurrent', 'longest' => 'compare_agents_longest', 'rate' => 'compare_agents_rate'] as $agentKey => $agentLabel) {
+        $agentRowKeys = ['agents' => 'compare_agents_count', 'minutes' => 'compare_agents_minutes', 'concurrent' => 'compare_agents_concurrent', 'longest' => 'compare_agents_longest', 'rate' => 'compare_agents_rate'];
+        if ($whatsappShown) {
+          $agentRowKeys['whatsapp'] = 'compare_agents_whatsapp';
+        }
+        foreach ($agentRowKeys as $agentKey => $agentLabel) {
           foreach ($comparePlans as $comparePlan) {
             $agentRows[__('ui.pricing.'.$agentLabel)][$comparePlan['slug']] = $comparePlan['agent_compare'][$agentKey] ?? null;
           }
@@ -1599,13 +1610,13 @@
         <a class="faq-contact" href="{{ route('contact') }}">{{ __('ui.pricing.faq_contact') }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </div>
       <div class="faq-list">
-        @foreach($faqNumbers as $faq)
+        @foreach($faqList as $faq)
           <details class="faq-item" @if($loop->first) open @endif>
             <summary>
-              <span>{{ __('ui.pricing.faq'.$faq.'_q') }}</span>
+              <span>{{ $faq['question'] }}</span>
               <svg class="faq-toggle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </summary>
-            <p>{{ __('ui.pricing.faq'.$faq.'_a') }}</p>
+            <p>{{ $faq['answer'] }}</p>
           </details>
         @endforeach
       </div>
