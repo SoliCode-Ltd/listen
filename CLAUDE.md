@@ -166,7 +166,8 @@ These are the owner's standing instructions. Follow them in every session.
   (the comparison page's competitor stays out of their facts), never because
   a page they look up or a visitor names it. What they look up on the website
   leaves out the comparison, Claude and WhatsApp pages
-  (`HouseAgent::keptFromLookUp`). While members cannot connect a number they
+  (`HouseAgent::keptFromLookUp`), and on other pages the lines that name Claude,
+  Microsoft Clarity or what Listen runs on (`HouseAgent::withoutNarrowNames`). While members cannot connect a number they
   say WhatsApp for agents is not available at the moment, and inside the apps
   they say nothing of it. Their rule is `HouseAgent::NEVER_NAME`. Members' own
   agents are not part of this.

@@ -140,7 +140,7 @@ class HouseNamesTest extends TestCase
         request()->attributes->set('in_app', false);
     }
 
-    public function test_they_look_up_their_website_without_the_pages_that_name_others_or_tell_of_whatsapp(): void
+    public function test_they_look_up_their_website_without_what_names_others_or_tells_of_whatsapp(): void
     {
         foreach (['https://listenai.studio/elevenlabs-alternative', 'https://listenai.studio/ar/elevenlabs-alternative/', 'https://listenai.studio/en/claude-text-to-speech',
             'https://listenai.studio/whatsapp-ai-agent?ref=x', 'https://listenai.studio/AR/WhatsApp-AI-Agent'] as $url) {
@@ -165,6 +165,26 @@ class HouseNamesTest extends TestCase
         // Listen's own agent finds the pricing page only; a member's agent keeps every page of its own website.
         $this->assertSame(['Pricing'], array_values(array_unique(array_column(AgentLookup::search($house, 'plans prices'), 'page'))));
         $this->assertEqualsCanonicalizing(['Pricing', 'Compare prices', 'AI agent for WhatsApp'], array_values(array_unique(array_column(AgentLookup::search($member, 'plans prices'), 'page'))));
+
+        // On the pages it does read, the lines that name what the site names only on its own narrow
+        // page (Claude on the developers page, Microsoft Clarity in the policies) are left out for it.
+        foreach ([$house, $member] as $agent) {
+            foreach ([['Privacy policy', '/privacy-policy', "Visit recordings: we keep recordings of visits to the public pages.\nWe use Microsoft Clarity to see visit recordings of how visitors use our public pages.\nTurn visit recordings off for this browser."],
+                ['Developers', '/developers', "Connect in Claude: open Customize, then Connectors, to add Listen.\nAI apps can connect to Listen with your Listen account."]] as [$title, $path, $content]) {
+                AgentSource::create(['agent_id' => $agent->id, 'kind' => AgentSource::PAGE, 'title' => $title, 'url' => 'https://listenai.studio'.$path,
+                    'content' => $content, 'chars' => mb_strlen($content), 'status' => AgentSource::READY, 'read_at' => now()]);
+            }
+        }
+        $houseSaw = implode("\n", array_column(array_merge(AgentLookup::search($house, 'visit recordings'), AgentLookup::search($house, 'connect AI apps Claude')), 'text'));
+        $this->assertStringContainsString('Turn visit recordings off for this browser.', $houseSaw);
+        $this->assertStringContainsString('AI apps can connect to Listen', $houseSaw);
+        $this->assertDoesNotMatchRegularExpression('/microsoft|clarity|claude/i', $houseSaw);
+        $memberSaw = implode("\n", array_column(array_merge(AgentLookup::search($member, 'visit recordings'), AgentLookup::search($member, 'connect AI apps Claude')), 'text'));
+        $this->assertStringContainsString('Microsoft Clarity', $memberSaw);
+        $this->assertStringContainsString('Connect in Claude', $memberSaw);
+
+        // Its own facts keep what the site names everywhere: the ways to pay and the stores.
+        $this->assertSame("Pay by card, Apple Pay or Google Pay.\nThe Android app is on Google Play.", HouseAgent::withoutNarrowNames("Pay by card, Apple Pay or Google Pay.\nThe voices run on Gemini.\nThe Android app is on Google Play.\nأسعارنا أقل من إليفن لابز."));
     }
 
     public function test_they_name_what_the_website_names_and_never_what_listen_runs_on(): void

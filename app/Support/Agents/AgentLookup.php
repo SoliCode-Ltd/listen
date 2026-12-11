@@ -180,6 +180,10 @@ final class AgentLookup
                 }
             }
         }
+        if ($agent->setting('house')) {
+            // Nor the lines elsewhere that name what the site names only on its own narrow page.
+            $docs = array_map(fn (array $doc): array => ['page' => $doc['page'], 'text' => HouseAgent::withoutNarrowNames($doc['text'])], $docs);
+        }
 
         return $docs;
     }

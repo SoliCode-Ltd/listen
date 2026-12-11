@@ -15,8 +15,11 @@ use App\Support\VoiceDesign;
  * The how-to guide Listen's own agents (Raed and Sara) answer from: every part of the site, step by
  * step, with the names of pages, tabs and buttons taken from the site's own language files ([[key]]
  * below becomes that label in the guide's language), and each tool described only while it is
- * really open to members on the live site (the same switches the dashboard reads). Nothing here
- * names another company: payment and sign-in providers are described generically.
+ * really open to members on the live site (the same switches the dashboard reads). It names only
+ * what the website names, as CLAUDE.md's twelfth exception allows (HouseAgent::NEVER_NAME): the
+ * ways to pay (card, Apple Pay, Google Pay, and in Egypt InstaPay and Vodafone Cash) and the phone
+ * apps' stores (App Store, Google Play). Never the AI models or the technology behind Listen, or
+ * any other company; sign-in providers are described generically.
  */
 final class HouseGuide
 {

@@ -191,6 +191,22 @@ final class HouseAgent
         return (bool) preg_match('#^(?:/(?:ar|en))?/(?:'.$slugs.')$#', $path);
     }
 
+    /**
+     * A page's words as Listen's own agent looks them up (AgentLookup): without the lines that name
+     * what the site names only on its own narrow page, such as Claude on the developers page or
+     * Microsoft Clarity in the privacy and cookie policies (CLAUDE.md, sixth and seventh
+     * exceptions), or the AI models and companies behind Listen. Its own facts name what it may.
+     */
+    public static function withoutNarrowNames(string $text): string
+    {
+        $lines = preg_split('/\R/u', $text) ?: [];
+
+        return implode("\n", array_filter($lines, fn (string $line): bool => ! preg_match(self::NARROW_NAMES, $line)));
+    }
+
+    /** What withoutNarrowNames() leaves out: a line with any of these names, in English or Arabic. */
+    private const NARROW_NAMES = '/claude|anthropic|كلود|أنثروبيك|انثروبيك|microsoft|مايكروسوفت|gemini|جيميني|جيمناي|جمناي|google\s*cloud|deepmind|openai|chat\s*gpt|eleven\s*labs|إليفن|إلفن|اليفن|facebook|فيسبوك|فيس\s*بوك/iu';
+
     /** The part of its instructions that carries whatsApp(), with what it is about. Empty without it. */
     public static function whatsAppSection(string $language): string
     {
