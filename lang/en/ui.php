@@ -96,6 +96,7 @@ return [
         'app_store_badge' => 'Download on the App Store',
         'product' => 'Product',
         'solutions' => 'Solutions',
+        'whatsapp' => 'AI agent for WhatsApp',
         'demo' => 'Try Demo',
         'legal' => 'Legal',
         'privacy' => 'Privacy Policy',
@@ -249,6 +250,7 @@ return [
         'explore_dialogue' => 'Two-voice dialogue',
         'explore_stt' => 'Speech to text',
         'explore_guides' => 'Voice-over guides',
+        'explore_whatsapp' => 'AI agent for WhatsApp',
     ],
 
     // ===== PRICING PAGE =====
@@ -336,6 +338,8 @@ return [
         'compare_agents_longest_value' => '{1} 1 minute|[2,*] :count minutes',
         'compare_agents_rate' => 'A call minute',
         'compare_agents_rate_value' => ':credits credits',
+        'compare_agents_whatsapp' => 'WhatsApp replies',
+        'compare_agents_whatsapp_value' => 'From :credits credits a reply',
         'billed_yearly_total' => ':total billed yearly',
         'or_yearly' => 'or :price/mo billed yearly',
         // Prices shown in another currency: cards are charged in US dollars.
@@ -367,6 +371,8 @@ return [
         'faq5_a' => 'Each plan gives you credits every month. 900 credits make one minute of audio, and you only use credits for the audio you get.',
         'faq6_q' => 'Can I cancel anytime?',
         'faq6_a' => 'Yes. Cancel from Manage Subscription and your plan stays active until the end of the period you paid for.',
+        'faq_whatsapp_q' => 'Can my agent answer WhatsApp?',
+        'faq_whatsapp_a' => 'Yes, on every plan with agents. Connect your WhatsApp Business number from the agent\'s page in three steps, and each reply uses from :credits credits of your plan, the same credits as everything else.',
         'cta_title' => 'Not sure which plan fits?',
         'cta_subtitle' => 'Hear the voices first, then pick the plan that fits.',
         'go_to_dashboard' => 'Go to dashboard',

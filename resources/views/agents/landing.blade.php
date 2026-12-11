@@ -344,6 +344,26 @@
     {{-- One agent, every channel: where callers come from, the agent, a live call. --}}
     <x-agents.channels />
 
+    {{-- On WhatsApp too, said only while members can connect a number (CLAUDE.md): its name in
+         plain text, a plain chat icon, and a link to the page that explains it. --}}
+    @if(\App\Support\SeoWhatsAppPage::mentioned())
+      <section class="agl-section agl-wa" data-agl-reveal aria-labelledby="agl-wa-title">
+        <div class="agl-wa-card">
+          <div class="agl-wa-copy">
+            <span class="agl-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg></span>
+            <h2 id="agl-wa-title">{{ __('agents_landing.whatsapp.title') }}</h2>
+            <p>{{ __('agents_landing.whatsapp.text') }}</p>
+            <a class="ag-btn" href="{{ route('seo.whatsapp') }}">{{ __('agents_landing.whatsapp.link') }}</a>
+          </div>
+          <ul class="agl-wa-points">
+            @foreach(__('agents_landing.whatsapp.points') as $point)
+              <li>{!! $check !!}<span>{{ str_replace(':credits', number_format(\App\Support\Agents\AgentAccess::chatCreditsPerReply()), $point) }}</span></li>
+            @endforeach
+          </ul>
+        </div>
+      </section>
+    @endif
+
     {{-- Every call written down: the owner's inbox. Pick a call on the list to read it on the other side. --}}
     <section class="agl-section agl-calls" aria-labelledby="agl-calls-title">
       <div class="agl-head">
@@ -503,10 +523,11 @@
           </div>
         </div>
         <div class="agl-faq-list">
-          @foreach(__('agents_landing.faq') as $i => [$q, $a])
+          {{-- The same questions the page's structured data carries (SeoHelper::voiceAgentFaq). --}}
+          @foreach(\App\Support\SeoHelper::voiceAgentFaq() as $i => $qa)
             <details class="agl-faq-item" {{ $i === 0 ? 'open' : '' }}>
-              <summary><span class="agl-faq-q">{{ $q }}</span><span class="agl-faq-toggle" aria-hidden="true"></span></summary>
-              <div class="agl-faq-a"><p>{{ str_replace(':rate', number_format($rate), $a) }}</p></div>
+              <summary><span class="agl-faq-q">{{ $qa['question'] }}</span><span class="agl-faq-toggle" aria-hidden="true"></span></summary>
+              <div class="agl-faq-a"><p>{{ $qa['answer'] }}</p></div>
             </details>
           @endforeach
         </div>

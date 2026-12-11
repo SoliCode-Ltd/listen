@@ -5,6 +5,7 @@ namespace App\Support\WhatsApp;
 use App\Models\Agent;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Support\Agents\AgentAccess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
@@ -148,6 +149,21 @@ class WhatsAppAccess
     public static function signupReady(): bool
     {
         return self::missingSignup() === [];
+    }
+
+    /**
+     * Whether the public site may say that an agent answers WhatsApp (the owner's rule, CLAUDE.md):
+     * only while any member can really connect a number of their own. That is: "Who can use it" is
+     * "All members", the sign-up keys are set, the tables are here, and agents are open to everyone.
+     * Read afresh each time: an admin's change shows on the next page.
+     */
+    public static function advertised(): bool
+    {
+        return self::audience() === self::MEMBERS
+            && AgentAccess::audience() === AgentAccess::AUDIENCE_EVERYONE
+            && self::signupReady()
+            && AgentAccess::tablesReady()
+            && self::ready();
     }
 
     /** What the webhook needs from the server's settings (.env), by name: never their values. */

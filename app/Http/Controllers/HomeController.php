@@ -40,6 +40,7 @@ use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
+use App\Support\InApp\InApp;
 use App\Support\KeepWords;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
@@ -50,6 +51,7 @@ use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
 use App\Support\SeoGuides;
 use App\Support\SeoHelper;
+use App\Support\SeoWhatsAppPage;
 use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
 use App\Support\SpeechLanguages;
@@ -706,6 +708,28 @@ class HomeController extends Controller
             'pageContent' => $content,
             'faqItems' => $content['faqs'],
             'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /**
+     * An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): shown only while any member can
+     * connect a number of their own; otherwise it is not there.
+     */
+    public function whatsappPage(Request $request)
+    {
+        abort_unless(SeoWhatsAppPage::available(), 404);
+        // Never inside the apps (CLAUDE.md), also where the app shows the site's other pages.
+        if (InApp::active($request)) {
+            return redirect()->to(InApp::homeUrl());
+        }
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoWhatsAppPage::content($locale);
+
+        return view('seo.whatsapp', [
+            'page' => SeoWhatsAppPage::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('voice-agents.index') : route('register', ['next' => 'agents']),
         ]);
     }
 
