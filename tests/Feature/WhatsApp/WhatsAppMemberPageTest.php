@@ -537,6 +537,38 @@ class WhatsAppMemberPageTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_how_it_works_is_a_title_over_each_rule_and_its_last_row_opens_the_chats(): void
+    {
+        $this->openToMembers();
+        $member = $this->owner();
+        $agent = $this->agent($member);
+        $this->actingAs($member);
+
+        // Not connected yet: each point under its own title, beside the steps.
+        $this->agentPage($agent)->assertOk()
+            ->assertSeeInOrder(['The same knowledge', 'The customer writes first', 'Step in any time', 'Photos and voice notes', 'Connect WhatsApp']);
+
+        // Connected: rows like the number's own, in both languages, the last one opening the chats.
+        $this->number($agent);
+        foreach (['en' => ['The customer writes first', 'Step in any time', 'Photos and voice notes', 'WhatsApp chats'], 'ar' => ['يبدأ العميل دائمًا', 'تدخّل متى شئت', 'الصور والرسائل الصوتية', 'محادثات واتساب']] as $locale => $titles) {
+            $html = $this->agentPage($agent, $locale)->assertOk()->getContent();
+            $this->assertSame(1, substr_count($html, 'class="ag-sites-list ag-wa-how"'), $locale);
+            $how = substr($html, strpos($html, 'class="ag-sites-list ag-wa-how"'));
+            $how = substr($how, 0, strpos($how, '</ul>'));
+            $this->assertSame(4, substr_count($how, '<li'), $locale);
+            $this->assertStringContainsString('data-ag-tab-go="conversations"', $how);
+            $last = -1;
+            foreach ($titles as $title) {
+                $at = strpos($how, '<b>'.e($title).'</b>');
+                $this->assertNotFalse($at, $locale.': '.$title);
+                $this->assertGreaterThan($last, $at, $locale.': '.$title);
+                $last = $at;
+            }
+            // The old two-column list and its separate button are gone.
+            $this->assertStringNotContainsString('class="ag-wa-points"', substr($html, strpos($html, 'data-ag-wa-number')));
+        }
+    }
+
     public function test_the_switch_turns_answering_off_and_on(): void
     {
         $this->openToMembers();

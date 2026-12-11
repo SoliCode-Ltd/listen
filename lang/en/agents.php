@@ -767,6 +767,14 @@ BLADE],
         'title_female' => 'Let her answer your WhatsApp',
         'text' => ':name answers the messages customers send to your WhatsApp Business number, day and night, in the language they write in.',
         'how' => 'How it works',
+        // Short titles over each rule of How it works.
+        'titles' => [
+            'knowledge' => 'The same knowledge',
+            'first' => 'The customer writes first',
+            'step_in' => 'Step in any time',
+            'media' => 'Photos and voice notes',
+            'chats' => 'WhatsApp chats',
+        ],
         'points' => [
             'knowledge' => ':name uses the same knowledge as on your website.',
             'first' => ':name only answers people who write to you, and never writes first.',
