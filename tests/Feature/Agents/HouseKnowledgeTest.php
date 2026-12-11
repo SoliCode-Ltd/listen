@@ -140,8 +140,10 @@ class HouseKnowledgeTest extends TestCase
     }
 
     /**
-     * CLAUDE.md lists where WhatsApp may be named, and Listen's own agents' answers are not among
-     * those places: their facts never name it, beyond the site's own support number when it is set.
+     * Their saved facts never name WhatsApp beyond the site's own support number when it is set:
+     * WhatsApp for agents is told in each conversation, and only while members can connect a
+     * number (CLAUDE.md, twelfth exception; HouseNamesTest), as facts saved every hour could be
+     * an hour behind.
      */
     public function test_it_never_names_whatsapp_beyond_the_support_number(): void
     {

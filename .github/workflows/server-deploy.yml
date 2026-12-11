@@ -302,6 +302,12 @@ name: Server deploy
 #            reply read from the model's cache, its cost and its words
 #            (scripts/support/chat_cache_check.php). Text only, no audio; about
 #            30 short chat replies. Writes nothing.
+#   house-answers-check: staging only. Listen's own two agents asked in their
+#            written chat what they may name (the AI model, the voices' maker,
+#            Apple Pay, the iPhone app, WhatsApp for agents, a competitor), as
+#            built and with the WhatsApp part in (scripts/support/
+#            house_answers_check.php). Text only, no audio; about 28 short chat
+#            replies. Writes nothing.
 #   plan-price: read-only. One plan's price as it is and what a new price
 #            would change (input "price": slug=dollars, such as
 #            studio_max=120), with its Stripe ids and subscriptions as counts
@@ -379,7 +385,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -1063,6 +1069,13 @@ jobs:
             [ "$TARGET" = staging ] || { echo "chat-cache-check runs on staging only"; exit 1; }
             failed=0
             tool chat_cache_check.php | $S "$FIND; php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = house-answers-check ]; then
+            [ "$TARGET" = staging ] || { echo "house-answers-check runs on staging only"; exit 1; }
+            failed=0
+            tool house_answers_check.php | $S "$FIND; php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi

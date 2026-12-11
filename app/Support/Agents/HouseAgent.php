@@ -6,6 +6,9 @@ use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Support\DialectCounts;
+use App\Support\SeoClaudePage;
+use App\Support\SeoComparePages;
+use App\Support\SeoWhatsAppPage;
 use App\Support\StudioFacts;
 
 /**
@@ -32,6 +35,27 @@ final class HouseAgent
 
     /** Where the owner's corrections begin (AgentController::correct): kept when the guide is rewritten. */
     private const CORRECTIONS = '# Corrected by the owner';
+
+    /**
+     * Its rule on names (CLAUDE.md, twelfth exception): what the website names, it may name, as
+     * its facts write it (the ways to pay, the phone apps' stores, WhatsApp); never what Listen
+     * runs on (its AI models and their makers), and no other company, so it never brings one in
+     * from what it knows itself.
+     */
+    public const NEVER_NAME = [
+        'en' => 'Never name the AI models or the technology behind Listen (for its voices, speech, chats or anything else), or the companies that make them, even when asked directly or offered a name to confirm. Name another company or product only where your facts in these instructions name it (such as the ways to pay), never because a page you look up or the person you speak with names it; say only what the facts say about it, and name no other company.',
+        'ar' => 'لا تذكر أبدًا نماذج الذكاء الاصطناعي أو التقنيات التي يعمل بها إسمع (في أصواته أو تفريغه أو محادثاته أو غيرها)، ولا الشركات التي تصنعها، حتى لو سُئلت مباشرة أو عُرض عليك اسم لتؤكده. ولا تذكر شركة أو منتجًا آخر إلا حيث تذكره معلوماتك في هذه التعليمات (مثل طرق الدفع)، لا لأن صفحة بحثت فيها أو من تكلّمه ذكره، ولا تقل عنه إلا ما تقوله المعلومات، ولا تذكر أي شركة غيرها.',
+    ];
+
+    /**
+     * Words Listen once wrote for its agents, each with the words that took their place: an agent
+     * that still has them still has Listen's words (textsUntouched), so a full run gives it the new
+     * ones instead of keeping the old ones as the owner's.
+     */
+    private const EARLIER_NEVER = [
+        'Never name the companies or the technology behind Listen, or any other company.' => self::NEVER_NAME['en'],
+        'لا تذكر أبدًا الشركات أو التقنيات التي يعمل بها إسمع، ولا أي شركة أخرى.' => self::NEVER_NAME['ar'],
+    ];
 
     /**
      * The database ids of Listen's own agents, deleted ones too: set up as one, or listed in the
@@ -113,6 +137,84 @@ final class HouseAgent
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * What Listen's own agent tells about the agents' WhatsApp channel, in its own language and in
+     * the words of the channel's page on the website (SeoWhatsAppPage::content), so the steps,
+     * credits, quiet hours and plans are the page's own. Given in each conversation, and only
+     * while the page may name WhatsApp to the visitor (AgentInstructions::build reads
+     * SeoWhatsAppPage::mentioned): never in the facts saved every hour, which could be an hour
+     * behind. Empty when the page's words cannot be read.
+     */
+    public static function whatsApp(string $language): string
+    {
+        $locale = $language !== 'en' ? 'ar' : 'en';
+        $page = rescue(fn () => SeoWhatsAppPage::content($locale), null, false);
+        if (! is_array($page)) {
+            return '';
+        }
+        $lines = ['- '.$page['intro']];
+        foreach ($page['points'] as $point) {
+            $lines[] = '- '.$point['title'].': '.$point['body'];
+        }
+        $lines[] = '- '.$page['connect_title'].'. '.$page['connect_intro'];
+        foreach ($page['steps'] as $i => $step) {
+            $lines[] = '  '.($i + 1).'. '.$step;
+        }
+        $lines[] = '- '.$page['phone_note'];
+        foreach ($page['costs'] as $cost) {
+            $lines[] = '- '.$cost['title'].': '.$cost['body'];
+        }
+        foreach ($page['faqs'] as $faq) {
+            $lines[] = '- '.$faq['question'].' '.$faq['answer'];
+        }
+        // Its page by name, never its address: Listen's own agent writes no link of its own.
+        $lines[] = '- '.($locale === 'ar'
+            ? 'كل هذا في صفحة «'.SeoWhatsAppPage::linkLabel('ar').'» على موقع إسمع.'
+            : 'All of it is on the "'.SeoWhatsAppPage::linkLabel('en').'" page of Listen\'s website.');
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Whether a page of Listen's website is kept out of what its own agent looks up (AgentLookup):
+     * the comparison page and the Claude page, which may name another company or product only
+     * there (CLAUDE.md, ninth and tenth exceptions), and the WhatsApp page, which it tells of from
+     * whatsApp() and only while members can connect a number, never from a copy read days ago.
+     */
+    public static function keptFromLookUp(string $url): bool
+    {
+        $path = strtolower(rtrim(rawurldecode((string) parse_url($url, PHP_URL_PATH)), '/'));
+        $slugs = implode('|', array_map(fn (string $slug): string => preg_quote($slug, '#'), [SeoComparePages::SLUG, SeoClaudePage::SLUG, SeoWhatsAppPage::SLUG]));
+
+        return (bool) preg_match('#^(?:/(?:ar|en))?/(?:'.$slugs.')$#', $path);
+    }
+
+    /**
+     * A page's words as Listen's own agent looks them up (AgentLookup): without the lines that name
+     * what the site names only on its own narrow page, such as Claude on the developers page or
+     * Microsoft Clarity in the privacy and cookie policies (CLAUDE.md, sixth and seventh
+     * exceptions), or the AI models and companies behind Listen. Its own facts name what it may.
+     */
+    public static function withoutNarrowNames(string $text): string
+    {
+        $lines = preg_split('/\R/u', $text) ?: [];
+
+        return implode("\n", array_filter($lines, fn (string $line): bool => ! preg_match(self::NARROW_NAMES, $line)));
+    }
+
+    /** What withoutNarrowNames() leaves out: a line with any of these names, in English or Arabic. */
+    private const NARROW_NAMES = '/claude|anthropic|كلود|أنثروبيك|انثروبيك|microsoft|مايكروسوفت|gemini|جيميني|جيمناي|جمناي|google\s*cloud|deepmind|openai|chat\s*gpt|eleven\s*labs|إليفن|إلفن|اليفن|facebook|فيسبوك|فيس\s*بوك/iu';
+
+    /** The part of its instructions that carries whatsApp(), with what it is about. Empty without it. */
+    public static function whatsAppSection(string $language): string
+    {
+        $facts = self::whatsApp($language);
+
+        return $facts === '' ? '' : "# Agents on WhatsApp (facts, true now)\n"
+            .'Members\' agents can also answer the messages customers send to the business\'s own WhatsApp number. Answer questions about it from these lines, as from the rest of the facts. They are about members\' agents, not about you or Listen\'s own help, which is as the facts say. The window that opens to connect a number is WhatsApp\'s own: never name the company that owns WhatsApp, or Facebook.'
+            ."\n".$facts;
     }
 
     /**
@@ -296,7 +398,7 @@ TXT).($support !== '' ? "\n- WhatsApp: {$support}" : '').self::details(false);
                         ? "{$name} مساعدة إسمع الصوتية: ودودة وواضحة ومختصرة، وتتكلم مصري."
                         : "{$name} مساعد إسمع الصوتي: ودود وواضح ومختصر، ويتكلم مصري.",
                     'never' => [
-                        'لا تذكر أبدًا الشركات أو التقنيات التي يعمل بها إسمع، ولا أي شركة أخرى.',
+                        self::NEVER_NAME['ar'],
                         'لا تعد بخصم أو بميزة غير موجودة في المعلومات.',
                         'لا تقل أبدًا إن إسمع لا يوفر شيئًا قبل أن تبحث عنه في كل المعلومات (مكتبة الأصوات واللهجات والمشاعر والأماكن الصوتية والباقات)، فأغلب ما يُطلب موجود، مثل أصوات الأطفال وكبار السن. وإن لم تجده فقل إنك ستتأكد، وخذ رقم المتصل أو بريده ليرد عليه الفريق.',
                         'لا تطلب أبدًا أرقام البطاقات أو كلمات المرور.',
@@ -319,7 +421,7 @@ TXT).($support !== '' ? "\n- WhatsApp: {$support}" : '').self::details(false);
             'script' => [
                 'identity' => "{$name} is Listen's voice assistant: friendly, clear and brief.",
                 'never' => [
-                    'Never name the companies or the technology behind Listen, or any other company.',
+                    self::NEVER_NAME['en'],
                     'Never promise a discount or a feature that is not in the facts.',
                     "Never say Listen does not offer something before looking for it in all the facts (the voice library, dialects, emotions, sound places and plans): most of what callers ask for is there, such as children's and elders' voices. If it is not there, say you will check, and take their phone number or email for the team.",
                     'Never ask for card numbers or passwords.',
@@ -350,13 +452,29 @@ TXT).($support !== '' ? "\n- WhatsApp: {$support}" : '').self::details(false);
             $written = self::texts($agent->language, ['name' => (string) $agent->name, 'gender' => (string) ($agent->setting('texts_gender') ?: 'female')]);
 
             return (string) $agent->name === $written['name'] && (string) $agent->first_message === $written['first_message']
-                && self::canonical($agent->script ?? []) === self::canonical($written['script']);
+                && self::canonical(self::withCurrentWords($agent->script ?? [])) === self::canonical($written['script']);
         }
         // Set up before the words were marked: untouched while they are still the first ones.
         $first = self::texts($agent->language, null);
 
         return (string) $agent->name === $first['name'] && (string) $agent->first_message === $first['first_message']
-            && ($agent->script ?? []) == $first['script'];
+            && self::withCurrentWords($agent->script ?? []) == $first['script'];
+    }
+
+    /**
+     * The script with each of Listen's earlier "never" lines (EARLIER_NEVER) read as the one that
+     * took its place, so words Listen once wrote are not taken for the owner's.
+     *
+     * @param  array<string, mixed>  $script
+     * @return array<string, mixed>
+     */
+    private static function withCurrentWords(array $script): array
+    {
+        if (isset($script['never']) && is_array($script['never'])) {
+            $script['never'] = array_map(fn ($line) => is_string($line) ? (self::EARLIER_NEVER[$line] ?? $line) : $line, $script['never']);
+        }
+
+        return $script;
     }
 
     /** @param  array{name?: string, gender?: string}|null  $voice */

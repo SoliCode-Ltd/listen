@@ -161,7 +161,13 @@ final class AgentLookup
      */
     private static function pagesOf(Agent $agent): array
     {
-        $pages = $agent->sources()->where('kind', AgentSource::PAGE)->where('status', AgentSource::READY)->orderBy('id')->get(['title', 'content']);
+        $pages = $agent->sources()->where('kind', AgentSource::PAGE)->where('status', AgentSource::READY)->orderBy('id')->get(['title', 'content', 'url']);
+        if ($agent->setting('house')) {
+            // Listen's own agent reads its own website, but not the pages that name another company
+            // or product only under their own narrow exception, or tell of WhatsApp only while it is
+            // open (CLAUDE.md): it tells of those from its facts, while they are true.
+            $pages = $pages->reject(fn (AgentSource $p): bool => HouseAgent::keptFromLookUp((string) $p->url))->values();
+        }
         $docs = $pages->map(fn (AgentSource $p): array => ['page' => (string) $p->title, 'text' => (string) $p->content])->all();
         if ($docs === []) {
             // The pages are not read yet: the text read when the agent was written ("## title" each page).
@@ -173,6 +179,10 @@ final class AgentLookup
                     $docs[] = ['page' => trim($title), 'text' => trim($text)];
                 }
             }
+        }
+        if ($agent->setting('house')) {
+            // Nor the lines elsewhere that name what the site names only on its own narrow page.
+            $docs = array_map(fn (array $doc): array => ['page' => $doc['page'], 'text' => HouseAgent::withoutNarrowNames($doc['text'])], $docs);
         }
 
         return $docs;
