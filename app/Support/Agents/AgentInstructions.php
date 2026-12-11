@@ -7,6 +7,7 @@ use App\Models\AgentSource;
 use App\Services\Agents\FileReader;
 use App\Support\ArabicDialects;
 use App\Support\EnglishAccents;
+use App\Support\InApp\InApp;
 use App\Support\SeoWhatsAppPage;
 use App\Support\VoiceFlag;
 use Illuminate\Support\Carbon;
@@ -185,6 +186,12 @@ final class AgentInstructions
         if ($agent->setting('house') && SeoWhatsAppPage::mentioned() && ($whatsApp = HouseAgent::whatsAppSection((string) $agent->language)) !== '') {
             $lines[] = '';
             $lines[] = $whatsApp;
+        } elseif ($agent->setting('house') && ! InApp::active()) {
+            // Not open to members: the same answer every time, whatever an old page or a visitor
+            // says. Inside the apps WhatsApp is never named at all.
+            $lines[] = '';
+            $lines[] = '# Agents on WhatsApp';
+            $lines[] = 'Members\' agents do not answer on WhatsApp at the moment. When asked, say it is not available at the moment, and that the same agent answers in a written chat and by call on their website and on its own page. Never describe connecting a number.';
         }
 
         // Listen's own agent is asked how to use Listen: the guide in its facts has the steps, as the site names them.

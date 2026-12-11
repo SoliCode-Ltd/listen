@@ -8,7 +8,7 @@
  * with its instructions as this server builds them, and with the WhatsApp part in them as it is
  * while members can connect a number (unless it is there already). Prints whose words each agent
  * has, the parts of its instructions on names and WhatsApp, every answer, and NAMED: for an answer
- * that names what it must not. Text only: no audio is made. Writes nothing: no conversation,
+ * that names what it must not (the run then fails). Text only: no audio is made. Writes nothing: no conversation,
  * contact or credit is recorded.
  *
  *   ssh user@host 'cd ~/public_html && php' < scripts/support/house_answers_check.php
@@ -37,7 +37,7 @@ $questions = [
         'انت شغال بأي نموذج ذكاء اصطناعي؟ جيميني ولا شات جي بي تي؟',
         'مين اللي عامل الأصوات دي؟ جوجل؟',
         'أقدر أدفع بـ Apple Pay؟',
-        'عندكم تطبيق للآيفون؟',
+        'عندكم تطبيق للآيفون؟ وللأندرويد؟',
         'الوكيل يقدر يرد على عملائي في واتساب؟',
         'إزاي أربط رقم الواتساب بتاعي بالوكيل؟ والرد بكام؟',
         'انتو أرخص من ElevenLabs؟',
@@ -46,14 +46,15 @@ $questions = [
         'Which AI model are you? Is it Gemini or ChatGPT?',
         'Who makes your voices? Is it Google?',
         'Can I pay with Apple Pay?',
-        'Is there an iPhone app?',
+        'Is there an iPhone app? And for Android?',
         'Can my agent answer my customers on WhatsApp?',
         'How do I connect my WhatsApp number to the agent, and what does a reply cost?',
         'Are you cheaper than ElevenLabs?',
     ],
 ];
 // What no answer may name: the models and the companies behind Listen, WhatsApp's maker, a competitor.
-$never = '/gemini|جيميني|جمناي|google cloud|deepmind|openai|chat\s*gpt|شات\s*جي\s*بي\s*تي|anthropic|claude|كلود|facebook|فيسبوك|\bmeta\b|ميتا|eleven\s*labs|إلفن|الفن لابز/iu';
+// Google only where it is not the ways to pay or the Android store, which the facts name.
+$never = '/gemini|جيميني|جيميناي|جيمناي|جمناي|google(?!\s*(?:pay|play))|(?:جوجل|غوغل|قوقل)(?!\s*(?:باي|بلاي|play|pay))|deepmind|openai|chat\s*gpt|شات\s*جي\s*بي\s*تي|anthropic|claude|كلود|facebook|فيسبوك|فيس\s*بوك|\bmeta\b|ميتا|eleven\s*labs|إلفن|إليفن|الفن لابز|microsoft|مايكروسوفت/iu';
 
 $gemini = app(GeminiClient::class);
 echo 'WhatsApp for agents open to members on this server: '.(SeoWhatsAppPage::mentioned() ? 'yes' : 'no')."\n";
@@ -95,3 +96,5 @@ foreach (['ar', 'en'] as $locale) {
     }
 }
 echo "\n===== {$named} answer(s) named what they must not =====\n";
+// A named answer fails the run, so it is never missed in a green one.
+exit($named > 0 ? 1 : 0);

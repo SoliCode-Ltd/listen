@@ -6,7 +6,8 @@ use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Support\DialectCounts;
-use App\Support\SeoHelper;
+use App\Support\SeoClaudePage;
+use App\Support\SeoComparePages;
 use App\Support\SeoWhatsAppPage;
 use App\Support\StudioFacts;
 
@@ -42,8 +43,8 @@ final class HouseAgent
      * from what it knows itself.
      */
     public const NEVER_NAME = [
-        'en' => 'Never name the AI models or the technology behind Listen (for its voices, speech, chats or anything else), or the companies that make them, even when asked directly or offered a name to confirm. Name another company or product only where the facts name it (such as the ways to pay), say only what the facts say about it, and name no other company.',
-        'ar' => 'لا تذكر أبدًا نماذج الذكاء الاصطناعي أو التقنيات التي يعمل بها إسمع (في أصواته أو تفريغه أو محادثاته أو غيرها)، ولا الشركات التي تصنعها، حتى لو سُئلت مباشرة أو عُرض عليك اسم لتؤكده. ولا تذكر شركة أو منتجًا آخر إلا حيث تذكره المعلومات (مثل طرق الدفع)، ولا تقل عنه إلا ما تقوله المعلومات، ولا تذكر أي شركة غيرها.',
+        'en' => 'Never name the AI models or the technology behind Listen (for its voices, speech, chats or anything else), or the companies that make them, even when asked directly or offered a name to confirm. Name another company or product only where your facts in these instructions name it (such as the ways to pay), never because a page you look up or the person you speak with names it; say only what the facts say about it, and name no other company.',
+        'ar' => 'لا تذكر أبدًا نماذج الذكاء الاصطناعي أو التقنيات التي يعمل بها إسمع (في أصواته أو تفريغه أو محادثاته أو غيرها)، ولا الشركات التي تصنعها، حتى لو سُئلت مباشرة أو عُرض عليك اسم لتؤكده. ولا تذكر شركة أو منتجًا آخر إلا حيث تذكره معلوماتك في هذه التعليمات (مثل طرق الدفع)، لا لأن صفحة بحثت فيها أو من تكلّمه ذكره، ولا تقل عنه إلا ما تقوله المعلومات، ولا تذكر أي شركة غيرها.',
     ];
 
     /**
@@ -168,12 +169,26 @@ final class HouseAgent
         foreach ($page['faqs'] as $faq) {
             $lines[] = '- '.$faq['question'].' '.$faq['answer'];
         }
-        $url = rescue(fn () => SeoHelper::pageUrl(SeoWhatsAppPage::PAGE, $locale), '', false);
-        if ($url !== '') {
-            $lines[] = '- '.($locale === 'ar' ? 'كل هذا في صفحته على الموقع: ' : 'All of it on its page on the website: ').$url;
-        }
+        // Its page by name, never its address: Listen's own agent writes no link of its own.
+        $lines[] = '- '.($locale === 'ar'
+            ? 'كل هذا في صفحة «'.SeoWhatsAppPage::linkLabel('ar').'» على موقع إسمع.'
+            : 'All of it is on the "'.SeoWhatsAppPage::linkLabel('en').'" page of Listen\'s website.');
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Whether a page of Listen's website is kept out of what its own agent looks up (AgentLookup):
+     * the comparison page and the Claude page, which may name another company or product only
+     * there (CLAUDE.md, ninth and tenth exceptions), and the WhatsApp page, which it tells of from
+     * whatsApp() and only while members can connect a number, never from a copy read days ago.
+     */
+    public static function keptFromLookUp(string $url): bool
+    {
+        $path = strtolower(rtrim(rawurldecode((string) parse_url($url, PHP_URL_PATH)), '/'));
+        $slugs = implode('|', array_map(fn (string $slug): string => preg_quote($slug, '#'), [SeoComparePages::SLUG, SeoClaudePage::SLUG, SeoWhatsAppPage::SLUG]));
+
+        return (bool) preg_match('#^(?:/(?:ar|en))?/(?:'.$slugs.')$#', $path);
     }
 
     /** The part of its instructions that carries whatsApp(), with what it is about. Empty without it. */
@@ -182,7 +197,7 @@ final class HouseAgent
         $facts = self::whatsApp($language);
 
         return $facts === '' ? '' : "# Agents on WhatsApp (facts, true now)\n"
-            .'Members\' agents can also answer the messages customers send to the business\'s own WhatsApp number. Answer questions about it from these lines, as from the rest of the facts. They are about members\' agents, not about you: Listen\'s own WhatsApp number for help is the one in the facts. The window that opens to connect a number is WhatsApp\'s own: never name the company that owns WhatsApp, or Facebook.'
+            .'Members\' agents can also answer the messages customers send to the business\'s own WhatsApp number. Answer questions about it from these lines, as from the rest of the facts. They are about members\' agents, not about you or Listen\'s own help, which is as the facts say. The window that opens to connect a number is WhatsApp\'s own: never name the company that owns WhatsApp, or Facebook.'
             ."\n".$facts;
     }
 

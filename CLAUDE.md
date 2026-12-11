@@ -163,8 +163,13 @@ These are the owner's standing instructions. Follow them in every session.
   never its maker's name or Facebook). Never the AI models or the technology
   behind Listen (such as Gemini or Google Cloud), or the companies that make
   them, even when asked; and no other company that their facts do not name
-  (the comparison page's competitor stays out of their facts). Their rule is
-  `HouseAgent::NEVER_NAME`. Members' own agents are not part of this.
+  (the comparison page's competitor stays out of their facts), never because
+  a page they look up or a visitor names it. What they look up on the website
+  leaves out the comparison, Claude and WhatsApp pages
+  (`HouseAgent::keptFromLookUp`). While members cannot connect a number they
+  say WhatsApp for agents is not available at the moment, and inside the apps
+  they say nothing of it. Their rule is `HouseAgent::NEVER_NAME`. Members' own
+  agents are not part of this.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.
