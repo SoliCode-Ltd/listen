@@ -319,6 +319,11 @@ name: Server deploy
 #   provider-spend: read-only. The site's record of what it asked the AI
 #            providers for over 30 days, by provider, model, where in the
 #            site it came from, and day: calls, tokens, characters, dollars.
+#   ads-check: read-only. Google Ads as the site sees it over 90 days: the
+#            cost the account's script sends, by campaign and week (clicks,
+#            impressions, Google's own conversions), the members and paid
+#            purchases that came from an ad click, card trials from a click,
+#            and the conversion tags the pages send. Totals only.
 #   plan-price: read-only. One plan's price as it is and what a new price
 #            would change (input "price": slug=dollars, such as
 #            studio_max=120), with its Stripe ids and subscriptions as counts
@@ -396,7 +401,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, claude-chat, claude-chat-house, claude-chat-everyone, claude-chat-off, provider-spend, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, claude-chat, claude-chat-house, claude-chat-everyone, claude-chat-off, provider-spend, ads-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -633,6 +638,121 @@ jobs:
           echo "== By day ==\n";
           foreach ($q()->selectRaw("DATE(hour) as day, $sum")->groupBy('day')->orderBy('day')->get() as $r) {
               $line($r, $r->day);
+          }
+          REMOTE
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = ads-check ]; then
+            # Read-only: Google Ads as the site sees it, the last 90 days. The cost the account's script sends
+            # (Billing → Spending) by campaign and week, beside the members and payments that came from an ad
+            # click, and which conversion tags the pages send. Counts and totals only, no member.
+            $S "$FIND; php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $db = fn (string $t) => Illuminate\Support\Facades\DB::table($t);
+          $has = fn (string $t) => Illuminate\Support\Facades\Schema::hasTable($t);
+          $since = now()->subDays(90)->startOfDay();
+          $week = fn ($d) => Illuminate\Support\Carbon::parse($d)->startOfWeek()->toDateString();
+          $set = fn (string $k) => trim((string) App\Models\SiteSetting::get($k, ''));
+          echo "== Conversion tags the pages send ==\n";
+          foreach (['google_tag_id', 'google_analytics_id', 'google_ads_conversion_send_to', 'google_ads_trial_conversion_send_to', 'google_ads_trial_paid_conversion_name', 'google_ads_manual_purchase_conversion_name', 'google_ads_card_purchase_conversion_name'] as $k) {
+              echo "  $k: ", $set($k) === '' ? '(empty)' : $set($k), "\n";
+          }
+          $head = $set('google_tag_head_code');
+          echo '  google_tag_head_code: ', $head === '' ? '(empty)' : 'set, ids in it: '.implode(' ', array_unique(preg_match_all('/\b(AW|G|GT)-[A-Z0-9]+/', $head, $m) ? $m[0] : [])), "\n";
+          echo "== The account's cost feed ==\n";
+          $last = App\Support\Billing\AdSpendFeed::lastReceived();
+          echo '  last received: ', $last ? json_encode($last) : 'never', "\n";
+          $ads = $db('expenses')->where('source', 'google_ads')->where('spent_on', '>=', $since->toDateString())->orderBy('spent_on')->get(['spent_on', 'label', 'amount_minor', 'currency', 'meta']);
+          $camp = []; $weeks = []; $cw = [];
+          foreach ($ads as $r) {
+              $m = json_decode((string) $r->meta, true) ?: [];
+              $id = (string) ($m['campaign_id'] ?? 'all');
+              $c = &$camp[$id];
+              $c['label'] = $r->label; $c['cur'] = $r->currency;
+              $c['cost'] = ($c['cost'] ?? 0) + $r->amount_minor; $c['clicks'] = ($c['clicks'] ?? 0) + (int) ($m['clicks'] ?? 0);
+              $c['impr'] = ($c['impr'] ?? 0) + (int) ($m['impressions'] ?? 0); $c['conv'] = ($c['conv'] ?? 0) + (float) ($m['conversions'] ?? 0);
+              $c['first'] ??= substr((string) $r->spent_on, 0, 10); $c['last'] = substr((string) $r->spent_on, 0, 10);
+              unset($c);
+              $w = $week($r->spent_on);
+              foreach (['cost' => $r->amount_minor, 'clicks' => (int) ($m['clicks'] ?? 0), 'impr' => (int) ($m['impressions'] ?? 0), 'conv' => (float) ($m['conversions'] ?? 0)] as $k => $v) {
+                  $weeks[$w][$k] = ($weeks[$w][$k] ?? 0) + $v;
+                  $cw[$id][$w][$k] = ($cw[$id][$w][$k] ?? 0) + $v;
+              }
+          }
+          $line = fn (array $c) => sprintf('cost %9.2f  clicks %6d  impressions %8d  CTR %5.2f%%  per click %5.2f  Google conversions %6.1f  cost per conversion %s',
+              ($c['cost'] ?? 0) / 100, $c['clicks'] ?? 0, $c['impr'] ?? 0, ($c['impr'] ?? 0) > 0 ? 100 * ($c['clicks'] ?? 0) / $c['impr'] : 0,
+              ($c['clicks'] ?? 0) > 0 ? ($c['cost'] ?? 0) / 100 / $c['clicks'] : 0, $c['conv'] ?? 0, ($c['conv'] ?? 0) > 0 ? sprintf('%.2f', ($c['cost'] ?? 0) / 100 / $c['conv']) : '-');
+          echo "== By campaign, last 90 days (account currency) ==\n";
+          uasort($camp, fn ($a, $b) => $b['cost'] <=> $a['cost']);
+          foreach ($camp as $id => $c) {
+              echo "  $id {$c['label']} [{$c['cur']}] {$c['first']}..{$c['last']}\n    ", $line($c), "\n";
+          }
+          if ($camp === []) echo "  none\n";
+          echo "== By week, all campaigns ==\n";
+          ksort($weeks);
+          foreach ($weeks as $w => $c) echo "  $w  ", $line($c), "\n";
+          echo "== By campaign and week, last 8 weeks ==\n";
+          $recent = now()->subWeeks(8)->startOfWeek()->toDateString();
+          foreach ($camp as $id => $c) {
+              echo "  $id {$c['label']}\n";
+              ksort($cw[$id]);
+              foreach ($cw[$id] as $w => $x) if ($w >= $recent) echo "    $w  ", $line($x), "\n";
+          }
+          echo "== Members who came from Google Ads (last place before signing up, or first visit), by week they joined ==\n";
+          if ($has('member_sources')) {
+              $ms = $db('member_sources')->join('users', 'users.id', '=', 'member_sources.user_id')->where('users.created_at', '>=', $since)
+                  ->where(fn ($q) => $q->where('member_sources.channel', 'google_ads')->orWhere('member_sources.first_channel', 'google_ads'))
+                  ->get(['users.id', 'users.created_at', 'member_sources.channel', 'member_sources.campaign', 'member_sources.first_channel', 'member_sources.first_campaign', 'member_sources.signed_up_in']);
+              $paidIds = $has('ads_purchases') ? $db('ads_purchases')->whereIn('user_id', $ms->pluck('id'))->distinct()->pluck('user_id')->flip() : collect();
+              // Paid by card (a Stripe subscription, trials included) or by an approved InstaPay / Vodafone Cash request.
+              $subIds = $db('billing_subscriptions')->whereIn('user_id', $ms->pluck('id'))->distinct()->pluck('user_id')
+                  ->merge($db('manual_payment_requests')->whereIn('user_id', $ms->pluck('id'))->where('status', 'approved')->distinct()->pluck('user_id'))->unique()->flip();
+              $bw = []; $bc = [];
+              foreach ($ms as $u) {
+                  $w = $week($u->created_at);
+                  $bw[$w]['joined'] = ($bw[$w]['joined'] ?? 0) + 1;
+                  $bw[$w]['paid'] = ($bw[$w]['paid'] ?? 0) + (isset($paidIds[$u->id]) ? 1 : 0);
+                  $bw[$w]['sub'] = ($bw[$w]['sub'] ?? 0) + (isset($subIds[$u->id]) ? 1 : 0);
+                  $k = ($u->channel === 'google_ads' ? $u->campaign : $u->first_campaign) ?: '(no campaign kept)';
+                  $bc[$k]['joined'] = ($bc[$k]['joined'] ?? 0) + 1;
+                  $bc[$k]['paid'] = ($bc[$k]['paid'] ?? 0) + (isset($paidIds[$u->id]) ? 1 : 0);
+                  $bc[$k]['sub'] = ($bc[$k]['sub'] ?? 0) + (isset($subIds[$u->id]) ? 1 : 0);
+                  $bc[$k]['app'] = ($bc[$k]['app'] ?? 0) + (in_array($u->signed_up_in, ['ios', 'android', 'app'], true) ? 1 : 0);
+              }
+              ksort($bw);
+              foreach ($bw as $w => $x) printf("  %s  joined %4d  paid within 90 days of an ad click %3d  ever paid (card subscription or approved transfer) %3d\n", $w, $x['joined'], $x['paid'], $x['sub']);
+              echo "  by campaign:\n";
+              uasort($bc, fn ($a, $b) => $b['joined'] <=> $a['joined']);
+              foreach ($bc as $k => $x) printf("    %-40s joined %4d  paid after an ad click %3d  ever paid %3d  signed up in an app %3d\n", mb_substr($k, 0, 40), $x['joined'], $x['paid'], $x['sub'], $x['app']);
+              echo '  members who joined in these 90 days, all channels: ', $db('users')->where('created_at', '>=', $since)->count(), "\n";
+              echo "  by channel (last place before signing up):\n";
+              foreach ($db('member_sources')->join('users', 'users.id', '=', 'member_sources.user_id')->where('users.created_at', '>=', $since)->selectRaw('member_sources.channel as ch, COUNT(*) as n')->groupBy('ch')->orderByDesc('n')->get() as $r) {
+                  printf("    %-20s %5d\n", $r->ch ?? '(none)', $r->n);
+              }
+          } else {
+              echo "  (no member_sources table)\n";
+          }
+          echo "== Paid purchases from an ad click (kept for the Conversions-from-clicks upload), by week ==\n";
+          if ($has('ads_purchases')) {
+              $ap = $db('ads_purchases')->where('purchased_at', '>=', $since)->get(['source', 'value_minor', 'currency', 'purchased_at']);
+              $pw = [];
+              foreach ($ap as $p) { $w = $week($p->purchased_at); $k = $p->source.' '.strtoupper($p->currency); $pw[$w][$k]['n'] = ($pw[$w][$k]['n'] ?? 0) + 1; $pw[$w][$k]['v'] = ($pw[$w][$k]['v'] ?? 0) + $p->value_minor; }
+              ksort($pw);
+              foreach ($pw as $w => $x) { echo "  $w"; foreach ($x as $k => $y) printf("  %s: %d (%.2f)", $k, $y['n'], $y['v'] / 100); echo "\n"; }
+              if ($pw === []) echo "  none\n";
+          }
+          echo "== Card trials started from an ad click, by week ==\n";
+          if ($has('billing_trials')) {
+              $bt = $db('billing_trials')->where('created_at', '>=', $since)->whereNotNull('gclid')->where('gclid', '!=', '')->get(['created_at', 'status']);
+              $tw = [];
+              foreach ($bt as $t) { $w = $week($t->created_at); $tw[$w][$t->status] = ($tw[$w][$t->status] ?? 0) + 1; }
+              ksort($tw);
+              foreach ($tw as $w => $x) echo "  $w  ", json_encode($x), "\n";
+              if ($tw === []) echo "  none\n";
           }
           REMOTE
             rm -f ~/.ssh/id_deploy
