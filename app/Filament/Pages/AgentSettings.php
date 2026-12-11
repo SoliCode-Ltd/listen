@@ -286,6 +286,9 @@ class AgentSettings extends Page implements HasForms
         $at = fn (?string $iso): string => $iso ? Carbon::parse($iso)->timezone(config('app.timezone'))->format('j M, H:i') : '';
         $last = ClaudeChat::last();
         $lines = ['Model: '.ClaudeChat::model().'.'];
+        if (! ClaudeChat::priced(ClaudeChat::model())) {
+            $lines[] = 'No prices are set for this model (config listen.agents.claude_chat.prices): today\'s model writes every reply until they are.';
+        }
         if ($pause = ClaudeChat::paused()) {
             $lines[] = 'Paused since '.$at($pause['since']).' ('.$pause['why'].'): today\'s model writes every reply until '.$at($pause['until']).', then Claude is tried again by itself.';
         }

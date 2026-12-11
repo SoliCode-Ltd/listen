@@ -837,6 +837,8 @@ class AgentChats
                     return null;
                 }
 
+                ClaudeChat::wrote();
+
                 return ['text' => $said, 'links' => $links] + $took + ['written' => $claude['written'], 'fallback' => null, 'cost' => round($claude['cost'], 6)];
             }
             // Claude's turn as it came, then a result for every call it made (it needs one for each).
@@ -868,12 +870,24 @@ class AgentChats
     }
 
     /**
-     * One tool call, by its name and arguments, whichever model made it.
+     * One tool call, by its name and what it acts on, whichever model made it: a contact by the
+     * phone and email saved (AgentCalls::tool keeps them so), whatever name or note each model
+     * wrote; links by the networks asked for, in any order, and the page.
      *
      * @param  array<string, mixed>  $args
      */
     private static function toolKey(string $name, array $args): string
     {
+        if ($name === 'save_contact') {
+            $args = [
+                'phone' => preg_replace('/[^\d+]/', '', (string) ($args['phone'] ?? '')),
+                'email' => mb_strtolower(trim((string) ($args['email'] ?? ''))),
+            ];
+        } elseif ($name === 'show_links') {
+            $networks = array_values(array_unique(array_filter(array_map(fn ($n): string => mb_strtolower(trim((string) $n)), (array) ($args['networks'] ?? [])), 'strlen')));
+            sort($networks);
+            $args = ['networks' => $networks, 'page' => trim((string) ($args['page'] ?? ''))];
+        }
         $sorted = function (array $a) use (&$sorted): array {
             ksort($a);
 
@@ -909,7 +923,7 @@ class AgentChats
                 $turns[] = $turn;
             }
         }
-        $turns = array_values(array_filter($turns, fn (array $t): bool => ($t['kind'] ?? '') !== 'links' && trim((string) ($t['text'] ?? '')) !== ''));
+        $turns = array_values(array_filter($turns, fn (array $t): bool => ($t['kind'] ?? '') !== 'links' && ClaudeChat::trimmed((string) ($t['text'] ?? '')) !== ''));
         $turns = array_slice($turns, -self::HISTORY_TURNS);
         $size = 0;
         $kept = [];
@@ -1218,7 +1232,8 @@ class AgentChats
     {
         // No control characters, no marks that turn the direction of a line around or hide in it.
         $text = preg_replace('/[\x{0000}-\x{0008}\x{000B}\x{000C}\x{000E}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u', '', $text) ?? '';
-        $text = trim(self::plain($text));
+        // Every kind of space around it goes too: a message of no-break spaces is an empty one.
+        $text = ClaudeChat::trimmed(self::plain($text));
         $text = preg_replace('/[ \t]+/u', ' ', preg_replace('/\R{3,}/u', "\n\n", $text) ?? $text) ?? $text;
 
         // Characters, not widths: a message in Chinese or Japanese keeps all of its thousand.

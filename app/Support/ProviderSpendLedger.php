@@ -14,7 +14,8 @@ use Psr\Http\Message\ResponseInterface;
  * added up by the hour, the model and where in the site it was asked from.
  *
  * It is written once per reply by the HTTP client's global middleware
- * (App\Support\GeminiSpend::middleware), whether or not the request belonged to a
+ * (App\Support\GeminiSpend::middleware), and by App\Services\Agents\ClaudeChat for
+ * each round Claude answers, whether or not the request belonged to a
  * voice, so nothing the site asks a provider for is left out: voice design, voice
  * cloning, the agents' own reading and summaries, transcript translation, the
  * content check before a voice starts, commands, and voices that failed.
@@ -32,6 +33,9 @@ final class ProviderSpendLedger
     public const GEMINI = 'gemini';
 
     public const CLOUD_TTS = 'google_cloud_tts';
+
+    /** The agents' written chat when Claude writes it (App\Services\Agents\ClaudeChat adds its own rounds). */
+    public const ANTHROPIC = 'anthropic';
 
     /** @var array{0: bool, 1: float}|null whether the table is there, and when that was checked */
     private static ?array $table = null;

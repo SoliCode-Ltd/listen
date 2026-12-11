@@ -4,6 +4,7 @@ namespace App\Services\Agents;
 
 use App\Models\Agent;
 use App\Support\Agents\AgentAccess;
+use App\Support\ProviderSpendLedger;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -22,9 +23,13 @@ use Illuminate\Support\Facades\Log;
  * - converse() is one round: the instructions (the part before "# Today" kept in Claude's cache),
  *   the conversation and the agent's tools in; its words or tool calls, the tokens it counted
  *   and what they cost out, or why it gave nothing. Nothing is retried here: the reply goes to
- *   today's model at once.
- * - A refused key, billing, model or request, or a spending limit reached, pauses Claude for
- *   pause_minutes; three busy or slow answers in two minutes, for busy_minutes. Meanwhile
+ *   today's model at once. Every round it answered is added to the site's record of what the
+ *   providers cost (ProviderSpendLedger), the ones that gave nothing too.
+ * - A model with no prices in listen.agents.claude_chat.prices is never asked: what it costs
+ *   could not be counted.
+ * - A refused key, billing or model, or a spending limit reached, pauses Claude for
+ *   pause_minutes; three busy, slow or refused answers in two minutes (a request it would not
+ *   take among them: one visitor's words never pause it alone), for busy_minutes. Meanwhile
  *   today's model answers every chat with no time lost; then Claude is tried again by itself.
  *   Agents → Settings shows the pause, the last answer and the last failure, and can end the
  *   pause at once (resume()).
@@ -82,7 +87,15 @@ class ClaudeChat
             return false;
         }
 
-        return self::paused() === null;
+        return self::priced(self::model()) && self::paused() === null;
+    }
+
+    /** Whether the model's prices are known (listen.agents.claude_chat.prices). */
+    public static function priced(string $model): bool
+    {
+        $price = ((array) config('listen.agents.claude_chat.prices', []))[$model] ?? null;
+
+        return is_array($price) && (float) ($price['in'] ?? 0) > 0 && (float) ($price['out'] ?? 0) > 0;
     }
 
     /** The most seconds Claude may take on one reply, its rounds together. */
@@ -168,6 +181,9 @@ class ClaudeChat
         $usage = self::usageOf((array) ($json['usage'] ?? []));
         $model = (string) ($json['model'] ?? $model) ?: $model;
         $cost = self::cost($usage, $model);
+        // Paid for whatever it gave, words or not.
+        ProviderSpendLedger::add(ProviderSpendLedger::ANTHROPIC, $model, $cost,
+            ['input' => $usage['in'], 'cached' => $usage['cached'], 'output' => $usage['out'], 'fallback' => ! self::priced($model)]);
         $text = '';
         $calls = [];
         foreach ((array) ($json['content'] ?? []) as $block) {
@@ -197,7 +213,7 @@ class ClaudeChat
 
             return ['ok' => false, 'why' => $why, 'usage' => $usage, 'cost' => $cost, 'model' => $model];
         }
-        self::answered();
+        self::answeredRound();
 
         return [
             'ok' => true,
@@ -279,7 +295,7 @@ class ClaudeChat
         $messages = [];
         foreach ($contents as $turn) {
             $role = ($turn['role'] ?? '') === 'model' ? 'assistant' : 'user';
-            $words = trim(implode("\n", array_filter(array_map(fn ($p): string => is_array($p) && is_string($p['text'] ?? null) ? $p['text'] : '', (array) ($turn['parts'] ?? [])), 'strlen')));
+            $words = self::trimmed(implode("\n", array_filter(array_map(fn ($p): string => is_array($p) && is_string($p['text'] ?? null) ? $p['text'] : '', (array) ($turn['parts'] ?? [])), 'strlen')));
             if ($words === '') {
                 continue;
             }
@@ -293,7 +309,15 @@ class ClaudeChat
             array_shift($messages);
         }
 
-        return $messages;
+        // The customer's turn comes last, or there is nothing for Claude to answer (it takes no
+        // answer of its own begun for it): today's model answers.
+        return $messages !== [] && $messages[array_key_last($messages)]['role'] === 'user' ? $messages : [];
+    }
+
+    /** Words without the spaces around them, every kind (a no-break space, an ideographic one). */
+    public static function trimmed(string $text): string
+    {
+        return preg_replace('/^[\s\p{Z}\x{200B}-\x{200F}\x{2060}\x{FEFF}]+|[\s\p{Z}\x{200B}-\x{200F}\x{2060}\x{FEFF}]+$/u', '', $text) ?? trim($text);
     }
 
     /**
@@ -338,7 +362,8 @@ class ClaudeChat
 
     /**
      * Dollars a round cost: what was read (from the cache at its price, written to it at its
-     * price) and what was written, at the model's prices.
+     * price) and what was written, at the model's prices (a model's own cache price where it
+     * has one: Sonnet 5.5 and Opus 5.5 read from it at half the usual).
      *
      * @param  array{in: int, out: int, cached: int, written: int}  $usage
      */
@@ -352,7 +377,7 @@ class ClaudeChat
             $in = (float) ($price['long_in'] ?? $in);
             $out = (float) ($price['long_out'] ?? $out);
         }
-        $read = (float) config('listen.agents.claude_chat.cache_read', 0.1);
+        $read = (float) ($price['cache_read'] ?? config('listen.agents.claude_chat.cache_read', 0.1));
         $write = (float) config('listen.agents.claude_chat.cache_write', 1.25);
         $plain = max(0, $usage['in'] - $usage['cached'] - $usage['written']);
 
@@ -384,9 +409,10 @@ class ClaudeChat
         $type = (string) data_get($response->json(), 'error.type', '');
         $code = (string) data_get($response->json(), 'error.details.error_code', '');
         $why = 'http_'.$status.($type !== '' ? ' '.preg_replace('/[^a-z_]/', '', $type) : '').($code !== '' ? ' '.preg_replace('/[^a-z_]/', '', $code) : '');
-        // The key, the billing, the model, a spending limit or the request itself: every reply
-        // would be refused the same way until someone acts.
-        if (in_array($status, [400, 401, 402, 403, 404], true) || ($status === 429 && $code === 'enforced_spend_limit_reached')) {
+        // The key, the billing, the model or a spending limit: every reply would be refused the
+        // same way until someone acts. A request it would not take (400) may be one visitor's
+        // words: it counts as a busy answer, so only three in two minutes pause it.
+        if (in_array($status, [401, 402, 403, 404], true) || ($status === 429 && $code === 'enforced_spend_limit_reached')) {
             self::pause($why, max(5, (int) config('listen.agents.claude_chat.pause_minutes', 60)));
             Log::error('Claude chat paused: the text model answers alone for now.', ['why' => $why]);
         } elseif ($status === 429) {
@@ -429,16 +455,24 @@ class ClaudeChat
         }
     }
 
-    private static function answered(): void
+    /** A round it answered: the busy count starts again. */
+    private static function answeredRound(): void
+    {
+        rescue(function (): void {
+            if (Cache::has(self::FAILS)) {
+                Cache::forget(self::FAILS);
+            }
+        }, null, false);
+    }
+
+    /** A reply Claude wrote, words and all (Agents → Settings: "Last reply written by Claude"). */
+    public static function wrote(): void
     {
         rescue(function (): void {
             $last = Cache::get(self::LAST_OK);
             // At most once a minute: a busy chat does not write to the cache on every reply.
             if (! is_string($last) || now()->subMinute()->gte($last)) {
                 Cache::put(self::LAST_OK, now()->toIso8601String(), now()->addDays(30));
-            }
-            if (Cache::has(self::FAILS)) {
-                Cache::forget(self::FAILS);
             }
         }, null, false);
     }

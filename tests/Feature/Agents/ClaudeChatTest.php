@@ -11,9 +11,11 @@ use App\Models\Subscription;
 use App\Models\UsageCounter;
 use App\Models\User;
 use App\Services\Agents\ClaudeChat;
+use App\Support\ProviderSpendLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ModelRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -403,5 +405,120 @@ class ClaudeChatTest extends TestCase
         $system = ClaudeChat::systemFrom("You are Sara.\n\n# Today\nThursday.\n\n# Updated during this conversation\nNew prices.");
         $this->assertSame('You are Sara.', $system[0]['text']);
         $this->assertSame("# Today\nThursday.\n\n# Updated during this conversation\nNew prices.", $system[1]['text']);
+    }
+
+    public function test_every_round_claude_answered_is_in_the_site_s_record_of_provider_costs(): void
+    {
+        ProviderSpendLedger::forgetTable();
+        $this->everyone();
+        Http::fake([
+            self::CLAUDE => Http::sequence()
+                ->push(self::claudeSays('', 2000, 0, 3000, 5, 'refusal'))
+                ->push(self::claudeSays('أهلاً بيك', 300, 4000, 0, 50)),
+            '*:generateContent' => Http::response(self::geminiSays('أهلاً', 1000, 20)),
+        ]);
+        $chat = $this->open($this->liveAgent($this->owner()));
+
+        $this->send($chat, 'm1', 'سؤال')->assertOk()->assertJsonPath('reply', 'أهلاً');
+        $this->send($chat, 'm2', 'سؤال تاني')->assertOk()->assertJsonPath('reply', 'أهلاً بيك');
+
+        $claude = DB::table(ProviderSpendLedger::TABLE)->where('provider', ProviderSpendLedger::ANTHROPIC)->get();
+        $this->assertCount(1, $claude, 'one hour, one model, one place in the site');
+        $row = $claude->first();
+        $this->assertSame('claude-haiku-5-5', $row->model);
+        // The refused round is paid for too: two rounds, each at its own cost.
+        $this->assertSame(2, (int) $row->calls);
+        $this->assertSame(2000 + 3000 + 300 + 4000, (int) $row->input_tokens);
+        $this->assertSame(4000, (int) $row->cached_tokens);
+        $this->assertSame(55, (int) $row->output_tokens);
+        $this->assertSame(0, (int) $row->fallback_priced_calls);
+        $this->assertEqualsWithDelta((2000 * 0.10 + 3000 * 0.125 + 5 * 0.50) / 1e6 + (300 * 0.10 + 4000 * 0.01 + 50 * 0.50) / 1e6, (float) $row->cost_usd, 1e-6, 'each round rounded to a millionth of a dollar');
+        // Today's model's round is recorded as before, once.
+        $this->assertSame(1, (int) DB::table(ProviderSpendLedger::TABLE)->where('provider', ProviderSpendLedger::GEMINI)->sum('calls'));
+    }
+
+    public function test_a_request_claude_would_not_take_never_pauses_it_alone(): void
+    {
+        $this->everyone();
+        Http::fake([
+            self::CLAUDE => Http::response(['type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'bad request']], 400),
+            '*:generateContent' => Http::response(self::geminiSays('أهلاً')),
+        ]);
+        $chat = $this->open($this->liveAgent($this->owner()));
+
+        $this->send($chat, 'm1', 'السلام عليكم')->assertOk()->assertJsonPath('reply', 'أهلاً');
+        $this->assertSame('http_400 invalid_request_error', $this->lastReply($chat)['fallback']);
+        $this->assertNull(ClaudeChat::paused(), 'one visitor\'s words do not switch Claude off for every agent');
+
+        // Refused three times in two minutes: then it rests, a few minutes only.
+        $this->send($chat, 'm2', 'مواعيدكم؟')->assertOk();
+        $this->send($chat, 'm3', 'تمام')->assertOk();
+        $pause = ClaudeChat::paused();
+        $this->assertSame('http_400 invalid_request_error', $pause['why']);
+        $this->assertTrue(now()->addMinutes(6)->gt($pause['until']));
+    }
+
+    public function test_a_message_of_spaces_alone_is_empty_and_no_model_is_asked(): void
+    {
+        $this->everyone();
+        Http::fake();
+        $chat = $this->open($this->liveAgent($this->owner()));
+
+        // No-break, ideographic and thin spaces, a zero-width one.
+        $this->send($chat, 'm1', "\u{00A0}\u{3000} \u{2009}\u{200B}\u{00A0}")->assertStatus(422);
+        Http::assertNothingSent();
+        $this->assertSame('', ClaudeChat::trimmed("\u{00A0}\u{3000}\u{202F}"));
+        $this->assertSame('أهلاً', ClaudeChat::trimmed("\u{00A0} أهلاً\u{3000}"));
+
+        // An old turn of spaces alone is left out; the customer's turn always comes last, or Claude is not asked.
+        $this->assertSame([['role' => 'user', 'content' => "أهلاً\nسؤال"]], ClaudeChat::messagesFrom([
+            ['role' => 'user', 'parts' => [['text' => 'أهلاً']]],
+            ['role' => 'model', 'parts' => [['text' => "\u{00A0}\u{3000}"]]],
+            ['role' => 'user', 'parts' => [['text' => 'سؤال']]],
+        ]));
+        $this->assertSame([], ClaudeChat::messagesFrom([
+            ['role' => 'user', 'parts' => [['text' => 'أهلاً']]],
+            ['role' => 'model', 'parts' => [['text' => 'أهلاً بيك']]],
+        ]));
+    }
+
+    public function test_a_model_with_no_prices_is_never_asked_and_each_model_s_cache_is_priced_as_its_own(): void
+    {
+        $this->everyone();
+        $agent = $this->liveAgent($this->owner());
+        $this->assertTrue(ClaudeChat::answers($agent, false));
+
+        config(['listen.agents.claude_chat.model' => 'claude-fable-5-2']);
+        $this->assertFalse(ClaudeChat::priced('claude-fable-5-2'));
+        $this->assertFalse(ClaudeChat::answers($agent, false), 'what it costs could not be counted');
+
+        // Sonnet 5.5 and Opus 5.5 read from their cache at 0.05 of their input price; Haiku 5.5 at 0.1.
+        $usage = ['in' => 4300, 'out' => 50, 'cached' => 4000, 'written' => 0];
+        $this->assertEqualsWithDelta((300 * 2.00 + 4000 * 0.10 + 50 * 10.00) / 1e6, ClaudeChat::cost($usage, 'claude-sonnet-5-5'), 1e-9);
+        $this->assertEqualsWithDelta((300 * 4.00 + 4000 * 0.20 + 50 * 20.00) / 1e6, ClaudeChat::cost($usage, 'claude-opus-5-5'), 1e-9);
+        $this->assertEqualsWithDelta((300 * 0.10 + 4000 * 0.01 + 50 * 0.50) / 1e6, ClaudeChat::cost($usage, 'claude-haiku-5-5'), 1e-9);
+    }
+
+    public function test_the_same_contact_with_other_words_is_saved_once_and_claude_s_last_reply_is_only_one_it_wrote(): void
+    {
+        $this->everyone();
+        Http::fake([
+            self::CLAUDE => Http::sequence()
+                ->push(self::claudeCalls('toolu_01', 'save_contact', ['name' => 'Mona', 'phone' => '+20 100 123 4567', 'note' => 'تبييض السبت']))
+                ->push(['type' => 'error', 'error' => ['type' => 'api_error', 'message' => 'Internal']], 500),
+            '*:generateContent' => Http::sequence()
+                ->push(self::geminiCalls('save_contact', ['name' => 'منى', 'phone' => '+201001234567', 'note' => 'عايزة تبييض يوم السبت']))
+                ->push(self::geminiSays('تمام، هيكلمك الفريق.')),
+        ]);
+        $owner = $this->owner();
+        $chat = $this->open($this->liveAgent($owner));
+
+        $this->send($chat, 'm1', 'اسمي منى ورقمي 01001234567')->assertOk()->assertJsonPath('reply', 'تمام، هيكلمك الفريق.');
+        $conversation = AgentConversation::query()->where('public_id', $chat[0])->sole();
+        $this->assertSame(1, (int) Cache::get('agent-saves:'.$conversation->id), 'the same phone: one save, whatever name or note each model wrote');
+        $this->assertSame('تبييض السبت', $conversation->lead['note'] ?? null);
+        // Claude answered a round (a tool call) but wrote no reply: today's model did.
+        $this->assertNull(ClaudeChat::last()['ok']);
+        $this->assertSame('http_500 api_error', ClaudeChat::last()['failed']['why']);
     }
 }
