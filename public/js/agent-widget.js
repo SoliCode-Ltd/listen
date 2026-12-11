@@ -144,6 +144,10 @@
     '.lva-link:focus-visible{outline:2px solid var(--a);outline-offset:2px}',
     '.lva-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.lva-link svg{flex:none;width:15px;height:15px;fill:none;stroke:var(--a);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}',
+    /* Listen's own "Pay now" button (pay_link): filled, in the page's language; members' links stay outlined. */
+    '.lva-link.is-pay{justify-content:center;min-height:44px;background:var(--a);border-color:var(--a);color:var(--a-ink) !important;direction:inherit;text-align:center;font-size:14.5px;font-weight:800}',
+    '.lva-link.is-pay:hover{background:var(--a-2);border-color:var(--a-2)}',
+    '.lva-link.is-pay svg{stroke:currentColor}',
     '.lva-barlinks{display:flex;align-items:flex-start;gap:6px;padding:6px;width:min(300px,calc(100vw - 40px))}',
     '.lva-barlinks>div{flex:1;min-width:0}.lva-barlinks .lva-line{max-width:none;min-width:0;background:none;padding:0;animation:none}',
     '.lva-barlinks .lva-x{flex:none;width:30px;height:30px}',
@@ -301,6 +305,8 @@
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>',
     callback: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.1 3.5h3.1l1.6 4.1-2 1.3a11.3 11.3 0 0 0 5.3 5.3l1.3-2 4.1 1.6v3.1a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.1 5.7a2 2 0 0 1 2-2.2zM15 3h6v6M21 3l-6.5 6.5"/></svg>',
+    // Listen's own "Pay now" button (pay_link).
+    card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>',
   };
   var WAVE = [0.3, 0.5, 0.72, 0.9, 1, 0.9, 0.72, 0.5, 0.3];
 
@@ -1361,12 +1367,16 @@
       var n = el('div', 'lva-line is-links');
       (t.links || []).forEach(function (l) {
         if (!/^https?:\/\//i.test(String(l.url || ''))) return;
-        var a = el('a', 'lva-link');
+        // Only Listen's own pay page gets the filled button: sessionStorage can be written by any script
+        // on a member's page (loadChat), so an item merely marked 'pay' is drawn as an ordinary link.
+        var pay = l.network === 'pay' && !!ctx.origin && String(l.url).indexOf(ctx.origin + '/') === 0
+          && /^\/(ar|en)\/pay\/[A-Za-z0-9]{48}$/.test(String(l.url).slice(ctx.origin.length));
+        var a = el('a', pay ? 'lva-link is-pay' : 'lva-link');
         a.href = l.url;
         a.target = '_blank';
-        a.rel = 'noopener noreferrer nofollow';
-        a.dir = 'ltr';
-        a.innerHTML = ICONS.link;
+        a.rel = pay ? 'noopener noreferrer' : 'noopener noreferrer nofollow';
+        a.dir = pay ? 'auto' : 'ltr';
+        a.innerHTML = pay ? ICONS.card : ICONS.link;
         a.appendChild(el('span', '', l.label || l.url));
         n.appendChild(a);
       });
