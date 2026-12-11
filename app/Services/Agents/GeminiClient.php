@@ -16,8 +16,10 @@ use Illuminate\Support\Facades\Log;
  * - judge(): the same model ruling on a text (App\Services\ContentSafety\TextContentCheck).
  * - converse(): the same model in a written chat with a customer (AgentChats): instructions,
  *   the conversation so far and tools in, its words or tool calls and its token counts out.
- * - readFile(): the same model reading a file the owner uploaded (a PDF, a photo of a menu).
- * - transcribe(): the same model writing down what a caller said, from their voice.
+ * - readFile(): the same model reading a file the owner uploaded (a PDF, a photo of a menu), or
+ *   a photo a customer sent on WhatsApp.
+ * - transcribe(): the same model writing down what a caller said, from their voice, or what a
+ *   customer said in a WhatsApp voice message.
  * - liveToken(): a short-lived key for one live call, locked to the agent's
  *   setup (model, voice, instructions, tools), so the browser that holds it
  *   can only have that conversation, for that long.
@@ -29,10 +31,11 @@ class GeminiClient
     public const WRITER_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash'];
 
     /**
-     * The tokens generate() last used (what it read, what it wrote with its thinking, the part
-     * read from the cache) and the model that answered; null when it gave nothing.
+     * The tokens generate(), readFile() or transcribe() last used (what it read, the part of that
+     * which was audio, what it wrote with its thinking, the part read from the cache) and the
+     * model that answered; null when it gave nothing.
      *
-     * @var array{in: int, out: int, cached: int, model: string}|null
+     * @var array{in: int, out: int, cached: int, model: string, audio?: int}|null
      */
     public ?array $lastUsage = null;
 
@@ -258,34 +261,36 @@ class GeminiClient
     }
 
     /**
-     * A file the owner uploaded (a PDF or a photo of a menu), read by the text model with the
-     * prompt beside it. Returns the reply text or null.
+     * A file the owner uploaded (a PDF or a photo of a menu), or a photo a customer sent on
+     * WhatsApp, read by the text model with the prompt beside it. Returns the reply text or null.
+     * $thinking ('low') makes a short reading quicker and cheaper.
      */
-    public function readFile(string $prompt, string $mime, string $bytes, int $timeout = 90): ?string
+    public function readFile(string $prompt, string $mime, string $bytes, int $timeout = 90, ?string $thinking = null): ?string
     {
+        $this->lastUsage = null;
         $deadline = microtime(true) + $timeout;
+        $body = fn (bool $think): array => [
+            'contents' => [['role' => 'user', 'parts' => [
+                ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
+                ['text' => $prompt],
+            ]]],
+            'generationConfig' => ['temperature' => 0.1] + ($think && $thinking !== null ? ['thinkingConfig' => ['thinkingLevel' => $thinking]] : []),
+        ];
         foreach (self::WRITER_MODELS as $model) {
             $left = (int) floor($deadline - microtime(true));
             if ($left < 8) {
                 break;
             }
-            $response = $this->post("/models/{$model}:generateContent", [
-                'contents' => [['role' => 'user', 'parts' => [
-                    ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
-                    ['text' => $prompt],
-                ]]],
-                'generationConfig' => ['temperature' => 0.1],
-            ], $model, $left);
+            $response = $this->post("/models/{$model}:generateContent", $body(true), $model, $left);
+            // A model that does not take that thinking level is asked again with its own.
+            if ($thinking !== null && $response?->status() === 400 && str_contains(strtolower((string) $response->body()), 'thinking')) {
+                $left = (int) floor($deadline - microtime(true));
+                $response = $left >= 8 ? $this->post("/models/{$model}:generateContent", $body(false), $model, $left) : null;
+            }
             if ($response?->successful()) {
                 $text = data_get($response->json(), 'candidates.0.content.parts.0.text');
                 if (is_string($text) && trim($text) !== '') {
-                    $usage = (array) data_get($response->json(), 'usageMetadata', []);
-                    $this->lastUsage = [
-                        'in' => (int) ($usage['promptTokenCount'] ?? 0),
-                        'out' => (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0),
-                        'cached' => (int) ($usage['cachedContentTokenCount'] ?? 0),
-                        'model' => $model,
-                    ];
+                    $this->lastUsage = self::usageOf((array) $response->json(), $model);
 
                     return $text;
                 }
@@ -302,6 +307,7 @@ class GeminiClient
      */
     public function transcribe(string $prompt, string $wav, int $timeout = 12, string $thinking = 'low'): ?string
     {
+        $this->lastUsage = null;
         $deadline = microtime(true) + $timeout;
         $body = fn (bool $think): array => [
             'contents' => [['role' => 'user', 'parts' => [
@@ -323,12 +329,39 @@ class GeminiClient
             }
             if ($response?->successful()) {
                 $text = data_get($response->json(), 'candidates.0.content.parts.0.text');
+                $this->lastUsage = self::usageOf((array) $response->json(), $model);
 
                 return is_string($text) ? trim($text) : '';
             }
         }
 
         return null;
+    }
+
+    /**
+     * The tokens one answer used, as lastUsage keeps them: what was read (and the part of it that
+     * was audio, priced apart), what was written with the thinking, the part read from the cache.
+     *
+     * @param  array<string, mixed>  $json
+     * @return array{in: int, out: int, cached: int, model: string, audio: int}
+     */
+    private static function usageOf(array $json, string $model): array
+    {
+        $usage = (array) data_get($json, 'usageMetadata', []);
+        $audio = 0;
+        foreach ((array) ($usage['promptTokensDetails'] ?? []) as $part) {
+            if (is_array($part) && strtoupper((string) ($part['modality'] ?? '')) === 'AUDIO') {
+                $audio += (int) ($part['tokenCount'] ?? 0);
+            }
+        }
+
+        return [
+            'in' => (int) ($usage['promptTokenCount'] ?? 0),
+            'out' => (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0),
+            'cached' => (int) ($usage['cachedContentTokenCount'] ?? 0),
+            'model' => $model,
+            'audio' => $audio,
+        ];
     }
 
     /**

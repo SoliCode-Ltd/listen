@@ -212,7 +212,7 @@ class WhatsAppAgentTest extends TestCase
         $this->assertArrayNotHasKey('to', $send->data());
     }
 
-    public function test_a_photo_is_described_to_the_agent_and_a_reaction_or_sticker_is_never_answered(): void
+    public function test_a_photo_meta_does_not_give_is_named_to_the_agent_and_a_reaction_or_sticker_is_never_answered(): void
     {
         $this->fake([self::says('Thanks for the photo! Could you write what you need?')]);
         $this->number();
@@ -227,8 +227,10 @@ class WhatsAppAgentTest extends TestCase
         $this->deliver(['contacts' => [['wa_id' => self::PHONE]], 'messages' => [
             ['from' => self::PHONE, 'id' => 'wamid.P1', 'timestamp' => (string) now()->getTimestamp(), 'type' => 'image', 'image' => ['id' => '456', 'caption' => 'is this tooth ok?']],
         ]])->assertOk();
+        // Meta gave no file for it (WhatsAppMediaTest reads one): the agent is told so.
         Http::assertSent(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent')
-            && data_get($r->data(), 'contents.0.parts.0.text') === '(Note: the customer sent a photo, which you cannot see, with these words:) is this tooth ok?');
+            && data_get($r->data(), 'contents.0.parts.0.text') === '(Note: the customer sent a photo, which could not be opened, with these words:) is this tooth ok?');
+        $this->assertSame('failed', WhatsAppMessage::query()->where('wamid', 'wamid.P1')->sole()->media['read']);
         // Kept with what the customer sent, as the pages show it.
         $said = collect(AgentConversation::query()->sole()->transcript)->firstWhere('role', 'caller');
         $this->assertSame('[Photo] is this tooth ok?', $said['shown']);
@@ -1165,7 +1167,9 @@ class WhatsAppAgentTest extends TestCase
         $told = AgentInstructions::build($agent, true, AgentInstructions::WHATSAPP);
 
         $this->assertStringContainsString('who write to its WhatsApp number', $told);
-        $this->assertStringContainsString('you cannot see photos', $told);
+        $this->assertStringContainsString('After "It says:" come the words of their voice message', $told);
+        $this->assertStringContainsString('After "what the photo shows:" comes a short description of their photo', $told);
+        $this->assertStringContainsString('You cannot watch videos or open files.', $told);
         $this->assertStringContainsString('Their WhatsApp number is added by itself', $told);
         $this->assertStringContainsString('The customer writes first.', $told);
         $this->assertStringNotContainsString('has already read this greeting', $told);
@@ -1857,6 +1861,10 @@ class WhatsAppAgentTest extends TestCase
             'graph.facebook.com/*' => $graph ?? function (HttpRequest $r) use (&$sent) {
                 if (($r->data()['status'] ?? null) === 'read') {
                     return Http::response(['success' => true]);
+                }
+                // A photo's or voice message's file is not given here (WhatsAppMediaTest gives one).
+                if ($r->method() === 'GET' && ! str_contains($r->url(), 'fields=')) {
+                    return Http::response(['error' => ['code' => 100, 'message' => 'Unsupported get request.']], 400);
                 }
                 $sent++;
 

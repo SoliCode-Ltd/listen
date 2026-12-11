@@ -1021,7 +1021,7 @@ class SeoHelper
         if (SeoWhatsAppPage::available()) {
             $hours = WhatsAppAccess::pauseHours();
             $lines[] = '- WhatsApp: the same agent answers the messages customers send to the business\'s WhatsApp Business number. The owner connects the number from the agent\'s page in three steps, without a developer. '
-                .'Each reply uses from '.number_format(AgentAccess::chatCreditsPerReply()).' credits of the plan. It never writes first, reads words only (not photos or voice messages), '
+                .'Each reply uses from '.number_format(AgentAccess::chatCreditsPerReply()).' credits of the plan. It never writes first, understands photos and voice messages (up to 2 minutes) and answers in writing, '
                 .'and stays quiet with a customer for '.$hours.($hours === 1 ? ' hour' : ' hours').' after the owner writes to them. Details: '.$base.'/en/'.SeoWhatsAppPage::SLUG;
         }
         $free = AgentAccess::freeTestSeconds();

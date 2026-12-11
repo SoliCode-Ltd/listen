@@ -130,7 +130,7 @@ class WhatsAppInbox
                 'status' => $answered ? WhatsAppMessage::PENDING : WhatsAppMessage::SKIPPED,
                 'reason' => $answered ? null : ($late ? 'late' : $type),
                 'sent_at' => $at,
-            ]);
+            ] + ($answered && WhatsAppMessage::keepsMedia() && ($media = self::media($type, $message)) !== null ? ['media' => $media] : []));
         } catch (UniqueConstraintViolationException) {
             // Delivered again by Meta: kept already, answered (or being answered) already.
             return null;
@@ -337,6 +337,33 @@ class WhatsAppInbox
         $words = self::text($words, self::MAX_CHARS);
 
         return $words === null ? null : CardNumbers::mask($words);
+    }
+
+    /**
+     * A photo's or voice message's file, as Meta names it in the message: its id (to fetch it
+     * when the agent answers: WhatsAppMedia), its kind and fingerprint, and whether a voice
+     * message was recorded in WhatsApp. Null for any other message. The file stays on WhatsApp.
+     *
+     * @param  array<string, mixed>  $message
+     * @return array<string, mixed>|null
+     */
+    private static function media(string $type, array $message): ?array
+    {
+        if (! in_array($type, WhatsAppMedia::READ, true)) {
+            return null;
+        }
+        $id = trim((string) data_get($message, $type.'.id', ''));
+        if (preg_match('/^[A-Za-z0-9_.:-]{1,128}$/', $id) !== 1) {
+            return null;
+        }
+        $mime = strtolower(trim(explode(';', (string) data_get($message, $type.'.mime_type', ''))[0]));
+
+        return array_filter([
+            'id' => $id,
+            'mime' => preg_match('#^[a-z]+/[a-z0-9.+-]{1,60}$#', $mime) === 1 ? $mime : null,
+            'sha256' => self::text((string) data_get($message, $type.'.sha256', ''), 100),
+            'voice' => $type === 'audio' ? (bool) data_get($message, 'audio.voice', false) : null,
+        ], fn ($value): bool => $value !== null);
     }
 
     /**

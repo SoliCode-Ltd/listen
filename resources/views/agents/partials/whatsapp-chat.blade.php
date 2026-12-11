@@ -64,7 +64,7 @@
         <div class="ag-bubble is-{{ $sides[$m['side']] ?? 'caller' }}" style="opacity:1;transform:none">
           <small><bdi>{{ $m['label'] }}</bdi>@if($m['at']) · <time datetime="{{ $m['at']->toIso8601String() }}"><bdi>{{ $wa::when($m['at'], $agent) }}</bdi></time>@endif</small>
           @if($m['kind'])
-            {{-- A photo, a voice message…: the agent can't open it; on a number kept on the phone's app, the business can. --}}
+            {{-- A photo, a voice message…: on a number kept on the phone's app, the business sees it there; a voice message's words follow, once written down. --}}
             <span class="ag-wa-media">{!! $wa::kindIcon($m['type']) !!}<span>{{ $m['kind'] }}@if($m['side'] === 'customer' && $chat['on_phone'] && $m['media']) · {{ __('agents.whatsapp.on_phone') }}@endif</span></span>
           @endif
           @if($m['text'] !== '')<span class="ag-wa-text" dir="auto">{{ $m['text'] }}</span>@endif

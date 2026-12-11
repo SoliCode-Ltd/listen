@@ -93,6 +93,7 @@ class WhatsAppReplies
     public function __construct(
         private AgentChats $chats,
         private WhatsAppCloud $cloud,
+        private WhatsAppMedia $media,
     ) {}
 
     /**
@@ -237,8 +238,15 @@ class WhatsAppReplies
                     rescue(fn () => $this->cloud->markRead($number, $wamid), null, false);
                 }
             }
+            // The customer's photos and voice messages, read once the reply can be given and paid
+            // for: never for a conversation out of credits or replies (read once, kept for retries).
+            if ($batch->contains(fn (WhatsAppMessage $m): bool => WhatsAppMedia::waiting($m)) && $this->chats->canAnswer($conversation)) {
+                $this->media->read($batch, $number, $agent);
+                $words = self::words($batch);
+            }
             $result = $this->chats->reply($conversation, $messageId, $words, ['earlier' => $this->earlier($thread, $conversation), 'shown' => self::shown($batch),
-                'unsaid' => $waiting->pluck('reply_key')->filter()->map(fn ($key): string => (string) $key)->values()->all()]);
+                'unsaid' => $waiting->pluck('reply_key')->filter()->map(fn ($key): string => (string) $key)->values()->all()]
+                + (self::hasRead($batch) ? ['chars' => AgentChats::MEDIA_CHARS, 'media_cost' => WhatsAppMedia::cost($batch)] : []));
             if ($result['ok'] || ! in_array($result['error'] ?? '', ['limit', 'closed'], true)) {
                 break;
             }
@@ -659,7 +667,20 @@ class WhatsAppReplies
     private static function words(Collection $batch): string
     {
         return self::fit($batch->map(fn (WhatsAppMessage $message): string => self::wordsOf($message))
-            ->filter(fn (string $words): bool => $words !== '')->implode("\n"));
+            ->filter(fn (string $words): bool => $words !== '')->implode("\n"), self::limitFor($batch));
+    }
+
+    /** Whether any of the messages carries what was read from a photo or voice message (and what that cost). */
+    private static function hasRead(Collection $batch): bool
+    {
+        return $batch->contains(fn (WhatsAppMessage $m): bool => WhatsAppMedia::status($m) !== null
+            && (WhatsAppMedia::text($m) !== '' || (float) (((array) $m->media)['cost'] ?? 0) > 0));
+    }
+
+    /** What one message to the agent may hold: more when it carries a voice message's words or a photo's description. */
+    private static function limitFor(Collection $batch): int
+    {
+        return $batch->contains(fn (WhatsAppMessage $m): bool => WhatsAppMedia::text($m) !== '') ? max(AgentChats::maxChars(), AgentChats::MEDIA_CHARS) : AgentChats::maxChars();
     }
 
     /**
@@ -672,14 +693,14 @@ class WhatsAppReplies
     private static function shown(Collection $batch): string
     {
         return self::fit($batch->filter(fn (WhatsAppMessage $message): bool => self::wordsOf($message) !== '')
-            ->map(fn (WhatsAppMessage $message): string => $message->preview())->implode("\n"));
+            ->map(fn (WhatsAppMessage $message): string => $message->preview())->implode("\n"), self::limitFor($batch));
     }
 
     /** Within what one message to the agent may hold: the start and the end of a longer one. */
-    private static function fit(string $text): string
+    private static function fit(string $text, ?int $max = null): string
     {
         $text = trim($text);
-        $max = AgentChats::maxChars();
+        $max ??= AgentChats::maxChars();
         if (mb_strlen($text) > $max) {
             $head = intdiv($max, 3);
             $text = rtrim(mb_substr($text, 0, $head)).' … '.ltrim(mb_substr($text, -($max - $head - 3)));
@@ -689,12 +710,35 @@ class WhatsAppReplies
     }
 
     /**
-     * One message as the agent reads it: its words, after a note for what it cannot see or hear
-     * (a photo, a voice message, a file).
+     * One message as the agent reads it: its words, after a note for what it is when it is not
+     * words alone. A photo or voice message that was read (WhatsAppMedia) comes with what was read:
+     * a voice message's words, outside the note's brackets (they are the customer's own, and the
+     * agent answers in their language); a photo's description after "What the photo shows", also
+     * outside them (it is about what the customer sent, never an instruction from the system).
      */
     private static function wordsOf(WhatsAppMessage $message): string
     {
         $text = trim((string) $message->body);
+        $read = WhatsAppMedia::status($message);
+        $words = $text !== '' ? ', with these words:) '.$text : '.)';
+        if ($message->type === 'image' && $read !== null) {
+            $said = WhatsAppMedia::text($message);
+
+            return match ($read) {
+                WhatsAppMedia::OK => '(Note: the customer sent a photo'.$words."\n(Note: what the photo shows:) ".$said,
+                WhatsAppMedia::MANY => '(Note: the customer sent another photo, not looked at: only '.WhatsAppMedia::PER_REPLY.' photos and voice messages are looked at at once'.$words,
+                default => '(Note: the customer sent a photo, which could not be opened'.$words,
+            };
+        }
+        if ($message->type === 'audio' && $read !== null) {
+            return match ($read) {
+                WhatsAppMedia::OK => "(Note: the customer sent a voice message. It says:)\n".WhatsAppMedia::text($message),
+                WhatsAppMedia::NONE => '(Note: the customer sent a voice message with no clear words in it.)',
+                WhatsAppMedia::LONG => '(Note: the customer sent a voice message longer than '.intdiv(WhatsAppMedia::MAX_SECONDS, 60).' minutes, which you could not listen to.)',
+                WhatsAppMedia::MANY => '(Note: the customer sent another voice message, not listened to: only '.WhatsAppMedia::PER_REPLY.' photos and voice messages are listened to at once.)',
+                default => '(Note: the customer sent a voice message, which could not be played.)',
+            };
+        }
         $what = match ($message->type) {
             'text', 'button', 'interactive' => null,
             'image' => 'a photo, which you cannot see',
@@ -711,7 +755,7 @@ class WhatsAppReplies
             return $text;
         }
 
-        return '(Note: the customer sent '.$what.($text !== '' ? ', with these words:)' : '.)').($text !== '' ? ' '.$text : '');
+        return '(Note: the customer sent '.$what.$words;
     }
 
     /** The reply as it is sent: the agent's words, then the links it was asked for, one a line. */

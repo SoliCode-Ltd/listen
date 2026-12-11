@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -53,6 +54,7 @@ class WhatsAppMessage extends Model
         'wamid',
         'type',
         'body',
+        'media',
         'sent_by',
         'status',
         'reason',
@@ -64,6 +66,9 @@ class WhatsAppMessage extends Model
     ];
 
     protected $casts = [
+        // A photo's or voice message's file as WhatsApp gave it (id, mime, sha256, voice), and what
+        // was read from it for the agent (read, text, seconds, cost): App\Services\WhatsApp\WhatsAppMedia.
+        'media' => 'array',
         'attempts' => 'integer',
         'claimed_at' => 'datetime',
         'sent_at' => 'datetime',
@@ -104,12 +109,36 @@ class WhatsAppMessage extends Model
         return in_array($type, ['text', 'button', 'interactive'], true) ? null : (self::KINDS[$type] ?? Str::headline($type));
     }
 
-    /** One line for it, as the admin reads it: its words, after what it is ("[Photo] Here's my card"). */
+    /**
+     * One line for it, as the admin reads it: its words, after what it is ("[Photo] Here's my
+     * card"); a voice message with the words said in it, once they were written down.
+     */
     public function preview(): string
     {
         $words = trim((string) $this->body);
+        $said = $this->said();
+        if ($said !== '') {
+            $words = trim($words.' «'.$said.'»');
+        }
         $kind = $this->kind();
 
         return $kind === null ? ($words !== '' ? $words : '—') : '['.$kind.']'.($words !== '' ? ' '.$words : '');
+    }
+
+    /** The words said in a voice message, as they were written down for the agent ('' when none were). */
+    public function said(): string
+    {
+        $media = (array) ($this->media ?? []);
+
+        return in_array($this->type, ['audio', 'voice'], true) && ($media['read'] ?? null) === 'ok' ? trim((string) ($media['text'] ?? '')) : '';
+    }
+
+    /**
+     * Whether messages keep their photo's or voice message's file and what was read from it (the
+     * media column, 2026_12_27_090000): until that migration runs, they are kept as before.
+     */
+    public static function keepsMedia(): bool
+    {
+        return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'media'), false, false));
     }
 }

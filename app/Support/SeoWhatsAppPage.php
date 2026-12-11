@@ -188,13 +188,13 @@ final class SeoWhatsAppPage
                 ['title' => 'يعرف نشاطك', 'body' => 'يستعمل ما علّمته لوكيلك وصفحات موقعك، كما يفعل في موقعك وفي المكالمات.'],
                 ['title' => 'لا يبدأ بالكتابة أبدًا', 'body' => 'يرد فقط على من يراسلك، ولا يرسل رسائل دعائية.'],
                 ['title' => 'تتدخل متى شئت', 'body' => 'اكتب للعميل بنفسك، من تطبيق واتساب للأعمال على هاتفك أو من تبويب «'.$chatsTab.'»، فيصمت الوكيل معه '.$hoursText.' ويعرف ما كتبت.'],
-                ['title' => 'الكلمات فقط', 'body' => 'لا يرى الصور ولا يسمع الرسائل الصوتية، ويقول ذلك بلطف ويطلب من العميل أن يكتب ما يحتاجه.'],
+                ['title' => 'الصور والرسائل الصوتية', 'body' => 'يفهم الصور التي يرسلها العملاء ويستمع إلى رسائلهم الصوتية حتى دقيقتين، ثم يرد كتابةً. ولا يفتح الفيديو والملفات بعد: يقول ذلك بلطف ويطلب من العميل أن يكتب.'],
                 ['title' => 'كل محادثة أمامك', 'body' => 'تظهر كل محادثة في تبويب «'.$chatsTab.'» بما كُتب فيها، والطلبات التي حفظها لفريقك في تبويب «'.$customersTab.'».'],
             ] : [
                 ['title' => 'It knows your business', 'body' => 'It uses what you taught your agent and your website\'s pages, as it does on your website and on calls.'],
                 ['title' => 'It never writes first', 'body' => 'It only answers people who write to you, and sends no marketing messages.'],
                 ['title' => 'You step in any time', 'body' => 'Write to the customer yourself, from the WhatsApp Business app on your phone or from the '.$chatsTab.' tab, and the agent stays quiet with them for '.$hoursText.', knowing what you wrote.'],
-                ['title' => 'Words only', 'body' => 'It can\'t see photos or hear voice messages: it says so politely and asks the customer to write what they need.'],
+                ['title' => 'Photos and voice notes', 'body' => 'It looks at the photos customers send and listens to their voice messages, up to 2 minutes, then answers in writing. It doesn\'t open videos or files yet: it says so politely and asks the customer to write.'],
                 ['title' => 'Every chat in front of you', 'body' => 'Every chat shows in the '.$chatsTab.' tab with what was written, and the requests it saved for your team are in '.$customersTab.'.'],
             ],
             'connect_title' => $ar ? 'اربطه في ثلاث خطوات' : 'Connect it in three steps',
@@ -253,10 +253,10 @@ final class SeoWhatsAppPage
                         : 'Yes. It writes in the dialect you choose for your agent, from '.$dialects.' Arabic dialects, and answers English in English.',
                 ],
                 [
-                    'question' => $ar ? 'هل يرى الصور ويسمع الرسائل الصوتية؟' : 'Can it see photos or hear voice messages?',
+                    'question' => $ar ? 'هل يفهم الصور ويسمع الرسائل الصوتية؟' : 'Can it see photos and hear voice messages?',
                     'answer' => $ar
-                        ? 'لا، يقرأ الكلمات فقط. يقول ذلك للعميل بلطف ويطلب منه أن يكتب، وتجد الصورة أو الرسالة في المحادثة.'
-                        : 'No, it reads words only. It tells the customer so politely and asks them to write, and you see the photo or message in the chat.',
+                        ? 'نعم. يفهم الصور ويستمع إلى الرسائل الصوتية حتى دقيقتين، ويرد كتابةً بلغة العميل، والرد عليها يستهلك الرصيد نفسه كأي رد آخر. ولا يفتح الفيديو والملفات بعد: يقول ذلك للعميل بلطف ويطلب منه أن يكتب. وتجد كل صورة ورسالة في المحادثة.'
+                        : 'Yes. It looks at photos and listens to voice messages up to 2 minutes long, and answers in writing, in the customer\'s language, for the same credits as any other reply. It doesn\'t open videos or files yet: it tells the customer so politely and asks them to write. You see every photo and message in the chat.',
                 ],
                 [
                     'question' => $ar ? 'هل يراسل العملاء أولًا؟' : 'Does it message customers first?',

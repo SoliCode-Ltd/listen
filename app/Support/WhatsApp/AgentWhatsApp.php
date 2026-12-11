@@ -252,7 +252,8 @@ final class AgentWhatsApp
             'type' => (string) $message->type,
             // A photo, video, voice message, file or sticker: something to look at or listen to.
             'media' => in_array($message->type, ['image', 'video', 'audio', 'voice', 'document', 'sticker'], true),
-            'text' => trim((string) $message->body),
+            // Its words; a voice message's, once they were written down for the agent.
+            'text' => trim(trim((string) $message->body)."\n".$message->said()),
             'note' => $note,
             'at' => $message->sent_at ?? $message->created_at,
         ];

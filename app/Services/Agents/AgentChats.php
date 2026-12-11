@@ -6,6 +6,7 @@ use App\Jobs\SummarizeAgentCall;
 use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Models\AgentWidget;
+use App\Models\UsageCounter;
 use App\Services\Billing\MemberUsageMeter;
 use App\Services\PlanAccessService;
 use App\Support\Agents\AgentAccess;
@@ -76,6 +77,12 @@ class AgentChats
     /** Answers that may fail in one conversation before it is closed. */
     private const WASTED_ANSWERS = 5;
 
+    /**
+     * What one message may hold at most when it carries the words of a customer's voice message
+     * (two minutes of speech) or a photo's description (WhatsAppMedia): reply()'s chars.
+     */
+    public const MEDIA_CHARS = 3000;
+
     public function __construct(
         private GeminiClient $gemini,
         private MemberUsageMeter $meter,
@@ -115,11 +122,36 @@ class AgentChats
     /** Replies the owner's credits can still pay for, at this agent's rate. */
     public function affordableReplies(Agent $agent): int
     {
-        $userId = (int) $agent->user_id;
+        return (int) floor($this->creditsLeft((int) $agent->user_id) / max(1, self::creditsPerReply($agent)));
+    }
+
+    /** The credits the owner's plan still has. */
+    private function creditsLeft(int $userId): int
+    {
         $quotaPlan = $this->plans->resolveQuotaPlanForUserId($userId);
         $snapshot = UsageSnapshot::for($userId, $quotaPlan, CreditPeriod::counter($userId));
 
-        return (int) floor(max(0, (int) ($snapshot['remaining_chars'] ?? 0)) / max(1, self::creditsPerReply($agent)));
+        return max(0, (int) ($snapshot['remaining_chars'] ?? 0));
+    }
+
+    /**
+     * Whether a reply could be given and paid for in this conversation now: it is open, has
+     * replies left, and its owner's credits cover one at its rate (a free conversation, and
+     * Listen's own agents, always). Asked before paid work done for a reply, such as reading a
+     * customer's photo (WhatsAppMedia); reply() checks again when it takes the credits.
+     */
+    public function canAnswer(AgentConversation $conversation): bool
+    {
+        $agent = $conversation->agent;
+        if ($conversation->status !== self::OPEN || $conversation->settled_at !== null || ! $agent || $this->left($conversation) < 1) {
+            return false;
+        }
+        $rate = (int) ($conversation->reservation['rate'] ?? 0);
+        if ($conversation->free || $rate < 1 || $agent->setting('house')) {
+            return true;
+        }
+
+        return $this->creditsLeft((int) $conversation->user_id) >= $rate;
     }
 
     /**
@@ -276,14 +308,19 @@ class AgentChats
      * message as the admin reads it ("[Photo] Here's my card"), kept beside the words the model
      * reads ("(Note: the customer sent a photo…)") when they differ; unsaid, the ids of earlier
      * messages whose replies still wait to go out (Meta could not take them yet): the model reads
-     * those replies as never said, so this reply answers their messages too.
+     * those replies as never said, so this reply answers their messages too; chars, what the
+     * message may hold when it carries the words of a voice message or a photo's description
+     * (more than maxChars(), up to MEDIA_CHARS); media_cost, the dollars reading them cost,
+     * counted with this reply when it is kept.
      *
-     * @param  array{earlier?: string, shown?: string, unsaid?: list<string>}  $context
+     * @param  array{earlier?: string, shown?: string, unsaid?: list<string>, chars?: int, media_cost?: float}  $context
      * @return array{ok: bool, error?: string, reply?: string, links?: array<int, array<string, mixed>>, left?: int, again?: bool}
      */
     public function reply(AgentConversation $conversation, string $messageId, string $text, array $context = []): array
     {
-        $text = self::clean($text, self::maxChars());
+        $limit = max(self::maxChars(), min(self::MEDIA_CHARS, (int) ($context['chars'] ?? 0)));
+        $mediaCost = max(0.0, (float) ($context['media_cost'] ?? 0));
+        $text = self::clean($text, $limit);
         $messageId = Str::limit(preg_replace('/[^A-Za-z0-9_-]/', '', $messageId) ?? '', 40, '');
         if ($text === '' || $messageId === '') {
             return ['ok' => false, 'error' => 'empty'];
@@ -371,18 +408,19 @@ class AgentChats
                 return ['ok' => false, 'error' => 'failed', 'asked' => $answer['in'] + $answer['out'] > 0];
             }
 
-            $shown = self::clean((string) ($context['shown'] ?? ''), self::maxChars());
+            $shown = self::clean((string) ($context['shown'] ?? ''), $limit);
             $shown = $shown !== '' && $shown !== $text ? ['shown' => $shown] : [];
             // The reply is kept and charged in one step, against a close() at the same moment:
             // a conversation closed meanwhile keeps what it settled, and this reply is not given.
-            $kept = DB::transaction(function () use ($conversation, $answer, $text, $shown, $messageId, $started, $taken, $from): ?AgentConversation {
+            $kept = DB::transaction(function () use ($conversation, $answer, $text, $shown, $messageId, $started, $taken, $from, $mediaCost): ?AgentConversation {
                 $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
                 if (! $c || $c->status !== self::OPEN || $c->settled_at !== null) {
                     return null;
                 }
                 $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
                 $at = (int) $c->started_at->diffInSeconds(now());
-                $cost = AgentCost::replyCost($answer['in'], $answer['out'], $answer['cached']);
+                // What reading the customer's photo or voice message cost is part of this reply's cost.
+                $cost = round(AgentCost::replyCost($answer['in'], $answer['out'], $answer['cached']) + $mediaCost, 6);
                 $transcript[] = ['role' => 'caller', 'text' => $text, 'at' => $at, 'id' => $messageId] + $shown;
                 if ($answer['links'] !== []) {
                     $transcript[] = ['role' => 'agent', 'kind' => 'links', 'text' => implode("\n", array_column($answer['links'], 'url')), 'links' => $answer['links'], 'at' => $at];
@@ -392,7 +430,7 @@ class AgentChats
                     // out: everything the model wrote, its thinking included (it is billed as written).
                     'tokens' => ['in' => $answer['in'], 'out' => $answer['out'], 'thoughts' => $answer['thoughts'], 'cached' => $answer['cached']],
                     'cost' => $cost, 'model' => $answer['model'], 'rounds' => $answer['rounds'], 'tools' => $answer['tools'],
-                    'ms' => (int) round((microtime(true) - $started) * 1000)] + $from;
+                    'ms' => (int) round((microtime(true) - $started) * 1000)] + $from + ($mediaCost > 0 ? ['media_cost' => round($mediaCost, 6)] : []);
                 $usage = (array) ($c->usage ?? []);
                 $replies = (int) ($usage['replies'] ?? 0) + 1;
                 $usage = ['chat' => true, 'replies' => $replies] + self::added($usage, $answer) + $usage;
@@ -480,7 +518,7 @@ class AgentChats
                         $now = (array) ($c->reservation ?? []);
                         // One chat is one request on the member's account, however many replies it has.
                         if ((int) ($now['replies'] ?? 0) > 0 && ! $held['billed_to_pack']) {
-                            \App\Models\UsageCounter::query()->where('user_id', $userId)->where('period_ym', $held['period'])
+                            UsageCounter::query()->where('user_id', $userId)->where('period_ym', $held['period'])
                                 ->where('total_requests', '>', 0)->decrement('total_requests');
                         }
                         // Where the latest reply's credits came from (the month, the plan or a
