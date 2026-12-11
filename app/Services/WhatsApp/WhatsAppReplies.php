@@ -46,6 +46,12 @@ class WhatsAppReplies
 
     public const PHONE = 'phone';
 
+    /**
+     * ... or Listen itself: one short line once a pay link the agent sent was paid for
+     * (App\Services\Billing\PayLinks::afterClaim). It pauses nothing and is never the owner's words.
+     */
+    public const LISTEN = 'listen';
+
     /** Seconds one run holds a customer: longer than a run can take (its rounds stop at ROUND_BUDGET). */
     private const LOCK_SECONDS = 150;
 

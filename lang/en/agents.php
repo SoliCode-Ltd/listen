@@ -856,6 +856,8 @@ BLADE],
         'by' => [
             'owner' => 'You',
             'phone' => 'You · from your phone',
+            // A short line Listen itself sent the customer once their plan was paid for (a pay link).
+            'listen' => 'Listen, after a payment',
         ],
         'kinds' => [
             'image' => 'Photo',

@@ -234,7 +234,11 @@ final class AgentWhatsApp
         $label = match ($side) {
             'customer' => $name ?? (string) __('agents.whatsapp.customer'),
             'agent' => $agent->name,
-            default => (string) __('agents.whatsapp.by.'.($by === WhatsAppReplies::PHONE ? 'phone' : 'owner')),
+            default => (string) __('agents.whatsapp.by.'.match ($by) {
+                WhatsAppReplies::PHONE => 'phone',
+                WhatsAppReplies::LISTEN => 'listen',
+                default => 'owner',
+            }),
         };
         $note = null;
         if ($in && in_array($message->status, [WhatsAppMessage::SKIPPED, WhatsAppMessage::FAILED], true) && ! in_array($message->type, WhatsAppMessage::NOT_ANSWERED, true)) {
