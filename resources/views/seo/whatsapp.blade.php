@@ -50,8 +50,8 @@
           <span class="wl-who"><b>{{ $stage['business'] }}</b><small>{{ $stage['agent'] }}</small></span>
         </div>
         <div class="wl-chat">
-          <p class="wl-msg is-in">{{ $stage['ask'] }}<time>{{ $isArabic ? '٩:٤١ ص' : '9:41 am' }}</time></p>
-          <p class="wl-msg is-out">{{ $stage['reply'] }}<time>{{ $isArabic ? '٩:٤١ ص' : '9:41 am' }}</time></p>
+          <p class="wl-msg is-in">{{ $stage['ask'] }}<time>{{ $isArabic ? '9:41 ص' : '9:41 am' }}</time></p>
+          <p class="wl-msg is-out">{{ $stage['reply'] }}<time>{{ $isArabic ? '9:41 ص' : '9:41 am' }}</time></p>
           <p class="wl-saved"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>{{ $stage['saved'] }}</p>
         </div>
       </div>

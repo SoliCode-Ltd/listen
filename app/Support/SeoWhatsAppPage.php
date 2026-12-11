@@ -159,8 +159,8 @@ final class SeoWhatsAppPage
             'cta_primary' => $ar ? 'أنشئ وكيلك' : 'Create your agent',
             'cta_steps' => $ar ? 'كيف تربطه' : 'How to connect it',
             'facts' => [
-                [$ar ? '٢٤/٧' : '24/7', $ar ? 'يرد ليلًا ونهارًا' : 'answers day and night'],
-                [$ar ? '٣' : '3', $ar ? 'خطوات للربط، بلا كود' : 'steps to connect, no code'],
+                ['24/7', $ar ? 'يرد ليلًا ونهارًا' : 'answers day and night'],
+                ['3', $ar ? 'خطوات للربط، بلا كود' : 'steps to connect, no code'],
                 [$ar ? 'من '.number_format($credits) : 'From '.number_format($credits), $ar ? 'رصيد للرد الواحد' : 'credits a reply'],
             ],
             'stage' => $ar
