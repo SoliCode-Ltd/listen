@@ -133,7 +133,7 @@ class HouseKnowledgeTest extends TestCase
         $guide = HouseGuide::for('en');
         $this->assertStringContainsString('# Agents for businesses (voice calls and written chat)', $guide);
         $this->assertStringContainsString('under "Chat and calls", switch "Written chat" and "Voice calls" on or off', $guide);
-        $this->assertStringContainsString('opens on the chat, and a call starts from it', $guide);
+        $this->assertStringContainsString('opens on the chat, and with "Voice calls" on too, a call starts from it', $guide);
         $guideAr = HouseGuide::for('ar');
         $this->assertStringContainsString('# الوكلاء لأصحاب الأعمال (مكالمات صوتية ومحادثة كتابية)', $guideAr);
         $this->assertStringContainsString('تحت «المحادثة والمكالمات»، مفتاحا «المحادثة الكتابية» و«المكالمات الصوتية»', $guideAr);

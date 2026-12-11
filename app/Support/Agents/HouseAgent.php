@@ -196,7 +196,7 @@ final class HouseAgent
 - الوكلاء ليسوا صوتيين فقط: الوكيل نفسه، بالمعلومات نفسها، يتكلم في المكالمة ويكتب في المحادثة. يسمّيهم الموقع «الوكلاء الصوتيون»، وهم يردون كتابةً أيضًا.
 - يجيب من أسعار النشاط ومواعيده، ويأخذ الاسم ورقم الهاتف، ويساعد في الحجز.
 - يُنشأ في دقيقتين من صفحة الوكلاء{$freeAr}.
-- إضافة جاهزة للمواقع، أو سطر واحد يُلصق في الموقع مرة واحدة. ومع تفعيل المحادثة الكتابية يفتح الزر نفسه على المحادثة، ومنها تبدأ المكالمة.
+- إضافة جاهزة للمواقع، أو سطر واحد يُلصق في الموقع مرة واحدة. ومع تفعيل المحادثة الكتابية يفتح الزر نفسه على المحادثة، ومع تفعيل المكالمات الصوتية أيضًا تبدأ منها المكالمة.
 - يختار صاحب النشاط من تبويب «الإعداد» في صفحة الوكيل كيف يصل إليه العملاء: المحادثة الكتابية أو المكالمات الصوتية أو الاثنتان (الاثنتان مفعّلتان في البداية).
 - المكالمات والردود الكتابية تستهلك رصيد الباقة نفسه: دقيقة المكالمة {$rateText} نقطة رصيد، والرد في المحادثة الكتابية من {$replyText} نقطة رصيد. الوكلاء في الباقات المذكورة أدناه فقط.
 
@@ -225,7 +225,7 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 - Agents are not voice only: the same agent, with the same knowledge, talks on a call and writes in the chat. The website calls them voice agents, and they answer in writing too.
 - It answers from the business's prices and hours, takes names and phone numbers, and helps book visits.
 - It is set up in two minutes from the Agents page{$freeEn}.
-- A ready plugin for websites, or one line pasted into the website once. With the written chat on, the same button opens on the chat, and a call can start from it.
+- A ready plugin for websites, or one line pasted into the website once. With the written chat on, the same button opens on the chat, and with voice calls on too, a call can start from it.
 - On the agent's Setup tab the owner chooses how customers reach it: a written chat, voice calls, or both (both are on at first).
 - Calls and written replies use the plan's own credits: a call minute is {$rateText} credits, and a written reply from {$replyText} credits. Agents come with the plans listed below that include them.
 
