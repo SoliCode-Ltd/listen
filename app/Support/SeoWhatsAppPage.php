@@ -255,8 +255,8 @@ final class SeoWhatsAppPage
                 [
                     'question' => $ar ? 'هل يفهم الصور ويسمع الرسائل الصوتية؟' : 'Can it see photos and hear voice messages?',
                     'answer' => $ar
-                        ? 'نعم. يفهم الصور ويستمع إلى الرسائل الصوتية حتى دقيقتين، ويرد كتابةً بلغة العميل، والرد عليها يستهلك الرصيد نفسه كأي رد آخر. ولا يفتح الفيديو والملفات بعد: يقول ذلك للعميل بلطف ويطلب منه أن يكتب. وتجد كل صورة ورسالة في المحادثة.'
-                        : 'Yes. It looks at photos and listens to voice messages up to 2 minutes long, and answers in writing, in the customer\'s language, for the same credits as any other reply. It doesn\'t open videos or files yet: it tells the customer so politely and asks them to write. You see every photo and message in the chat.',
+                        ? 'نعم. يفهم الصور ويستمع إلى الرسائل الصوتية حتى دقيقتين، ويرد كتابةً بلغة العميل، والرد عليها يستهلك الرصيد نفسه كأي رد آخر. ولا يفتح الفيديو والملفات بعد: يقول ذلك للعميل بلطف ويطلب منه أن يكتب. وتجد في المحادثة كل رسالة، مع كلمات كل رسالة صوتية.'
+                        : 'Yes. It looks at photos and listens to voice messages up to 2 minutes long, and answers in writing, in the customer\'s language, for the same credits as any other reply. It doesn\'t open videos or files yet: it tells the customer so politely and asks them to write. You see every message in the chat, with the words of each voice message.',
                 ],
                 [
                     'question' => $ar ? 'هل يراسل العملاء أولًا؟' : 'Does it message customers first?',

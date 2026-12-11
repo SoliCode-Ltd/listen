@@ -139,9 +139,10 @@ class AgentChats
 
     /**
      * Whether a reply could be given and paid for in this conversation now: it is open, has
-     * replies left, and its owner's credits cover one at its rate (a free conversation, and
-     * Listen's own agents, always). Asked before paid work done for a reply, such as reading a
-     * customer's photo (WhatsAppMedia); reply() checks again when it takes the credits.
+     * replies left, its agent may answer (as reply() checks: live, not suspended, on a plan with
+     * agents) and its owner's credits cover one at its rate (a free conversation, and Listen's own
+     * agents, always). Asked before paid work done for a reply, such as reading a customer's photo
+     * (WhatsAppMedia); reply() checks again when it takes the credits.
      */
     public function canAnswer(AgentConversation $conversation): bool
     {
@@ -149,8 +150,16 @@ class AgentChats
         if ($conversation->status !== self::OPEN || $conversation->settled_at !== null || ! $agent || $this->left($conversation) < 1) {
             return false;
         }
+        if ($agent->trashed() || ! $agent->isLive() || AgentAccess::callsStopped()
+            || ($conversation->channel !== self::WHATSAPP && ! AgentChannels::chat($agent))) {
+            return false;
+        }
+        $house = (bool) $agent->setting('house');
+        if (! $house && ($agent->setting('suspended') || ! AgentAccess::limitsFor((int) $agent->user_id)['included'])) {
+            return false;
+        }
         $rate = (int) ($conversation->reservation['rate'] ?? 0);
-        if ($conversation->free || $rate < 1 || $agent->setting('house')) {
+        if ($conversation->free || $rate < 1 || $house) {
             return true;
         }
 
@@ -613,6 +622,27 @@ class AgentChats
         }
 
         return $sum;
+    }
+
+    /**
+     * What reading a customer's photos or voice messages cost (WhatsAppMedia) when no reply came
+     * of them: kept on the conversation as a cost, with its unanswered tries (not counted as one).
+     */
+    public function keepMediaCost(AgentConversation $conversation, float $cost): void
+    {
+        if ($cost <= 0) {
+            return;
+        }
+        rescue(fn () => DB::transaction(function () use ($conversation, $cost): void {
+            $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
+            if (! $c) {
+                return;
+            }
+            $usage = (array) ($c->usage ?? []);
+            $wasted = (array) ($usage['wasted'] ?? []);
+            $usage['wasted'] = ['cost' => round((float) ($wasted['cost'] ?? 0) + $cost, 6)] + $wasted;
+            $c->forceFill(['usage' => $usage, 'cost_usd' => self::costOf((array) $c->transcript, $usage)])->save();
+        }, 3), null, true);
     }
 
     /**

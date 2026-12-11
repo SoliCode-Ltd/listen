@@ -782,6 +782,7 @@ BLADE],
             'step_in_phone' => 'Reply yourself any time from the WhatsApp Business app on your phone, or from Conversations within 24 hours of the customer\'s last message. :name then stays quiet with that customer for :hours, and knows what you wrote.',
             // The longest voice message it listens to: App\Services\WhatsApp\WhatsAppMedia::MAX_SECONDS.
             'media' => ':name looks at the photos customers send and listens to their voice messages (up to 2 minutes), then answers in writing. Videos and files it can\'t open yet, and it says so politely.',
+            'media_female' => ':name looks at the photos customers send and listens to their voice messages (up to 2 minutes), then answers in writing. Videos and files she can\'t open yet, and she says so politely.',
             'chats' => 'Every WhatsApp chat shows in Conversations, with what was written.',
         ],
         // How long the agent stays quiet after the business writes (WhatsAppAccess::pauseHours).
