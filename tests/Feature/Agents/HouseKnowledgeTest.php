@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Agents;
 
+use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Voice;
+use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
+use App\Support\Agents\HouseGuide;
 use App\Support\ArabicDialects;
 use App\Support\EnglishAccents;
 use Database\Seeders\PlanSeeder;
@@ -58,7 +62,7 @@ class HouseKnowledgeTest extends TestCase
     public function test_in_arabic_every_plan_has_its_arabic_name(): void
     {
         // The Basic plan, with the Arabic name its admin wrote, on offer.
-        $basic = \App\Models\Plan::query()->updateOrCreate(['slug' => 'basic'], ['name' => 'Basic', 'name_ar' => 'الأساسية', 'price_cents' => 400, 'monthly_chars' => 30000, 'is_active' => true,
+        $basic = Plan::query()->updateOrCreate(['slug' => 'basic'], ['name' => 'Basic', 'name_ar' => 'الأساسية', 'price_cents' => 400, 'monthly_chars' => 30000, 'is_active' => true,
             'kind' => 'subscription', 'discount_percentage' => 25, 'discount_ends_at' => now()->addMonth()]);
         $this->assertTrue($basic->fresh()->hasActiveDiscount());
 
@@ -97,5 +101,59 @@ class HouseKnowledgeTest extends TestCase
     {
         $this->assertStringContainsString("children's and elders' voices", implode(' ', HouseAgent::texts('en', null)['script']['never']));
         $this->assertStringContainsString('أصوات الأطفال', implode(' ', HouseAgent::texts('ar', null)['script']['never']));
+    }
+
+    /**
+     * Asked whether an agent can answer in a chat, the agent said agents are voice only. They answer
+     * by call and in a written chat, on the website and on their own page: the facts and the guide
+     * say so in both languages, with what a written reply uses, and a written reply is never free.
+     */
+    public function test_it_knows_agents_answer_in_a_written_chat_too(): void
+    {
+        SiteSetting::set('agents_audience', AgentAccess::AUDIENCE_EVERYONE);
+        SiteSetting::set('agents_chat_credits_per_reply', 85);
+        $en = HouseAgent::knowledge('en');
+        $ar = HouseAgent::knowledge('ar');
+
+        $this->assertStringContainsString('by voice call and in a written chat, on its website and on its own page', $en);
+        $this->assertStringContainsString('Agents are not voice only', $en);
+        $this->assertStringContainsString('a written reply from 85 credits', $en);
+        $this->assertStringContainsString('On the agent\'s Setup tab the owner chooses how customers reach it', $en);
+        $this->assertStringNotContainsString('A voice agent for a business', $en);
+
+        $this->assertStringContainsString('بالمكالمة الصوتية وبالمحادثة الكتابية، في موقعه وفي صفحته الخاصة', $ar);
+        $this->assertStringContainsString('الوكلاء ليسوا صوتيين فقط', $ar);
+        $this->assertStringContainsString('والرد في المحادثة الكتابية من 85 نقطة رصيد', $ar);
+        $this->assertStringNotContainsString('وكيل صوتي للنشاط التجاري', $ar);
+
+        // The free test minutes are for calls: nothing says a chat is free.
+        $this->assertDoesNotMatchRegularExpression('/free[^.\n]*(chat|written)|(chat|written)[^.\n]*free/i', $en);
+
+        // The guide: where the switches are and how the chat reaches a website, as the studio names them.
+        $guide = HouseGuide::for('en');
+        $this->assertStringContainsString('# Agents for businesses (voice calls and written chat)', $guide);
+        $this->assertStringContainsString('under "Chat and calls", switch "Written chat" and "Voice calls" on or off', $guide);
+        $this->assertStringContainsString('opens on the chat, and a call starts from it', $guide);
+        $guideAr = HouseGuide::for('ar');
+        $this->assertStringContainsString('# الوكلاء لأصحاب الأعمال (مكالمات صوتية ومحادثة كتابية)', $guideAr);
+        $this->assertStringContainsString('تحت «المحادثة والمكالمات»، مفتاحا «المحادثة الكتابية» و«المكالمات الصوتية»', $guideAr);
+    }
+
+    /**
+     * CLAUDE.md lists where WhatsApp may be named, and Listen's own agents' answers are not among
+     * those places: their facts never name it, beyond the site's own support number when it is set.
+     */
+    public function test_it_never_names_whatsapp_beyond_the_support_number(): void
+    {
+        SiteSetting::set('agents_audience', AgentAccess::AUDIENCE_EVERYONE);
+        SiteSetting::set('whatsapp_number', '');
+        foreach (['en', 'ar'] as $language) {
+            $this->assertDoesNotMatchRegularExpression('/whats\s*app|واتس/iu', HouseAgent::knowledge($language), $language);
+        }
+
+        SiteSetting::set('whatsapp_number', '+20 100 000 0000');
+        $this->assertSame(1, preg_match_all('/whats\s*app/iu', HouseAgent::knowledge('en')));
+        $this->assertStringContainsString("\n- WhatsApp: +20 100 000 0000", HouseAgent::knowledge('en'));
+        $this->assertSame(1, preg_match_all('/واتس/u', HouseAgent::knowledge('ar')));
     }
 }
