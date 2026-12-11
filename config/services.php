@@ -244,4 +244,13 @@ return [
         'gather_seconds' => (int) env('WHATSAPP_GATHER_SECONDS', 3),
     ],
 
+    // A second text model for the agents' written chat, measured on staging before anything uses
+    // it (scripts/support/chat_cache_check.php). One key per server, each with its own spending
+    // limit, set in the admin's System → Environment Editor. Empty: nothing is sent to it.
+    'anthropic' => [
+        'api_key' => env('ANTHROPIC_API_KEY'),
+        'url' => env('ANTHROPIC_API_URL', 'https://api.anthropic.com/v1/messages'),
+        'version' => env('ANTHROPIC_VERSION', '2026-10-21'),
+    ],
+
 ];

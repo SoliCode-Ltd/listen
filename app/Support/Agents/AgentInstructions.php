@@ -67,10 +67,15 @@ final class AgentInstructions
             $lines[] = $identity;
         }
 
-        // Built at the start of every call, so the agent always knows today's date.
-        $lines[] = '';
-        $lines[] = '# Today';
-        $lines[] = self::today($agent);
+        // Built at the start of every call, so the agent always knows today's date. A written chat
+        // has it last instead (see the end): its instructions are sent again with every reply, and
+        // the model reads a start it read a moment ago from its cache, at a tenth of the price, only
+        // when every word of it is the same; the time changes every minute.
+        if (! $chat) {
+            $lines[] = '';
+            $lines[] = '# Today';
+            $lines[] = self::today($agent);
+        }
 
         $lines[] = '';
         if ($chat) {
@@ -99,7 +104,7 @@ final class AgentInstructions
             ? '- Use only the facts below and what look_up finds on the website. Never invent a price, a date, a name, an offer, a policy or a promise. If the facts do not answer, look it up first; if the website does not say either, say you will check with the team, and offer to take the caller\'s name and phone number so the team calls back.'
             : '- Use only the facts below. Never invent a price, a date, an offer, a policy or a promise. If the answer is not in the facts, say you will check with the team, and offer to take the caller\'s name and phone number so the team calls back.';
         // A test call offered a seminar of 2025 as the next one, in 2026.
-        $lines[] = '- Dates: compare every date in the facts with today\'s date above. An event, a seminar, a conference, a course, an offer or a deadline dated before today is over: speak of it in the past ("it was held on …"), never as coming, open or available. A year that is over is in the past too (an event named for 2025 is over in 2026).';
+        $lines[] = '- Dates: compare every date in the facts with today\'s date '.($chat ? '(under "# Today", near the end)' : 'above').'. An event, a seminar, a conference, a course, an offer or a deadline dated before today is over: speak of it in the past ("it was held on …"), never as coming, open or available. A year that is over is in the past too (an event named for 2025 is over in 2026).';
         $lines[] = '- Asked what is next or coming, give only what is dated after today. When nothing in the facts is after today, say the next date has not been announced yet, and offer to take the caller\'s name and phone number so the team tells them when it is.';
         $lines[] = '- When two facts disagree, the newer one wins: the latest updates first, then what the owner corrected or wrote, then the newest file, and last what was read from the website, which can be old. A dated fact wins over an undated one when its date is newer: a post on the business\'s own accounts wins over the facts, files and website when it is newer than them, never over the latest updates.';
         $lines[] = '- If the caller says something you said is out of date or wrong, thank them, never argue or insist, and do not repeat it as current. Offer to take their name and number so the team calls them with the latest.';
@@ -271,6 +276,17 @@ final class AgentInstructions
 
         $lines[] = '';
         $lines[] = $chat ? self::chatSafety($agent) : self::safety($agent);
+
+        // A written chat's date and time, last: everything above stays word for word the same
+        // from one reply to the next, so the model can read it from its cache. The language line
+        // still closes the instructions, as in a call: the model holds best to what it read last.
+        if ($chat) {
+            $lines[] = '';
+            $lines[] = '# Today';
+            $lines[] = self::today($agent);
+            $lines[] = '';
+            $lines[] = self::writeIn($agent);
+        }
 
         return trim(implode("\n", $lines));
     }

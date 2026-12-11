@@ -66,6 +66,39 @@ class AgentFreshFactsTest extends TestCase
         $this->assertSame('Asia/Riyadh', AgentInstructions::timezone($this->agent($owner, ['dialect' => 'ar-XA-WH'])));
     }
 
+    public function test_a_written_chat_has_the_date_and_time_last_so_the_rest_is_the_same_every_minute(): void
+    {
+        $owner = User::factory()->create();
+        $agent = $this->agent($owner);
+
+        foreach ([AgentInstructions::SITE, AgentInstructions::WHATSAPP] as $place) {
+            Carbon::setTestNow(Carbon::parse('2026-11-05 10:00:00', 'UTC'));
+            $first = AgentInstructions::build($agent, true, $place);
+            Carbon::setTestNow(Carbon::parse('2026-11-05 10:07:00', 'UTC'));
+            $later = AgentInstructions::build($agent, true, $place);
+
+            // The date and time come last, only the language line after them, and they are the
+            // only words that changed.
+            $this->assertSame(1, substr_count($first, "\n# Today\n"));
+            $this->assertMatchesRegularExpression("/\n# Today\nToday is Thursday, 5 November 2026[^\n]*, and the time is 1:00 pm in Riyadh\.\n\n".preg_quote(AgentInstructions::writeIn($agent), '/').'$/', $first);
+            $this->assertStringContainsString("the time is 1:07 pm in Riyadh.\n\n", $later);
+            $before = fn (string $s): string => substr($s, 0, strrpos($s, '# Today'));
+            $this->assertNotSame($first, $later);
+            $this->assertSame($before($first), $before($later), 'everything above the date is word for word the same');
+            // The rule that compares dates points at where the date is now.
+            $this->assertStringContainsString('with today\'s date (under "# Today", near the end).', $first);
+            $this->assertStringNotContainsString('today\'s date above', $first);
+            // The safety rules and the language line still come before it, whole.
+            $this->assertLessThan(strrpos($first, '# Today'), strpos($first, '# Safety rules that come before everything above'));
+        }
+
+        // A voice call keeps the date near the top, as it was.
+        $call = AgentInstructions::build($agent);
+        $this->assertStringContainsString("# Today\nToday is Thursday, 5 November 2026", $call);
+        $this->assertLessThan(strpos($call, '# How you speak'), strpos($call, '# Today'));
+        $this->assertStringContainsString('with today\'s date above.', $call);
+    }
+
     public function test_what_is_over_is_never_offered_as_coming_and_the_newer_fact_wins(): void
     {
         $text = AgentInstructions::build($this->agent(User::factory()->create()));
