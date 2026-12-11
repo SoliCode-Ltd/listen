@@ -145,7 +145,7 @@
     '.lva-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.lva-link svg{flex:none;width:15px;height:15px;fill:none;stroke:var(--a);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}',
     /* Listen's own "Pay now" button (pay_link): filled, in the page's language; members' links stay outlined. */
-    '.lva-link.is-pay{justify-content:center;min-height:44px;background:var(--a);border-color:var(--a);color:var(--a-ink) !important;direction:inherit;text-align:center;font-size:14.5px;font-weight:800}',
+    '.lva-link.is-pay{width:100%;font-family:inherit;cursor:pointer;-webkit-appearance:none;appearance:none;justify-content:center;min-height:44px;background:var(--a);border-color:var(--a);color:var(--a-ink) !important;direction:inherit;text-align:center;font-size:14.5px;font-weight:800}',
     '.lva-link.is-pay:hover{background:var(--a-2);border-color:var(--a-2)}',
     '.lva-link.is-pay svg{stroke:currentColor}',
     '.lva-barlinks{display:flex;align-items:flex-start;gap:6px;padding:6px;width:min(300px,calc(100vw - 40px))}',
@@ -1367,16 +1367,15 @@
       var n = el('div', 'lva-line is-links');
       (t.links || []).forEach(function (l) {
         if (!/^https?:\/\//i.test(String(l.url || ''))) return;
-        // Only Listen's own pay page gets the filled button: sessionStorage can be written by any script
-        // on a member's page (loadChat), so an item merely marked 'pay' is drawn as an ordinary link.
-        var pay = l.network === 'pay' && !!ctx.origin && String(l.url).indexOf(ctx.origin + '/') === 0
-          && /^\/(ar|en)\/pay\/[A-Za-z0-9]{48}$/.test(String(l.url).slice(ctx.origin.length));
-        var a = el('a', pay ? 'lva-link is-pay' : 'lva-link');
+        // Listen's own "Pay now" (pay_link): a button whose address is never in the page (payItem). An item
+        // marked 'pay' that is not Listen's own pay page is not drawn at all, never as a link with its address.
+        if (l.network === 'pay') { var p = isPayItem(l) ? payItem(l) : null; if (p) n.appendChild(p); return; }
+        var a = el('a', 'lva-link');
         a.href = l.url;
         a.target = '_blank';
-        a.rel = pay ? 'noopener noreferrer' : 'noopener noreferrer nofollow';
-        a.dir = pay ? 'auto' : 'ltr';
-        a.innerHTML = pay ? ICONS.card : ICONS.link;
+        a.rel = 'noopener noreferrer nofollow';
+        a.dir = 'ltr';
+        a.innerHTML = ICONS.link;
         a.appendChild(el('span', '', l.label || l.url));
         n.appendChild(a);
       });
@@ -1396,6 +1395,36 @@
         else parts.lines.appendChild(n);
         trimLines();
       });
+    }
+    // Only Listen's own pay page gets the "Pay now" button: sessionStorage can be written by any
+    // script on a member's page (loadChat), so an item merely marked 'pay' proves nothing.
+    function isPayItem(l) {
+      var url = String(l.url || '');
+      return l.network === 'pay' && !!ctx.origin && url.indexOf(ctx.origin + '/') === 0
+        && /^\/(ar|en)\/pay\/[A-Za-z0-9]{48}$/.test(url.slice(ctx.origin.length));
+    }
+    // Listen's own "Pay now". A button, never a link: the pages the house agent answers on are
+    // recorded and run tags that keep a link's address, and this address pays the plan. It lives
+    // only in this closure; the button carries no href, data-* or title, and its words are the
+    // label, never the address (an item without a label is not drawn).
+    function payItem(l) {
+      var label = typeof l.label === 'string' ? l.label.trim() : '';
+      if (!label) return null;
+      var url = String(l.url), b = el('button', 'lva-link is-pay');
+      b.type = 'button';
+      b.dir = 'auto';
+      b.setAttribute('data-clarity-mask', 'True');
+      b.innerHTML = ICONS.card;
+      b.appendChild(el('span', '', label));
+      b.addEventListener('click', function () {
+        // Not window.open's "noopener": with it the call always answers null, so a blocked tab could
+        // not be told apart and the chat page would be sent away too. The tab is Listen's own page;
+        // its tie back to this one is cut by hand.
+        var w = null;
+        try { w = window.open(url, '_blank'); } catch (e) {}
+        if (w) { try { w.opener = null; } catch (e) {} } else { location.assign(url); }
+      });
+      return b;
     }
     // The whole call stays, scrolled to the newest; only a very long one lets its oldest lines go.
     function trimLines() {
