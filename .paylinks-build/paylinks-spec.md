@@ -37,6 +37,7 @@ The owner's decisions in `paylinks-decisions.md` stand. These are the engineerin
 | E19 | **Cards never stay with a customer that is not theirs.** One customer per link, as before, but: a declined or abandoned attempt's card is detached when its subscription is retired; when another browser takes over the link, every card on the customer is detached before the new one is attached; after the claim, every card but the paid one is detached; an expired or locked link with no money has its cards detached. | `CashierStripePackGateway::savedCard` falls back to any card on the customer when the default is not a card (:78-81), and nothing in app/ detaches cards. A new customer per takeover was the alternative; it was not taken because the backstop finds a link by its one customer id (E1). |
 | E20 | **The first Google or Apple sign-in joined to a pay-link account ends its other sessions.** At the four places that join an existing account by its email (AuthController's Google callback :359-366, `appleAuthenticate` :517-522, `appleWebFinish` :693-698, and `PhoneAuthBridgeService::syncGoogleFirebaseIdentity` :206-230 for the Firebase Google button): when the account was made by a pay link (`PayLinks::madeByPayLink`) and had no Google, Apple or Firebase identity before this join (`google_id`, `apple_id` and `firebase_uid` all blank), rotate `remember_token` and delete its saved sessions (`MemberSessions::endAll`, moved from `PasswordResetController::endSessionsOf`), before signing the joiner in. Its password is not changed. Whether the email was confirmed does not matter. | The payer was signed in with remember-me on an email that may be someone else's. When the mailbox's owner joins with Google, the payer must not share their account. The trigger is not "email unconfirmed": the mailbox's owner can confirm through the link first, with no sign-in (EmailVerificationController.php:28-46), and then join. Only pay-link accounts: the general fix for every account changes sign-in for all members, so it stays an owner point (§11). The password is left alone because only the mailbox owner can have set one: the site has no password change for a signed-in member, only the reset to the mailbox (routes/web.php:541-553, PasswordResetController.php:76). |
 | E21 | **A row is claimed only once the plan is really on.** `BillingSyncService::syncUser` catches every Stripe error and returns (:207-237), so the sync never throws. After it, if the active plan is not the link's, the row stays `paid` and `finish()` answers `pending`; after `PLAN_WAIT_MINUTES = 30` from `paid_at` it is claimed with a `Log::error`, and the 15-minute `listen:billing-sync` (routes/console.php:50) takes over. | The checkout answers `billing_plan_not_active_yet` (409) in the same case (BillingController.php:810-818). Claiming early would tell the payer "your plan is active" while they are on Free, and would not sign them in (`PaidMember::is` false). |
+| E22 | **The Egypt line ships neutral.** It reads `pay_link.egypt_plain` ("Other ways to pay in Egypt" / «طرق دفع أخرى في مصر») and names no method. It keeps decision 17's link and its preselected method. Naming InstaPay and Vodafone Cash on this page waits for the owner's yes, and then comes as a follow-up change (§7, §11.9). | Decision 17 is Claude's own, not the owner's (paylinks-decisions.md:14-17), and CLAUDE.md's rule ("never mention other companies or products in the site's text or UI") is the owner's. The branch, its screenshots and the PR preview must not show the names before the owner answers. Only the wording of decision 17 is reversed. The line, where it leads and the method it preselects are kept. |
 
 ---
 
@@ -106,7 +107,7 @@ The Pay POST runs the same check again, under the email lock. A race, or a walle
 - No second account is ever made while someone is signed in.
 
 **F5. Egypt.**
-- When `countryContext.country_code === 'EG'` and `LocalizedPricingService::enabledManualMethods('EG')` is not empty, the page shows one line below the card: "Pay by InstaPay or Vodafone Cash instead". The method labels come from `ui.billing.payment_method_*`.
+- When `countryContext.country_code === 'EG'` and `LocalizedPricingService::enabledManualMethods('EG')` is not empty, the page shows one line below the card: `pay_link.egypt_plain` ("Other ways to pay in Egypt" / «طرق دفع أخرى في مصر»). It names no method (E22).
 - The line links to `route('register', ['plan'=>slug, 'billing_cycle'=>cycle, 'payment_method'=>first enabled method])`.
 - `AuthController::rememberChosenPlan` is extended to carry `payment_method` (`instapay|vodafone_cash` only) into `url.intended`. `billing.blade.php:1082` already preselects it.
 - Signed-in visitors never see the page (F4).
@@ -159,7 +160,7 @@ The Pay POST runs the same check again, under the email lock. A race, or a walle
 - If Stripe's invoice disagrees with the DB (E9 check 2): the subscription is retired, the answer is 409 `{state:'price_unconfirmed'}` and an error is logged (`pay_link_id`, `plan`, `amount_due`, `expected`).
 - If the plan stops being sold (inactive, no price id) or the kill switch is off: the `unavailable` state.
 
-**F11. Paid but no account can be made.** Examples: someone registered the same address between Pay and finish; a link subscription was paid but then cancelled; the paid subscription is for another plan.
+**F11. Paid but no account can be made.** Examples: someone registered the same address between Pay and finish; a link subscription was paid but then cancelled; the paid subscription is for another plan; creating the account failed on 3 backstop tries over at least 30 minutes. A row whose account already exists never lands here because of a failure (§3.5 finish step 6).
 - The row becomes `paid_unclaimed` (reason `email_taken` | `create_failed` | `paid_after_cancel` | `mismatch`) and `Log::error('Pay link paid but no account could be made.', ['pay_link'=>id, 'reason'=>…])` is written.
 - Its subscription stays live in Stripe until the team acts, so it would renew: a renewal on such a row is logged (`Log::error`) and counted (`renewals`), and the admin list shows the subscription's Stripe status and next renewal (§10 Part A). Whether to set `cancel_at_period_end` by itself is an owner point (§11): the decision says nothing automatic.
 - The payment is never attached to an existing account.
@@ -307,7 +308,7 @@ class PayLink extends Model
 - `token_hash = hash('sha256', $token)`, unique. The lookup is by hash only.
 - `token_encrypted = Crypt::encryptString($token)` (APP_KEY), read only by `PayLink::url()`.
 - The plaintext token appears only in:
-  - the HTTP response of the tool's turn (widget JSON);
+  - the HTTP response of the tool's turn (widget JSON), which the widget keeps in its script's memory and in the visitor's own `sessionStorage`, **never in the page's DOM**: the website's "Pay now" is a button with no address (§6.6), because the chat pages are recorded by Clarity and run analytics, the pixel and custom head code;
   - the Graph API request body to Meta;
   - the pay page's own URL.
 
@@ -319,15 +320,15 @@ class PayLink extends Model
 ```
 open ──Pay pressed──▶ paying ──a live link subscription──▶ paid ──account made, plan on──▶ claimed
   │                     │  ▲ decline: intent requires_payment_method | canceled      │
-  │                     │  │ (retire: void, cancel, detach card; declines++)          ├─ email taken / create fails 3× ─▶ paid_unclaimed
+  │                     │  │ (retire: void, cancel, detach card; declines++)          ├─ email taken / no account could be created (3 backstop failures over 30 min) ─▶ paid_unclaimed
   │                     │  └──────────────────────────────┘                          └─ (plan not on after 30 min: claimed anyway, Log::error)
   │                     ├─ declines ≥ 3 or attempts ≥ 6 ─▶ locked
   │                     └─ a link subscription paid then cancelled, or for another plan ─▶ paid_unclaimed
   ├─ expires_at passed, no money, quiet 30 min ─▶ expired   (sweep; a paying row's incomplete sub is retired first)
 ```
 
-- `paid` is short-lived inside `finish()`. It lasts longer only when the backstop is waiting out its grace, when account creation threw (the sweep tries again), or while the plan is not on yet (E21).
-- `claimed` and `paid_unclaimed` are final. A `claimed` row may still get reason `two_subscriptions` (a second live link subscription was found, §3.5): it stays claimed and shows in the admin's "Needs the team" filter. `expired` and `locked` are final unless Stripe later reports money on that link; `finish()` still runs then.
+- `paid` is short-lived inside `finish()`. It lasts longer only when the backstop is waiting out its grace, when a step of the finish threw (the page's poll or the sweep tries again), or while the plan is not on yet (E21). Once the account exists, a failure never makes the row `paid_unclaimed`: after `PLAN_WAIT_MINUTES` from `paid_at` it is claimed with a `Log::error` (§3.5 finish step 6).
+- `claimed` and `paid_unclaimed` are final. A `claimed` row may still get reason `two_subscriptions` (a second live link subscription was found, §3.5) or `mismatch` (its account's live subscription is for another plan, §3.5 finish step 3): it stays claimed and shows in the admin's "Needs the team" filter. `expired` and `locked` are final unless Stripe later reports money on that link; `finish()` still runs then.
 - Nothing paid is ever cancelled by the site (E15): `retire()` refuses an intent that `succeeded` or is `processing`, and voids before it cancels.
 
 ### 2.6 Who writes each column
@@ -339,7 +340,7 @@ open ──Pay pressed──▶ paying ──a live link subscription──▶ p
 | handed_over_at | `PayLinkCheckout::handOver` |
 | email, name, session_hash, bound_at, stripe_customer_id, stripe_subscription_id, stripe_payment_method_id, amount_cents, currency, attempts, declines, capture, touched_at, status=paying/locked, reason | `PayLinkCheckout::pay` |
 | touched_at | `PayLinkCheckout::finishFromBrowser` |
-| paid_at, status=paid/claimed/paid_unclaimed/locked, user_id, created_account, password_check, claimed_via, claimed_at, reason, declines, stripe_subscription_id (set to the live one, or compare-and-cleared on a decline) | `PayLinkCheckout::finish` |
+| paid_at, status=paid/claimed/paid_unclaimed/locked, user_id, created_account, password_check, claimed_via, claimed_at, reason, declines, stripe_subscription_id (set to the live one, or compare-and-cleared on a decline), `capture.create_failures` and `capture.create_failed_at` (a backstop's failed create, finish step 6) | `PayLinkCheckout::finish` |
 | signed_in_at | `PayLinkController::answer` (through `PayLinkCheckout::markSignedIn`) |
 | status=paid (no account yet); renewals and reason on an unclaimed or claimed row | `PayLinkCheckout::fromWebhook` (through `finish` for the first) |
 | status=expired, reason=expired; stripe_subscription_id cleared after a retire | `PayLinkCheckout::sweep` |
@@ -866,7 +867,13 @@ The two Stripe rules `retire()` leans on are Stripe's documented behaviour, chec
 - Unless the row is `CLAIMED` or `UNCLAIMED`, set `touched_at = now()`.
 - `return $this->finish($link, 'browser', $ip)`.
 
-**`finish($link, $via, $ip)`.** The one finish path. Steps, in this order:
+**`finish($link, $via, $ip)`.** The one finish path.
+
+**The link's account** (`accountOf(PayLink $link): ?User`, private). It is one test, used by steps 3 and 6:
+- the row has `user_id` → `User::find(user_id)`;
+- otherwise, `stripe_customer_id` is set → `User::query()->where('stripe_id', $link->stripe_customer_id)->first()`. `users.stripe_id` is indexed (2026_02_21_230300_add_billing_columns_to_users_table.php:11). The customer is one per link and made by us, so only this link's own account can carry it.
+
+Steps, in this order:
 
 1. **Lock.** `Cache::lock('pay-link:'.$id, 90)`: `->block(8)` for the browser, `->get()` for the backstop (busy → return `pending`). Then `refresh()`.
 2. **Final rows.** No Stripe call:
@@ -874,7 +881,7 @@ The two Stripe rules `retire()` leans on are Stripe's documented behaviour, chec
    - `UNCLAIMED` → `unclaimed`.
 3. **What Stripe holds**: `$s = $this->linkSubscriptions($link)` (E1, E15). The link's own customer is read, never only the stored subscription id, which a decline clears and a new attempt replaces.
    - **`none`** → `not_paid`.
-   - **`paid_cancelled`** → `UNCLAIMED`, reason `paid_after_cancel`, `Log::error('Pay link paid but no account could be made.', ['pay_link' => id, 'reason' => …])` → `unclaimed`.
+   - **`paid_cancelled`** → `UNCLAIMED`, reason `paid_after_cancel`, `Log::error('Pay link paid but no account could be made.', ['pay_link' => id, 'reason' => …])` → `unclaimed`. This holds even when the link's account exists: nothing is live, so the refund is owed. The account is left as it is, and its id goes in the log line.
    - **`incomplete`**, by its intent:
      - `succeeded` or `processing` → `pending`. The money is taken or on its way, and the subscription turns active by itself.
      - `requires_action`:
@@ -886,33 +893,46 @@ The two Stripe rules `retire()` leans on are Stripe's documented behaviour, chec
        - for the backstop → `not_paid`. The sweep lets it go after 24 hours.
      - `requires_confirmation` → `not_paid`. Nothing was charged and nothing is counted; the page shows the card again.
    - **`live`**:
-     - Its price must be the link's: `StripePricePlans::planFor($sub->items->data[0]->price)` gives `plan.slug === plan_slug` and `cycle === billing_cycle`. Otherwise → `UNCLAIMED`, reason `mismatch`, `Log::error` → `unclaimed`. Money was taken on this link, so it goes to the refund list, and no account is made.
+     - Its price must be the link's: `StripePricePlans::planFor($sub->items->data[0]->price)` gives `plan.slug === plan_slug` and `cycle === billing_cycle`. Otherwise:
+       - **no account for the link yet** (`accountOf` is null) → `UNCLAIMED`, reason `mismatch`, `Log::error` → `unclaimed`. Money was taken on this link, so it goes to the refund list, and no account is made;
+       - **the link's account exists** → it holds a live subscription, which the refund list must never ask the team to cancel. The plan may have been changed in the normal checkout after a password reset while the row waited on E21. Write reason `mismatch` and `Log::error('Pay link subscription is for another plan.', ids)`, then go on. Step 9 decides when the row is claimed, and the admin's "Needs the team" filter shows it (§10 Part A).
      - `count > 1` → `Log::error('Pay link has two paid subscriptions.', ids)` and reason `two_subscriptions`. The row goes on with the oldest; the team refunds the other.
      - Write `stripe_subscription_id = $sub->id` when it differs.
 4. **Mark paid.** `status = PAID`, `paid_at ??= now()`.
 5. **E1 grace.** `$via !== 'browser' && touched_at > now()->subMinutes(GRACE_MINUTES)` → `pending` (the browser has priority).
-6. **Make the account, or pick up the one already made**, under `Cache::lock('pay-link-email:'.sha1(lower email), 120)->block(8)`.
+6. **Make the account, or pick up the one already made.**
 
    `finish()` must resume after a partial failure: the referral, the MemberSource, the sync and the mail can all throw after the user exists. The next call (the page's poll, the webhook or the sweep) must carry on, and never call the paying member's own account "taken". So, in this order:
-   - **The row already has `user_id`** → `$user = User::find(user_id)`. Skip creation and go on from step 7.
-   - **Otherwise, `accountFor(email)` is a user whose `stripe_id === stripe_customer_id`.** It is this link's own account, and only the row's write was lost. Write `user_id` and `created_account = true`, then go on from step 7.
-   - **Otherwise, that email has any other account** → `UNCLAIMED`, reason `email_taken`, `Log::error('Pay link paid but no account could be made.', ['pay_link' => id, 'reason' => 'email_taken'])` → `unclaimed`.
-   - **Otherwise, create it.** `stripe_id` goes in the same INSERT, and the row's `user_id` is written in the same transaction (§3.3):
-     ```php
-     $user = MemberSignUp::create([
-         'name' => $this->nameFor($link),
-         'email' => $link->email,
-         'password' => Hash::make(Str::password(32)),
-     ], SignUpContext::fromCapture($link->capture ?? [], $link->locale, fromVisitor: $via === 'browser'),
-        stripeId: $link->stripe_customer_id,
-        then: fn (User $u) => $link->forceFill([
-            'user_id' => $u->id, 'created_account' => true,
-            'password_check' => hash('sha256', (string) $u->password),
-        ])->save());
-     ```
-     The random password is as for Google accounts (AuthController.php:348). `email_verified_at` stays null. A failure after the transaction (the referral, the MemberSource), or a killed process, always resumes through the first two branches.
-   - A `UniqueConstraintViolationException` on create → `UNCLAIMED` `email_taken`.
-   - Any other `Throwable` in steps 6-12 → log by id. The row stays `PAID`, and the sweep or the page's poll tries again → `pending`. After the 3rd failed create (`capture.create_failures`) → `UNCLAIMED` `create_failed`.
+   - **The link's account exists** (`accountOf($link)`) → `$user` is that account. When the row has no `user_id` yet, only the row's write was lost: write `user_id` and `created_account = true`. Skip creation and go on from step 7. No email lock is taken.
+   - **Otherwise, take the email lock**: `Cache::lock('pay-link-email:'.sha1(lower email), 120)`, with `->block(8)` for the browser and `->get()` for the backstop, as for the link lock in step 1. Not got (`false`, or a `LockTimeoutException`) → `pending`. That is never counted as a failure (below). Inside the lock:
+     - **That email has any account** (`accountFor(email)`) → `UNCLAIMED`, reason `email_taken`, `Log::error('Pay link paid but no account could be made.', ['pay_link' => id, 'reason' => 'email_taken'])` → `unclaimed`. It cannot be this link's own: `accountOf` found none.
+     - **Otherwise, create it.** `stripe_id` goes in the same INSERT, and the row's `user_id` is written in the same transaction (§3.3):
+       ```php
+       $user = MemberSignUp::create([
+           'name' => $this->nameFor($link),
+           'email' => $link->email,
+           'password' => Hash::make(Str::password(32)),
+       ], SignUpContext::fromCapture($link->capture ?? [], $link->locale, fromVisitor: $via === 'browser'),
+          stripeId: $link->stripe_customer_id,
+          then: fn (User $u) => $link->forceFill([
+              'user_id' => $u->id, 'created_account' => true,
+              'password_check' => hash('sha256', (string) $u->password),
+          ])->save());
+       ```
+       The random password is as for Google accounts (AuthController.php:348). `email_verified_at` stays null. A failure after the transaction (the referral, the MemberSource), or a killed process, always resumes through the first branch: `accountOf` finds the account by `user_id`, or by `stripe_id`.
+     - A `UniqueConstraintViolationException` on create → `UNCLAIMED` `email_taken`.
+
+   **Failures.** They are judged by one question: does the link's account exist yet? It is asked when the failure is caught (`$link->refresh()`, then `accountOf`), not before the create. A create whose transaction went through and that threw after it (the referral, the MemberSource) is therefore a failure once the account exists.
+   - **Before the account exists.** This means the row has no `user_id` and no account has `stripe_id === stripe_customer_id`. Any other `Throwable` from the create is logged by id, without its message: `Log::warning('Pay link account could not be made yet.', ['pay_link' => id, 'via' => $via, 'error' => class_basename($e)])`. The row stays `PAID` → `pending`.
+     - It counts as one failed create (`capture.create_failures + 1`, `capture.create_failed_at = now()`) only for the backstop (`$via !== 'browser'`), and only when `capture.create_failed_at` is null or at least 5 minutes old. The page's 2-second polls never count.
+     - A lock not got (`LockTimeoutException`) is never counted.
+     - On a backstop failure, counted this time or not: once `create_failures >= 3` and `paid_at` is at least `PLAN_WAIT_MINUTES` old → `UNCLAIMED` `create_failed`, `Log::error('Pay link paid but no account could be made.', ['pay_link' => id, 'reason' => 'create_failed'])` → `unclaimed`. A browser's failure never makes the row `UNCLAIMED`.
+   - **Once the account exists, no failure makes the row `UNCLAIMED`.**
+     - Steps 8, 10, 11, 12 and 13 are each `rescue`d on their own, with reporting off: `rescue(fn () => …, fn (Throwable $e) => $this->stepFailed($link, $step, $e), false)`. `stepFailed` writes `Log::warning('Pay link finish step failed.', ['pay_link' => id, 'user_id' => …, 'step' => n, 'error' => class_basename($e)])` and never the exception's message, which can hold the email (a query's bindings).
+     - Steps 7, 9 and 14 are not rescued: they decide the claim.
+     - A `Throwable` that still escapes steps 7-14 is caught around them and logged the same way (step `'claim'`). While `paid_at > now()->subMinutes(PLAN_WAIT_MINUTES)`, the row stays `PAID` → `pending`, and the page's poll, the webhook or the sweep tries again.
+     - After that, `Log::error('Pay link claimed although its finish did not complete.', ['pay_link' => id, 'user_id' => …])`, then straight to step 14 (claim), 15 and 16. `listen:billing-sync` takes over the plan, as in E21. If step 14's own write throws, the row stays `PAID` and the next call tries again.
+     - Only step 3 can still make such a row `UNCLAIMED`: a link subscription paid and then cancelled (`paid_cancelled`), where nothing is live and the refund is owed.
 
    Steps 7-13 are safe to repeat:
    - `forceFill` writes the same values;
@@ -923,7 +943,7 @@ The two Stripe rules `retire()` leans on are Stripe's documented behaviour, chec
    - a card already detached is skipped;
    - step 13 sends only when `! EmailVerificationMailer::linkSentRecently($user)`.
 7. **Link the customer.** When `stripe_id !== cus` (an account picked up through `user_id` before it was set): `$user->forceFill(['stripe_id' => cus])->save()`. `stripe_id` is not fillable (User.php:92-112).
-8. **Ads context.**
+8. **Ads context.** `rescue`d through `stepFailed` (step 6, "Failures").
    - `capture.gclid` (and its `gclid_at`) is younger than `AdsPurchases::CLICK_DAYS` → `forceFill(['ads_click_id' => gclid, 'ads_click_at' => gclid_at])`.
    - `capture.chatgpt` is set → `forceFill(['chatgpt_ads_context' => chatgpt])`.
 
@@ -934,15 +954,15 @@ The two Stripe rules `retire()` leans on are Stripe's documented behaviour, chec
    - Different after that → `Log::error('Pay link paid but the plan is not on; claimed for the billing sync.', ids)` and go on. `listen:billing-sync` (every 15 minutes, routes/console.php:50) takes over.
 
    This is the checkout's own rule: it answers `billing_plan_not_active_yet` (409) in the same case (BillingController.php:810-818).
-10. **Repeat what the webhooks dropped.** Each call is `rescue`d and idempotent (StripeWebhookController.php:111-115):
+10. **Repeat what the webhooks dropped.** Each call is `rescue`d through `stepFailed` and idempotent (StripeWebhookController.php:111-115):
     - `PaymentLedger::syncStripeCustomer(cus)`;
     - `AdsPurchases::recordPaidInvoice($sub->latest_invoice)`;
     - `ChatGptAdsConversions::recordPaidInvoice($sub->latest_invoice)`.
-11. **The rest of `subscribe()`'s tail** (BillingController.php:806-821):
+11. **The rest of `subscribe()`'s tail** (BillingController.php:806-821). Each call is `rescue`d on its own through `stepFailed`. The checkout calls the importer unguarded (:820), but here a throw would hold a paid row:
     - `SavedPaymentMethodRecorder::rememberQuietly($user, stripe_payment_method_id, 'subscription')`;
     - `DemoHistoryImporter::syncStorageForPlan($user->id, $activePlan, 200)`, when the plan is on.
-12. **Cards (E19).** Detach every card on the customer except `stripe_payment_method_id`, `rescue`d.
-13. **Confirmation email.** Unless `EmailVerificationMailer::linkSentRecently($user)`: `MemberSignUp::sendConfirmation($user, $link->locale, now: $via === 'sweep')`.
+12. **Cards (E19).** Detach every card on the customer except `stripe_payment_method_id`, `rescue`d through `stepFailed`.
+13. **Confirmation email.** Unless `EmailVerificationMailer::linkSentRecently($user)`: `MemberSignUp::sendConfirmation($user, $link->locale, now: $via === 'sweep')`, `rescue`d through `stepFailed`.
 14. **Claim the row.** `status = CLAIMED`, `claimed_via = $via`, `claimed_at = now()`. `user_id`, `created_account` and `password_check` were written in step 6.
 15. **Hook.** `rescue(fn () => $this->links->afterClaim($link))`. On an HTTP request (the browser or the webhook) it runs after the response: `dispatch(fn () => …)->afterResponse()`, the `WhatsAppReplies::afterResponse` pattern (:106-118). In the console it runs inline. Meta's call (a 15-second timeout plus retries, WhatsAppCloud.php:186-213) never delays the payer's answer or Stripe's 2xx.
 16. Return `['status' => 'claimed', 'user' => $user, 'created' => $link->created_account]`.
@@ -1161,7 +1181,7 @@ class PayLinkController extends Controller
    - the quote;
    - `stripeKey = config('services.stripe.key')`;
    - `walletCents = quote.charge_currency === 'USD' ? quote.base_usd_cents : 0` (as `billing.blade.php` `walletCharge`);
-   - `egypt`: when `country_code === 'EG'` and `enabledManualMethods('EG')` is not empty, a URL and line (F5);
+   - `egypt`: when `country_code === 'EG'` and `enabledManualMethods('EG')` is not empty, the register URL (F5). Its words are always `pay_link.egypt_plain` (E22). No method label is passed to the view;
    - `prefill` = the row's `email` when `isPayer` (the payer came back).
 7. The response is `DeviceCookie::attach($request, response()->view('pay-link.show', …))`, as `showRegister` (AuthController.php:175-185). It sets a cookie and writes no row.
 
@@ -1335,7 +1355,7 @@ The theme toggle in `components.auth.topbar` is wired by the small inline script
      - Pay button `pay_link.pay` (`:amount` = `amount_formatted`);
      - `pay_link.secure_note` in small text.
   6. **Message line** `#pay-message` (`role="alert" aria-live="polite"`).
-  7. **Egypt line** (F5): `pay_link.egypt` with `:methods` = the enabled methods' `ui.billing.payment_method_*` labels joined by `pay_link.or`. It is a plain link to the register URL. Naming InstaPay and Vodafone Cash on this page needs the owner's yes before the PR is merged (§7, §11). If the owner says no, `pay_link.egypt` becomes `pay_link.egypt_plain` ("Other ways to pay in Egypt"), with no `:methods`, and the link stays the same.
+  7. **Egypt line** (F5, E22): `pay_link.egypt_plain`, a plain link to the register URL, with no `:methods`. The methods are named only by a later change, after the owner's yes (§7, §11.9).
   8. **Terms:** `@include('components.auth.legal')`, the same "By continuing, you agree…" line as sign-up (lang/en/design.php:10).
 - **`success`:**
   - a check icon, `pay_link.success_title`, `pay_link.success_body` (`:plan`);
@@ -1351,7 +1371,7 @@ The theme toggle in `components.auth.topbar` is wired by the small inline script
   - `unclaimed` → `route('contact')` with `pay_link.contact`.
 
   The page never shows an email in these states.
-- **Names.** The page's own text names no company: not WhatsApp, not the payment processor, and not Google or Apple. The wallet buttons are drawn by Stripe and carry their own marks. The InstaPay and Vodafone Cash labels on the Egypt line are the checkout's own words (§7).
+- **Names.** The page's own text names no company: not WhatsApp, not the payment processor, not Google or Apple, and not InstaPay or Vodafone Cash (E22). The wallet buttons are drawn by Stripe and carry their own marks.
 
 ### 5.4 `<x-wallet-button>` (edit, additive and backward compatible)
 
@@ -1493,9 +1513,7 @@ Functions:
 | `missing_title` | This link doesn't work | هذا الرابط لا يعمل |
 | `see_plans` | See plans | عرض الباقات |
 | `sign_in` | Sign in | تسجيل الدخول |
-| `egypt` | Pay by :methods instead | أو ادفع عبر :methods |
 | `egypt_plain` | Other ways to pay in Egypt | طرق دفع أخرى في مصر |
-| `or` | or | أو |
 | `card_again` | For your safety, enter your card to pay this time. | لأمانك، أدخل بطاقتك لإتمام هذا الدفع. |
 | `whatsapp_paid` | Your payment went through and your Listen plan is active. Thank you! | تمّ الدفع وباقتك في إسمع مفعّلة الآن. شكرًا لك! |
 | `transcript` | Pay now · :plan, :cycle | زر الدفع · :plan، :cycle |
@@ -1675,36 +1693,67 @@ A test checks that `json_encode($result)` without `links` has no `http`, `/pay/`
 
 These are additive branches only. Members' links render byte for byte as before.
 
-- **CSS**, after `.lva-link svg` (:146):
+- **CSS**, after `.lva-link svg` (:146). Listen's own "Pay now" is a `<button>`, so it also drops the browser's button look:
 
   ```js
   /* Listen's own "Pay now" button (pay_link): filled, in the page's language; members' links stay outlined. */
-  '.lva-link.is-pay{justify-content:center;min-height:44px;background:var(--a);border-color:var(--a);color:var(--a-ink) !important;direction:inherit;text-align:center;font-size:14.5px;font-weight:800}',
+  '.lva-link.is-pay{width:100%;font-family:inherit;cursor:pointer;-webkit-appearance:none;appearance:none;justify-content:center;min-height:44px;background:var(--a);border-color:var(--a);color:var(--a-ink) !important;direction:inherit;text-align:center;font-size:14.5px;font-weight:800}',
   '.lva-link.is-pay:hover{background:var(--a-2);border-color:var(--a-2)}',
   '.lva-link.is-pay svg{stroke:currentColor}',
   ```
 
 - **`ICONS`** (:290): add `card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>'`.
-- **`linksLine(t)`** (:1359-1389), inside the loop:
+- **Listen's own pay item is a button, and its address is never written into the page.** The house widget runs on home, pricing, samples, agents-landing, contact and `seo.*` (scripts.blade.php:1334-1340). All of these are in `Clarity::PUBLIC_PAGES` (Clarity.php:43), which records them for visitors not signed in, open shadow roots included (the widget's is open, agent-widget.js:475). The same pages run the analytics, the pixel and custom head code (seo.blade.php:43-47). A recorder or tag keeps a link's `href` and the address of a clicked link. The token in that address pays the plan (whoever holds it can pay first, so the payer gets `busy` or `used`) and shows whether it was paid. So the pay item carries no `href`, no `data-*` and no `title`, and its words are its label, never the address. The address lives only in a closure.
+- **`linksLine(t)`** (:1359-1389), inside the loop, just before `var a = el('a', 'lva-link');`. The member branch after it is unchanged, byte for byte. Members' links never carry `network: 'pay'`: their networks are `AgentLinks::NAMES` plus `page` (AgentLinks.php:26-29, :165):
 
   ```js
-  // Only Listen's own pay page gets the filled button: sessionStorage can be written by any script
-  // on a member's page (:1428-1429), so an item merely marked 'pay' is drawn as an ordinary link.
-  var pay = l.network === 'pay' && !!ctx.origin && String(l.url).indexOf(ctx.origin + '/') === 0
-    && /^\/(ar|en)\/pay\/[A-Za-z0-9]{48}$/.test(String(l.url).slice(ctx.origin.length));
-  var a = el('a', pay ? 'lva-link is-pay' : 'lva-link');
-  a.href = l.url;
-  a.target = '_blank';
-  a.rel = pay ? 'noopener noreferrer' : 'noopener noreferrer nofollow';
-  a.dir = pay ? 'auto' : 'ltr';
-  a.innerHTML = pay ? ICONS.card : ICONS.link;
-  a.appendChild(el('span', '', l.label || l.url));
+  // Listen's own "Pay now" (pay_link): a button whose address is never in the page (payItem). An item
+  // marked 'pay' that is not Listen's own pay page is not drawn at all, never as a link with its address.
+  if (l.network === 'pay') { var p = isPayItem(l) ? payItem(l) : null; if (p) n.appendChild(p); return; }
   ```
 
-- **After a reload.** `loadChat` (:1436-1442) already keeps `url`, `label` and `network`, so the filled button comes back. `answered()` (:1630-1652) needs no change: the item has an `https` URL.
-- **Origin.** `ctx.origin` is Listen's own address, the one the widget calls the agent API on (:1433, :1580). The pay URL is built from `config('app.url')` (E3). The two are the same on live; if they ever differ (www or not), the button is drawn outlined, which is safe. A test asserts that the filled style needs both the origin and the path.
+- **Two new functions**, next to `linksLine`:
 
-The pay URL sits in that visitor's own `sessionStorage` for up to an hour (:1421-1424). That is the visitor's own link, in their own browser: accepted.
+  ```js
+  // Only Listen's own pay page gets the "Pay now" button: sessionStorage can be written by any
+  // script on a member's page (:1428-1429), so an item merely marked 'pay' proves nothing.
+  function isPayItem(l) {
+    var url = String(l.url || '');
+    return l.network === 'pay' && !!ctx.origin && url.indexOf(ctx.origin + '/') === 0
+      && /^\/(ar|en)\/pay\/[A-Za-z0-9]{48}$/.test(url.slice(ctx.origin.length));
+  }
+  // Listen's own "Pay now". A button, never a link: the pages the house agent answers on are
+  // recorded and run tags that keep a link's address, and this address pays the plan. It lives
+  // only in this closure; the button carries no href, data-* or title, and its words are the
+  // label, never the address (an item without a label is not drawn).
+  function payItem(l) {
+    var label = typeof l.label === 'string' ? l.label.trim() : '';
+    if (!label) return null;
+    var url = String(l.url), b = el('button', 'lva-link is-pay');
+    b.type = 'button';
+    b.dir = 'auto';
+    b.setAttribute('data-clarity-mask', 'True');
+    b.innerHTML = ICONS.card;
+    b.appendChild(el('span', '', label));
+    b.addEventListener('click', function () {
+      // Not window.open's "noopener": with it the call always answers null, so a blocked tab could
+      // not be told apart and the chat page would be sent away too. The tab is Listen's own page;
+      // its tie back to this one is cut by hand.
+      var w = null;
+      try { w = window.open(url, '_blank'); } catch (e) {}
+      if (w) { try { w.opener = null; } catch (e) {} } else { location.assign(url); }
+    });
+    return b;
+  }
+  ```
+
+  - `data-clarity-mask` is the repo's own way to hide an element from the recordings (header.blade.php:179). The button's words hold no secret, so this is only a second guard.
+  - **The Referer.** Without `noreferrer`, the pay page's request carries the chat page's address (for example `/en/pricing`), which holds no token. Nothing on the pay page's GET stores it: no middleware reads the Referer (app/Http/Middleware), and `capture` passes its own `source_url` (§3.4).
+  - Keyboard and screen readers get a button named by its label. A middle click or "open in new tab" does nothing on a button. That is accepted.
+- **After a reload.** `loadChat` (:1436-1442) already keeps `url`, `label` and `network`, so the button comes back through the same `isPayItem`/`payItem`. `answered()` (:1630-1652) needs no change: the item has an `https` URL, and it goes to `linksLine`.
+- **Origin.** `ctx.origin` is Listen's own address, the one the widget calls the agent API on (:1433, :1580). The pay URL is built from `config('app.url')` (E3). The two are the same on live. If they ever differ (www or not), the item fails `isPayItem` and is not drawn. It is never drawn as a link with the address in its `href`. The visitor then gets no button, which is safe but loses the sale, so the Part D check (step 3) confirms that the two match on live. A test asserts that the button needs both the origin and the path.
+
+**What this covers, and what it does not.** A recorder, or a tag that reads the page's elements and clicks, can no longer see the address. The pay URL still sits in the visitor's own `sessionStorage` for up to an hour (:1421-1424) and in the widget's JSON answer. A recorder of the page does not read either. A script on the page that reads `sessionStorage` on purpose could. The scripts on these pages are the owner's own choices (the analytics, the pixel, custom head code), and none is known to read storage. Accepted, and named here so it is not forgotten.
 
 ### 6.7 WhatsApp
 
@@ -1834,7 +1883,7 @@ public function afterClaim(PayLink $link): void
 
 ## 7. CLAUDE.md line to add
 
-Append it to "## Site content", after the twelfth exception. It records only what the owner approved: the decisions file says the owner approved "card, Apple Pay or Google Pay" on this page (paylinks-decisions.md:25). The Egypt line that names InstaPay and Vodafone Cash is one of Claude's own decisions (paylinks-decisions.md:17). CLAUDE.md is the owner's rule, and a decision of Claude's cannot grant itself an exception. So that line is not written as approved.
+Append it to "## Site content", after the twelfth exception. It records only what the owner approved: the decisions file says the owner approved "card, Apple Pay or Google Pay" on this page (paylinks-decisions.md:25). Naming InstaPay and Vodafone Cash on the Egypt line came from one of Claude's own decisions (paylinks-decisions.md:17). CLAUDE.md is the owner's rule, and a decision of Claude's cannot grant itself an exception. So the line ships neutral (E22), and nothing about it is written as approved.
 
 ```
   A thirteenth exception the owner approved (11 December 2026): the Apple Pay and
@@ -1843,19 +1892,19 @@ Append it to "## Site content", after the twelfth exception. It records only wha
   `resources/views/pay-link/show.blade.php`): the same wallet button as the checkout
   (`<x-wallet-button>`, drawn by Stripe), with the email asked for by the wallet.
   The buttons only: no sentence naming them. The page names no other company in
-  its text (not WhatsApp, not the payment processor, not the sign-in providers),
-  loads no script but Stripe's, and is never served inside the apps
-  (`billing.pay-link.*`).
+  its text (not WhatsApp, not the payment processor, not the sign-in providers,
+  not the ways to pay in Egypt), loads no script but Stripe's, and is never
+  served inside the apps (`billing.pay-link.*`).
 ```
 
-**The Egypt line waits for the owner's yes before the merge** (§11). The PR body asks it among the owner's questions, which come first (§10 Part D step 5). Nothing is merged without the owner's "yes merge it" anyway.
-- **Yes:** add this sentence to the exception above, with the date of the owner's yes, before the merge:
+**The Egypt line ships neutral** (`pay_link.egypt_plain`, E22). This branch, its screenshots and the PR preview never show InstaPay or Vodafone Cash on the pay page. The PR body asks the owner (§11.9) among the owner's questions, which come first (§10 Part D step 5).
+- **Yes:** a follow-up change, after the yes, switches the line to `pay_link.egypt`. It adds `egypt` ("Pay by :methods instead" / «أو ادفع عبر :methods», with `:methods` = the enabled methods' `ui.billing.payment_method_*` labels) and `or` ("or" / «أو») to both `pay_link.php` files. It also adds this sentence to the exception above in CLAUDE.md, dated with the yes:
   ```
   At the owner's request ({date}): for visitors in Egypt, the checkout's own words for
   InstaPay and Vodafone Cash (`ui.billing.payment_method_*`) on the page's one line
   that leads to sign-up (`pay_link.egypt`), and nowhere else on the page.
   ```
-- **No:** switch the line to `pay_link.egypt_plain` ("Other ways to pay in Egypt" / «طرق دفع أخرى في مصر»), which names nothing and keeps the same link, and add nothing to CLAUDE.md.
+- **No:** nothing changes. The line stays `pay_link.egypt_plain`, and nothing more goes into CLAUDE.md.
 
 ---
 
@@ -1876,7 +1925,7 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
 | A raw create without `billing_mode` classic (gaps) | The payload copies Cashier's (`billing_mode`, `default_incomplete`, `off_session`, `create_prorations`, discounts) (§3.5 step 13). A test asserts every field. |
 | The offer drifts after the link was sent (gaps, checkout) | The fingerprint check, then Stripe's `amount_due` checked before confirming (E9). `price_changed` and `price_unconfirmed` charge nothing. |
 | The token leaks to third parties and `member_sources` (gaps) | The minimal shell: no landed beacon, analytics, pixel, custom head code or Clarity; only Stripe.js (E10). `Referrer-Policy: strict-origin`, `no-store`, noindex. The token is hashed and encrypted, never in logs, transcripts or message bodies (E4, §2.4). |
-| CLAUDE.md: names on the page (gaps) | The page names no company. The wallet buttons are recorded in CLAUDE.md as the owner approved them (§7). The Egypt line's names wait for the owner's yes before the merge, with a neutral fallback (§7, §11.9). Sign-in buttons are never embedded: "Sign in to continue" goes to the normal sign-in page. |
+| CLAUDE.md: names on the page (gaps, re-attack) | The page names no company. The wallet buttons are recorded in CLAUDE.md as the owner approved them (§7). The Egypt line ships neutral, `pay_link.egypt_plain`, and names neither InstaPay nor Vodafone Cash. Naming them waits for the owner's yes and a follow-up change (E22, §7, §11.9). Sign-in buttons are never embedded: "Sign in to continue" goes to the normal sign-in page. |
 | `billing.page` preselects the free trial for an eligible existing member (gaps) | Unchanged (open point). The guest path never offers a trial (decision). Trials are off on live. |
 | `InApp::active` treats the app's sign-in tab as the app for 15 minutes (gaps) | Accepted: the link is refused there and shows the plan page. It works in the phone's browser. Noted for the device tests. |
 | Webhooks drop guest events and cache them as handled for 14 days (checkout, webhooks) | `finish()` repeats the sync, ledger, ads and ChatGPT records itself (§3.5 finish steps 9-11). The webhook branch runs before the `match` (§3.5 `fromWebhook`). The sweep catches what is left. |
@@ -1888,7 +1937,8 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
 | A takeover or a retry with another email after the first payer's money went through (review) | `pay()` step 10 checks Stripe for a live subscription, and retires stale ones, **before** the row is touched. The paid row finishes for the session that paid; any other gets `used` (§3.5). |
 | Late events from a declined attempt reach the new member: "Subscription canceled" email, a declined-payment follow-up (review) | `retire()` calls `CancellationLog::siteEnds`. `handleSubscriptionDeleted` skips pay-link subscriptions the site ended. `notePurchases` drops the follow-up for a member who now pays, and E21 makes sure the plan is on first (§3.5 "Late events"). |
 | The checkout's success test is "the active plan equals the requested plan" (checkout, review) | E21: `finish()` claims the row only once the active plan's slug is the link's; until then `pending`, and after 30 minutes it is claimed with a `Log::error` for the billing sync (§3.5 finish step 9). |
-| A user made, but the row's `user_id` write lost (review) | `stripe_id` is in the same INSERT and `user_id` in the same transaction (§3.3, §3.5 finish step 6), so a retry always recognises the payer's own account. |
+| A user made, but the row's `user_id` write lost (review) | `stripe_id` is in the same INSERT and `user_id` in the same transaction (§3.3, §3.5 finish step 6), so a retry always recognises the payer's own account (`accountOf`: `user_id`, else `stripe_id === stripe_customer_id`). |
+| A finish that keeps failing after the account exists (the demo import, the mail, a held email lock) turns a working account into a refund-list row, and the payer is told "we will refund you" (re-attack) | Once the account exists, no failure makes the row `UNCLAIMED`. Steps 8 and 10-13 are each `rescue`d. A failure that still escapes leaves the row `paid` → `pending`, and it is claimed with a `Log::error` after `PLAN_WAIT_MINUTES`. `create_failed` counts only failures before the account exists, only from the backstop, at most once every 5 minutes and never a lock not got, and it needs 30 minutes since `paid_at`. A `mismatch` on a row with an account is noted, not unclaimed (§3.5 finish steps 3 and 6). |
 | A paid link subscription that the row no longer names (review) | The backstop and `finish()` read the link's own customer's subscriptions by metadata (E1, `linkSubscriptions`). |
 | Cards left on a customer that changed hands (review) | E19: detached on a decline, on a takeover, after the claim, and on expiry or lock with no money. |
 | A paid but unclaimed subscription renews every month (review) | Renewals logged and counted, the Stripe status shown in the admin list; the refund stays manual (decision); `cancel_at_period_end` is an owner point (§11). |
@@ -1930,7 +1980,8 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
 | Egypt's manual methods need an account (checkout, webhooks) | The card and wallets only, plus the sign-up line (F5, decision). |
 | Wallet amount and currency (checkout) | The wallet shows only when the charge currency is USD, with `base_usd_cents`. E9 check 2 guards any Stripe/DB drift. |
 | The token in `users.chatgpt_ads_context` through the Referer (review) | `capture` passes its own `source_url` (`/{locale}/pay`), which overrides the Referer (§3.4). Tested. |
-| A forged filled "Pay now" on a member's site through sessionStorage (review) | The filled style needs Listen's origin and the `/ar/pay/…` or `/en/pay/…` path with a 48-character token (§6.6). |
+| A forged filled "Pay now" on a member's site through sessionStorage (review) | The button needs Listen's origin and the `/ar/pay/…` or `/en/pay/…` path with a 48-character token. Any other item marked `pay` is not drawn at all (§6.6). |
+| The token in visit recordings and tags on the chat pages (re-attack) | The house widget's pages are all in `Clarity::PUBLIC_PAGES` and run the analytics, the pixel and custom head code. The pay item is a `<button>` with no `href`, `data-*` or `title`. Its address lives only in the widget's script, so no recording, attribute or click data can carry it. A `pay` item that fails the origin and path check is never drawn as a link (§6.6, §2.4). Left: the visitor's own `sessionStorage`, which a recorder does not read (§6.6). |
 | Meta refuses `cta_url` on the number's tier (review) | One text fallback with the URL, preview off, the stored body unchanged (§6.7). |
 | Clarity, PublicPageCache, prefetch (checkout, signup) | The route names are in neither list. GET writes nothing (§4.1, §4.3). |
 
@@ -2037,12 +2088,25 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
 11. `test_finish_never_trusts_a_subscription_that_is_not_the_links`.
     - A live subscription with a wrong `metadata.listen_pay_link_id`, or of another customer → ignored → `not_paid`, no user.
     - A live link subscription with a price of another plan → `paid_unclaimed`, reason `mismatch`, `Log::error`, no user.
+    - The same after the link's account was made (the row `paid` with `user_id`, waiting on E21) → reason `mismatch` and a `Log::error`, never `paid_unclaimed`. The row is claimed once step 9 lets it.
 12. `test_the_row_is_claimed_only_once_the_plan_is_on` (E21).
     - The sync cannot read Stripe: `GET /v1/customers/cus` answers 500 once (queued). The sync catches it and the plan stays Free.
     - The row stays `paid` with `user_id` set, the answer is `pending`, and there is one user, not signed in.
     - The next `finish()` claims it: the plan is on, still one user, no `paid_unclaimed`, one confirmation link.
     - With the sync failing for good: after `travel(31)->minutes()` from `paid_at`, the row is claimed with a `Log::error`.
 12b. `test_an_account_whose_row_write_was_lost_is_picked_up`. `MemberSource`'s save throws once (after the INSERT's transaction). The next `finish()` claims the same user, through `user_id` (and through `stripe_id === cus` when `user_id` is cleared by hand), and never writes `paid_unclaimed`.
+12c. `test_a_finish_that_fails_after_the_account_exists_never_leaves_it_for_the_refund_list` (re-attack). It plays the attack: a step after the account keeps throwing while the page polls every 2 seconds.
+    - `DemoHistoryImporter` is bound to a double whose `syncStorageForPlan` throws on every call. The browser's first `finish` → `claimed`, the plan on, one `Log::warning` with `step` 11 whose context holds no email; 10 more browser `finish` calls → still `claimed`. Never `paid_unclaimed`.
+    - A failure that escapes: `PlanAccessService` is bound to a partial mock whose `resolveActivePlanForUserId` throws `RuntimeException` (step 9, which is not rescued), and `PayLinkCheckout` is resolved again after each re-binding. 10 browser `finish` calls → each `pending`, the row `paid` with `user_id`, no `capture.create_failures`. Then `travel(6)->minutes()` and three `pay-links:sweep` runs 5 minutes apart → still `paid`, never `paid_unclaimed`. Then `travel` past `PLAN_WAIT_MINUTES` from `paid_at`, still throwing → `claimed`, with one `Log::error('Pay link claimed although its finish did not complete.')`.
+    - The same with the real binding back before the 30 minutes → `claimed` without that error.
+12d. `test_a_create_that_keeps_failing_is_counted_only_by_the_backstop_and_slowly` (re-attack). `MemberSignUp::create` throws on every call (a partial mock).
+    - 10 browser `finish` calls → each `pending`, no user, no `capture.create_failures`.
+    - `travel(6)->minutes()`, then `pay-links:sweep` every minute up to minute 16. `create_failures` is 1 at minute 6, 2 at minute 11 and 3 at minute 16, and the row is still `paid`, because 30 minutes have not passed since `paid_at`.
+    - The sweep at minute 31 → `paid_unclaimed`, reason `create_failed`, one `Log::error`, no user.
+12e. `test_an_email_lock_held_elsewhere_is_never_a_failed_create` (re-attack). The test holds `Cache::lock('pay-link-email:'.sha1('ali@example.com'), 120)->get()`.
+    - After the grace, the sweep's `finish` → `pending` at once (the backstop does not wait), no user, no `capture.create_failures`.
+    - One browser `finish` → `pending` after its 8-second wait, nothing counted. It is the only call that waits.
+    - Released → the next `finish` → `claimed`.
 13. `test_a_second_browser_never_gets_the_first_payers_money`.
     - Session A's subscription is active at Stripe, but its finish has not run.
     - After `travel(31)->minutes()`, session B presses Pay with another email: the answer is `used`, the row's `email`, `session_hash` and `capture` are still A's, and the account is made with A's email.
@@ -2090,7 +2154,7 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
 
 ### 9.5 Part A: `tests/Feature/PayLinks/PayLinkAdminTest.php`
 
-- `test_the_pay_links_list_opens_and_shows_payments_without_an_account`. Livewire `ListPayLinks` as an admin. The "Needs the team" filter (`paid_unclaimed`, or reason `two_subscriptions`) shows the row with its reason, its renewals and its subscription's Stripe status. `assertDontSee` the token, the capture and the password check.
+- `test_the_pay_links_list_opens_and_shows_payments_without_an_account`. Livewire `ListPayLinks` as an admin. The "Needs the team" filter (`paid_unclaimed`, or reason `two_subscriptions` or `mismatch`) shows the row with its reason, its renewals and its subscription's Stripe status. `assertDontSee` the token, the capture and the password check.
 
 `AdminTabsTest` opens the index by itself.
 
@@ -2104,12 +2168,15 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
    - It has `https://js.stripe.com/v3/`.
    - It has none of `googletagmanager`, `gtag(`, `fbq(`, `clarity`, `/landed`, `listen-agent.js`, `wa.me`, `whatsappWidget`.
    - Its visible text (scripts removed) has neither `WhatsApp`/`واتساب` nor `Stripe`, in both languages.
-3. `test_the_page_shows_the_checkouts_own_price_and_offer`. With `CF-IPCountry: EG`, the amount equals `CheckoutPlans::plan('pro', ctx)['monthly']['amount_formatted']`, and the offer line is there. With the manual methods on, the Egypt line links to `register?plan=pro&billing_cycle=monthly&payment_method=instapay`.
+3. `test_the_page_shows_the_checkouts_own_price_and_offer`. With `CF-IPCountry: EG`, the amount equals `CheckoutPlans::plan('pro', ctx)['monthly']['amount_formatted']`, and the offer line is there. With the manual methods on:
+   - the Egypt line links to `register?plan=pro&billing_cycle=monthly&payment_method=instapay`;
+   - in `en` and in `ar`, the line's words are `__('pay_link.egypt_plain')` in that language (E22);
+   - the page names no method. The HTML, case-sensitive, has neither `InstaPay`, `Vodafone`, «إنستاباي» nor «فودافون». The visible text (scripts, styles and tags removed) has neither `instapay` nor `vodafone` in any case. The link's own `payment_method=instapay` is a code in an address, not words, so the case-insensitive check runs on the visible text only.
 4. `test_a_signed_in_member_is_sent_to_the_checkout`. `actingAs` → 302 to `billing.page?plan=pro&billing_cycle=monthly`. No row change.
 5. `test_each_state_says_what_to_do_and_shows_no_email`: `missing` (404), `expired`, `used`, `locked`, `unavailable` (kill switch off). The email never appears. Each state has the topbar's `data-theme-toggle` and its wiring in the inline head script.
 6. `test_the_apps_never_serve_a_pay_link`. iPhone `ListenApp/1.0` UA: GET → redirect to the plan page; POST `pay` → 403. Same as `InAppModeTest`'s pattern.
 7. `test_the_page_reads_right_in_arabic`. `/ar`: `dir="rtl"`, the Arabic strings, the email input `dir="ltr"`, amounts isolated.
-8. `test_every_pay_link_string_exists_in_both_languages_and_names_no_company`. The same keys in `lang/en/pay_link.php` and `lang/ar/pay_link.php`. No value matches `/stripe|whatsapp|واتساب|apple|google|visa|mastercard/i`. Add it in `NoOtherCompanyNamesTest` or here.
+8. `test_every_pay_link_string_exists_in_both_languages_and_names_no_company`. The same keys in `lang/en/pay_link.php` and `lang/ar/pay_link.php`. No value matches `/stripe|whatsapp|واتساب|apple|google|visa|mastercard|instapay|vodafone|إنستاباي|فودافون/iu`. There is no `egypt` or `or` key (E22). Add it in `NoOtherCompanyNamesTest` or here.
 
 ### 9.7 Part B: `tests/Feature/PayLinks/PayLinkFlowTest.php` (HTTP, end to end, fake Stripe)
 
@@ -2161,7 +2228,14 @@ Each risk named in the map (gaps, plus the risks of the other five readers), and
    - `chatSafety` with the flag has the "Pay now" line.
    - `build($house, true)` without the flag has the old money line, character for character.
 8. `test_what_the_model_hears_names_no_company_and_no_address` (regex, §6.5).
-9. `test_the_widget_draws_a_filled_pay_button_and_keeps_it`. Source asserts, as `AgentChatTest:351-361`: the `pay` test needs `l.network === 'pay'`, `ctx.origin` and the `/(ar|en)/pay/[A-Za-z0-9]{48}` path; `'.lva-link.is-pay{'`; and the `loadChat` `network` line unchanged.
+9. `test_the_widget_draws_a_pay_button_with_no_address_and_keeps_it` (re-attack). Source asserts, as `AgentChatTest:351-361`. The repo has no JS test runner (package.json has only the build scripts), so the drawn page is checked in Part D step 3.
+   - `linksLine` has `if (l.network === 'pay') { var p = isPayItem(l) ? payItem(l) : null; if (p) n.appendChild(p); return; }`, followed by the member lines unchanged: `var a = el('a', 'lva-link');`, `a.href = l.url;`, `a.rel = 'noopener noreferrer nofollow';`, `a.dir = 'ltr';`, `a.appendChild(el('span', '', l.label || l.url));`.
+   - `isPayItem` needs `l.network === 'pay'`, `ctx.origin` and the `/(ar|en)/pay/[A-Za-z0-9]{48}` path.
+   - The body of `function payItem(l)`, cut from the source up to the next `function `, with its `//` comment lines removed (they name `href` and `noopener` on purpose):
+     - has `el('button', 'lva-link is-pay')`, `b.type = 'button'`, `window.open(url, '_blank')`, `w.opener = null` and `location.assign(url)`;
+     - has none of `href`, `dataset`, `title`, `noopener` or `l.url` other than in `String(l.url)`, and no `setAttribute(` other than `setAttribute('data-clarity-mask', 'True')`. So no attribute of the drawn button can hold `/pay/`;
+     - returns `null` for an empty label.
+   - `'.lva-link.is-pay{'` is there, and the `loadChat` `network` line is unchanged.
 9b. `test_what_the_model_hears_never_says_where_the_button_sits`. The `say`, the declaration and the house rule hold "sent with your reply" and never "under", "below" or "above".
 10. `test_the_admin_sees_a_pay_button_turn_without_its_address` (the turns partial).
 
@@ -2224,8 +2298,8 @@ There is one branch, `solicode/whatsapp-pay-links`, and one PR at the end. The p
   - `shouldRegisterNavigation`/`canAccess` gated by `PayLink::ready()` (PurchaseFollowUpResource.php:50-58);
   - create, edit and delete denied (CancelOfferResource.php:37-50);
   - columns: created, plan and cycle, channel (Website chat / Link page / WhatsApp), status badge, email (copyable), member (link to `UserResource` view), amount (USD), attempts, declines, paid at, made by (`claimed_via`), reason, renewals, Stripe ids (toggleable, copyable);
-  - for rows that need the team only (`paid_unclaimed`, or reason `two_subscriptions`): the subscription's Stripe status and next renewal date, read with `subscriptions->retrieve` and cached 10 minutes (`rescue` → "—"). These rows are few; no other row calls Stripe;
-  - filters: status, plus the "Needs the team" quick filter with the heading "Refund the payment and cancel the subscription in Stripe by hand: no account was made, or a second subscription was paid";
+  - for rows that need the team only (`paid_unclaimed`, or reason `two_subscriptions` or `mismatch`): the subscription's Stripe status and next renewal date, read with `subscriptions->retrieve` and cached 10 minutes (`rescue` → "—"). These rows are few; no other row calls Stripe;
+  - filters: status, plus the "Needs the team" quick filter with the heading "Refund the payment and cancel the subscription in Stripe by hand: no account was made, or a second subscription was paid. A claimed row marked 'mismatch' has an account on another plan: check it before you refund anything";
   - never the token, the capture, the session hash or the password check.
 - `lang/en/pay_link.php`, `lang/ar/pay_link.php`, with **all** the keys in §5.6, so Parts B and C only read them.
 - `tests/Support/PayLinkFixtures.php`
@@ -2315,10 +2389,14 @@ There is one branch, `solicode/whatsapp-pay-links`, and one PR at the end. The p
    - the tab closed after 3-D Secure, then `stripe listen --forward-to localhost/api/stripe/webhook` and `php artisan pay-links:sweep` after 5 minutes;
    - **what `retire()` leans on** (§3.5, not in the repo): voiding a `paid` invoice is refused; voiding the open first invoice of an `incomplete` subscription, then cancelling it, works and leaves it `canceled` or `incomplete_expired`;
    - each time, compare Stripe's subscription with a checkout-made one: `billing_mode`, discounts, metadata.
-3. Screenshots and a short screen recording of F1, F3, F6 and F7 in en and ar, light and dark, on phone width.
+3. Screenshots and a short screen recording of F1, F3, F6 and F7 in en and ar, light and dark, on phone width. The Egypt state is shot with `pay_link.egypt_plain`, which names no method (E22). On the same local server, the house widget's drawn "Pay now" (§6.6) is also checked in the browser, because the repo has no JS test runner:
+   - after a `pay_link` reply, and again after a reload (the `loadChat` path), the widget's shadow root has no attribute whose value contains `/pay/`. In the console: `[...host.shadowRoot.querySelectorAll('*')].flatMap(e => [...e.attributes]).filter(a => a.value.includes('/pay/'))` is empty, and `host.shadowRoot.innerHTML` has no `/pay/`;
+   - a click opens the pay page in a new tab and leaves the chat page where it was; with pop-ups blocked, the same tab goes to the pay page;
+   - a forged item in `sessionStorage` (`network: 'pay'`, another origin or path) draws nothing;
+   - on live, read only: the house widget's `ctx.origin` equals `config('app.url')`. If not, the button would not be drawn (§6.6 "Origin").
 4. `/code-review` at high effort on the diff, then fix.
 5. **PR.** Title: "Agents: Raed and Sara send a Pay now link that pays and makes the account". The body lists:
-   - decisions E1-E21, with E17 (the saved-card guard's added condition) and E20 (the join step for pay-link accounts) called out as changes the owner should know about;
+   - decisions E1-E22, with E17 (the saved-card guard's added condition), E20 (the join step for pay-link accounts) and E22 (the Egypt line ships neutral) called out as changes the owner should know about;
    - the owner's questions first (§11): the Egypt line's names, `cancel_at_period_end` for unclaimed payments, and the general pre-hijack fix;
    - the hand-run migrations: the 2 files, `pay_links` first;
    - `LISTEN_PAY_LINKS` (off by default) and the switch-on conditions below;
@@ -2334,7 +2412,7 @@ There is one branch, `solicode/whatsapp-pay-links`, and one PR at the end. The p
    - `pay-links:check-prices`, run read-only, shows every plan and cycle `ok` (E12);
    - Stripe Radar rules against card testing are set in the dashboard, for example: block when the CVC check fails, and review or block many cards from one IP or device. These are the Stripe account's own settings;
    - a read-only check that `$request->ip()` on live is the visitor's own address, not a CDN edge (E18). The recent `users.registration_ip` values must be many and varied, and none in Cloudflare's ranges. If it fails, the limiters and the decline counter would block whole regions, so trusted proxies must be set up first (a separate change);
-   - the Egypt line's wording is settled (§7).
+   - the Egypt line is the neutral `pay_link.egypt_plain` (E22). The owner's answer on naming InstaPay and Vodafone Cash does not hold up switching on: a yes comes as its own follow-up change (§7).
 
 ---
 
@@ -2362,7 +2440,7 @@ There is one branch, `solicode/whatsapp-pay-links`, and one PR at the end. The p
 6. **Stripe Radar rules** for card testing are set in Stripe's dashboard, not in code. They are a switch-on condition (§10 Part D step 7), not only a recommendation.
 7. **No browser conversion on the pay page** (E8). Google Ads and ChatGPT Ads still get the sale from the server, from the captured click. Confirm that the owner does not need the browser `gtag` conversion for these sales.
 8. **The paid welcome email after Change.** It may already have gone to the first address: accepted, it holds no secret.
-9. **The Egypt line's names: for the owner, before the merge** (§7). Does the pay page's Egypt line say "Pay by InstaPay or Vodafone Cash instead", as Claude's decision has it? If yes, CLAUDE.md gets the sentence in §7, dated with the owner's yes. If no, it says "Other ways to pay in Egypt".
+9. **The Egypt line's names: for the owner** (§7, E22). The line ships neutral: "Other ways to pay in Egypt" / «طرق دفع أخرى في مصر». It leads to sign-up and then the checkout with InstaPay preselected, and names no method. Should it name them ("Pay by InstaPay or Vodafone Cash instead"), as Claude's decision 17 first had it? If yes, a follow-up change switches it to `pay_link.egypt` and adds the sentence in §7 to CLAUDE.md, dated with the owner's yes. If no, nothing changes.
 10. **Unclaimed payments that renew: for the owner.** A `paid_unclaimed` subscription stays live in Stripe until the team acts, so the payer would be charged again next period. The decision says the refund is manual and "nothing automatic". So this PR only logs and counts renewals and shows the Stripe status in the admin list. Should the site set `cancel_at_period_end` on the subscription by itself when a row becomes `paid_unclaimed`? That refunds nothing; it only stops future charges.
 11. **The paying browser's one sign-in** (E16). It works for 60 minutes after the account is made, once, and only while the account is as it was made. A payer who comes back later signs in with Google, Apple or Forgot password (decision 6), as the success page already says.
 12. **The site-wide breaker is easy to trip: an accepted trade-off.** Ten declines in an hour, which two addresses on four links can reach, pause every pay link for an hour (E18). A tester can stop sales from pay links for an hour, but cannot test cards in bulk on the shared Stripe account, and the team gets a `Log::error`. The owner may want a different number (`SITE_DECLINES_HOUR`).
@@ -2389,7 +2467,7 @@ Each finding was checked against the code at `8f02c658`. All 40 (security 10, mo
 - Fixture order (money) → §9.1 re-derived per scenario. The fix as written (queue the empty list only for retries) was not enough on its own: `finish()` now lists subscriptions too.
 - Pages "calling nothing at Stripe" (money, platform) → reworded to "creates nothing at Stripe" (one cached price read). The tests warm `stripe_price_meta:*` and assert no POST and no customer, subscription or card request.
 - The quote's locale (platform) → §3.4 `quote()`; test 9.8 #3b.
-- The CLAUDE.md wording (platform) → §7 records only the owner-approved wallets; the Egypt line is an owner point.
+- The CLAUDE.md wording (platform) → §7 records only the owner-approved wallets; the Egypt line is an owner point, and since the re-attack it ships neutral (E22).
 - `cta_url` refused (platform) → §6.7, one text fallback; test 9.9 #7.
 - `after('media')` (platform) → §2.2, no `after()`.
 - `afterClaim` ignoring the stop switches and blocking the response (platform) → §6.8, §3.5 `finish()` step 15; test 9.9 #9.
@@ -2419,5 +2497,44 @@ Each finding was checked against the code at `8f02c658`. All 40 (security 10, mo
 **Decisions kept, points for the owner (§11)**
 - The saved-card guard: the decision's "until the email is confirmed" is kept. E17 adds "while the card is the pay link's own", because the confirmation link and a Google join are in the mailbox owner's hands. This is an addition, not a reversal (§11.3).
 - Unclaimed renewals: the refund stays manual, as the decision says ("nothing automatic"). Setting `cancel_at_period_end` by itself is asked, not done (§11.10).
-- The Egypt line: Claude's decision 17 keeps its wording, but CLAUDE.md is the owner's rule. The PR asks before merging, with a neutral fallback (§7, §11.9).
+- The Egypt line: CLAUDE.md is the owner's rule, so the line ships neutral (E22, since the re-attack). Naming the methods is asked in the PR, and a yes comes as a follow-up change (§7, §11.9).
 - Residual risk, accepted under the decision "renewals are not touched": if the typed email was someone else's, the plan renews on the payer's card until it is cancelled (§11.3).
+
+---
+
+## Re-attack notes (11 December 2026)
+
+An independent attacker checked the revised §3.5 and §4.3. Each item was checked against this spec and the code at `8f02c658`. All three were right, and all three are closed here.
+
+1. **Egypt line names InstaPay and Vodafone Cash by default (platform, major; finding 24 not closed).** Right: F5, §5.3 item 7, §5.3 "Names" and §5.6 still drew `pay_link.egypt` with the method labels, and the neutral words were only a fallback. Done as proposed:
+   - E22 (new in §0). F5, §4.3 `show`, §5.3 items 7 and "Names", and §5.6 now use `pay_link.egypt_plain` alone. The `egypt` and `or` keys are gone from §5.6, and §7 keeps their wording for a follow-up change after the owner's yes.
+   - §7, §8, §10 Part D steps 3, 5 and 7, §11.9 and the review notes match.
+   - Tests: 9.6 #3 checks the line in `en` and `ar`, with no method name in the HTML (case-sensitive) or in the visible text (any case). 9.6 #8's regex now also refuses the four names.
+   - Decision 17 is Claude's own, so only its wording is reversed, for the reason in E22. Its link and its preselected method stay. Not changed: the house agent's rule in §6.4 ("In Egypt, the payment page also offers InstaPay or Vodafone Cash, after making an account"). Those are the agent's words in chat, which the twelfth exception in CLAUDE.md allows. They are still true: the line leads to sign-up and then the checkout, which offers both.
+2. **`finish()` turns a row whose account works into `paid_unclaimed` after 3 quick failures (money, major, new).** Right. The old rule counted any `Throwable` in steps 6-12, so steps 7-12 counted too, and they run after the account exists. `DemoHistoryImporter::syncStorageForPlan` was not rescued (the checkout calls it unguarded too, BillingController.php:820), and the page polls every 2 seconds. Done, with these changes to the proposed fix:
+   - **One test for "the account exists"**: `accountOf` (`user_id`, else `stripe_id === stripe_customer_id`, an indexed column). Steps 3 and 6 both use it.
+   - **Step 6 "Failures"** (§3.5):
+     - Before the account exists, a failure counts only for the backstop, at most once every 5 minutes, never for a lock not got, and makes the row `UNCLAIMED` only after 3 counted failures and 30 minutes since `paid_at`.
+     - Once the account exists, steps 8 and 10-13 are each rescued (`stepFailed`, ids only, never the exception's message), and a failure that escapes steps 7-14 gives `pending`.
+     - The proposed fix said step 9's E21 rule claims such a row. That rule only runs when step 9 is reached, so the claim after `PLAN_WAIT_MINUTES` now sits in the catch around steps 7-14 itself.
+     - The email lock is taken only before the account exists, with `->get()` for the backstop, as the link lock is.
+   - **Step 3, not in the proposed fix.**
+     - A `mismatch` on a row whose account exists is noted (reason and `Log::error`, shown in "Needs the team") and no longer unclaimed. The account holds a live subscription, and the refund list must never ask the team to cancel it.
+     - `paid_cancelled` stays `UNCLAIMED` even with an account: nothing is live, the refund is owed, and claiming it would send "your plan is active" on WhatsApp.
+     - So the rule reads "no failure, and no live subscription, makes a row with an account `UNCLAIMED`", not "nothing can".
+   - §2.5 (the diagram and the `paid` line), §2.6, F11, §8 (a new row) and §10 Part A (the filter) match.
+   - **Tests.** The proposed 12c ("10 browser polls leave the row `paid`, then `claimed` once the plan is on") cannot pass once step 11 is rescued: the first poll claims. So it is split up:
+     - 9.2 #12c: the importer always throws, and the row is claimed on the first poll. A step that escapes keeps the row `pending` through 10 polls and 3 sweeps, then it is claimed after 30 minutes, never unclaimed.
+     - 9.2 #12d: the create always throws, and it is counted only by the backstop, once every 5 minutes, and unclaimed only after 30 minutes.
+     - 9.2 #12e: a held email lock is never counted.
+     - 9.2 #11: a `mismatch` with an account.
+3. **The website's "Pay now" puts the token in the DOM of pages Clarity records (security, major, new).** Right. The house widget runs on home, pricing, samples, agents-landing, contact and `seo.*` (scripts.blade.php:1334-1340), all of them in `Clarity::PUBLIC_PAGES` (Clarity.php:43). The widget's shadow root is open (agent-widget.js:475), and it has no `data-clarity-mask`. The same pages also run the analytics, the pixel and custom head code (seo.blade.php:43-47), whose click data keeps a link's address. Whether Clarity keeps `href` no longer matters: the design does not depend on it. Done, with these changes to the proposed fix:
+   - **The proposed click handler was wrong.** It called `window.open(url, "_blank", "noopener,noreferrer")`, which by the HTML standard always returns `null` when `noopener` (or `noreferrer`) is given. Its `if (!w) location.assign(url)` would then send the chat page away on every click, as well as opening the tab. §6.6 calls `window.open(url, '_blank')`, cuts `w.opener` by hand in a `try`, and uses `location.assign` only when the tab was blocked. The pay page now receives the chat page's address as Referer, which holds no token and is stored nowhere (§6.6).
+   - **The pay branch is its own `isPayItem`/`payItem`.** The member branch stays byte for byte as it was. An item without a label is not drawn, so the old `l.label || l.url` fallback can never write the address as text.
+   - **An item marked `pay` that fails the origin and path check is not drawn at all.** Before, it was drawn as an ordinary link with the address in its `href`, which would bring the leak back if `app.url` and the widget's origin ever differed. Members' links never carry `pay`.
+   - The CSS gets a button reset.
+   - §2.4's list of where the token appears, and §8, now say the token is in the widget's memory and the visitor's own `sessionStorage`, never in the DOM.
+   - **What is left, said plainly** (§6.6): a script on the page that reads `sessionStorage` on purpose. Recorders do not.
+   - **Tests.** The repo has no JS test runner. 9.8 #9 asserts on the source of `payItem`: no `href`, `dataset`, `title` or `noopener`, and no `setAttribute` but the mask. Part D step 3 checks the drawn shadow root in a browser for any attribute holding `/pay/`, after a reply and after a reload.
+
+No owner decision is touched. Decision 17's wording is Claude's own, and it is reversed with the reason given in E22. The Egypt question stays with the owner (§11.9).
