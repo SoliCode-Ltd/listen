@@ -31,7 +31,9 @@ use Illuminate\Validation\ValidationException;
  * - start(): the visitor's browser gets a chat key of its own. Nothing is held: a chat opened
  *   and left takes none of its owner's credits.
  * - reply(): the visitor's message is answered by the text model with the agent's chat
- *   instructions, the conversation so far and its tools (save_contact, show_links, look_up).
+ *   instructions, the conversation so far and its tools (save_contact, show_links, look_up):
+ *   by Claude first where Agents → Settings says so (ClaudeChat), by today's model otherwise
+ *   and whenever Claude gives no words.
  *   One reply uses a fixed number of credits (AgentCost::chatRateFor), taken from the owner's
  *   plan just before the model is asked (MemberUsageMeter::reserveCredits) and given back if
  *   no answer comes: a message that got no answer uses none, and a message sent twice is
@@ -88,6 +90,7 @@ class AgentChats
         private MemberUsageMeter $meter,
         private PlanAccessService $plans,
         private AgentCalls $calls,
+        private ClaudeChat $claude,
     ) {}
 
     /** Replies one conversation may have (and the most its hold covers). */
@@ -249,7 +252,8 @@ class AgentChats
             'usage' => ['chat' => true, 'replies' => 0, 'in' => 0, 'out' => 0],
             // credits and replies: what was taken from the owner's plan so far (nothing yet);
             // max: the replies this conversation may have; rate: the credits each one uses.
-            'reservation' => ['seconds' => 0, 'credits' => 0, 'replies' => 0, 'max' => $replies, 'rate' => $free ? 0 : $rate] + ($free ? ['free' => true] : []),
+            // app: opened in the Listen apps, where today's model answers every message (ClaudeChat::answers).
+            'reservation' => ['seconds' => 0, 'credits' => 0, 'replies' => 0, 'max' => $replies, 'rate' => $free ? 0 : $rate] + ($free ? ['free' => true] : []) + (! empty($context['app']) ? ['app' => true] : []),
         ] + (! empty($context['caller']) && AgentConversation::keepsCaller() ? ['caller' => $context['caller']] : []));
 
         return ['ok' => true, 'conversation' => $conversation, 'chat_key' => $chatKey, 'replies' => $replies];
@@ -320,9 +324,10 @@ class AgentChats
      * those replies as never said, so this reply answers their messages too; chars, what the
      * message may hold when it carries the words of a voice message or a photo's description
      * (more than maxChars(), up to MEDIA_CHARS); media_cost, the dollars reading them cost,
-     * counted with this reply when it is kept.
+     * counted with this reply when it is kept. On a website: app, the message was written in the
+     * Listen apps (today's model answers it, ClaudeChat::answers).
      *
-     * @param  array{earlier?: string, shown?: string, unsaid?: list<string>, chars?: int, media_cost?: float}  $context
+     * @param  array{earlier?: string, shown?: string, unsaid?: list<string>, chars?: int, media_cost?: float, app?: bool}  $context
      * @return array{ok: bool, error?: string, reply?: string, links?: array<int, array<string, mixed>>, left?: int, again?: bool}
      */
     public function reply(AgentConversation $conversation, string $messageId, string $text, array $context = []): array
@@ -407,7 +412,10 @@ class AgentChats
             $unsaid = array_map('strval', (array) ($context['unsaid'] ?? []));
             $read = $unsaid === [] ? $transcript : array_values(array_filter($transcript, fn (array $turn): bool => ! (($turn['role'] ?? '') === 'agent'
                 && isset($turn['re']) && in_array((string) $turn['re'], $unsaid, true))));
-            $answer = $this->answer($agent, $conversation, $read, $text, $afterCall, (string) ($context['earlier'] ?? ''));
+            // A message written in the Listen apps (this one, or the chat was opened there) is always
+            // answered by today's model (ClaudeChat::answers).
+            $inApp = ! empty($context['app']) || ! empty($conversation->reservation['app']);
+            $answer = $this->answer($agent, $conversation, $read, $text, $afterCall, (string) ($context['earlier'] ?? ''), $inApp);
             if ($answer['text'] === null) {
                 // Nothing was said, so no reply is kept or charged and the same message can be
                 // sent again; what the model counted for nothing is still kept as a cost.
@@ -428,8 +436,9 @@ class AgentChats
                 }
                 $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
                 $at = (int) $c->started_at->diffInSeconds(now());
-                // What reading the customer's photo or voice message cost is part of this reply's cost.
-                $cost = round(AgentCost::replyCost($answer['in'], $answer['out'], $answer['cached']) + $mediaCost, 6);
+                // What every model call cost (answer()), and what reading the customer's photo or
+                // voice message cost, are this reply's cost.
+                $cost = round($answer['cost'] + $mediaCost, 6);
                 $transcript[] = ['role' => 'caller', 'text' => $text, 'at' => $at, 'id' => $messageId] + $shown;
                 if ($answer['links'] !== []) {
                     $transcript[] = ['role' => 'agent', 'kind' => 'links', 'text' => implode("\n", array_column($answer['links'], 'url')), 'links' => $answer['links'], 'at' => $at];
@@ -437,9 +446,12 @@ class AgentChats
                 $transcript[] = ['role' => 'agent', 'text' => $answer['text'], 'at' => $at, 're' => $messageId,
                     'credits' => $taken,
                     // out: everything the model wrote, its thinking included (it is billed as written).
-                    'tokens' => ['in' => $answer['in'], 'out' => $answer['out'], 'thoughts' => $answer['thoughts'], 'cached' => $answer['cached']],
+                    // written: what Claude wrote to its cache (billed above a plain read).
+                    'tokens' => ['in' => $answer['in'], 'out' => $answer['out'], 'thoughts' => $answer['thoughts'], 'cached' => $answer['cached']] + ($answer['written'] > 0 ? ['written' => $answer['written']] : []),
                     'cost' => $cost, 'model' => $answer['model'], 'rounds' => $answer['rounds'], 'tools' => $answer['tools'],
-                    'ms' => (int) round((microtime(true) - $started) * 1000)] + $from + ($mediaCost > 0 ? ['media_cost' => round($mediaCost, 6)] : []);
+                    'ms' => (int) round((microtime(true) - $started) * 1000)] + $from + ($mediaCost > 0 ? ['media_cost' => round($mediaCost, 6)] : [])
+                    // Claude was asked first and gave no words: why (today's model answered).
+                    + ($answer['fallback'] !== null ? ['fallback' => $answer['fallback']] : []);
                 $usage = (array) ($c->usage ?? []);
                 $replies = (int) ($usage['replies'] ?? 0) + 1;
                 $usage = ['chat' => true, 'replies' => $replies] + self::added($usage, $answer) + $usage;
@@ -651,7 +663,7 @@ class AgentChats
             }
             $usage = (array) ($c->usage ?? []);
             $wasted = (array) ($usage['wasted'] ?? []);
-            $cost = AgentCost::replyCost((int) $answer['in'], (int) $answer['out'], (int) $answer['cached']);
+            $cost = (float) $answer['cost'];
             $usage['wasted'] = [
                 'answers' => (int) ($wasted['answers'] ?? 0) + 1,
                 'in' => (int) ($wasted['in'] ?? 0) + (int) $answer['in'],
@@ -665,12 +677,18 @@ class AgentChats
     /**
      * What the model answers: its words (null when it gave none in time), the links it asked to
      * show, and what every round took: tokens read and written (its thinking counted in what it
-     * wrote, as it is billed), the part read from its cache, the rounds and the tools it used.
+     * wrote, as it is billed), the part read from its cache (and written to Claude's), the
+     * rounds and the tools it used, and what they cost, each round at its own model's prices.
+     *
+     * Where Claude answers this agent (ClaudeChat::answers), it is asked first, within its own
+     * few seconds. When it gives no words, today's model answers from the start, as it would
+     * have without it (fallback: why), and a tool Claude already used is not used again: the
+     * same call (toolKey) gets the result Claude's got, so the same contact is not saved twice.
      *
      * @param  array<int, array<string, mixed>>  $transcript
-     * @return array{text: ?string, links: array<int, array<string, mixed>>, in: int, out: int, thoughts: int, cached: int, rounds: int, tools: array<int, string>, model: string}
+     * @return array{text: ?string, links: array<int, array<string, mixed>>, in: int, out: int, thoughts: int, cached: int, written: int, rounds: int, tools: array<int, string>, model: string, cost: float, fallback: ?string}
      */
-    private function answer(Agent $agent, AgentConversation $conversation, array $transcript, string $text, ?AgentConversation $afterCall, string $earlier = ''): array
+    private function answer(Agent $agent, AgentConversation $conversation, array $transcript, string $text, ?AgentConversation $afterCall, string $earlier = '', bool $inApp = false): array
     {
         $whatsapp = $conversation->channel === self::WHATSAPP;
         $system = AgentInstructions::build($agent, true, $whatsapp ? AgentInstructions::WHATSAPP : AgentInstructions::SITE);
@@ -696,6 +714,21 @@ class AgentChats
         $links = [];
         $declared = array_column($tools, 'name');
         $deadline = microtime(true) + 36;
+        // What Claude's rounds counted and cost, apart: today's model's are priced at its own prices.
+        $claude = ['in' => 0, 'out' => 0, 'cached' => 0, 'written' => 0, 'cost' => 0.0, 'fallback' => null];
+        // The tools Claude used, by name and arguments, with what each answered.
+        $ran = [];
+        if (ClaudeChat::answers($agent, $inApp)) {
+            $said = $this->claudeAnswer($conversation, $system, $contents, $tools, $declared, $deadline, $ran, $took, $claude);
+            if ($said !== null) {
+                return $said;
+            }
+        }
+        $done = function (array $took) use ($claude): array {
+            return $took + ['written' => $claude['written'], 'fallback' => $claude['fallback'],
+                // Today's model's tokens at its prices (all of them, when Claude was not asked), and Claude's at its own.
+                'cost' => round(AgentCost::replyCost($took['in'] - $claude['in'], $took['out'] - $claude['out'], $took['cached'] - $claude['cached']) + $claude['cost'], 6)];
+        };
         for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
             $left = (int) floor($deadline - microtime(true));
             if ($left < 5) {
@@ -715,16 +748,24 @@ class AgentChats
             if ($result['calls'] === []) {
                 $said = self::tidy($result['text']);
 
-                return ['text' => $said === '' ? null : $said, 'links' => $links] + $took;
+                return $done(['text' => $said === '' ? null : $said, 'links' => $links] + $took);
             }
             $contents[] = ['role' => 'model', 'parts' => $result['parts']];
             $answers = [];
             foreach (array_slice($result['calls'], 0, 4) as $call) {
                 $took['tools'][] = Str::limit((string) $call['name'], 40, '');
-                // Only the tools a chat was given: never one of a call's own (its hang-up).
-                $heard = in_array($call['name'], $declared, true)
-                    ? rescue(fn () => $this->calls->tool($conversation, $call['name'], $call['args']), ['result' => 'error'], true)
-                    : ['result' => 'unknown_tool'];
+                $key = self::toolKey((string) $call['name'], (array) $call['args']);
+                if (array_key_exists($key, $ran) && ($ran[$key]['result'] ?? '') !== 'error') {
+                    // Claude made this very call for this reply: the same result, not a second save
+                    // (a call that failed on our side is made again).
+                    $heard = $ran[$key];
+                    unset($ran[$key]);
+                } else {
+                    // Only the tools a chat was given: never one of a call's own (its hang-up).
+                    $heard = in_array($call['name'], $declared, true)
+                        ? rescue(fn () => $this->calls->tool($conversation, $call['name'], $call['args']), ['result' => 'error'], true)
+                        : ['result' => 'unknown_tool'];
+                }
                 if ($call['name'] === 'show_links' && ! empty($heard['links'])) {
                     $links = array_values((array) $heard['links']);
                     // The model hears that they were written, never the addresses.
@@ -738,7 +779,123 @@ class AgentChats
             Log::warning('Agent chat gave no words.', ['conversation' => $conversation->id, 'tokens_in' => $took['in'], 'tokens_out' => $took['out']]);
         }
 
-        return $took;
+        return $done($took);
+    }
+
+    /**
+     * Claude's answer (ClaudeChat), in up to MAX_ROUNDS rounds as today's model's: its words with
+     * everything answer() returns, or null when it gave none within its seconds (its tokens and
+     * cost, and why, are kept in $claude; the tools it used, with their results, in $ran).
+     *
+     * @param  array<int, array{role: string, parts: array<int, array<string, mixed>>}>  $contents
+     * @param  array<int, array<string, mixed>>  $tools
+     * @param  array<int, string>  $declared
+     * @param  array<string, array<string, mixed>>  $ran
+     * @param  array<string, mixed>  $took
+     * @param  array{in: int, out: int, cached: int, written: int, cost: float, fallback: ?string}  $claude
+     * @return array<string, mixed>|null
+     */
+    private function claudeAnswer(AgentConversation $conversation, string $system, array $contents, array $tools, array $declared, float $deadline, array &$ran, array &$took, array &$claude): ?array
+    {
+        $messages = ClaudeChat::messagesFrom($contents);
+        if ($messages === []) {
+            $claude['fallback'] = 'empty';
+
+            return null;
+        }
+        $links = [];
+        // Claude's own seconds, and today's model keeps at least 12 of the reply's to answer instead.
+        $until = min(microtime(true) + ClaudeChat::seconds(), $deadline - 12);
+        for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
+            $left = (int) floor($until - microtime(true));
+            if ($left < 2) {
+                $claude['fallback'] = 'time';
+
+                return null;
+            }
+            $result = $this->claude->converse($system, $messages, $tools, $left, $round === self::MAX_ROUNDS - 1);
+            foreach (['in', 'out', 'cached'] as $k) {
+                $took[$k] += $result['usage'][$k];
+                $claude[$k] += $result['usage'][$k];
+            }
+            $claude['written'] += $result['usage']['written'];
+            $claude['cost'] += $result['cost'];
+            if (! $result['ok']) {
+                $claude['fallback'] = (string) $result['why'];
+                if ($result['usage']['in'] + $result['usage']['out'] > 0) {
+                    $took['rounds']++;
+                }
+
+                return null;
+            }
+            $took['rounds']++;
+            $took['model'] = $result['model'];
+            if ($result['calls'] === []) {
+                $said = self::tidy((string) $result['text']);
+                if ($said === '') {
+                    $claude['fallback'] = 'empty';
+
+                    return null;
+                }
+
+                ClaudeChat::wrote();
+
+                return ['text' => $said, 'links' => $links] + $took + ['written' => $claude['written'], 'fallback' => null, 'cost' => round($claude['cost'], 6)];
+            }
+            // Claude's turn as it came, then a result for every call it made (it needs one for each).
+            $messages[] = ['role' => 'assistant', 'content' => $result['content']];
+            $answers = [];
+            foreach ($result['calls'] as $i => $call) {
+                if ($i >= 4) {
+                    $answers[] = ['type' => 'tool_result', 'tool_use_id' => $call['id'], 'content' => '{"result":"skipped","say":"Too many tools at once: use them one after the other."}', 'is_error' => true];
+
+                    continue;
+                }
+                $took['tools'][] = Str::limit($call['name'], 40, '');
+                $heard = in_array($call['name'], $declared, true)
+                    ? rescue(fn () => $this->calls->tool($conversation, $call['name'], $call['args']), ['result' => 'error'], true)
+                    : ['result' => 'unknown_tool'];
+                $ran[self::toolKey($call['name'], $call['args'])] = $heard;
+                if ($call['name'] === 'show_links' && ! empty($heard['links'])) {
+                    $links = array_values((array) $heard['links']);
+                    // The model hears that they were written, never the addresses.
+                    unset($heard['links']);
+                }
+                $answers[] = ['type' => 'tool_result', 'tool_use_id' => $call['id'], 'content' => (string) json_encode($heard, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)];
+            }
+            $messages[] = ['role' => 'user', 'content' => $answers];
+        }
+        $claude['fallback'] = 'rounds';
+
+        return null;
+    }
+
+    /**
+     * One tool call, by its name and what it acts on, whichever model made it: a contact by the
+     * phone and email saved (AgentCalls::tool keeps them so), whatever name or note each model
+     * wrote; links by the networks asked for, in any order, and the page.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    private static function toolKey(string $name, array $args): string
+    {
+        if ($name === 'save_contact') {
+            $args = [
+                'phone' => preg_replace('/[^\d+]/', '', (string) ($args['phone'] ?? '')),
+                'email' => mb_strtolower(trim((string) ($args['email'] ?? ''))),
+            ];
+        } elseif ($name === 'show_links') {
+            $networks = array_values(array_unique(array_filter(array_map(fn ($n): string => mb_strtolower(trim((string) $n)), (array) ($args['networks'] ?? [])), 'strlen')));
+            sort($networks);
+            $args = ['networks' => $networks, 'page' => trim((string) ($args['page'] ?? ''))];
+        }
+        $sorted = function (array $a) use (&$sorted): array {
+            ksort($a);
+
+            return array_map(fn ($v) => is_array($v) ? $sorted($v) : (is_scalar($v) ? (string) $v : $v), $a);
+        };
+
+        return $name.'|'.json_encode($sorted($args), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
@@ -767,7 +924,7 @@ class AgentChats
                 $turns[] = $turn;
             }
         }
-        $turns = array_values(array_filter($turns, fn (array $t): bool => ($t['kind'] ?? '') !== 'links' && trim((string) ($t['text'] ?? '')) !== ''));
+        $turns = array_values(array_filter($turns, fn (array $t): bool => ($t['kind'] ?? '') !== 'links' && ClaudeChat::trimmed((string) ($t['text'] ?? '')) !== ''));
         $turns = array_slice($turns, -self::HISTORY_TURNS);
         $size = 0;
         $kept = [];
@@ -1076,7 +1233,8 @@ class AgentChats
     {
         // No control characters, no marks that turn the direction of a line around or hide in it.
         $text = preg_replace('/[\x{0000}-\x{0008}\x{000B}\x{000C}\x{000E}-\x{001F}\x{007F}-\x{009F}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u', '', $text) ?? '';
-        $text = trim(self::plain($text));
+        // Every kind of space around it goes too: a message of no-break spaces is an empty one.
+        $text = ClaudeChat::trimmed(self::plain($text));
         $text = preg_replace('/[ \t]+/u', ' ', preg_replace('/\R{3,}/u', "\n\n", $text) ?? $text) ?? $text;
 
         // Characters, not widths: a message in Chinese or Japanese keeps all of its thousand.

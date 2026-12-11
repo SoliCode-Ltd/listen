@@ -8,9 +8,12 @@ use App\Filament\Resources\PlanResource\Pages\EditPlan;
 use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\Agents\ClaudeChat;
 use App\Support\Agents\AgentAccess;
+use App\Support\Agents\AgentCost;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -64,7 +67,38 @@ class AgentSettingsAdminTest extends TestCase
             ->call('save')
             ->assertHasNoErrors();
         $this->assertFalse(AgentAccess::rateIsSet());
-        $this->assertSame(\App\Support\Agents\AgentCost::recommendedRate(), AgentAccess::creditsPerMinute());
+        $this->assertSame(AgentCost::recommendedRate(), AgentAccess::creditsPerMinute());
+    }
+
+    public function test_the_admin_chooses_who_gets_claude_and_sees_its_state(): void
+    {
+        config(['services.anthropic.api_key' => '']);
+        Livewire::actingAs($this->admin)->test(AgentSettings::class)
+            // Off by default, and this server has no key yet.
+            ->assertSet('data.'.ClaudeChat::SETTING, ClaudeChat::OFF)
+            ->assertSee('The model that writes the chat replies')
+            ->assertSee('This server has no Claude key')
+            ->assertActionHidden('claudeResume')
+            ->set('data.'.ClaudeChat::SETTING, ClaudeChat::HOUSE)
+            ->call('save')
+            ->assertHasNoErrors();
+        $this->assertSame(ClaudeChat::HOUSE, ClaudeChat::mode());
+
+        // A key, and Claude paused after the API refused it: shown, and "Try Claude again now" ends the pause.
+        config(['services.anthropic.api_key' => 'sk-ant-test']);
+        Cache::put('agents:claude-chat:pause', ['why' => 'http_401 authentication_error', 'since' => now()->toIso8601String(), 'until' => now()->addHour()->toIso8601String()], now()->addHour());
+        Livewire::actingAs($this->admin)->test(AgentSettings::class)
+            ->assertSee('Model: claude-haiku-5-5.')
+            ->assertSee('Paused since')->assertSee('http_401 authentication_error')
+            ->assertSee('Claude has not written a reply yet.')
+            ->assertActionVisible('claudeResume')
+            ->callAction('claudeResume');
+        $this->assertNull(ClaudeChat::paused());
+
+        // Every agent.
+        Livewire::actingAs($this->admin)->test(AgentSettings::class)
+            ->set('data.'.ClaudeChat::SETTING, ClaudeChat::EVERYONE)->call('save')->assertHasNoErrors();
+        $this->assertSame(ClaudeChat::EVERYONE, ClaudeChat::mode());
     }
 
     public function test_a_plan_includes_agents_with_its_own_numbers(): void
