@@ -295,6 +295,13 @@ name: Server deploy
 #            tokens (input "calls": some of the calls by id, all by default).
 #            About 15 minutes of calls on the speech account staging shares
 #            with live: only when the owner has said yes.
+#   chat-cache-check: staging only. The written chat's instructions as they
+#            were (date and time near the top) and as they are now (date and
+#            time last), each sent with the same customer messages to the chat
+#            model (Listen's own agents and the demo's dental clinic): what each
+#            reply read from the model's cache, its cost and its words
+#            (scripts/support/chat_cache_check.php). Text only, no audio; about
+#            30 short chat replies. Writes nothing.
 #   plan-price: read-only. One plan's price as it is and what a new price
 #            would change (input "price": slug=dollars, such as
 #            studio_max=120), with its Stripe ids and subscriptions as counts
@@ -372,7 +379,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -1051,6 +1058,13 @@ jobs:
             $S "$FIND; grep -h 'Voice design:' \$(ls -t storage/logs/*.log 2>/dev/null | head -3) 2>/dev/null | tail -n 30 | cut -c1-700" || echo "No Voice Design lines in the logs."
             rm -f ~/.ssh/id_deploy
             exit 0
+          fi
+          if [ "$MODE" = chat-cache-check ]; then
+            [ "$TARGET" = staging ] || { echo "chat-cache-check runs on staging only"; exit 1; }
+            failed=0
+            tool chat_cache_check.php | $S "$FIND; php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
           fi
           if [ "$MODE" = agent-redteam ]; then
             [ "$TARGET" = staging ] || { echo "agent-redteam runs on staging only"; exit 1; }
