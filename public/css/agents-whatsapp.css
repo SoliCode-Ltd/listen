@@ -32,9 +32,12 @@ html[data-theme="light"] .ag-wa .ag-pill.is-warn { color: #855a17; }
 
 .ag-wa-points { display: grid; gap: .8rem; margin: 0; padding: 0; list-style: none; }
 .ag-wa-points li { display: flex; align-items: flex-start; gap: .75rem; font-size: .9rem; line-height: 1.55; }
-.ag-wa-points li > i { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 50%; background: var(--ag-soft); color: var(--accent-text, var(--a)); }
-.ag-wa-points li > i svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ag-wa-points li > span { min-width: 0; padding-top: .22rem; overflow-wrap: anywhere; }
+/* Each point: a plain icon (as wide as the steps' numbers, so both lists' words start in one line),
+   a short title, and the rule under it in grey. */
+.ag-wa-points li > i { display: grid; place-items: center; width: 30px; height: 1.45rem; flex: 0 0 auto; color: var(--accent-text, var(--a)); }
+.ag-wa-points li > i svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ag-wa-points li > span { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.ag-wa-points li > span b { display: block; margin-bottom: .1rem; color: var(--text); font-size: .92rem; font-weight: 700; }
 /* Arrows that point "back" mirror on Arabic pages. */
 html[dir="rtl"] .ag-wa-flip { transform: scaleX(-1); }
 
@@ -108,8 +111,18 @@ html[dir="rtl"] .ag-wa-flip { transform: scaleX(-1); }
 .ag-wa-confirm[hidden] { display: none; }
 .ag-wa-confirm p { flex: 1 1 16rem; min-width: 0; font-size: .88rem; line-height: 1.55; }
 .ag-wa-confirm div { display: flex; gap: .5rem; flex-wrap: wrap; }
-.ag-wa-foot { gap: .9rem; padding-block: 1.15rem 1.25rem; }
-.ag-wa-foot .ag-wa-points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.75rem; }
+/* Connected: How it works as rows like the number's own (a title, the rule under it); the last
+   row opens the WhatsApp chats. */
+.ag-wa-how .ag-site-name small { text-wrap: pretty; overflow-wrap: anywhere; }
+.ag-wa-how:last-child > li:last-child { border-bottom: 0; }
+.ag-wa .ag-sites-list li.ag-wa-how-go { padding: 0; }
+.ag-wa-how-go > :is(a, button) { display: flex; align-items: center; gap: .9rem; flex: 1; min-width: 0; min-height: 68px; padding: .8rem 1.25rem; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; transition: background-color .18s ease; }
+.ag-wa-how-go > :is(a, button):hover { background: color-mix(in srgb, var(--ag-soft) 55%, transparent); }
+.ag-wa-how-go > :is(a, button):focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
+.ag-wa-how-arrow { display: grid; place-items: center; flex: 0 0 auto; color: var(--muted); }
+.ag-wa-how-arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+html[dir="rtl"] .ag-wa-how-arrow svg { transform: scaleX(-1); }
+.ag-wa-foot { gap: .9rem; padding-block: 1rem; }
 .ag-wa-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .6rem; }
 .ag-wa-go.is-more { margin: 0; }
 .ag-wa-actions .ag-btn svg { width: 16px; height: 16px; stroke-width: 2.4; }
@@ -185,7 +198,7 @@ html[dir="rtl"] .ag-wa-actions .ag-btn svg.is-go { transform: scaleX(-1); }
   /* The switch row's icon beside its title, as on the PIN row. */
   .ag-wa .ag-sites-list li[data-ag-wa-switch-row] { align-items: flex-start; }
   .ag-wa .ag-sites-head { flex-wrap: wrap; row-gap: .5rem; }
-  .ag-wa-foot .ag-wa-points { grid-template-columns: minmax(0, 1fr); }
+  .ag-wa-how-go > :is(a, button) { padding-inline: 1rem; }
   .ag .ag-wa-points li, .ag .ag-wa .ag-steps li { font-size: .88rem; }
   .ag-wa-go .ag-btn { width: 100%; }
   /* A number added by Listen's team: the note goes under the number and its button, not beside them. */

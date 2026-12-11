@@ -1,6 +1,7 @@
 {{-- WhatsApp on Go live (design A): the agent answers the owner's WhatsApp Business number. Not
      connected: what it does beside three steps to connect it. Connected: each number with its switch,
-     why the agent does not answer there now when it does not, and how it works. WhatsApp is named
+     why the agent does not answer there now when it does not, and how it works (rows like the
+     number's own, each a short title over its rule; the last opens the WhatsApp chats). WhatsApp is named
      here at the owner's request (10 December 2026: CLAUDE.md). Shown only to whom
      WhatsAppAccess::shownTo() lets in (AgentWhatsApp::forPage). --}}
 @php
@@ -40,10 +41,10 @@
         <div class="ag-wa-col">
           <p class="ag-wa-label">{{ __('agents.whatsapp.how') }}</p>
           <ul class="ag-wa-points">
-            <li><i aria-hidden="true">{!! WA::icon('book') !!}</i><span>{{ WA::say('points.knowledge', $agent) }}</span></li>
-            <li><i aria-hidden="true">{!! WA::icon('reply') !!}</i><span>{{ WA::say('points.first', $agent) }}</span></li>
-            <li><i aria-hidden="true">{!! WA::icon('person') !!}</i><span>{{ WA::say('points.step_in', $agent, ['hours' => $hours]) }}</span></li>
-            <li><i aria-hidden="true">{!! WA::icon('image') !!}</i><span>{{ WA::say('points.media', $agent) }}</span></li>
+            <li><i aria-hidden="true">{!! WA::icon('book') !!}</i><span><b>{{ __('agents.whatsapp.titles.knowledge') }}</b>{{ WA::say('points.knowledge', $agent) }}</span></li>
+            <li><i aria-hidden="true">{!! WA::icon('reply') !!}</i><span><b>{{ __('agents.whatsapp.titles.first') }}</b>{{ WA::say('points.first', $agent) }}</span></li>
+            <li><i aria-hidden="true">{!! WA::icon('person') !!}</i><span><b>{{ __('agents.whatsapp.titles.step_in') }}</b>{{ WA::say('points.step_in', $agent, ['hours' => $hours]) }}</span></li>
+            <li><i aria-hidden="true">{!! WA::icon('image') !!}</i><span><b>{{ __('agents.whatsapp.titles.media') }}</b>{{ WA::say('points.media', $agent) }}</span></li>
           </ul>
         </div>
         <div class="ag-wa-col is-connect">
@@ -117,25 +118,35 @@
         @endforeach
       </ul>
       <p class="ag-error ag-wa-row-error" role="alert" data-ag-wa-error hidden></p>
-      <div class="ag-sites-foot ag-wa-foot">
-        <p class="ag-wa-label">{{ __('agents.whatsapp.how') }}</p>
-        <ul class="ag-wa-points">
-          <li><i aria-hidden="true">{!! WA::icon('reply') !!}</i><span>{{ WA::say('points.first', $agent) }}</span></li>
-          <li><i aria-hidden="true">{!! WA::icon('person') !!}</i><span>{{ WA::say($appKept ? 'points.step_in_phone' : 'points.step_in', $agent, ['hours' => $hours]) }}</span></li>
-          <li><i aria-hidden="true">{!! WA::icon('image') !!}</i><span>{{ WA::say('points.media', $agent) }}</span></li>
-          <li><i aria-hidden="true">{!! WA::icon('chat') !!}</i><span>{{ __('agents.whatsapp.points.chats') }}</span></li>
-        </ul>
-        <div class="ag-wa-actions">
+      {{-- How it works, as rows like the number's own: a short title, the rule under it. The last
+           row opens the WhatsApp chats in Conversations. --}}
+      <ul class="ag-sites-list ag-wa-how" aria-label="{{ __('agents.whatsapp.how') }}">
+        <li><span class="ag-site-mark is-way" aria-hidden="true">{!! WA::icon('reply') !!}</span><span class="ag-site-name"><b>{{ __('agents.whatsapp.titles.first') }}</b><small>{{ WA::say('points.first', $agent) }}</small></span></li>
+        <li><span class="ag-site-mark is-way" aria-hidden="true">{!! WA::icon('person') !!}</span><span class="ag-site-name"><b>{{ __('agents.whatsapp.titles.step_in') }}</b><small>{{ WA::say($appKept ? 'points.step_in_phone' : 'points.step_in', $agent, ['hours' => $hours]) }}</small></span></li>
+        <li><span class="ag-site-mark is-way" aria-hidden="true">{!! WA::icon('image') !!}</span><span class="ag-site-name"><b>{{ __('agents.whatsapp.titles.media') }}</b><small>{{ WA::say('points.media', $agent) }}</small></span></li>
+        <li class="ag-wa-how-go">
           @if(! empty($whatsapp['page']))
-            <a class="ag-btn ag-btn-sm" href="{{ route('voice-agents.show', $agent) }}#conversations">{{ __('agents.whatsapp.see_chats') }}{!! WA::icon('go') !!}</a>
+            <a href="{{ route('voice-agents.show', $agent) }}#conversations">
           @else
-            <button type="button" class="ag-btn ag-btn-sm" data-ag-tab-go="conversations">{{ __('agents.whatsapp.see_chats') }}{!! WA::icon('go') !!}</button>
+            <button type="button" data-ag-tab-go="conversations">
           @endif
-          @if($whatsapp['signup'])
+            <span class="ag-site-mark is-way" aria-hidden="true">{!! WA::icon('chat') !!}</span>
+            <span class="ag-site-name"><b>{{ __('agents.whatsapp.titles.chats') }}</b><small>{{ __('agents.whatsapp.points.chats') }}</small></span>
+            <span class="ag-wa-how-arrow" aria-hidden="true">{!! WA::icon('go') !!}</span>
+          @if(! empty($whatsapp['page']))
+            </a>
+          @else
+            </button>
+          @endif
+        </li>
+      </ul>
+      @if($whatsapp['signup'])
+        <div class="ag-sites-foot ag-wa-foot">
+          <div class="ag-wa-actions">
             @include('agents.partials.whatsapp-connect-button', ['agent' => $agent, 'whatsapp' => $whatsapp, 'label' => __('agents.whatsapp.connect_more'), 'primary' => false])
-          @endif
+          </div>
         </div>
-      </div>
+      @endif
     @endif
   </div>
 </section>
