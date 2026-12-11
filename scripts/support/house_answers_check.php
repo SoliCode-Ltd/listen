@@ -75,9 +75,12 @@ foreach (['ar', 'en'] as $locale) {
     echo "--- its rule on names, in the chat ---\n".($at === false ? '(MISSING)' : trim(substr($built, $at, (int) strpos($built."\n\n", "\n\n", $at + 2) - $at)))."\n";
 
     $layouts = ['as built' => $built];
-    if (! str_contains($built, '# Agents on WhatsApp')) {
+    if (! str_contains($built, '# Agents on WhatsApp (facts, true now)')) {
+        // Closed on this server: also ask with the part it has while members can connect a number,
+        // in place of its "not available at the moment" line.
         $section = HouseAgent::whatsAppSection($locale);
-        $layouts['WhatsApp open'] = str_replace("\n\n# Questions about using Listen\n", "\n\n{$section}\n\n# Questions about using Listen\n", $built);
+        $open = preg_replace("/\n\n# Agents on WhatsApp\n[^\n]*\n(?=\n# Questions about using Listen\n)/", "\n", $built, 1);
+        $layouts['WhatsApp open'] = str_replace("\n\n# Questions about using Listen\n", "\n\n{$section}\n\n# Questions about using Listen\n", (string) $open);
         echo "--- the WhatsApp part, as it is while members can connect a number ---\n{$section}\n";
     }
 
