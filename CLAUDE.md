@@ -144,9 +144,10 @@ These are the owner's standing instructions. Follow them in every session.
   search engines and AI tools, the sitemap, llms.txt, the structured data and
   IndexNow (`seo:announce-whatsapp`). All of it only while any member can really
   connect a number (`App\Support\WhatsApp\WhatsAppAccess::advertised`: "Who can
-  use it" is "All members", the sign-up keys are set, agents are open to
-  everyone, and a plan with agents is on sale), gone again when they cannot,
-  and never inside the apps. What a reply costs is said in credits, never as a
+  use it" is "All members", the sign-up keys are set and agents are open to
+  everyone; and `SeoWhatsAppPage::available`: a plan with agents is on sale),
+  gone again when they cannot, and never inside the apps
+  (`SeoWhatsAppPage::mentioned`). What a reply costs is said in credits, never as a
   price in money. Still never its maker's name or Facebook, and nowhere else on
   the site.
 

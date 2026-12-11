@@ -1849,8 +1849,9 @@ class SeoHelper
     {
         $rate = number_format(AgentAccess::creditsPerMinute());
         $faq = array_filter((array) __('agents_landing.faq', [], $locale), static fn ($qa): bool => is_array($qa) && count($qa) >= 2);
-        // Whether it answers WhatsApp, asked only while members can connect a number.
-        if (SeoWhatsAppPage::available()) {
+        // Whether it answers WhatsApp, asked only while members can connect a number, and never
+        // inside the apps: the page prints these same questions.
+        if (SeoWhatsAppPage::mentioned()) {
             $faq[] = (array) __('agents_landing.faq_whatsapp', ['credits' => number_format(AgentAccess::chatCreditsPerReply())], $locale);
         }
 

@@ -283,9 +283,12 @@ class SeoWhatsAppPageTest extends TestCase
         // And where the app shows the site's pages (plans "web"): still not this one.
         config(['services.android_app.plans' => 'web']);
         $this->getLocalizedRoute('seo.whatsapp')->assertRedirect();
-        $home = (string) $this->getLocalizedRoute('home')->getContent();
-        $this->assertDoesNotMatchRegularExpression('/whatsapp|واتساب/iu', $this->words($home));
-        $this->assertStringNotContainsString(SeoWhatsAppPage::SLUG, $home);
+        foreach (['home', 'agents-landing', 'seo.arabic-dialects'] as $route) {
+            $html = (string) $this->getLocalizedRoute($route)->getContent();
+            $this->assertDoesNotMatchRegularExpression('/whatsapp|واتساب/iu', $this->words($html), $route);
+            $this->assertStringNotContainsString(SeoWhatsAppPage::SLUG, $html, $route);
+            $this->assertStringNotContainsString('Can the agent answer WhatsApp?', $html, $route);
+        }
         // Pricing shows in the app (plans "web"), with its footer: no row, no question, no link.
         $pricing = (string) $this->getLocalizedRoute('pricing')->assertOk()->getContent();
         $this->assertDoesNotMatchRegularExpression('/whatsapp|واتساب/iu', $this->words($pricing));
