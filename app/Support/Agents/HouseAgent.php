@@ -162,6 +162,10 @@ final class HouseAgent
         $freeAr = $free > 0 ? '، وأول '.self::arabicCount($free, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة').' من مكالمات التجربة مجانًا' : '';
         $freeEn = $free > 0 ? ", and the first {$free} ".($free === 1 ? 'minute' : 'minutes').' of test calls are free' : '';
         $rateText = number_format($rate);
+        // A written reply: the site's rate, "from" it as on the public pages (an agent that knows a
+        // great deal can use a little more). Never AgentCost::chatRateFor here: it builds the
+        // instructions, which read these facts.
+        $replyText = number_format(AgentAccess::chatCreditsPerReply());
 
         $dialects = DialectCounts::arabic();
         $accents = DialectCounts::english();
@@ -188,11 +192,13 @@ final class HouseAgent
 - الملفات بصيغة MP3 دائمًا، وأنواع الملفات الأخرى مذكورة في تفاصيل كل باقة.
 
 # الوكلاء
-- وكيل صوتي للنشاط التجاري يرد على العملاء بلهجتهم في موقعه أو عبر رابط أو رمز استجابة سريعة، ليلًا ونهارًا.
+- وكيل للنشاط التجاري يرد على العملاء بلهجتهم، ليلًا ونهارًا، بالمكالمة الصوتية وبالمحادثة الكتابية، في موقعه وفي صفحته الخاصة (عبر رابط أو رمز استجابة سريعة).
+- الوكلاء ليسوا صوتيين فقط: الوكيل نفسه، بالمعلومات نفسها، يتكلم في المكالمة ويكتب في المحادثة. يسمّيهم الموقع «الوكلاء الصوتيون»، وهم يردون كتابةً أيضًا.
 - يجيب من أسعار النشاط ومواعيده، ويأخذ الاسم ورقم الهاتف، ويساعد في الحجز.
 - يُنشأ في دقيقتين من صفحة الوكلاء{$freeAr}.
-- إضافة جاهزة للمواقع، أو سطر واحد يُلصق في الموقع مرة واحدة.
-- المكالمات تستهلك رصيد الباقة نفسه: دقيقة المكالمة {$rateText} نقطة رصيد. الوكلاء في الباقات المذكورة أدناه فقط.
+- إضافة جاهزة للمواقع، أو سطر واحد يُلصق في الموقع مرة واحدة. ومع تفعيل المحادثة الكتابية يفتح الزر نفسه على المحادثة، ومع تفعيل المكالمات الصوتية أيضًا تبدأ منها المكالمة.
+- يختار صاحب النشاط من تبويب «الإعداد» في صفحة الوكيل كيف يصل إليه العملاء: المحادثة الكتابية أو المكالمات الصوتية أو الاثنتان (الاثنتان مفعّلتان في البداية).
+- المكالمات والردود الكتابية تستهلك رصيد الباقة نفسه: دقيقة المكالمة {$rateText} نقطة رصيد، والرد في المحادثة الكتابية من {$replyText} نقطة رصيد. الوكلاء في الباقات المذكورة أدناه فقط.
 
 # الباقات
 {$planLines}
@@ -215,11 +221,13 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 - Files as MP3 always; each plan's other file types are listed in its details.
 
 # Agents
-- A voice agent for a business: it answers its customers in their dialect, on its website, a link or a QR code, day and night.
+- An agent for a business: it answers its customers in their dialect, day and night, by voice call and in a written chat, on its website and on its own page (a link or a QR code).
+- Agents are not voice only: the same agent, with the same knowledge, talks on a call and writes in the chat. The website calls them voice agents, and they answer in writing too.
 - It answers from the business's prices and hours, takes names and phone numbers, and helps book visits.
 - It is set up in two minutes from the Agents page{$freeEn}.
-- A ready plugin for websites, or one line pasted into the website once.
-- Calls use the plan's own credits: a call minute is {$rateText} credits. Agents come with the plans listed below that include them.
+- A ready plugin for websites, or one line pasted into the website once. With the written chat on, the same button opens on the chat, and with voice calls on too, a call can start from it.
+- On the agent's Setup tab the owner chooses how customers reach it: a written chat, voice calls, or both (both are on at first).
+- Calls and written replies use the plan's own credits: a call minute is {$rateText} credits, and a written reply from {$replyText} credits. Agents come with the plans listed below that include them.
 
 # Plans
 {$planLines}

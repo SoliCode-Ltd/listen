@@ -166,7 +166,7 @@ final class HouseGuide
                 - يستخدم دقائق التحويل في الباقة، وهي منفصلة عن رصيد الأصوات. الملف يستهلك مدته بالضبط. التعديل والتنزيل والترجمة لا تستهلك دقائق. لمن لا تشمله باقته تجربة مجانية واحدة لتسجيل قصير.
                 TXT,
                 'agents:agents' => <<<'TXT'
-                # الوكلاء الصوتيون (لأصحاب الأعمال)
+                # الوكلاء لأصحاب الأعمال (مكالمات صوتية ومحادثة كتابية)
                 - التبديل بين [[agents.switch_studio]] و[[agents.switch_agents]] من أعلى القائمة.
                 - إنشاء وكيل: [[agents.new_agent]]، ثم أربع خطوات:
                   1. [[agents.steps.business]]: [[agents.website_label]] (اختياري، يقرأ منه الخدمات والأسعار والمواعيد)، و[[agents.business_name_label]]، و[[agents.agent_name_label]]، و[[agents.type_label]]، و[[agents.jobs_label]]، و[[agents.language_label]] و[[agents.dialect_label]]، و[[agents.notes_label]] (ما يُكتب هنا يسبق ما في الموقع). ثم [[agents.write_agent]].
@@ -174,7 +174,10 @@ final class HouseGuide
                   3. [[agents.steps.talk]]: مكالمة تجربة مع الوكيل.
                   4. [[agents.steps.live]]: وضعه في الموقع (إضافة جاهزة أو سطر واحد يُلصق في الموقع) أو مشاركة رابطه أو رمز الاستجابة السريعة.
                 - صفحة الوكيل فيها: [[agents.tabs.overview]]، و[[agents.tabs.setup]]، و[[agents.tabs.knowledge]]، و[[agents.tabs.design]]، و[[agents.tabs.live]]، و[[agents.tabs.conversations]]، و[[agents.tabs.customers]].
-                - المكالمات تستهلك رصيد الباقة نفسه، والوكلاء في الباقات التي تشملهم فقط (مذكورة في قسم الباقات).
+                - المحادثة أو المكالمات أو الاثنتان: في تبويب [[agents.tabs.setup]]، تحت [[agents.channels.label]]، مفتاحا [[agents.channels.chat]] و[[agents.channels.calls]]. الاثنان مفعّلان في البداية، ويبقى واحد منهما مفعّلًا دائمًا. وتحت كل مفتاح ما يستهلكه الرد أو دقيقة المكالمة.
+                - المحادثة في الموقع: لا يُضاف شيء آخر. مع تفعيل [[agents.channels.chat]] يفتح الزر نفسه (الإضافة الجاهزة أو السطر الواحد من تبويب [[agents.tabs.live]]، تحت [[agents.live_add_title]]) على المحادثة، ومع تفعيل [[agents.channels.calls]] أيضًا تبدأ منها المكالمة. ورابط الوكيل ورمز الاستجابة السريعة، تحت [[agents.live_share_title]]، يفتحان المحادثة نفسها. وبعد إضافته يتأكد زر [[agents.install.check]] من ظهوره في الموقع.
+                - آخر المحادثات والمكالمات تظهر في [[agents.tabs.conversations]]، والعملاء الذين تركوا بياناتهم في [[agents.tabs.customers]]. وشكل الزر في تبويب [[agents.tabs.design]].
+                - المكالمات والردود الكتابية تستهلك رصيد الباقة نفسه، والوكلاء في الباقات التي تشملهم فقط (مذكورة في قسم الباقات).
                 TXT,
                 'billing' => <<<'TXT'
                 # الباقات والدفع والاشتراك
@@ -293,7 +296,7 @@ final class HouseGuide
             - It uses the plan's speech-to-text minutes, separate from voice credits. A file uses exactly its length. Editing, downloading and translating use no minutes. A member whose plan does not include it gets one free try for a short recording.
             TXT,
             'agents:agents' => <<<'TXT'
-            # Voice agents (for businesses)
+            # Agents for businesses (voice calls and written chat)
             - Switch between [[agents.switch_studio]] and [[agents.switch_agents]] at the top of the menu.
             - Creating an agent: [[agents.new_agent]], then four steps:
               1. [[agents.steps.business]]: [[agents.website_label]] (optional; it reads services, prices and hours from it), [[agents.business_name_label]], [[agents.agent_name_label]], [[agents.type_label]], [[agents.jobs_label]], [[agents.language_label]] and [[agents.dialect_label]], and [[agents.notes_label]] (what is written here wins over the website). Then [[agents.write_agent]].
@@ -301,7 +304,10 @@ final class HouseGuide
               3. [[agents.steps.talk]]: a test call with the agent.
               4. [[agents.steps.live]]: put it on the website (a ready plugin or one line pasted into the site) or share its link or QR code.
             - The agent's page has [[agents.tabs.overview]], [[agents.tabs.setup]], [[agents.tabs.knowledge]], [[agents.tabs.design]], [[agents.tabs.live]], [[agents.tabs.conversations]] and [[agents.tabs.customers]].
-            - Calls use the plan's own credits, and agents come only with the plans that include them (listed in the plans part).
+            - Chat, calls or both: on the [[agents.tabs.setup]] tab, under [[agents.channels.label]], switch [[agents.channels.chat]] and [[agents.channels.calls]] on or off. Both are on at first, and one always stays on. Under each switch is what a reply or a call minute uses.
+            - The chat on the website: nothing more to add. With [[agents.channels.chat]] on, the same button (the ready plugin or the one line from the [[agents.tabs.live]] tab, under [[agents.live_add_title]]) opens on the chat, and with [[agents.channels.calls]] on too, a call starts from it. The agent's link and QR code, under [[agents.live_share_title]], open the same chat. Once it is added, [[agents.install.check]] confirms the button is on the website.
+            - The latest chats and calls show in [[agents.tabs.conversations]], and the customers who left their details in [[agents.tabs.customers]]. The button's look is on the [[agents.tabs.design]] tab.
+            - Calls and written replies use the plan's own credits, and agents come only with the plans that include them (listed in the plans part).
             TXT,
             'billing' => <<<'TXT'
             # Plans, paying and the subscription
