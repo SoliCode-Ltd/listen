@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Agent;
+use App\Models\AgentWidget;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Agents\GeminiClient;
@@ -33,6 +34,15 @@ class HouseAgentCommand extends Command
     public function handle(): int
     {
         if ($this->option('print')) {
+            // Before a full run: whether each agent is on the pages, and whose words it has (a full
+            // run gives Listen's new words only to an agent that still has Listen's).
+            $saved = json_decode((string) SiteSetting::get(HouseAgent::SETTING, ''), true) ?: [];
+            foreach (['ar', 'en'] as $language) {
+                $agent = isset($saved[$language]['agent']) ? Agent::query()->where('public_id', $saved[$language]['agent'])->first() : null;
+                $this->line($agent
+                    ? sprintf('%s: %s, %s, on the pages: %s, words: %s', $language, $agent->public_id, $agent->status, HouseAgent::for($language) ? 'yes' : 'no', HouseAgent::textsUntouched($agent) ? 'Listen\'s' : 'the owner\'s (kept)')
+                    : "{$language}: not set up");
+            }
             foreach (['ar', 'en'] as $language) {
                 $sheet = HouseAgent::knowledge($language);
                 $this->line("===== {$language}: ".mb_strlen($sheet).' characters (up to '.HouseAgent::MAX_KNOWLEDGE_CHARS.' go into a call)');
@@ -108,13 +118,13 @@ class HouseAgentCommand extends Command
             $widget->forceFill([
                 // Opposite the WhatsApp button, and only on Listen's own website.
                 'appearance' => array_merge($widget->appearance ?? [], ['position' => 'start']),
-                'allowed_origins' => array_values(array_filter([\App\Models\AgentWidget::normalizeOrigin(url('/'))])),
+                'allowed_origins' => array_values(array_filter([AgentWidget::normalizeOrigin(url('/'))])),
                 'enabled' => true,
                 'link_enabled' => true,
             ])->save();
 
             $out[$language] = ['agent' => $agent->public_id, 'key' => $widget->public_key, 'slug' => $widget->slug];
-            $this->line(sprintf('%s: %s (%s), voice %s, %d characters of knowledge', $language, $agent->public_id, $widget->slug, $voice['name'] ?? $agent->live_voice, mb_strlen((string) $agent->knowledge)));
+            $this->line(sprintf('%s: %s (%s), voice %s, %d characters of knowledge, words: %s', $language, $agent->public_id, $widget->slug, $voice['name'] ?? $agent->live_voice, mb_strlen((string) $agent->knowledge), $ownWords ? 'the owner\'s (kept)' : 'Listen\'s'));
         }
 
         SiteSetting::set(HouseAgent::SETTING, json_encode($out), 'agents');

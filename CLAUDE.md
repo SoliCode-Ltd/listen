@@ -150,6 +150,21 @@ These are the owner's standing instructions. Follow them in every session.
   (`SeoWhatsAppPage::mentioned`). What a reply costs is said in credits, never as a
   price in money. Still never its maker's name or Facebook, and nowhere else on
   the site.
+  A twelfth exception the owner approved (11 December 2026: "it can tell
+  anything on the website just not what models we are using like gemini"):
+  Listen's own agents, Raed and Sara (`App\Support\Agents\HouseAgent`,
+  `HouseGuide`, `HouseKnowledge` and their own parts of
+  `App\Support\Agents\AgentInstructions`), may tell visitors anything the
+  website itself shows, naming what the website names, as their facts write
+  it: the ways to pay (card, Apple Pay, Google Pay, and in Egypt InstaPay and
+  Vodafone Cash), the iPhone and Android apps' stores, and WhatsApp for agents
+  (its page's own words, `HouseAgent::whatsApp`, given in each conversation and
+  only while `SeoWhatsAppPage::mentioned()`, never in their saved facts; still
+  never its maker's name or Facebook). Never the AI models or the technology
+  behind Listen (such as Gemini or Google Cloud), or the companies that make
+  them, even when asked; and no other company that their facts do not name
+  (the comparison page's competitor stays out of their facts). Their rule is
+  `HouseAgent::NEVER_NAME`. Members' own agents are not part of this.
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

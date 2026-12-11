@@ -199,7 +199,7 @@ final class HouseGuide
                 # أدوات أخرى
                 - إضافة المتصفح: تقرأ أي نص تحدده في أي صفحة ويب بأصوات إسمع، من القائمة التي تظهر بالزر الأيمن. تستخدم رصيد الاستوديو نفسه. صفحة إضافة المتصفح في الأعلى: التثبيت، ثم إنشاء مفتاح شخصي يُلصق في الإضافة.
                 - المطورون: صفحة المطورين فيها الشرح وطريقة ربط إسمع بتطبيقات الذكاء الاصطناعي. الواجهة البرمجية في الباقات التي تشملها (مذكورة في تفاصيل كل باقة)، وتستخدم الرصيد نفسه. مفاتيحها تُنشأ في لوحة التحكم من قسم [[developers.dashboard.menu]]، ويظهر لمن تشمل باقته الواجهة البرمجية.
-                - تطبيقات الهاتف: روابطها في أسفل الموقع. داخل التطبيق لا تُباع الباقات: تُشترى من الموقع وتظهر في التطبيق مباشرة.
+                - تطبيقات الهاتف: تطبيق للآيفون على App Store وتطبيق لأندرويد على Google Play، وروابطهما في أسفل الموقع. داخل التطبيق لا تُباع الباقات: تُشترى من الموقع وتظهر في التطبيق مباشرة.
                 TXT,
                 'help' => <<<'TXT'
                 # المساعدة والسياسات
@@ -329,7 +329,7 @@ final class HouseGuide
             # Other tools
             - Browser extension: reads any text selected on any web page aloud with Listen voices, from the right-click menu. It uses the same credits as the studio. The browser extension page at the top: install it, then make a personal key and paste it into the extension.
             - Developers: the developers page has the documentation and how to connect Listen to AI apps. The API comes with the plans that include it (listed in each plan's details) and uses the same credits. Its keys are made in the dashboard, in the [[developers.dashboard.menu]] section, shown to members whose plan includes the API.
-            - Phone apps: linked at the bottom of the site. Plans are not sold inside the apps: they are bought on the website and show in the app straight away.
+            - Phone apps: an iPhone app on the App Store and an Android app on Google Play, both linked at the bottom of the site. Plans are not sold inside the apps: they are bought on the website and show in the app straight away.
             TXT,
             'help' => <<<'TXT'
             # Help and policies
