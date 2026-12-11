@@ -3,10 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Models\SiteSetting;
+use App\Services\Agents\ClaudeChat;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentCost;
 use App\Support\Credits;
 use App\Support\VoiceCloningAccess;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TextInput;
@@ -23,10 +25,11 @@ use Illuminate\Support\HtmlString;
 
 /**
  * Listen Agents for the whole site (App\Support\Agents\AgentAccess): who sees
- * them, the credits a call minute uses, the free test minutes, and the safety
- * switches (stop every call now, daily ceilings, the check before an agent
- * goes live), with what a call minute costs and earns on each plan. Which
- * plans include agents, and their limits, are set on each plan.
+ * them, the credits a call minute uses, the free test minutes, the model that
+ * writes the chats' replies (ClaudeChat), and the safety switches (stop every
+ * call now, daily ceilings, the check before an agent goes live), with what a
+ * call minute costs and earns on each plan. Which plans include agents, and
+ * their limits, are set on each plan.
  */
 class AgentSettings extends Page implements HasForms
 {
@@ -64,7 +67,23 @@ class AgentSettings extends Page implements HasForms
             'agents_house_charged' => AgentAccess::houseCharged(),
             'agents_review' => AgentAccess::reviewOn(),
             'agents_caller_transcribe' => AgentAccess::callerTranscribe(),
+            ClaudeChat::SETTING => ClaudeChat::mode(),
         ]);
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('claudeResume')
+                ->label('Try Claude again now')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->visible(fn (): bool => ClaudeChat::paused() !== null)
+                ->action(function (): void {
+                    ClaudeChat::resume();
+                    Notification::make()->title('Claude answers the next chat reply again.')->success()->send();
+                }),
+        ];
     }
 
     public function form(Schema $schema): Schema
@@ -126,6 +145,26 @@ class AgentSettings extends Page implements HasForms
                             ->suffix('credits')
                             ->placeholder(fn (): string => number_format(AgentCost::recommendedChatRate() ?? (int) config('listen.agents.chat_credits_per_reply', 60)).' (follows the plans)')
                             ->helperText(fn (): string => self::chatRateHelp()),
+                    ]),
+                Section::make('The model that writes the chat replies')
+                    ->description('Every written chat: the website\'s chat, the agent\'s own page and WhatsApp. Calls always use today\'s voice model. Whatever is chosen here, a reply Claude does not give in a few seconds (busy, its credit used up, its key refused) is written by today\'s model instead, so the customer always gets an answer and the member\'s credits are the same. Chats in the Listen apps always use today\'s model.')
+                    ->schema([
+                        Radio::make(ClaudeChat::SETTING)
+                            ->label('Who Claude answers for')
+                            ->options([
+                                ClaudeChat::OFF => 'Nobody: today\'s model (Gemini) writes every reply',
+                                ClaudeChat::HOUSE => 'Listen\'s own agents only',
+                                ClaudeChat::EVERYONE => 'Every agent',
+                            ])
+                            ->descriptions([
+                                ClaudeChat::OFF => 'As before Claude was added.',
+                                ClaudeChat::HOUSE => 'The agents on Listen\'s own pages, to see Claude\'s replies (Agents → Conversations) before the members\' agents use it.',
+                                ClaudeChat::EVERYONE => 'Every member\'s agent and Listen\'s own.',
+                            ])
+                            ->required(),
+                        Placeholder::make('agents_chat_model_status')
+                            ->label('Claude now')
+                            ->content(fn (): string => self::claudeStatus()),
                     ]),
                 Section::make('Safety')
                     ->description('Ceilings on what calls can cost, whatever happens: a flood of calls on one agent, accounts made only for the free minutes, or a problem nobody has seen yet.')
@@ -238,6 +277,26 @@ class AgentSettings extends Page implements HasForms
                 : 'No reply has been given yet.');
     }
 
+    /** The key, a pause, the last answer and the last failure, in one line. */
+    private static function claudeStatus(): string
+    {
+        if (! ClaudeChat::hasKey()) {
+            return 'This server has no Claude key (ANTHROPIC_API_KEY, in System → Environment Editor): today\'s model writes every reply, whatever is chosen above.';
+        }
+        $at = fn (?string $iso): string => $iso ? Carbon::parse($iso)->timezone(config('app.timezone'))->format('j M, H:i') : '';
+        $last = ClaudeChat::last();
+        $lines = ['Model: '.ClaudeChat::model().'.'];
+        if ($pause = ClaudeChat::paused()) {
+            $lines[] = 'Paused since '.$at($pause['since']).' ('.$pause['why'].'): today\'s model writes every reply until '.$at($pause['until']).', then Claude is tried again by itself.';
+        }
+        $lines[] = $last['ok'] ? 'Last reply written by Claude: '.$at($last['ok']).'.' : 'Claude has not written a reply yet.';
+        if ($last['failed']) {
+            $lines[] = 'Last time it gave no reply: '.$at($last['failed']['at']).' ('.$last['failed']['why'].').';
+        }
+
+        return implode(' ', $lines);
+    }
+
     public function save(): void
     {
         $state = $this->form->getState();
@@ -256,6 +315,8 @@ class AgentSettings extends Page implements HasForms
         SiteSetting::set('agents_review', ! empty($state['agents_review']) ? '1' : '0', self::GROUP);
         SiteSetting::set('agents_house_charged', ! empty($state['agents_house_charged']) ? '1' : '0', self::GROUP);
         SiteSetting::set('agents_caller_transcribe', ! empty($state['agents_caller_transcribe']) ? '1' : '0', self::GROUP);
+        $model = (string) ($state[ClaudeChat::SETTING] ?? ClaudeChat::OFF);
+        SiteSetting::set(ClaudeChat::SETTING, in_array($model, [ClaudeChat::HOUSE, ClaudeChat::EVERYONE], true) ? $model : ClaudeChat::OFF, self::GROUP);
         SiteSetting::flushGroupCache(self::GROUP);
 
         Notification::make()->title('Agents settings saved.')->success()->send();

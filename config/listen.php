@@ -307,6 +307,30 @@ return [
         'chat_audio_factor' => (float) env('LISTEN_AGENT_CHAT_AUDIO_FACTOR', 2.0),
         // How much the text model thinks before a chat reply (minimal, low, medium, high; empty: its own).
         'chat_thinking' => (string) env('LISTEN_AGENT_CHAT_THINKING', 'low'),
+        // Claude for the written chat (App\Services\Agents\ClaudeChat), in front of the text model
+        // above, once Agents → Settings turns it on and the server has services.anthropic's key.
+        // seconds: the most Claude may take on one reply, its rounds together, so the text model
+        // still has time to answer when it does not. pause_minutes: how long the text model
+        // answers alone after Claude refused the key, the billing, the model or the request
+        // itself; busy_minutes: after Claude was busy or slow three times in two minutes.
+        // Prices per million tokens as Anthropic publishes them (read 3 November 2026): a cache
+        // read costs cache_read times a read, a 5-minute cache write cache_write times; Claude
+        // Haiku 5.5 reads a prompt of more than 100,000 tokens at its "long" prices.
+        'claude_chat' => [
+            'model' => (string) env('LISTEN_AGENT_CLAUDE_MODEL', 'claude-haiku-5-5'),
+            'max_tokens' => (int) env('LISTEN_AGENT_CLAUDE_MAX_TOKENS', 2000),
+            'effort' => (string) env('LISTEN_AGENT_CLAUDE_EFFORT', 'low'),
+            'seconds' => (int) env('LISTEN_AGENT_CLAUDE_SECONDS', 12),
+            'pause_minutes' => (int) env('LISTEN_AGENT_CLAUDE_PAUSE_MINUTES', 60),
+            'busy_minutes' => (int) env('LISTEN_AGENT_CLAUDE_BUSY_MINUTES', 5),
+            'prices' => [
+                'claude-haiku-5-5' => ['in' => 0.10, 'out' => 0.50, 'long_above' => 100000, 'long_in' => 0.50, 'long_out' => 2.50],
+                'claude-sonnet-5-5' => ['in' => 2.00, 'out' => 10.00],
+                'claude-opus-5-5' => ['in' => 4.00, 'out' => 20.00],
+            ],
+            'cache_read' => 0.1,
+            'cache_write' => 1.25,
+        ],
         'chat_replies_per_conversation' => (int) env('LISTEN_AGENT_CHAT_REPLIES', 40),
         'chat_message_chars' => (int) env('LISTEN_AGENT_CHAT_MESSAGE_CHARS', 1000),
         'chats_per_visitor_hour' => (int) env('LISTEN_AGENT_CHATS_PER_VISITOR_HOUR', 6),

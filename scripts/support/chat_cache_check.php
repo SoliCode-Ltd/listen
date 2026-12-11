@@ -16,6 +16,7 @@
  */
 
 use App\Models\Agent;
+use App\Services\Agents\ClaudeChat;
 use App\Services\Agents\GeminiClient;
 use App\Services\Agents\LiveSession;
 use App\Support\Agents\AgentCost;
@@ -90,42 +91,18 @@ $later = $next ? Carbon::parse($next['from'], 'UTC') : null;
 $gemini = app(GeminiClient::class);
 $totals = [];
 
-// The second model, when this server has its key (services.anthropic): the same instructions in
-// two parts, the long one kept in its cache and the date and time after it, the same tools in its
-// own form, no tool called, little or no thinking. Its prices per million tokens as published
-// (read 3 November 2026: confirm on the live pricing page): a cache read costs a tenth of a read,
-// a cache write a quarter more.
+// The second model, when this server has its key (services.anthropic): each question as the
+// chat sends it to Claude (App\Services\Agents\ClaudeChat::body: the long part of the
+// instructions kept in its cache and the date and time after it, the same tools in its own
+// form, little or no thinking), here with no tool called; its cost at the prices in
+// listen.agents.claude_chat.
 $claudeKey = (string) config('services.anthropic.api_key');
-$claudeModels = $claudeKey === '' ? [] : [
-    'haiku' => ['model' => 'claude-haiku-5-5', 'in' => 0.10, 'out' => 0.50, 'thinking' => ['type' => 'disabled']],
-    'sonnet' => ['model' => 'claude-sonnet-5-5', 'in' => 2.00, 'out' => 10.00, 'thinking' => ['type' => 'between_tools']],
-];
+$claudeModels = $claudeKey === '' ? [] : ['haiku' => 'claude-haiku-5-5', 'sonnet' => 'claude-sonnet-5-5'];
 if ($claudeKey === '') {
     echo "(no ANTHROPIC_API_KEY on this server: the second model is left out)\n";
 }
-$schema = function (array $node) use (&$schema): array {
-    $out = [];
-    foreach ($node as $k => $v) {
-        $out[$k] = $k === 'type' && is_string($v) ? strtolower($v) : (is_array($v) && $k !== 'enum' && $k !== 'required' ? $schema($v) : $v);
-    }
-
-    return $out;
-};
-$claude = function (array $m, string $system, string $question, array $tools) use ($claudeKey, $schema): ?array {
-    $at = strrpos($system, "\n\n# Today\n");
-    $blocks = $at === false
-        ? [['type' => 'text', 'text' => $system, 'cache_control' => ['type' => 'ephemeral']]]
-        : [['type' => 'text', 'text' => substr($system, 0, $at), 'cache_control' => ['type' => 'ephemeral']], ['type' => 'text', 'text' => trim(substr($system, $at))]];
-    $body = [
-        'model' => $m['model'],
-        'max_tokens' => 2000,
-        'system' => $blocks,
-        'messages' => [['role' => 'user', 'content' => $question]],
-        'tools' => array_map(fn (array $t): array => ['name' => $t['name'], 'description' => $t['description'], 'input_schema' => $schema($t['parameters'] ?? ['type' => 'OBJECT', 'properties' => []])], $tools),
-        'tool_choice' => ['type' => 'none'],
-        'thinking' => $m['thinking'],
-        'output_config' => ['effort' => 'low'],
-    ];
+$claude = function (string $model, string $system, string $question, array $tools) use ($claudeKey): ?array {
+    $body = ClaudeChat::body($model, $system, [['role' => 'user', 'content' => $question]], $tools, true);
     $response = Http::withHeaders(['x-api-key' => $claudeKey, 'anthropic-version' => (string) config('services.anthropic.version')])
         ->acceptJson()->asJson()->timeout(30)->post((string) config('services.anthropic.url'), $body);
     if (! $response->successful()) {
@@ -135,16 +112,15 @@ $claude = function (array $m, string $system, string $question, array $tools) us
     }
     $text = collect((array) $response->json('content'))->where('type', 'text')->pluck('text')->implode('');
     $u = (array) $response->json('usage');
-    $read = (int) ($u['input_tokens'] ?? 0);
     $hit = (int) ($u['cache_read_input_tokens'] ?? 0);
     $write = (int) ($u['cache_creation_input_tokens'] ?? 0);
-    $wrote = (int) ($u['output_tokens'] ?? 0);
+    $usage = ['in' => (int) ($u['input_tokens'] ?? 0) + $hit + $write, 'out' => (int) ($u['output_tokens'] ?? 0), 'cached' => $hit, 'written' => $write];
 
     return [
         'text' => trim($text) !== '' ? trim($text) : '(no words; stopped: '.$response->json('stop_reason').')',
-        'usage' => ['in' => $read + $hit + $write, 'out' => $wrote, 'thoughts' => 0, 'cached' => $hit, 'write' => $write],
-        'cost' => round(($read * $m['in'] + $hit * $m['in'] / 10 + $write * $m['in'] * 1.25 + $wrote * $m['out']) / 1e6, 6),
-        'model' => $m['model'],
+        'usage' => ['in' => $usage['in'], 'out' => $usage['out'], 'thoughts' => 0, 'cached' => $hit, 'write' => $write],
+        'cost' => ClaudeChat::cost($usage, $model),
+        'model' => $model,
     ];
 };
 
