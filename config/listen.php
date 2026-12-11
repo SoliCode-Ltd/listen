@@ -301,6 +301,10 @@ return [
         'chat_price_changes' => env('LISTEN_AGENT_CHAT_PRICE_IN') !== null || env('LISTEN_AGENT_CHAT_PRICE_OUT') !== null ? [] : [
             ['from' => '2027-01-01', 'in' => 1.5, 'out' => 7.5, 'cached' => 0.15],
         ],
+        // Audio the text model listens to (a WhatsApp voice message), as a multiple of its input
+        // price: the price list names no audio price for this model (read 11 December 2026), and
+        // charged twice the text price for audio on the earlier ones (AgentCost::mediaCost).
+        'chat_audio_factor' => (float) env('LISTEN_AGENT_CHAT_AUDIO_FACTOR', 2.0),
         // How much the text model thinks before a chat reply (minimal, low, medium, high; empty: its own).
         'chat_thinking' => (string) env('LISTEN_AGENT_CHAT_THINKING', 'low'),
         'chat_replies_per_conversation' => (int) env('LISTEN_AGENT_CHAT_REPLIES', 40),

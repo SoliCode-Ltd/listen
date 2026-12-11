@@ -12,8 +12,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Meta's WhatsApp Cloud API, as Listen uses it: send a text reply, mark a message read with
- * the typing dots while the answer is written, and read a number's name. Nothing here writes
- * a message's words or a customer's number to the logs.
+ * the typing dots while the answer is written, read a number's name, and fetch a customer's
+ * photo or voice message to be read for the agent. Nothing here writes a message's words, a
+ * file or a customer's number to the logs.
  */
 class WhatsAppCloud
 {
@@ -112,6 +113,70 @@ class WhatsAppCloud
             'display_phone_number' => (string) $response->json('display_phone_number', ''),
             'verified_name' => (string) $response->json('verified_name', ''),
         ];
+    }
+
+    /**
+     * A customer's photo or voice message, fetched to be read for the agent (WhatsAppMedia), in
+     * Meta's two steps, both with the number's token: the file's address from its id (the
+     * address works for five minutes), then the file. Only a file of one of $types and of at most
+     * $maxBytes; the token is only ever sent to Meta's own addresses. The file is never kept.
+     *
+     * @param  list<string>  $types  the kinds of file taken ("image/jpeg")
+     * @return array{ok: bool, bytes?: string, mime?: string, error?: string}
+     */
+    public function media(WhatsAppNumber $number, string $id, array $types, int $maxBytes, int $timeout = 15): array
+    {
+        $token = $number->accessToken();
+        if ($token === '') {
+            return ['ok' => false, 'error' => 'no_token'];
+        }
+        if (preg_match('/^[A-Za-z0-9_.:-]{1,128}$/', $id) !== 1) {
+            return ['ok' => false, 'error' => 'no_id'];
+        }
+        try {
+            $info = $this->client($token, max(3, min(10, $timeout)))->get($this->url(rawurlencode($id)));
+        } catch (ConnectionException) {
+            return ['ok' => false, 'error' => 'unreachable'];
+        }
+        if (! $info->successful()) {
+            return ['ok' => false, 'error' => self::errorOf($info)];
+        }
+        $url = (string) $info->json('url', '');
+        $mime = strtolower(trim(explode(';', (string) $info->json('mime_type', ''))[0]));
+        if (! self::isMetaFile($url)) {
+            return ['ok' => false, 'error' => 'no_url'];
+        }
+        if (! in_array($mime, $types, true)) {
+            return ['ok' => false, 'error' => 'type'];
+        }
+        if ((int) $info->json('file_size', 0) > $maxBytes) {
+            return ['ok' => false, 'error' => 'big'];
+        }
+        try {
+            $file = Http::withToken($token)->connectTimeout(5)->timeout(max(3, $timeout))->withOptions(['allow_redirects' => false])->get($url);
+        } catch (ConnectionException) {
+            return ['ok' => false, 'error' => 'unreachable'];
+        }
+        $bytes = $file->successful() ? (string) $file->body() : '';
+        // A page in place of the file (an address that ran out) is no file.
+        if ($bytes === '' || str_starts_with(strtolower((string) $file->header('Content-Type')), 'text/')) {
+            return ['ok' => false, 'error' => $file->successful() ? 'empty' : 'http_'.$file->status()];
+        }
+        if (strlen($bytes) > $maxBytes) {
+            return ['ok' => false, 'error' => 'big'];
+        }
+
+        return ['ok' => true, 'bytes' => $bytes, 'mime' => $mime];
+    }
+
+    /** An address of Meta's own (where its files are), over HTTPS: the only place the number's token goes. */
+    private static function isMetaFile(string $url): bool
+    {
+        $parts = parse_url($url);
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        return ($parts['scheme'] ?? '') === 'https' && ! isset($parts['user']) && ! isset($parts['port'])
+            && preg_match('/(?:^|\.)(?:fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/', $host) === 1;
     }
 
     /**

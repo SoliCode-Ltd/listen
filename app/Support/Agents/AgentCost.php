@@ -217,6 +217,27 @@ final class AgentCost
     }
 
     /**
+     * Dollars the text model's reading of a customer's photo or voice message cost (WhatsAppMedia),
+     * from the tokens it counted. The price list gives this model one input price and none for
+     * audio (read 11 December 2026); audio is counted at listen.agents.chat_audio_factor times it
+     * (2: what the same list charged for audio on the earlier models), so a voice message is
+     * never counted below what it may cost.
+     *
+     * @param  array{in?: int, out?: int, cached?: int, audio?: int}  $usage
+     */
+    public static function mediaCost(array $usage, ?\DateTimeInterface $on = null): float
+    {
+        $price = self::chatPrices($on);
+        $in = max(0, (int) ($usage['in'] ?? 0));
+        $cached = max(0, min($in, (int) ($usage['cached'] ?? 0)));
+        $audio = max(0, min($in - $cached, (int) ($usage['audio'] ?? 0)));
+        $factor = max(1.0, (float) config('listen.agents.chat_audio_factor', 2.0));
+
+        return round((($in - $cached - $audio) * $price['in'] + $audio * $price['in'] * $factor + $cached * $price['cached']
+            + max(0, (int) ($usage['out'] ?? 0)) * $price['out']) / 1e6, 6);
+    }
+
+    /**
      * Dollars a credit earns on the plan whose credits cost the least (its yearly price counted):
      * what a chat's credits are worth at the very least. Null: no paid plan.
      */
