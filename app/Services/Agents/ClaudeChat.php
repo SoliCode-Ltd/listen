@@ -157,7 +157,7 @@ class ClaudeChat
         $failed = fn (string $why): array => ['ok' => false, 'why' => $why, 'usage' => $none, 'cost' => 0.0, 'model' => $model];
         try {
             $response = Http::withHeaders([
-                'x-api-key' => (string) config('services.anthropic.api_key'),
+                'x-api-key' => trim((string) config('services.anthropic.api_key')),
                 'anthropic-version' => (string) config('services.anthropic.version', '2026-10-21'),
             ])->acceptJson()->asJson()->connectTimeout(3)->timeout(max(2, $timeout))
                 ->post((string) config('services.anthropic.url', 'https://api.anthropic.com/v1/messages'), self::body($model, $system, $messages, $tools, $wordsOnly));
@@ -166,7 +166,9 @@ class ClaudeChat
 
             return $failed('timeout');
         } catch (\Throwable $e) {
-            self::failure('error', 'Claude chat request failed: '.$e->getMessage());
+            // Whatever it was, it counts as a busy answer: one that comes back every time pauses it.
+            Log::warning('Claude chat request failed: '.$e->getMessage());
+            self::busy('error');
 
             return $failed('error');
         }

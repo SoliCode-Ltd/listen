@@ -683,7 +683,7 @@ class AgentChats
      * Where Claude answers this agent (ClaudeChat::answers), it is asked first, within its own
      * few seconds. When it gives no words, today's model answers from the start, as it would
      * have without it (fallback: why), and a tool Claude already used is not used again: the
-     * same call gets the result Claude's got (a contact is never saved twice).
+     * same call (toolKey) gets the result Claude's got, so the same contact is not saved twice.
      *
      * @param  array<int, array<string, mixed>>  $transcript
      * @return array{text: ?string, links: array<int, array<string, mixed>>, in: int, out: int, thoughts: int, cached: int, written: int, rounds: int, tools: array<int, string>, model: string, cost: float, fallback: ?string}
@@ -755,8 +755,9 @@ class AgentChats
             foreach (array_slice($result['calls'], 0, 4) as $call) {
                 $took['tools'][] = Str::limit((string) $call['name'], 40, '');
                 $key = self::toolKey((string) $call['name'], (array) $call['args']);
-                if (array_key_exists($key, $ran)) {
-                    // Claude made this very call for this reply: the same result, not a second save.
+                if (array_key_exists($key, $ran) && ($ran[$key]['result'] ?? '') !== 'error') {
+                    // Claude made this very call for this reply: the same result, not a second save
+                    // (a call that failed on our side is made again).
                     $heard = $ran[$key];
                     unset($ran[$key]);
                 } else {

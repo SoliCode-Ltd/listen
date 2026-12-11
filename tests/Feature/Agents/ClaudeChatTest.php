@@ -521,4 +521,32 @@ class ClaudeChatTest extends TestCase
         $this->assertNull(ClaudeChat::last()['ok']);
         $this->assertSame('http_500 api_error', ClaudeChat::last()['failed']['why']);
     }
+
+    public function test_a_fault_on_our_side_counts_as_busy_and_the_key_is_sent_without_spaces(): void
+    {
+        $this->everyone();
+        config(['services.anthropic.api_key' => "  sk-ant-test\n"]);
+        $calls = 0;
+        Http::fake(function (ModelRequest $r) use (&$calls) {
+            if (self::toClaude($r)) {
+                $calls++;
+                $this->assertTrue($r->hasHeader('x-api-key', 'sk-ant-test'));
+
+                throw new \RuntimeException('cURL error 43: something on our side');
+            }
+
+            return Http::response(self::geminiSays('أهلاً'));
+        });
+        $chat = $this->open($this->liveAgent($this->owner()));
+
+        $this->send($chat, 'm1', 'السلام عليكم')->assertOk()->assertJsonPath('reply', 'أهلاً');
+        $this->assertSame('error', $this->lastReply($chat)['fallback']);
+        $this->assertNull(ClaudeChat::paused());
+        $this->send($chat, 'm2', 'مواعيدكم؟')->assertOk();
+        $this->send($chat, 'm3', 'تمام')->assertOk();
+        // The same fault every time: it rests a few minutes instead of being tried on every reply.
+        $this->assertSame('error', ClaudeChat::paused()['why']);
+        $this->send($chat, 'm4', 'شكراً')->assertOk();
+        $this->assertSame(3, $calls);
+    }
 }
