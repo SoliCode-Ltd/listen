@@ -10,6 +10,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppNumber;
+use App\Services\Agents\AgentChats;
 use App\Services\WhatsApp\WhatsAppMedia;
 use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Agents\AgentCost;
@@ -197,6 +198,75 @@ class WhatsAppMediaTest extends TestCase
         $this->assertSame(1, collect(AgentConversation::query()->sole()->transcript)->where('role', 'agent')->count(), 'one reply, one reply\'s credits');
     }
 
+    public function test_three_long_descriptions_each_keep_their_start_and_their_end(): void
+    {
+        $files = [];
+        $answers = [];
+        foreach (['501', '502', '503'] as $i => $id) {
+            $files[$id] = ['mime' => 'image/png', 'bytes' => base64_decode(self::PNG)];
+            $answers[] = self::reads('START'.($i + 1).' '.str_repeat('x ', 1000).'END'.($i + 1));
+        }
+        $answers[] = self::says('Thanks for the photos!');
+        $this->fake($answers, $files);
+        $this->number();
+
+        $this->deliver(['contacts' => [['wa_id' => self::PHONE]], 'messages' => array_map(
+            fn (string $id): array => $this->item('wamid.P'.$id, 'image', ['id' => $id, 'mime_type' => 'image/png']), array_keys($files))])->assertOk();
+
+        $told = (string) data_get($this->modelRequests()[3]->data(), 'contents.0.parts.0.text');
+        foreach ([1, 2, 3] as $n) {
+            $this->assertStringContainsString('START'.$n, $told);
+            $this->assertStringContainsString('END'.$n, $told);
+        }
+        $this->assertLessThanOrEqual(AgentChats::MEDIA_CHARS, mb_strlen($told));
+    }
+
+    public function test_an_audio_file_the_customer_attached_stays_on_whatsapp(): void
+    {
+        $this->fake([self::says('Could you write what is in it?')], ['790' => ['mime' => 'audio/mpeg', 'bytes' => 'ID3']]);
+        $this->number();
+
+        $this->deliver($this->message('wamid.A1', 'audio', ['id' => '790', 'mime_type' => 'audio/mpeg', 'voice' => false]))->assertOk();
+
+        $message = WhatsAppMessage::query()->where('wamid', 'wamid.A1')->sole();
+        $this->assertSame(WhatsAppMessage::ANSWERED, $message->status);
+        $this->assertFalse($message->media['voice']);
+        $this->assertArrayNotHasKey('read', $message->media);
+        $this->assertCount(0, Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), 'lookaside.fbsbx.com') || ($r->method() === 'GET' && str_contains($r->url(), '/790'))));
+        $this->assertSame('(Note: the customer sent an audio file, which you cannot hear.)', data_get($this->modelRequests()[0]->data(), 'contents.0.parts.0.text'));
+    }
+
+    public function test_what_a_reading_cost_is_kept_with_the_conversation_when_no_reply_comes(): void
+    {
+        $this->fake(array_merge([self::reads('A receipt for 450 SAR.')], array_fill(0, 12, Http::response([], 500))),
+            ['456' => ['mime' => 'image/png', 'bytes' => base64_decode(self::PNG)]]);
+        $this->number();
+
+        $this->deliver($this->message('wamid.P1', 'image', ['id' => '456', 'mime_type' => 'image/png']))->assertOk();
+        $in = WhatsAppMessage::query()->where('wamid', 'wamid.P1')->sole();
+        for ($i = 0; $i < 5 && $in->fresh()->status === WhatsAppMessage::PENDING; $i++) {
+            app(WhatsAppReplies::class)->answer($in->whatsapp_thread_id);
+        }
+
+        $in->refresh();
+        $this->assertSame(WhatsAppMessage::FAILED, $in->status);
+        $conversation = AgentConversation::query()->sole();
+        $this->assertEqualsWithDelta((float) $in->media['cost'], (float) $conversation->usage['wasted']['cost'], 1e-9, 'counted once, when no reply will count it');
+        $this->assertEqualsWithDelta((float) $in->media['cost'], (float) $conversation->cost_usd, 1e-5);
+        $this->assertCount(1, Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), 'lookaside.fbsbx.com')), 'read once');
+    }
+
+    public function test_a_card_number_is_hidden_before_what_was_read_is_cut(): void
+    {
+        $clean = new \ReflectionMethod(WhatsAppMedia::class, 'clean');
+        $text = str_repeat('a ', 190).'4111 1111 1111 1111 and more words after it';
+
+        $kept = (string) $clean->invoke(null, $text, 400);
+
+        $this->assertStringNotContainsString('4111 1111 1111', $kept);
+        $this->assertLessThanOrEqual(401, mb_strlen($kept));
+    }
+
     public function test_nothing_is_read_for_a_conversation_its_owner_cannot_pay_for(): void
     {
         // Credits for two replies, at the site's rate.
@@ -215,6 +285,26 @@ class WhatsAppMediaTest extends TestCase
         // (The closed conversation's summary asks the model too: never with a file.)
         $this->assertSame([], array_filter($this->modelRequests(), fn (HttpRequest $r): bool => str_contains((string) json_encode($r->data()), 'inline_data')));
         $this->assertSame('credits', $photo->reason);
+    }
+
+    public function test_nothing_is_read_once_the_owner_spent_their_credits_elsewhere(): void
+    {
+        // A conversation with replies left, whose owner then spent every credit in the studio.
+        config(['listen.agents.chat_price_per_million' => ['in' => 0.0, 'out' => 0.0]]);
+        $this->fake([self::says('Hello!'), self::says('Anything else?')], ['456' => ['mime' => 'image/png', 'bytes' => base64_decode(self::PNG)]]);
+        $owner = $this->owner(10000);
+        $this->number($owner);
+        $this->deliver($this->message('wamid.T1', 'text', ['body' => 'hi']))->assertOk();
+        $this->assertGreaterThan(1, (int) AgentConversation::query()->sole()->reservation['max']);
+        \App\Models\UsageCounter::query()->where('user_id', $owner->id)->update(['total_chars' => 10000]);
+
+        $this->deliver($this->message('wamid.P1', 'image', ['id' => '456', 'mime_type' => 'image/png']))->assertOk();
+
+        $photo = WhatsAppMessage::query()->where('wamid', 'wamid.P1')->sole();
+        $this->assertArrayNotHasKey('read', (array) $photo->media);
+        $this->assertCount(0, Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), 'lookaside.fbsbx.com') || ($r->method() === 'GET' && str_contains($r->url(), '/456'))));
+        $this->assertSame([], array_filter($this->modelRequests(), fn (HttpRequest $r): bool => str_contains((string) json_encode($r->data()), 'inline_data')));
+        $this->assertSame(WhatsAppMessage::SKIPPED, $photo->status);
     }
 
     public function test_the_token_goes_only_to_metas_own_addresses(): void
@@ -241,6 +331,8 @@ class WhatsAppMediaTest extends TestCase
         $this->assertSame(WhatsAppMessage::ANSWERED, WhatsAppMessage::query()->where('wamid', 'wamid.P1')->sole()->status);
         Http::assertNotSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'lookaside.fbsbx.com'));
         $this->assertSame('(Note: the customer sent a photo, which you cannot see, with these words:) is this ok?', data_get($this->modelRequests()[0]->data(), 'contents.0.parts.0.text'));
+        // And the agent is told, as before, that it reads only words.
+        $this->assertStringContainsString('You read only words: you cannot see photos', (string) data_get($this->modelRequests()[0]->data(), 'systemInstruction.parts.0.text'));
     }
 
     public function test_a_reading_is_priced_with_its_audio_apart(): void

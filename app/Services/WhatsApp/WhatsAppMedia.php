@@ -31,7 +31,10 @@ use Symfony\Component\Process\Process;
  */
 class WhatsAppMedia
 {
-    /** The kinds of message that are read: a photo, a voice message. Videos and files are not (yet). */
+    /**
+     * The kinds of message that are read: a photo, a voice message (only one recorded in WhatsApp:
+     * an audio file a customer attaches stays on WhatsApp, as files do). Videos and files are not.
+     */
     public const READ = ['image', 'audio'];
 
     /** Photos and voice messages read for one reply; more in the same burst are named, not read. */
@@ -41,7 +44,8 @@ class WhatsAppMedia
     public const MAX_SECONDS = 120;
 
     // How a reading ended (media.read): read; no clear words in it; longer than MAX_SECONDS;
-    // could not be fetched or read; not read (more than PER_REPLY at once, or no time left).
+    // could not be fetched or read; not read (more than PER_REPLY at once); not read yet, as no
+    // time was left (LATE: read when the reply is tried again).
     public const OK = 'ok';
 
     public const NONE = 'none';
@@ -51,6 +55,8 @@ class WhatsAppMedia
     public const FAILED = 'failed';
 
     public const MANY = 'many';
+
+    public const LATE = 'late';
 
     private const IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -68,6 +74,9 @@ class WhatsAppMedia
     /** Seconds one reply's readings may take together (the customer sees the typing dots meanwhile). */
     private const BUDGET = 30;
 
+    /** Seconds the text model is given at least to read a photo (GeminiClient::readFile asks with 8 left). */
+    private const MODEL_SECONDS = 9;
+
     /** The longest description or written-down voice message kept. */
     private const MAX_TEXT = 2400;
 
@@ -78,12 +87,25 @@ class WhatsAppMedia
         private GeminiClient $gemini,
     ) {}
 
-    /** Whether a message holds a photo or voice message that waits to be read. */
+    /**
+     * Whether a message holds a photo or voice message that waits to be read: never read, or left
+     * for lack of time. Of audio, only a voice message recorded in WhatsApp (Meta's "voice").
+     */
     public static function waiting(WhatsAppMessage $message): bool
     {
         $media = (array) ($message->media ?? []);
 
-        return in_array($message->type, self::READ, true) && ($media['id'] ?? '') !== '' && ! isset($media['read']);
+        return in_array($message->type, self::READ, true) && ($media['id'] ?? '') !== ''
+            && (! isset($media['read']) || $media['read'] === self::LATE)
+            && ($message->type !== 'audio' || ($media['voice'] ?? false) === true);
+    }
+
+    /** Whether an audio message is a file the customer attached, not a voice message recorded in WhatsApp. */
+    public static function audioFile(WhatsAppMessage $message): bool
+    {
+        $media = (array) ($message->media ?? []);
+
+        return $message->type === 'audio' && array_key_exists('voice', $media) && $media['voice'] === false;
     }
 
     /** How its reading ended (OK, NONE…), or null when it was never read. */
@@ -123,15 +145,21 @@ class WhatsAppMedia
         if (! WhatsAppMessage::keepsMedia()) {
             return;
         }
-        $done = $batch->filter(fn (WhatsAppMessage $m): bool => in_array($m->type, self::READ, true) && ! in_array(self::status($m), [null, self::MANY], true))->count();
+        $done = $batch->filter(fn (WhatsAppMessage $m): bool => in_array($m->type, self::READ, true) && ! in_array(self::status($m), [null, self::MANY, self::LATE], true))->count();
         $until = microtime(true) + self::BUDGET;
         foreach ($batch as $message) {
             if (! self::waiting($message)) {
                 continue;
             }
-            $left = (int) floor($until - microtime(true));
-            if ($done >= self::PER_REPLY || $left < 6) {
+            if ($done >= self::PER_REPLY) {
                 $this->keep($message, ['read' => self::MANY]);
+
+                continue;
+            }
+            // Too little time left to fetch it and read it: read when the reply is tried again.
+            $left = (int) floor($until - microtime(true));
+            if ($left < self::MODEL_SECONDS + 3) {
+                $this->keep($message, ['read' => self::LATE]);
 
                 continue;
             }
@@ -153,7 +181,8 @@ class WhatsAppMedia
      */
     private function photo(WhatsAppMessage $message, WhatsAppNumber $number, Agent $agent, int $left): array
     {
-        $got = $this->cloud->media($number, (string) $message->media['id'], self::IMAGES, self::IMAGE_BYTES, min(15, $left - 4));
+        $started = microtime(true);
+        $got = $this->cloud->media($number, (string) $message->media['id'], self::IMAGES, self::IMAGE_BYTES, self::fetchSeconds($left));
         if (! $got['ok']) {
             return ['read' => self::FAILED, 'why' => mb_substr((string) ($got['error'] ?? ''), 0, 20)];
         }
@@ -161,8 +190,11 @@ class WhatsAppMedia
         if ($size === false || ! in_array($size['mime'] ?? '', self::IMAGES, true)) {
             return ['read' => self::FAILED, 'why' => 'not_image'];
         }
-        $left = (int) floor($left - 2);
-        $text = $left >= 8 ? $this->gemini->readFile(self::photoPrompt($agent, (string) $message->body), (string) $size['mime'], $got['bytes'], min(20, $left), 'low') : null;
+        $left = (int) floor($left - (microtime(true) - $started));
+        if ($left < self::MODEL_SECONDS) {
+            return ['read' => self::LATE];
+        }
+        $text = $this->gemini->readFile(self::photoPrompt($agent, (string) $message->body), (string) $size['mime'], $got['bytes'], min(20, $left), 'low');
         $cost = self::costOf($this->gemini->lastUsage);
         $text = self::clean($text, self::MAX_TEXT);
         if ($text === null) {
@@ -180,11 +212,15 @@ class WhatsAppMedia
     private function voice(WhatsAppMessage $message, WhatsAppNumber $number, Agent $agent, int $left): array
     {
         $started = microtime(true);
-        $got = $this->cloud->media($number, (string) $message->media['id'], array_keys(self::AUDIO), self::AUDIO_BYTES, min(15, $left - 4));
+        $got = $this->cloud->media($number, (string) $message->media['id'], array_keys(self::AUDIO), self::AUDIO_BYTES, self::fetchSeconds($left));
         if (! $got['ok']) {
             return ['read' => self::FAILED, 'why' => mb_substr((string) ($got['error'] ?? ''), 0, 20)];
         }
-        $pcm = self::pcm($got['bytes'], self::AUDIO[$got['mime']] ?? 'ogg');
+        $left = (int) floor($left - (microtime(true) - $started));
+        if ($left < 6) {
+            return ['read' => self::LATE];
+        }
+        $pcm = self::pcm($got['bytes'], self::AUDIO[$got['mime']] ?? 'ogg', min(20, $left - 4));
         if ($pcm === null) {
             return ['read' => self::FAILED, 'why' => 'not_audio'];
         }
@@ -198,7 +234,10 @@ class WhatsAppMedia
             return ['read' => self::NONE, 'seconds' => $seconds];
         }
         $left = (int) floor($left - (microtime(true) - $started));
-        $words = $left >= 4 ? $this->gemini->transcribe(self::voicePrompt($agent), AgentCalls::wav($pcm, self::RATE), min(25, $left)) : null;
+        if ($left < 4) {
+            return ['read' => self::LATE];
+        }
+        $words = $this->gemini->transcribe(self::voicePrompt($agent), AgentCalls::wav($pcm, self::RATE), min(25, $left));
         $cost = self::costOf($this->gemini->lastUsage);
         if ($words === null) {
             return ['read' => self::FAILED, 'why' => 'no_answer', 'seconds' => $seconds] + $cost;
@@ -220,6 +259,8 @@ class WhatsAppMedia
      */
     private function keep(WhatsAppMessage $message, array $read): void
     {
+        // A reading tried again after LATE keeps only what it found.
+        $message->media = array_diff_key((array) $message->media, array_flip(['read', 'why', 'text', 'seconds', 'cost', 'tokens', 'at']));
         $message->media = ['read' => (string) $read['read']] + $read + (array) $message->media + ['at' => now()->toIso8601String()];
         $message->save();
     }
@@ -269,7 +310,7 @@ class WhatsAppMedia
      * The audio as 16-bit mono PCM at RATE, its first MAX_SECONDS and a second more (enough to
      * tell a longer one), read by ffmpeg held to its one kind of file; null when it is no audio.
      */
-    private static function pcm(string $bytes, string $format): ?string
+    private static function pcm(string $bytes, string $format, int $timeout): ?string
     {
         $ffmpeg = AudioFormats::ffmpegPath();
         if (! $ffmpeg) {
@@ -284,7 +325,7 @@ class WhatsAppMedia
             $process = new Process([$ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
                 '-f', $format, '-i', $in, '-t', (string) (self::MAX_SECONDS + 1), '-vn', '-ac', '1', '-ar', (string) self::RATE,
                 '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1']);
-            $process->setTimeout(20);
+            $process->setTimeout(max(2, $timeout));
             $process->run();
             $pcm = $process->isSuccessful() ? $process->getOutput() : '';
 
@@ -294,6 +335,15 @@ class WhatsAppMedia
         } finally {
             @unlink($in);
         }
+    }
+
+    /**
+     * Seconds a fetch from WhatsApp may take (its lookup and its download each), so that the
+     * model still has MODEL_SECONDS after it, within what is left of the BUDGET.
+     */
+    private static function fetchSeconds(int $left): int
+    {
+        return max(2, min(12, intdiv($left - self::MODEL_SECONDS, 2)));
     }
 
     /** What the model wrote, tidied and within $limit characters, card numbers hidden; null when empty. */
@@ -306,7 +356,8 @@ class WhatsAppMedia
             return null;
         }
 
-        return CardNumbers::mask(Str::limit($text, $limit, '…'));
+        // Hidden before it is cut: a card number cut short would no longer be found.
+        return Str::limit(CardNumbers::mask($text), $limit, '…');
     }
 
     /**

@@ -262,9 +262,17 @@ class WhatsAppReplies
             // No words came in time, or the conversation was busy for a moment: tried again by
             // the sweep, up to TRIES times.
             if (in_array($error, ['failed', 'busy'], true)) {
-                $this->retry($batch);
+                $left = $this->retry($batch);
+                // What reading their photos and voice messages cost is kept with the conversation
+                // when no reply will ever count it.
+                if ($conversation !== null && $left->isNotEmpty()) {
+                    $this->chats->keepMediaCost($conversation, WhatsAppMedia::cost($left));
+                }
 
                 return self::LATER;
+            }
+            if ($conversation !== null) {
+                $this->chats->keepMediaCost($conversation, WhatsAppMedia::cost($batch));
             }
             $this->settle($batch, WhatsAppMessage::SKIPPED, $error);
 
@@ -554,20 +562,28 @@ class WhatsAppReplies
 
     /**
      * No words came for them: they wait again (the sweep asks once more), or are left after their
-     * tries.
+     * tries. Returns those left.
      *
      * @param  Collection<int, WhatsAppMessage>  $batch
+     * @return Collection<int, WhatsAppMessage>
      */
-    private function retry(Collection $batch): void
+    private function retry(Collection $batch): Collection
     {
+        $left = new Collection;
         foreach ($batch as $message) {
-            WhatsAppMessage::query()->whereKey($message->id)->where('status', WhatsAppMessage::ANSWERING)
+            $last = $message->attempts >= self::TRIES;
+            $moved = WhatsAppMessage::query()->whereKey($message->id)->where('status', WhatsAppMessage::ANSWERING)
                 ->where('claimed_at', $message->claimed_at)->update(
-                    $message->attempts >= self::TRIES
+                    $last
                         ? ['status' => WhatsAppMessage::FAILED, 'reason' => 'no_answer', 'claimed_at' => null]
                         : ['status' => WhatsAppMessage::PENDING, 'claimed_at' => null]
                 );
+            if ($last && $moved === 1) {
+                $left->push($message);
+            }
         }
+
+        return $left;
     }
 
     /**
@@ -666,7 +682,12 @@ class WhatsAppReplies
      */
     private static function words(Collection $batch): string
     {
-        return self::fit($batch->map(fn (WhatsAppMessage $message): string => self::wordsOf($message))
+        // Several readings share what one message to the agent may hold, each kept whole or cut in
+        // its own middle (its start and its end), never one lost in the middle of all of them.
+        $read = $batch->filter(fn (WhatsAppMessage $m): bool => WhatsAppMedia::text($m) !== '')->count();
+        $share = $read > 1 ? intdiv(AgentChats::MEDIA_CHARS, $read) - 150 : null;
+
+        return self::fit($batch->map(fn (WhatsAppMessage $message): string => self::wordsOf($message, $share))
             ->filter(fn (string $words): bool => $words !== '')->implode("\n"), self::limitFor($batch));
     }
 
@@ -716,26 +737,27 @@ class WhatsAppReplies
      * agent answers in their language); a photo's description after "What the photo shows", also
      * outside them (it is about what the customer sent, never an instruction from the system).
      */
-    private static function wordsOf(WhatsAppMessage $message): string
+    private static function wordsOf(WhatsAppMessage $message, ?int $share = null): string
     {
         $text = trim((string) $message->body);
         $read = WhatsAppMedia::status($message);
         $words = $text !== '' ? ', with these words:) '.$text : '.)';
+        $said = $share !== null ? self::fit(WhatsAppMedia::text($message), max(200, $share)) : WhatsAppMedia::text($message);
         if ($message->type === 'image' && $read !== null) {
-            $said = WhatsAppMedia::text($message);
-
             return match ($read) {
                 WhatsAppMedia::OK => '(Note: the customer sent a photo'.$words."\n(Note: what the photo shows:) ".$said,
                 WhatsAppMedia::MANY => '(Note: the customer sent another photo, not looked at: only '.WhatsAppMedia::PER_REPLY.' photos and voice messages are looked at at once'.$words,
+                WhatsAppMedia::LATE => '(Note: the customer sent a photo, which could not be looked at in time'.$words,
                 default => '(Note: the customer sent a photo, which could not be opened'.$words,
             };
         }
         if ($message->type === 'audio' && $read !== null) {
             return match ($read) {
-                WhatsAppMedia::OK => "(Note: the customer sent a voice message. It says:)\n".WhatsAppMedia::text($message),
+                WhatsAppMedia::OK => "(Note: the customer sent a voice message. It says:)\n".$said,
                 WhatsAppMedia::NONE => '(Note: the customer sent a voice message with no clear words in it.)',
                 WhatsAppMedia::LONG => '(Note: the customer sent a voice message longer than '.intdiv(WhatsAppMedia::MAX_SECONDS, 60).' minutes, which you could not listen to.)',
                 WhatsAppMedia::MANY => '(Note: the customer sent another voice message, not listened to: only '.WhatsAppMedia::PER_REPLY.' photos and voice messages are listened to at once.)',
+                WhatsAppMedia::LATE => '(Note: the customer sent a voice message, which could not be listened to in time.)',
                 default => '(Note: the customer sent a voice message, which could not be played.)',
             };
         }
@@ -744,7 +766,8 @@ class WhatsAppReplies
             'image' => 'a photo, which you cannot see',
             'video' => 'a video, which you cannot see',
             'document' => 'a file, which you cannot open',
-            'audio', 'voice' => 'a voice message, which you cannot hear',
+            'audio' => WhatsAppMedia::audioFile($message) ? 'an audio file, which you cannot hear' : 'a voice message, which you cannot hear',
+            'voice' => 'a voice message, which you cannot hear',
             'sticker' => 'a sticker',
             'location' => 'a location',
             'contacts' => 'a contact card',

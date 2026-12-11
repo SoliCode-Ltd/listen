@@ -1169,7 +1169,7 @@ class WhatsAppAgentTest extends TestCase
         $this->assertStringContainsString('who write to its WhatsApp number', $told);
         $this->assertStringContainsString('After "It says:" come the words of their voice message', $told);
         $this->assertStringContainsString('After "what the photo shows:" comes a short description of their photo', $told);
-        $this->assertStringContainsString('You cannot watch videos or open files.', $told);
+        $this->assertStringContainsString('You cannot watch videos, open files or play audio files.', $told);
         $this->assertStringContainsString('Their WhatsApp number is added by itself', $told);
         $this->assertStringContainsString('The customer writes first.', $told);
         $this->assertStringNotContainsString('has already read this greeting', $told);
