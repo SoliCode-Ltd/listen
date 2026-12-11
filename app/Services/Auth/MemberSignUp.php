@@ -36,8 +36,11 @@ class MemberSignUp
      * hook's own deferred record then sees it and is skipped (VisitSources::recordSignUp),
      * so a request that is not the visitor's is never kept as the source.
      *
-     * Only the INSERT and $then share a transaction. The rest comes after it, so a failure
-     * there never undoes the account, nor leaves an account that $then did not see.
+     * With $then, only the INSERT and $then share a transaction. The rest comes after it, so
+     * a failure there never undoes the account, nor leaves an account that $then did not see.
+     * Without $then there is no transaction, as on the sign-up form before: the INSERT alone
+     * is already whole, and a failed query in one of User::created's hooks (which carry on
+     * past their own errors) then never takes the new account with it.
      *
      * @param  array{name: string, email: string, password: string}  $attributes  password already hashed
      * @param  ?string  $stripeId  a Stripe customer made for this account beforehand, written in the same INSERT
@@ -54,7 +57,7 @@ class MemberSignUp
             'last_seen_device_id' => $context->deviceId,
         ];
 
-        $user = DB::transaction(static function () use ($payload, $stripeId, $then): User {
+        $insert = static function () use ($payload, $stripeId, $then): User {
             $user = new User($payload);
             if ($stripeId !== null) {
                 // Not fillable: only ever set by the site itself.
@@ -67,7 +70,9 @@ class MemberSignUp
             }
 
             return $user;
-        });
+        };
+
+        $user = $then !== null ? DB::transaction($insert) : $insert();
 
         $this->planAccessService->ensureFreePlanForUser($user);
         $this->bindReferral($user, $context);
