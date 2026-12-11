@@ -54,6 +54,13 @@ return [
         'enabled' => (bool) env('LISTEN_CONTENT_CHECK', true),
     ],
 
+    'pay_links' => [
+        // Listen's own agents send "Pay now" links (App\Services\Billing\PayLinks). Off: the tool is
+        // not offered and open links show "unavailable"; a link already paid still finishes. Off until
+        // it is switched on by hand on live (E13); never on a server that may not act on customers (E14).
+        'enabled' => (bool) env('LISTEN_PAY_LINKS', false),
+    ],
+
     'billing' => [
         // A plan's daily generation limit resets at midnight in this time zone (most members are in Egypt).
         'daily_limit_timezone' => (string) env('LISTEN_DAILY_LIMIT_TIMEZONE', 'Africa/Cairo'),

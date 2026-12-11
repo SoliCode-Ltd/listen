@@ -63,6 +63,9 @@ class WhatsAppMessage extends Model
         'sent_at',
         'agent_conversation_id',
         'reply_key',
+        // The "Pay now" button an agent's reply carries (App\Services\Billing\PayLinks); only once
+        // its column is there (keepsPayLink).
+        'pay_link_id',
     ];
 
     protected $casts = [
@@ -140,5 +143,15 @@ class WhatsAppMessage extends Model
     public static function keepsMedia(): bool
     {
         return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'media'), false, false));
+    }
+
+    /**
+     * Whether a reply can carry Listen's own "Pay now" button (the pay_link_id column,
+     * 2026_12_28_090100): until that migration runs, the agent is not offered the button on
+     * WhatsApp, and messages are kept as before.
+     */
+    public static function keepsPayLink(): bool
+    {
+        return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'pay_link_id'), false, false));
     }
 }
