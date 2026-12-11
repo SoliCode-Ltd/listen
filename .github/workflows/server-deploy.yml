@@ -308,6 +308,17 @@ name: Server deploy
 #            built and with the WhatsApp part in (scripts/support/
 #            house_answers_check.php). Text only, no audio; about 28 short chat
 #            replies. Writes nothing.
+#   claude-chat: read-only. Who Claude writes the agents' written chat for
+#            (Agents → Settings), whether the server has its key (never the
+#            key itself), its model, a pause, its last reply and failure, and
+#            its rounds in the provider-cost record over 7 days.
+#   claude-chat-house / claude-chat-everyone / claude-chat-off: set that
+#            switch as the settings page saves it (Listen's own agents only,
+#            every agent, or nobody), then show the same. Only when the owner
+#            has asked for it.
+#   provider-spend: read-only. The site's record of what it asked the AI
+#            providers for over 30 days, by provider, model, where in the
+#            site it came from, and day: calls, tokens, characters, dollars.
 #   plan-price: read-only. One plan's price as it is and what a new price
 #            would change (input "price": slug=dollars, such as
 #            studio_max=120), with its Stripe ids and subscriptions as counts
@@ -385,7 +396,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, claude-chat, claude-chat-house, claude-chat-everyone, claude-chat-off, provider-spend, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -547,6 +558,83 @@ jobs:
           if [ "$MODE" = page-copies-on ] || [ "$MODE" = page-copies-off ]; then
             # The server's copies of the public pages (php artisan pages:copies), on or off.
             $S "$FIND; php artisan pages:copies $([ "$MODE" = page-copies-off ] && echo off || echo on)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = claude-chat ] || [ "$MODE" = claude-chat-house ] || [ "$MODE" = claude-chat-everyone ] || [ "$MODE" = claude-chat-off ]; then
+            # Who Claude writes the agents' chat for (Agents → Settings, "Who Claude answers for") and how it is doing.
+            # claude-chat reads only; the others set the switch as that page saves it. Never prints the key.
+            $S "$FIND; MODE='$MODE' php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $C = App\Services\Agents\ClaudeChat::class;
+          $want = ['claude-chat-house' => $C::HOUSE, 'claude-chat-everyone' => $C::EVERYONE, 'claude-chat-off' => $C::OFF][getenv('MODE')] ?? null;
+          $before = $C::mode();
+          if ($want !== null) {
+              App\Models\SiteSetting::set($C::SETTING, $want, 'agents');
+              App\Models\SiteSetting::flushGroupCache('agents');
+          }
+          $names = [$C::OFF => "Nobody (today's model writes every reply)", $C::HOUSE => "Listen's own agents only", $C::EVERYONE => 'Every agent'];
+          echo 'Who Claude answers for: ', $names[$C::mode()], $want !== null ? ' (was: '.$names[$before].')' : '', "\n";
+          echo 'Claude key on this server: ', $C::hasKey() ? 'yes' : 'NO (today\'s model writes every reply)', "\n";
+          echo 'Model: ', $C::model(), $C::priced($C::model()) ? ' (prices set)' : ' (NO PRICES: today\'s model writes every reply)', "\n";
+          $p = $C::paused();
+          echo 'Paused: ', $p ? "since {$p['since']} ({$p['why']}), until {$p['until']}" : 'no', "\n";
+          $last = $C::last();
+          echo 'Last reply Claude wrote: ', $last['ok'] ?? 'none yet', "\n";
+          echo 'Last time Claude gave no reply: ', $last['failed'] ? $last['failed']['at'].' ('.$last['failed']['why'].')' : 'none', "\n";
+          $house = App\Models\Agent::query()->get(['id', 'settings'])->filter(fn ($a) => (bool) $a->setting('house'))->pluck('id')->all();
+          echo "Listen's own agents (ids): ", $house === [] ? 'none' : implode(', ', $house), "\n";
+          echo "Claude's rounds in the site's provider-cost record, last 7 days (UTC):\n";
+          $rows = Illuminate\Support\Facades\DB::table('provider_spend')->where('provider', 'anthropic')->where('hour', '>=', now('UTC')->subDays(7)->startOfDay())
+              ->selectRaw('DATE(hour) as day, model, SUM(calls) as calls, SUM(input_tokens) as input, SUM(cached_tokens) as cached, SUM(output_tokens) as output, SUM(cost_usd) as cost')
+              ->groupBy('day', 'model')->orderBy('day')->get();
+          foreach ($rows as $r) {
+              printf("  %s %s: %d rounds, %d in (%d from cache), %d out, \$%.6f\n", $r->day, $r->model, $r->calls, $r->input, $r->cached, $r->output, $r->cost);
+          }
+          if ($rows->isEmpty()) {
+              echo "  none\n";
+          }
+          REMOTE
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = provider-spend ]; then
+            # Read-only: the site's record of what it asked the AI providers for (provider_spend), the last 30 days:
+            # totals by provider, by model, and by where in the site each request came from. Counts and dollars only.
+            $S "$FIND; php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $since = now('UTC')->subDays(30)->startOfDay();
+          $q = fn () => Illuminate\Support\Facades\DB::table('provider_spend')->where('hour', '>=', $since);
+          $sum = 'SUM(calls) as calls, SUM(input_tokens) as input, SUM(audio_input_tokens) as audio_in, SUM(cached_tokens) as cached, SUM(output_tokens) as output, SUM(characters) as chars, SUM(cost_usd) as cost';
+          $all = (float) $q()->sum('cost_usd');
+          echo 'Since ', $since->toDateString(), ' (UTC). The site\'s own count: staging and the agents\' real-time calls are not in it.', "\n";
+          printf("Total: \$%.2f\n", $all);
+          $line = function ($r, string $name) use ($all) {
+              printf("  %-70s %8d calls  in %11d (audio %9d, cache %10d)  out %10d  chars %9d  \$%9.2f  %5.1f%%\n", mb_substr($name, 0, 70), $r->calls, $r->input, $r->audio_in, $r->cached, $r->output, $r->chars, $r->cost, $all > 0 ? 100 * $r->cost / $all : 0);
+          };
+          echo "== By provider ==\n";
+          foreach ($q()->selectRaw("provider, $sum")->groupBy('provider')->orderByDesc('cost')->get() as $r) {
+              $line($r, $r->provider);
+          }
+          echo "== By provider and model ==\n";
+          foreach ($q()->selectRaw("provider, model, $sum")->groupBy('provider', 'model')->orderByDesc('cost')->get() as $r) {
+              $line($r, "{$r->provider} {$r->model}");
+          }
+          echo "== By where it was asked from (top 60) ==\n";
+          foreach ($q()->selectRaw("source, provider, model, $sum")->groupBy('source', 'provider', 'model')->orderByDesc('cost')->limit(60)->get() as $r) {
+              $line($r, "{$r->source} | {$r->provider} {$r->model}");
+          }
+          echo "== By day ==\n";
+          foreach ($q()->selectRaw("DATE(hour) as day, $sum")->groupBy('day')->orderBy('day')->get() as $r) {
+              $line($r, $r->day);
+          }
+          REMOTE
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
