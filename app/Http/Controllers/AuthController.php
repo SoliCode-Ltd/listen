@@ -10,12 +10,15 @@ use App\Services\BlockedUserService;
 use App\Services\MultiAccountEnforcementService;
 use App\Services\Auth\AppleSignIn;
 use App\Services\Auth\AuthSettingsService;
-use App\Services\Auth\EmailVerificationMailer;
+use App\Services\Auth\MemberSignIn;
+use App\Services\Auth\MemberSignUp;
 use App\Services\Auth\PhoneAuthBridgeService;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralService;
 use App\Http\Middleware\CaptureReferralVisit;
 use GuzzleHttp\Client as GuzzleClient;
+use App\Support\Auth\DeviceCookie;
+use App\Support\Auth\SignUpContext;
 use App\Support\InApp\InApp;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,8 +31,6 @@ use Laravel\Socialite\Two\InvalidStateException;
 
 class AuthController extends Controller
 {
-    private const DEVICE_COOKIE = 'listen_demo_device';
-
     /** "Sign in with Apple" on the website: the one-time value, kept in the visitor's session. */
     private const APPLE_WEB_NONCE = 'apple_web.nonce';
 
@@ -45,7 +46,8 @@ class AuthController extends Controller
         private readonly PhoneAuthBridgeService $phoneAuthBridge,
         private readonly MultiAccountEnforcementService $multiAccountEnforcement,
         private readonly ReferralService $referralService,
-        private readonly EmailVerificationMailer $emailVerificationMailer,
+        private readonly MemberSignUp $memberSignUp,
+        private readonly MemberSignIn $memberSignIn,
     ) {
     }
 
@@ -117,7 +119,7 @@ class AuthController extends Controller
         ]);
         $response->headers->set('Cache-Control', 'no-store, private');
 
-        return $this->attachDeviceCookie($request, $response);
+        return DeviceCookie::attach($request, $response);
     }
 
     public function login(Request $request)
@@ -152,7 +154,7 @@ class AuthController extends Controller
                 ->onlyInput('email');
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
@@ -169,7 +171,7 @@ class AuthController extends Controller
 
         $intended = $this->landingAfterSignIn($request, Auth::user());
 
-        return $this->attachDeviceCookie($request, redirect()->to($intended));
+        return DeviceCookie::attach($request, redirect()->to($intended));
     }
 
     public function showRegister()
@@ -181,7 +183,7 @@ class AuthController extends Controller
         ]);
         $response->headers->set('Cache-Control', 'no-store, private');
 
-        return $this->attachDeviceCookie($request, $response);
+        return DeviceCookie::attach($request, $response);
     }
 
     /**
@@ -223,34 +225,15 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $deviceId = $this->deviceIdFromRequest($request);
-        $payload = [
+        $user = $this->memberSignUp->create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
-            'registration_ip' => $request->ip(),
-            'registration_device_id' => $deviceId,
-            'last_seen_device_id' => $deviceId,
-        ];
+        ], SignUpContext::fromRequest($request, app()->getLocale()));
 
-        $user = User::create($payload);
-
-        $this->attachFreePlanIfMissing($user);
-        $this->bindReferralFromRequest($request, $user);
-
-        Auth::login($user, true);
-        $this->stampLoginIp($user, $request);
-        $request->session()->regenerate();
-
-        $user->refresh();
-        $this->multiAccountEnforcement->enforceAfterAuth($user);
-
-        if ($user->isBlocked()) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return $this->attachDeviceCookie(
+        // Signed in on the spot, unless the check for accounts made on one browser blocks it.
+        if (! $this->memberSignIn->complete($request, $user)) {
+            return DeviceCookie::attach(
                 $request,
                 redirect()->route('login')
                     ->with('blocked_notice', $this->blockedUserService->noticePayload($user))
@@ -260,11 +243,11 @@ class AuthController extends Controller
         // The link that confirms the address, before the first free demo, in the page's
         // language. It goes out after the reply, so sign-up never waits for the mail
         // server; if it fails, that is logged and the member can send a new one.
-        $this->emailVerificationMailer->sendAfterResponse($user, app()->getLocale());
+        $this->memberSignUp->sendConfirmation($user, app()->getLocale());
 
         $intended = $this->landingAfterSignIn($request, $user);
 
-        return $this->attachDeviceCookie($request, redirect()->to($intended));
+        return DeviceCookie::attach($request, redirect()->to($intended));
     }
 
     public function redirectToGoogle()
@@ -294,7 +277,7 @@ class AuthController extends Controller
             ]);
         }
 
-        $deviceId = $this->deviceIdFromRequest($request);
+        $deviceId = DeviceCookie::idFrom($request);
 
         try {
             $googleUser = $this->googleProvider()->user();
@@ -373,7 +356,7 @@ class AuthController extends Controller
         }
 
         if ($this->blockedUserService->isBlocked($user)) {
-            return $this->attachDeviceCookie(
+            return DeviceCookie::attach(
                 $request,
                 redirect()
                     ->route('login')
@@ -381,13 +364,13 @@ class AuthController extends Controller
             );
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
 
         if ($user->isBlocked()) {
-            return $this->attachDeviceCookie(
+            return DeviceCookie::attach(
                 $request,
                 redirect()
                     ->route('login')
@@ -400,7 +383,7 @@ class AuthController extends Controller
 
         $intended = $this->landingAfterSignIn($request, $user);
 
-        return $this->attachDeviceCookie($request, redirect()->to($intended));
+        return DeviceCookie::attach($request, redirect()->to($intended));
     }
 
     public function firebaseGoogleAuthenticate(PhoneAuthBridgeRequest $request)
@@ -435,7 +418,7 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
@@ -453,7 +436,7 @@ class AuthController extends Controller
 
         $intended = $this->landingAfterSignIn($request, $user);
 
-        return $this->attachDeviceCookie($request, response()->json([
+        return DeviceCookie::attach($request, response()->json([
             'ok' => true,
             'redirect' => $intended,
         ]));
@@ -487,7 +470,7 @@ class AuthController extends Controller
             return response()->json(['ok' => false, 'message' => __('app.signin.apple_failed')], 422);
         }
 
-        $deviceId = $this->deviceIdFromRequest($request);
+        $deviceId = DeviceCookie::idFrom($request);
         $user = User::query()->where('apple_id', $claims['sub'])->first();
 
         // Joining this Apple identity to an account that already has the address needs Apple
@@ -534,7 +517,7 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
@@ -556,7 +539,7 @@ class AuthController extends Controller
         Auth::login($user, true);
         $request->session()->regenerate();
 
-        return $this->attachDeviceCookie($request, response()->json([
+        return DeviceCookie::attach($request, response()->json([
             'ok' => true,
             'redirect' => $this->landingAfterSignIn($request, $user),
         ]));
@@ -665,7 +648,7 @@ class AuthController extends Controller
 
         /** @var array{sub:string,email:?string,email_verified:bool} $claims */
         $claims = $answer['claims'];
-        $deviceId = $this->deviceIdFromRequest($request);
+        $deviceId = DeviceCookie::idFrom($request);
         $user = User::query()->where('apple_id', $claims['sub'])->first();
 
         // Joining this Apple identity to an account that already has the address needs Apple
@@ -703,16 +686,16 @@ class AuthController extends Controller
         }
 
         if ($this->blockedUserService->isBlocked($user)) {
-            return $this->attachDeviceCookie($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
+            return DeviceCookie::attach($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
 
         if ($user->isBlocked()) {
-            return $this->attachDeviceCookie($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
+            return DeviceCookie::attach($request, redirect()->route('login')->with('blocked_notice', $this->blockedUserService->noticePayload($user)));
         }
 
         if (is_string($answer['refresh'] ?? null) && $answer['refresh'] !== '') {
@@ -722,7 +705,7 @@ class AuthController extends Controller
         Auth::login($user, true);
         $request->session()->regenerate();
 
-        return $this->attachDeviceCookie($request, redirect()->to($this->landingAfterSignIn($request, $user)));
+        return DeviceCookie::attach($request, redirect()->to($this->landingAfterSignIn($request, $user)));
     }
 
     public function phoneAuthenticate(PhoneAuthBridgeRequest $request)
@@ -758,7 +741,7 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $this->stampLoginIp($user, $request);
+        $this->memberSignIn->stampLoginIp($user, $request);
 
         $user->refresh();
         $this->multiAccountEnforcement->enforceAfterAuth($user);
@@ -776,7 +759,7 @@ class AuthController extends Controller
 
         $intended = $this->landingAfterSignIn($request, $user);
 
-        return $this->attachDeviceCookie($request, response()->json([
+        return DeviceCookie::attach($request, response()->json([
             'ok' => true,
             'redirect' => $intended,
         ]));
@@ -794,82 +777,6 @@ class AuthController extends Controller
     private function attachFreePlanIfMissing(User $user): void
     {
         $this->planAccessService->ensureFreePlanForUser($user);
-    }
-
-    private function stampLoginIp($user, Request $request): void
-    {
-        if (! $user instanceof User) {
-            return;
-        }
-
-        $updates = [];
-        $ip = trim((string) $request->ip());
-
-        if ($ip !== '' && (string) $user->last_login_ip !== $ip) {
-            $updates['last_login_ip'] = $ip;
-        }
-
-        if ($ip !== '' && ! filled($user->registration_ip)) {
-            $updates['registration_ip'] = $ip;
-        }
-
-        $deviceId = $this->deviceIdFromRequest($request);
-        if ($deviceId !== null && (string) $user->last_seen_device_id !== $deviceId) {
-            $updates['last_seen_device_id'] = $deviceId;
-        }
-
-        if ($deviceId !== null && ! filled($user->registration_device_id)) {
-            $updates['registration_device_id'] = $deviceId;
-        }
-
-        if ($updates === []) {
-            return;
-        }
-
-        $user->forceFill($updates)->saveQuietly();
-        Cache::forget("demo:ip_linked_users:{$user->id}");
-        Cache::forget('admin:suspicious_users_count');
-    }
-
-    private function deviceIdFromRequest(Request $request): ?string
-    {
-        $raw = trim((string) $request->cookie(self::DEVICE_COOKIE, ''));
-
-        if ($raw !== '' && preg_match('/^[A-Za-z0-9_-]{24,128}$/', $raw) === 1) {
-            return $raw;
-        }
-
-        return null;
-    }
-
-    /**
-     * @template T of \Symfony\Component\HttpFoundation\Response
-     * @param  T  $response
-     * @return T
-     */
-    private function attachDeviceCookie(Request $request, $response)
-    {
-        if (! method_exists($response, 'cookie')) {
-            return $response;
-        }
-
-        if ($this->deviceIdFromRequest($request) !== null) {
-            return $response;
-        }
-
-        return $response->cookie(
-            cookie(
-                self::DEVICE_COOKIE,
-                Str::random(48),
-                60 * 24 * 730,
-                '/',
-                null,
-                $request->isSecure(),
-                true,
-                false,
-                'lax'
-            )
-        );
     }
 
     private function googleProvider()
