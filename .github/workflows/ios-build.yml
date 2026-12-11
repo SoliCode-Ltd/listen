@@ -66,7 +66,7 @@ jobs:
   test:
     name: Build, unit tests, simulator
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -176,12 +176,30 @@ jobs:
             grep -q "$key" "$RUNNER_TEMP/entitlements.plist" || { echo "::error::$key is not in the archive."; exit 1; }
           done
           # What debug builds have for the simulator run (a record, a way to start on a named page) is not in the form people get.
-          if strings "$APP/App" | grep -qE "listen-debug.log|ListenOpenPath"; then echo "::error::Debug-only code is in the release build."; exit 1; fi
+          if strings "$APP/App" | grep -qE "listen-debug.log|ListenOpenPath|ListenCheck|ListenNativePlayer|check voice|check page says|check save"; then echo "::error::Debug-only code is in the release build."; exit 1; fi
 
       - name: Run the app in simulators
         # Also when the archive above failed, so one run shows everything that is wrong.
         if: ${{ !cancelled() }}
         run: mobile/ios/ci/simulator-shots.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
+
+      # What a phone does with the app (a voice going on with the app left and the phone locked,
+      # the lock-screen player, a notification's tap, Save, Share), with a video of the run.
+      - name: Phone check in the simulator
+        if: ${{ !cancelled() }}
+        working-directory: mobile/ios/App
+        run: ../ci/phone-check.sh "$RUNNER_TEMP/phone-check"
+
+      - name: Attach the phone check (video and pictures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: listen-ios-phone-check
+          path: |
+            ${{ runner.temp }}/phone-check/phone-check.mp4
+            ${{ runner.temp }}/phone-check/pictures
+            ${{ runner.temp }}/phone-check/app-record.txt
+          if-no-files-found: ignore
 
       - name: Attach the simulator pictures
         if: always()
