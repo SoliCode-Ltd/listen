@@ -456,6 +456,36 @@ class PayLinkBackstopTest extends TestCase
         $this->assertSame(1, (int) Cache::get('pay-link-declines-ip:'.hash('sha256', $this->visitorIp)));
     }
 
+    public function test_a_paid_row_stripe_no_longer_shows_as_paid_goes_to_the_team_and_is_read_seldom(): void
+    {
+        Log::spy();
+        // Money was seen on this link; then its subscription was ended in Stripe with an invoice
+        // that is not paid (made by hand: no paid subscription left to find).
+        [$link] = $this->paying(['status' => PayLink::PAID, 'touched_at' => now()->subMinutes(10), 'paid_at' => now()->subMinutes(10)]);
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'canceled', $link->id, 'pi_pl', 'price_pro_m', 'void')]));
+
+        for ($minute = 0; $minute < 10; $minute++) {
+            $this->travel(1)->minutes();
+            $this->checkout()->sweep();
+        }
+
+        $link->refresh();
+        $this->assertSame(PayLink::PAID, $link->status, 'never a final state from what Stripe shows now');
+        $this->assertSame('paid_not_found', $link->reason);
+        $this->assertLessThanOrEqual(2, $this->stripe->count('get', '/v1/subscriptions'), 'read again at most once in ten minutes');
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link was paid but Stripe no longer shows a paid subscription.'
+            && $context === ['pay_link' => $link->id])->once();
+        $this->assertSame(0, User::query()->count());
+
+        // Stripe shows it paid again: it finishes, and leaves the team's list.
+        $this->stripeLive($link);
+        $this->travel(11)->minutes();
+        $this->checkout()->sweep();
+        $link->refresh();
+        $this->assertSame(PayLink::CLAIMED, $link->status);
+        $this->assertNull($link->reason);
+    }
+
     public function test_an_unclaimed_payment_that_renews_is_logged(): void
     {
         Log::spy();

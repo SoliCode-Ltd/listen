@@ -433,14 +433,19 @@ class PayLinkCheckout
         $grace = now()->subMinutes(self::GRACE_MINUTES);
         $left = max(0, $limit);
 
-        // 1. Money with no account yet first, oldest first.
+        // 1. Money with no account yet first, oldest first; those Stripe no longer shows paid last.
         $paid = PayLink::query()
             ->where('status', PayLink::PAID)
             ->where(fn ($query) => $query->whereNull('touched_at')->orWhere('touched_at', '<', $grace))
+            ->orderByRaw("CASE WHEN reason = 'paid_not_found' THEN 1 ELSE 0 END")
             ->orderBy('id')
             ->limit($left)
             ->get();
         foreach ($paid as $link) {
+            // Shown to the team already: read again at most once in 10 minutes.
+            if ($link->reason === 'paid_not_found' && ! Cache::add('pay-link-swept:'.$link->id, 1, now()->addMinutes(10))) {
+                continue;
+            }
             $left--;
             $counts['finished'] += $this->sweepFinish($link) ? 1 : 0;
         }
@@ -952,6 +957,13 @@ class PayLinkCheckout
         }
 
         if ($held['state'] === 'none') {
+            if ($link->status === PayLink::PAID && $link->reason !== 'paid_not_found') {
+                // Money was seen on this link and Stripe no longer shows it paid: for the team to
+                // look at (Needs the team), never a final state from one read; seldom read again.
+                $link->forceFill(['reason' => 'paid_not_found'])->save();
+                Log::error('Pay link was paid but Stripe no longer shows a paid subscription.', ['pay_link' => $link->id]);
+            }
+
             return $this->notPaid($link, $browser);
         }
 
@@ -988,6 +1000,10 @@ class PayLinkCheckout
 
         // Live: money was taken on this link.
         $subscription = $held['sub'];
+        if ($link->reason === 'paid_not_found') {
+            // Stripe shows it paid again: nothing more for the team.
+            $link->reason = null;
+        }
         $price = $subscription->items->data[0]->price ?? null;
         $match = app(StripePricePlans::class)->planFor($price);
         if ($match === null || (string) $match['plan']->slug !== (string) $link->plan_slug || $match['cycle'] !== (string) $link->billing_cycle) {

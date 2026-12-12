@@ -44,11 +44,12 @@ class PayLinkResource extends Resource
 
     protected static ?int $navigationSort = 12;
 
-    /** The reasons that put a claimed row in "Needs the team" too. */
-    private const TEAM_REASONS = ['two_subscriptions', 'mismatch'];
+    /** The reasons that put a claimed (or paid) row in "Needs the team" too. */
+    private const TEAM_REASONS = ['two_subscriptions', 'mismatch', 'paid_not_found'];
 
     private const NEEDS_TEAM_HEADING = 'Refund the payment and cancel the subscription in Stripe by hand: no account was made, or a second subscription was paid. '
-        ."A claimed row marked 'mismatch' has an account on another plan: check it before you refund anything";
+        ."A claimed row marked 'mismatch' has an account on another plan: check it before you refund anything. "
+        ."A row marked 'paid_not_found' was paid, but Stripe no longer shows a paid subscription for it: look in Stripe";
 
     /** Until its migration is run there is nothing to list (and no link is made). */
     public static function shouldRegisterNavigation(): bool
