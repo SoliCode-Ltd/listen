@@ -218,8 +218,8 @@ class SeoWhatsAppPageTest extends TestCase
         $this->open();
         $home = $this->at('home', 'en');
         $link = '~href="[^"]*/'.SeoWhatsAppPage::SLUG.'"~';
-        // In the footer (the home page's chips of features were taken off at the owner's request).
-        $this->assertSame(1, preg_match_all($link, $home));
+        // Among the features, and in the footer.
+        $this->assertSame(2, preg_match_all($link, $home));
         $this->assertStringContainsString('Answers WhatsApp too', $this->words($home));
         $this->assertStringContainsString('Your WhatsApp messages', $this->words($home));
         $agentsHtml = $this->at('agents-landing', 'en');

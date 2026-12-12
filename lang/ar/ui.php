@@ -252,6 +252,13 @@ return [
         'explore_stt' => 'تحويل الصوت إلى نص',
         'explore_guides' => 'أدلة التعليق الصوتي',
         'explore_whatsapp' => 'وكيل ذكي على واتساب',
+        'explore_arabic_tts_note' => 'صوت طبيعي من أي نص عربي',
+        'explore_tts_note' => 'اكتب أو الصق نصك واستمع خلال ثوانٍ',
+        'explore_cloning_note' => 'صوتك أنت، لأي نص تكتبه',
+        'explore_dialogue_note' => 'متحدثان في تسجيل واحد',
+        'explore_stt_note' => 'نص مكتوب يوضح من قال ماذا',
+        'explore_whatsapp_note' => 'وكيلك يرد على واتساب',
+        'explore_guides_note' => 'نصائح وخطوات لتعليق صوتي أفضل',
     ],
 
     // ===== PRICING PAGE =====
