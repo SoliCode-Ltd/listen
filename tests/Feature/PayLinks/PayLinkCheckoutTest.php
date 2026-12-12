@@ -1095,6 +1095,36 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame('closed', $this->checkout()->changeEmail($link, $user, 'again@example.com', $request)['status']);
     }
 
+    public function test_the_email_step_is_counted_and_hands_an_existing_account_to_sign_in(): void
+    {
+        User::factory()->create(['email' => 'member@example.com']);
+        [$link] = $this->payLink(['billing_cycle' => 'yearly']);
+
+        $this->assertSame('invalid', $this->checkout()->checkEmail($link, 'not-an-email')['status']);
+        $this->assertSame('new', $this->checkout()->checkEmail($link, 'ali@example.com')['status']);
+        $this->assertSame('existing', $this->checkout()->checkEmail($link, 'MEMBER@example.com')['status']);
+        $this->assertSame(3, (int) $link->fresh()->email_checks);
+
+        // A link's email checks are capped: guessing which addresses have accounts stops there.
+        $link->forceFill(['email_checks' => PayLinkCheckout::MAX_EMAIL_CHECKS])->save();
+        $this->assertSame(['status' => 'too_many'], $this->checkout()->checkEmail($link, 'someone@example.com'));
+        $this->assertSame(['status' => 'used'], $this->checkout()->checkEmail($this->payLink(['status' => PayLink::CLAIMED])[0], 'x@example.com'));
+        $this->assertSame(['status' => 'expired'], $this->checkout()->checkEmail($this->payLink(['expires_at' => now()->subMinute()])[0], 'x@example.com'));
+        config(['listen.pay_links.enabled' => false]);
+        $this->assertSame(['status' => 'unavailable'], $this->checkout()->checkEmail($this->payLink()[0], 'x@example.com'));
+        config(['listen.pay_links.enabled' => true]);
+
+        // "Sign in to continue": the plan waits on the checkout once they have signed in.
+        $request = $this->visitor();
+        $request->setLaravelSession(app('session')->driver());
+        $this->assertFalse($this->checkout()->handOver($link, $request, 'nobody@example.com'));
+        $this->assertNull($link->fresh()->handed_over_at);
+        $this->assertTrue($this->checkout()->handOver($link, $request, 'member@example.com'));
+        $this->assertSame(route('billing.page', ['plan' => 'pro', 'billing_cycle' => 'yearly']), $request->session()->get('url.intended'));
+        $this->assertNotNull($link->fresh()->handed_over_at);
+        $this->assertSame([], $this->stripe->requests);
+    }
+
     private function stripeEvent(string $type, array $object): StripeEvent
     {
         return StripeEvent::constructFrom(['id' => 'evt_'.Str::random(8), 'object' => 'event', 'type' => $type, 'data' => ['object' => $object]]);
