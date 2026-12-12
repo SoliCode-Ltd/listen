@@ -141,7 +141,7 @@
     .pay-body .pay-existing p, .pay-body .pay-final p, .pay-body .pay-done p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
     .pay-body .pay-existing, .pay-body .pay-final, .pay-body .pay-done { display: grid; gap: 14px; }
     .pay-body .pay-secure { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
-    .pay-body .pay-egypt { margin: 0; text-align: center; font-size: 14px; }
+    .pay-body .pay-egypt { margin: 0; text-align: center; font-size: 14px; line-height: 1.9; }
     /* The underline sits clear of the letters' tails (p, y), thin, and skips them where they cross. */
     .pay-body .pay-egypt a { color: var(--accent-text, var(--a)); font-weight: 600; text-decoration: underline;
       text-decoration-thickness: 1px; text-underline-offset: 5px; text-decoration-skip-ink: auto; }
@@ -163,7 +163,12 @@
       animation: pay-spin 1s linear infinite; }
     @keyframes pay-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .pay-body .pay-spinner { animation-duration: 3s; } }
-    .pay-body .auth-legal { width: 100%; }
+    .pay-body .auth-legal { width: 100%; line-height: 1.9; }
+    /* Links' underlines sit clear of the letters: below the tails of p and y, and of the Arabic
+       letters' dots and tails (deeper in Arabic), thin, and skipping them where they cross. */
+    .pay-body .auth-legal a, .pay-body .pay-egypt a { text-decoration: underline; text-decoration-thickness: 1px;
+      text-underline-offset: 5px; text-decoration-skip-ink: auto; }
+    html[dir="rtl"] .pay-body .auth-legal a, html[dir="rtl"] .pay-body .pay-egypt a { text-underline-offset: 8px; }
     @media (max-width: 480px) {
       html body.pay-body main.pay-main { padding-top: 20px; }
       .pay-body .pay-box { padding: 16px; }
