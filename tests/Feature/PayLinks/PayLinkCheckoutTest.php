@@ -1102,7 +1102,9 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame(['status' => 'unavailable'], $this->checkout()->checkEmail($this->payLink()[0], 'x@example.com'));
         config(['listen.pay_links.enabled' => true]);
 
-        // "Sign in to continue": the plan waits on the checkout once they have signed in.
+        // "Sign in to continue": the plan waits on the checkout once they have signed in. (A new
+        // count: the hand-over's answer is counted against the same cap.)
+        $link->forceFill(['email_checks' => 0])->save();
         $request = $this->visitor();
         $request->setLaravelSession(app('session')->driver());
         $this->assertFalse($this->checkout()->handOver($link, $request, 'nobody@example.com'));
@@ -1111,6 +1113,67 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame(route('billing.page', ['plan' => 'pro', 'billing_cycle' => 'yearly']), $request->session()->get('url.intended'));
         $this->assertNotNull($link->fresh()->handed_over_at);
         $this->assertSame([], $this->stripe->requests);
+    }
+
+    public function test_the_email_cap_holds_for_pay_and_the_hand_over(): void
+    {
+        User::factory()->create(['email' => 'member@example.com']);
+        [$link] = $this->payLink(['email_checks' => PayLinkCheckout::MAX_EMAIL_CHECKS]);
+        $request = $this->visitor();
+        $request->setLaravelSession(app('session')->driver());
+
+        // Past the cap, Pay answers as the email step does, whether or not the address has an
+        // account, and before any card is read.
+        foreach (['member@example.com', 'guess@example.com'] as $email) {
+            $result = $this->checkout()->pay($link->fresh(), $request, $this->payInput($link, $request, ['email' => $email, 'payment_method' => 'pm_bogus']), $this->browser());
+            $this->assertSame(['status' => 'too_many'], $result, $email);
+        }
+        // "Sign in to continue" tells nobody either.
+        $this->assertFalse($this->checkout()->handOver($link->fresh(), $request, 'member@example.com'));
+        $this->assertNull($link->fresh()->handed_over_at);
+        $this->assertNull($request->session()->get('url.intended'));
+        $this->assertSame([], $this->stripe->requests);
+        $this->assertSame(PayLinkCheckout::MAX_EMAIL_CHECKS, (int) $link->fresh()->email_checks);
+        $this->assertSame(0, (int) $link->fresh()->attempts);
+
+        // Below the cap, each answer is counted: Pay's, then the hand-over's.
+        $link->forceFill(['email_checks' => PayLinkCheckout::MAX_EMAIL_CHECKS - 2])->save();
+        $this->assertSame(['status' => 'existing'], $this->checkout()->pay($link->fresh(), $request, $this->payInput($link, $request, ['email' => 'member@example.com']), $this->browser()));
+        $this->assertSame(PayLinkCheckout::MAX_EMAIL_CHECKS - 1, (int) $link->fresh()->email_checks);
+        $this->assertTrue($this->checkout()->handOver($link->fresh(), $request, 'member@example.com'));
+        $this->assertSame(PayLinkCheckout::MAX_EMAIL_CHECKS, (int) $link->fresh()->email_checks);
+        $this->assertFalse($this->checkout()->handOver($link->fresh(), $request, 'member@example.com'));
+
+        // Pressing Pay again with the email the link is already being paid with is no new guess.
+        [$retry] = $this->payLink(['email' => 'ali@example.com', 'email_checks' => PayLinkCheckout::MAX_EMAIL_CHECKS]);
+        $this->stripeFirstPayPaid($retry);
+        $this->assertSame('claimed', $this->checkout()->pay($retry, $request, $this->payInput($retry, $request, ['email' => 'ALI@example.com']), $this->browser())['status']);
+    }
+
+    public function test_the_hand_over_writes_nothing_to_a_link_that_cannot_be_paid(): void
+    {
+        User::factory()->create(['email' => 'member@example.com']);
+        $request = $this->visitor();
+        $request->setLaravelSession(app('session')->driver());
+
+        $links = [
+            'paid' => $this->payLink(['status' => PayLink::CLAIMED])[0],
+            'locked' => $this->payLink(['status' => PayLink::LOCKED, 'reason' => 'declines'])[0],
+            'expired' => $this->payLink(['expires_at' => now()->subMinute()])[0],
+        ];
+        foreach ($links as $state => $link) {
+            $this->assertFalse($this->checkout()->handOver($link, $request, 'member@example.com'), $state);
+        }
+        config(['listen.pay_links.enabled' => false]);
+        [$off] = $this->payLink();
+        $this->assertFalse($this->checkout()->handOver($off, $request, 'member@example.com'), 'switched off');
+        $links['off'] = $off;
+
+        foreach ($links as $state => $link) {
+            $this->assertNull($link->fresh()->handed_over_at, $state);
+            $this->assertSame(0, (int) $link->fresh()->email_checks, $state);
+        }
+        $this->assertNull($request->session()->get('url.intended'));
     }
 
     /**

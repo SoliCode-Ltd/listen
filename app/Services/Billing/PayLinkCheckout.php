@@ -124,10 +124,9 @@ class PayLinkCheckout
         if (($state = $this->linkState($link)) !== null) {
             return ['status' => $state];
         }
-        if ((int) $link->email_checks >= self::MAX_EMAIL_CHECKS) {
+        if (! $this->countEmailCheck($link)) {
             return ['status' => 'too_many'];
         }
-        $link->increment('email_checks');
 
         $email = trim($email);
         if (($problem = $this->emailProblem($email)) !== null) {
@@ -139,10 +138,15 @@ class PayLinkCheckout
 
     /**
      * "Sign in to continue": the plan waits for the member on the checkout once they have signed
-     * in (url.intended). False when the email has no account.
+     * in (url.intended). False when the email has no account, when the link cannot be paid now
+     * (nothing is written to it then), or past the link's email checks: its answer says whether
+     * an address has an account, so it is counted as the email step's is.
      */
     public function handOver(PayLink $link, Request $request, string $email): bool
     {
+        if ($this->linkState($link) !== null || ! $this->countEmailCheck($link)) {
+            return false;
+        }
         if ($this->accountFor($email) === null) {
             return false;
         }
@@ -226,6 +230,12 @@ class PayLinkCheckout
                 $emailLock = null;
 
                 return ['status' => 'busy_email'];
+            }
+            // The answer below says whether an address has an account: a new address counts against
+            // the link's email checks, as the email step's own does. Pressing Pay again with the
+            // address the link is being paid with is no new guess.
+            if (mb_strtolower($email) !== mb_strtolower(trim((string) $link->email)) && ! $this->countEmailCheck($link)) {
+                return ['status' => 'too_many'];
             }
             // An email with an account signs in instead: its card is never taken here.
             if ($this->accountFor($email) !== null) {
@@ -1446,6 +1456,20 @@ class PayLinkCheckout
             ! $link->payable() => 'expired',
             default => null,
         };
+    }
+
+    /**
+     * One more answer about whether an address has an account (the email step, Pay or the
+     * hand-over to sign-in), or false once the link has given MAX_EMAIL_CHECKS of them.
+     */
+    private function countEmailCheck(PayLink $link): bool
+    {
+        if ((int) $link->email_checks >= self::MAX_EMAIL_CHECKS) {
+            return false;
+        }
+        $link->increment('email_checks');
+
+        return true;
     }
 
     /** What is wrong with an email for a new account, as a message, or null. */
