@@ -305,6 +305,71 @@ class PayLinkWhatsAppTest extends TestCase
         $this->assertSame([WhatsAppMessage::FAILED, '131047'], [$out->status, $out->reason]);
     }
 
+    /**
+     * Meta took the button and reported later that it could not be delivered (an old WhatsApp, say):
+     * the same reply goes out once as text, the address on its own line, and stays charged. If that
+     * fails in its turn, nothing more is sent and its credits go back.
+     */
+    public function test_a_button_that_fails_later_goes_out_once_as_text(): void
+    {
+        Log::spy();
+        $this->houseNumber();
+        $this->fake([self::payCall(), self::says('Here is your button.')]);
+        $failed = fn (string $wamid, int $code): array => ['statuses' => [['id' => $wamid, 'status' => 'failed', 'timestamp' => (string) now()->getTimestamp(),
+            'recipient_id' => self::PHONE, 'errors' => [['code' => $code, 'title' => 'Message undeliverable']]]]];
+
+        $this->deliver($this->text('Pro monthly', 'wamid.IN1'))->assertOk();
+        $link = PayLink::query()->sole();
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame([WhatsAppMessage::SENT, 'wamid.OUT1', 'interactive'], [$out->status, $out->wamid, $out->type]);
+        $charged = (int) \App\Models\AgentConversation::query()->sole()->credits;
+        $this->assertGreaterThan(0, $charged);
+
+        $this->deliver($failed('wamid.OUT1', 131026))->assertOk();
+
+        $sent = $this->sent();
+        $this->assertCount(2, $sent);
+        $this->assertSame(['type' => 'text', 'text' => ['preview_url' => false, 'body' => "Here is your button.\n\n".$link->url()]],
+            array_intersect_key($sent[1]->data(), ['type' => 1, 'text' => 1]));
+        $out->refresh();
+        $this->assertSame([WhatsAppMessage::SENT, 'wamid.OUT2', null, 'Here is your button.'], [$out->status, $out->wamid, $out->reason, $out->body]);
+        $this->assertSame($charged, (int) \App\Models\AgentConversation::query()->sole()->credits);
+        Log::shouldHaveReceived('warning')->with('WhatsApp: the Pay now button could not be delivered; sent as text.', ['message' => $out->id, 'error' => '131026'])->once();
+
+        // The text fails too: never a third time, and the reply is not charged.
+        $this->deliver($failed('wamid.OUT2', 131026))->assertOk();
+        $this->assertCount(2, $this->sent());
+        $this->assertSame([WhatsAppMessage::FAILED, '131026'], [$out->fresh()->status, $out->fresh()->reason]);
+        $this->assertLessThan($charged, (int) \App\Models\AgentConversation::query()->sole()->credits);
+    }
+
+    /** A button that fails later once the customer's 24 hours are over (or a newer reply went out) is not sent again. */
+    public function test_a_button_that_fails_later_outside_the_window_is_not_sent_again(): void
+    {
+        $this->houseNumber();
+        $this->fake([self::payCall(), self::says('Here is your button.'), self::says('Anything else?')]);
+        $failed = fn (string $wamid): array => ['statuses' => [['id' => $wamid, 'status' => 'failed', 'timestamp' => (string) now()->getTimestamp(),
+            'recipient_id' => self::PHONE, 'errors' => [['code' => 131026, 'title' => 'Message undeliverable']]]]];
+
+        $this->deliver($this->text('Pro monthly', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->text('Thanks', 'wamid.IN2'))->assertOk();
+        $this->assertCount(2, $this->sent());
+
+        // A newer reply went out after it: the button's words are never sent after that one.
+        $this->deliver($failed('wamid.OUT1'))->assertOk();
+        $this->assertCount(2, $this->sent());
+        $first = WhatsAppMessage::query()->where('wamid', 'wamid.OUT1')->sole();
+        $this->assertSame([WhatsAppMessage::FAILED, '131026'], [$first->status, $first->reason]);
+
+        // Outside the 24 hours: nothing either.
+        WhatsAppMessage::query()->whereKeyNot($first->id)->where('direction', WhatsAppMessage::OUT)->delete();
+        $first->forceFill(['status' => WhatsAppMessage::SENT, 'reason' => null])->save();
+        WhatsAppThread::query()->update(['last_in_at' => now()->subHours(25)]);
+        $this->deliver($failed('wamid.OUT1'))->assertOk();
+        $this->assertCount(2, $this->sent());
+        $this->assertSame(WhatsAppMessage::FAILED, $first->fresh()->status);
+    }
+
     public function test_a_link_that_can_no_longer_be_paid_sends_the_words_only(): void
     {
         $this->houseNumber();
