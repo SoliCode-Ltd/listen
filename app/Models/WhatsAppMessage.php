@@ -64,7 +64,7 @@ class WhatsAppMessage extends Model
         'agent_conversation_id',
         'reply_key',
         // The "Pay now" button an agent's reply carries (App\Services\Billing\PayLinks); only once
-        // its column is there (keepsPayLink).
+        // its column is there (getFillable, keepsPayLink).
         'pay_link_id',
     ];
 
@@ -143,6 +143,19 @@ class WhatsAppMessage extends Model
     public static function keepsMedia(): bool
     {
         return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'media'), false, false));
+    }
+
+    /**
+     * pay_link_id is filled only once its column is there: until its migration runs (the files go
+     * up before it), a message is written exactly as before, never with a column the table lacks.
+     *
+     * @return array<int, string>
+     */
+    public function getFillable()
+    {
+        $fillable = parent::getFillable();
+
+        return self::keepsPayLink() ? $fillable : array_values(array_diff($fillable, ['pay_link_id']));
     }
 
     /**

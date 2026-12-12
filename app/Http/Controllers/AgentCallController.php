@@ -617,7 +617,9 @@ class AgentCallController extends Controller
             && ($call = $this->calls->findByKey(self::word($in['call'], 'conversation'), self::word($in['call'], 'call_key')))) {
             $chats->comesAfter($c, $call);
         }
-        $result = $chats->reply($c, self::word($in, 'id'), self::word($in, 'text'), ['app' => InApp::fromApp($request)]);
+        // The network address (hashed, as above) goes with the message: Listen's own agent makes so
+        // many "Pay now" links a day for one address (App\Services\Billing\PayLinks).
+        $result = $chats->reply($c, self::word($in, 'id'), self::word($in, 'text'), ['app' => InApp::fromApp($request), 'network' => $network]);
         // Every time the model was asked counts, answered or not; a message sent again that
         // already had its answer does not.
         if (! empty($result['asked'])) {
