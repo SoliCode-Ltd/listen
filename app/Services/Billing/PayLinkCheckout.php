@@ -1073,8 +1073,9 @@ class PayLinkCheckout
             // 8. The ads click and the ChatGPT context, as the checkout keeps them.
             rescue(fn () => $this->rememberAds($user, $link), fn (Throwable $e) => $this->stepFailed($link, $user, 8, $e), false);
 
-            // 9. The plan on, and checked: the checkout's own rule. Claimed only once the plan is really
-            // on, or the payer would be told their plan is active while still on Free.
+            // 9. The plan on, and checked: the checkout's own rule. Not claimed while the plan is still
+            // off (the payer would be told their plan is active while still on Free), until the plan's
+            // wait is over.
             $this->billingSync->syncIfStale($user, true);
             $active = $this->planAccess->resolveActivePlanForUserId((int) $user->id);
             if ((string) ($active?->slug ?? '') !== (string) $link->plan_slug) {
