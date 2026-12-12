@@ -197,7 +197,7 @@ class PayLinkWhatsAppTest extends TestCase
     {
         Mail::fake();
         $this->houseNumber();
-        $this->fake([self::payCall('ar'), self::says('هذا زر الدفع.')]);
+        $this->fake([self::payCall('ar'), self::says('هذا زر الدفع.'), self::says('أهلًا بك في برو!')]);
         $this->deliver($this->text('عايز برو شهري', 'wamid.IN1'))->assertOk();
         $link = PayLink::query()->sole();
         $thread = WhatsAppThread::query()->sole();
@@ -224,6 +224,14 @@ class PayLinkWhatsAppTest extends TestCase
         $this->assertFalse($thread->fresh()->isPaused(), 'Listen\'s line pauses nothing');
         // It names no email and no price.
         $this->assertDoesNotMatchRegularExpression('/@|\$|\d/u', (string) $line->body);
+
+        // The agent still answers the customer's next message, as after any reply of its own.
+        $this->deliver($this->text('شكرًا!', 'wamid.IN2'))->assertOk();
+        $sent = $this->sent();
+        $this->assertCount($before + 2, $sent);
+        $this->assertSame('أهلًا بك في برو!', data_get(end($sent)->data(), 'text.body'));
+        $this->assertSame(2, WhatsAppMessage::query()->where('sent_by', WhatsAppReplies::AGENT)->where('status', WhatsAppMessage::SENT)->count());
+        $before++;
 
         // Outside WhatsApp's 24 hours: nothing.
         $thread->forceFill(['last_in_at' => now()->subHours(25)])->save();
@@ -354,6 +362,11 @@ class PayLinkWhatsAppTest extends TestCase
 
         $this->assertCount($before, $this->sent());
         $this->assertSame(0, WhatsAppMessage::query()->where('sent_by', WhatsAppReplies::LISTEN)->count());
+
+        // Every switch back as it was: the one line goes out.
+        app(PayLinks::class)->afterClaim($link);
+        $this->assertCount($before + 1, $this->sent());
+        $this->assertSame(1, WhatsAppMessage::query()->where('sent_by', WhatsAppReplies::LISTEN)->count());
     }
 
     public function test_the_owner_sees_listens_line_as_listens(): void

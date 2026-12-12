@@ -414,7 +414,8 @@ class PayLinkAgentToolTest extends TestCase
         // The transcript keeps it without its address, as on today's model.
         $conversation = $this->conversation($chat);
         $turn = collect($conversation->transcript)->firstWhere('kind', 'links');
-        $this->assertSame([['network' => 'pay', 'url' => '', 'label' => 'Pay now', 'pay_link' => PayLink::query()->sole()->id]], $turn['links']);
+        // (Equal, not identical: MySQL keeps a JSON object's keys in its own order.)
+        $this->assertEquals([['network' => 'pay', 'url' => '', 'label' => 'Pay now', 'pay_link' => PayLink::query()->sole()->id]], $turn['links']);
         $this->assertStringNotContainsString(self::tokenOf($url), json_encode($conversation->transcript));
     }
 
@@ -614,8 +615,10 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertSame([['network' => 'instagram', 'url' => 'https://www.instagram.com/cairosmiles', 'label' => 'instagram.com/cairosmiles']], $shown->json('links'));
         $turn = collect($this->conversation($memberChat)->transcript)->firstWhere('kind', 'links');
         $this->assertSame('https://www.instagram.com/cairosmiles', $turn['text']);
-        $this->assertSame($shown->json('links'), $turn['links']);
-        $this->send($memberChat, 'm1', 'Your Instagram?')->assertOk()->assertJsonPath('reply', 'Here is our page.')->assertJsonPath('links', $shown->json('links'));
+        // (Equal, not identical: MySQL keeps a JSON object's keys in its own order.)
+        $this->assertEquals($shown->json('links'), $turn['links']);
+        $again = $this->send($memberChat, 'm1', 'Your Instagram?')->assertOk()->assertJsonPath('reply', 'Here is our page.');
+        $this->assertEquals($shown->json('links'), $again->json('links'));
         Http::assertSentCount(4);
     }
 }
