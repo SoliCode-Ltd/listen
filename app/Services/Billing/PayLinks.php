@@ -344,7 +344,8 @@ class PayLinks
         $lines = [];
         foreach ($links as $item) {
             if (! self::isPay($item)) {
-                $lines[] = is_array($item) ? ($item['url'] ?? null) : null;
+                // As the line always read (implode of array_column): an item with no address adds none.
+                array_push($lines, ...array_column([$item], 'url'));
 
                 continue;
             }

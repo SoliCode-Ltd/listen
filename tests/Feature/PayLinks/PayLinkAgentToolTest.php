@@ -626,6 +626,16 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertLessThan(strpos($rules(), 'Plan codes for the tool:'), strpos($rules(), 'In Egypt'));
     }
 
+    /** The transcript's line for other links reads as it always did (one address a line, an item without one adds none). */
+    public function test_the_transcript_line_for_other_links_is_as_before(): void
+    {
+        $links = [['network' => 'site', 'url' => 'https://example.com/a'], ['network' => 'site', 'label' => 'no address'], ['url' => null], ['url' => ''], 'junk', ['network' => 'site', 'url' => 'https://example.com/b']];
+
+        $this->assertSame(implode("\n", array_column($links, 'url')), PayLinks::transcriptText($links));
+        $this->assertSame("https://example.com/a\n\n\nhttps://example.com/b", PayLinks::transcriptText($links));
+        $this->assertSame('', PayLinks::transcriptText([['label' => 'none']]));
+    }
+
     public function test_the_widget_draws_a_pay_button_with_no_address_and_keeps_it(): void
     {
         $widget = (string) file_get_contents(public_path('js/agent-widget.js'));
