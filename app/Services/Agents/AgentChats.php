@@ -710,7 +710,13 @@ class AgentChats
 
             return $payLinks->offeredIn($agent, $conversation, $inApp) ? $payLinks->declaration() : null;
         }, null, true) : null;
-        $system = AgentInstructions::build($agent, true, $whatsapp ? AgentInstructions::WHATSAPP : AgentInstructions::SITE, $payDeclaration !== null);
+        // Listen's own agent quotes the plans in the customer's own currency (never in the apps,
+        // where Listen sells nothing); a fault leaves its facts' prices as they were.
+        $inAppChat = $inApp || ! empty(((array) ($conversation->reservation ?? []))['app'] ?? null);
+        $localPrices = $agent->setting('house') && ! $inAppChat
+            ? (string) rescue(fn (): ?string => app(PayLinks::class)->localPrices($conversation, $agent->language === 'en' ? 'en' : 'ar'), null, true)
+            : '';
+        $system = AgentInstructions::build($agent, true, $whatsapp ? AgentInstructions::WHATSAPP : AgentInstructions::SITE, $payDeclaration !== null, $localPrices);
         // The owner changed the agent while this conversation was open (new prices, a corrected
         // fact): the model has its own earlier answers before it, and must not hold on to them.
         $lastAnswer = collect($transcript)->last(fn ($t): bool => is_array($t) && ($t['role'] ?? '') === 'agent' && isset($t['re']));

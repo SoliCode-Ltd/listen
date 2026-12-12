@@ -124,6 +124,52 @@ class PayLinks
     }
 
     /**
+     * The plans' prices in this conversation's own currency, for Listen's own agents' written chats:
+     * their saved facts and offers are in dollars, and a customer in Egypt or the Gulf must hear the
+     * price the pricing and payment pages show them. The same quote as the Pay now button, so the
+     * chat and the page agree. Null where the visitor's prices are in dollars anyway (nothing to
+     * change), or nothing is sold. Kept ten minutes per country and language.
+     */
+    public function localPrices(AgentConversation $conversation, string $locale): ?string
+    {
+        $locale = $locale === 'en' ? 'en' : 'ar';
+        $country = strtoupper(trim((string) $conversation->country));
+
+        return Cache::remember('pay-links:local-prices:'.($country !== '' ? $country : 'none').':'.$locale, 600, function () use ($conversation, $locale): ?string {
+            $context = $this->pricing->contextForCountry($conversation->country);
+            $lines = [];
+            $converted = false;
+            $currency = '';
+            foreach ($this->sellable() as $slug => $sold) {
+                $parts = [];
+                $name = '';
+                foreach ($sold['cycles'] as $cycle) {
+                    $quote = $this->quote($slug, $cycle, $context, $locale);
+                    if ($quote === null) {
+                        continue;
+                    }
+                    $converted = $converted || (bool) $quote['is_converted'];
+                    $currency = (string) $quote['currency'];
+                    $name = (string) $quote['plan_name'];
+                    $offer = $quote['offer'] !== null ? (string) preg_replace('/[.\s]+$/u', '', trim((string) $quote['offer'])) : '';
+                    $parts[] = $quote['amount_formatted'].' '.($cycle === 'yearly' ? 'a year' : 'a month').($offer !== '' ? ' ('.$offer.')' : '');
+                }
+                if ($parts !== []) {
+                    $lines[] = '- '.$name.': '.implode('; ', $parts);
+                }
+            }
+            if (! $converted || $lines === []) {
+                return null;
+            }
+
+            return implode("\n", array_merge([
+                '# Prices in this customer\'s currency ('.$currency.')',
+                'This customer pays in '.$currency.'. Give them every price, offer and saving in '.$currency.', exactly as written here: never in dollars, and never the dollar prices in your facts and offers above, which are for customers who pay in dollars. Give dollars only if they ask for dollars. The payment page shows the exact amount before they pay.',
+            ], $lines));
+        });
+    }
+
+    /**
      * The tool's declaration (in the form LiveSession::tools gives them), or null when nothing is
      * sold. Its words stay the same from one reply to the next while the plans do: a model that
      * caches the start of a chat reads the tools first.
@@ -139,7 +185,7 @@ class PayLinks
 
         return [
             'name' => 'pay_link',
-            'description' => 'Send the customer a "Pay now" button for a Listen plan, once they have chosen the plan and whether to pay monthly or yearly and want to pay or subscribe. The button opens Listen\'s own payment page: they enter their email and pay there, and their account is made once they pay. One plan at a time. Never write a link yourself: the button is sent with your reply by itself.',
+            'description' => 'Send the customer a payment button for a Listen plan, once they have chosen the plan and whether to pay monthly or yearly and want to pay or subscribe. The button opens Listen\'s own payment page: they enter their email and pay there, and their account is made once they pay. One plan at a time. Never write a link yourself: the button is sent with your reply by itself.',
             'parameters' => [
                 'type' => 'OBJECT',
                 'properties' => [
@@ -201,8 +247,10 @@ class PayLinks
         $price = ($quote['is_converted'] ? 'about ' : '').$quote['amount_formatted'].' '.($cycle === 'yearly' ? 'a year' : 'a month');
         // The sentence's own full stop goes (unicode-aware: Arabic letters share bytes with other marks).
         $offer = $quote['offer'] !== null ? (string) preg_replace('/[.\s]+$/u', '', trim((string) $quote['offer'])) : null;
-        $start = 'A "Pay now" button for the '.$plan.' plan, paid '.$cycle.', is sent with your reply. In one or two short sentences, in the customer\'s language: say the price is '.$price;
-        $end = ' Never write a link or a web address, and never say where the button sits.';
+        // The button's own words, in the page's language: the reply names it as the customer sees it.
+        $label = self::buttonLabel($locale);
+        $start = 'A payment button for the '.$plan.' plan, paid '.$cycle.', is sent with your reply; its words are "'.$label.'". In one or two short sentences, in the customer\'s language: say the price is '.$price;
+        $end = ' If you name the button, call it exactly "'.$label.'", never by words in another language. Never write a link or a web address, and never say where the button sits.';
 
         // A signed-in member (the website chat says who it is) opens their own account's checkout:
         // no account is made for them.

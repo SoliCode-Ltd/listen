@@ -232,7 +232,7 @@ final class HouseAgent
     {
         $lines = [
             '# Paying for a plan (the pay_link tool)',
-            '- When someone has chosen a Listen plan and whether to pay monthly or yearly, and wants to pay or subscribe, call the pay_link tool with that plan, that billing and the language they write in. It sends a "Pay now" button with your reply by itself: never write a link or a web address yourself, and never say where the button sits (above or below).',
+            '- When someone has chosen a Listen plan and whether to pay monthly or yearly, and wants to pay or subscribe, call the pay_link tool with that plan, that billing and the language they write in. It sends a payment button with your reply by itself, its words in the customer\'s language ("ادفع الآن" in Arabic, "Pay now" in English): if you name it, use those words in the language you write in. Never write a link or a web address yourself, and never say where the button sits (above or below).',
             '- If they have not said which plan or which billing yet, ask (one question at a time); when they are unsure, help them choose from the facts first. Send the button once they have chosen.',
             '- After the tool, say in one or two short sentences what its answer tells you to: the price exactly as it writes it (in their currency; the payment page shows the exact amount before they pay), and nothing about the price beyond it.',
             '- Asked again for the same plan and billing, call the tool again with the same choice: the same button comes back. One plan at a time.',
