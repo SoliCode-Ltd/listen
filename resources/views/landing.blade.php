@@ -134,6 +134,123 @@
       text-wrap: pretty;
     }
 
+    /* ─── Explore: the dialect and feature pages, each a card with its flag or icon ─── */
+    .explore .ex-block { max-width: 1080px; margin: 0 auto; }
+    .explore .ex-block + .ex-block { margin-top: 2.25rem; }
+    .explore .ex-heading {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin: 0 0 .9rem;
+      font-size: .8rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    html[dir="rtl"] .explore .ex-heading { letter-spacing: 0; font-size: .95rem; text-transform: none; }
+    .explore .ex-heading::before, .explore .ex-heading::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    /* Rows that centre their last cards, so an odd count never leaves a hole at the side. */
+    .explore .ex-grid {
+      --ex-cols: 4;
+      --ex-gap: .75rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--ex-gap);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .explore .ex-grid-uses { --ex-cols: 3; }
+    .explore .ex-grid > li {
+      display: flex;
+      min-width: 0;
+      flex: 0 0 calc((100% - (var(--ex-cols) - 1) * var(--ex-gap)) / var(--ex-cols));
+    }
+    .explore .ex-card {
+      display: flex;
+      align-items: center;
+      gap: .85rem;
+      width: 100%;
+      padding: 1rem 1.05rem;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+    }
+    .explore .ex-voice { flex-direction: column; align-items: flex-start; gap: .7rem; position: relative; }
+    .explore .ex-voice .ex-arrow { position: absolute; top: 1.05rem; inset-inline-end: 1rem; }
+    .explore .ex-flags { display: inline-flex; flex: 0 0 auto; align-items: center; }
+    .explore .ex-flags .vs-flag { width: 34px; height: 34px; box-shadow: 0 0 0 2px var(--surface); }
+    .explore .ex-flags .vs-flag + .vs-flag { margin-inline-start: -11px; }
+    .explore .ex-flags .vs-flag-ar { font-size: 1rem; }
+    .explore .ex-icon {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      color: var(--accent-text);
+      background: color-mix(in oklab, var(--a) 11%, var(--surface));
+    }
+    .explore .ex-icon svg, .explore .ex-arrow {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .explore .ex-icon svg { width: 20px; height: 20px; }
+    .explore .ex-text { display: flex; flex: 1; flex-direction: column; gap: .2rem; min-width: 0; width: 100%; }
+    .explore .ex-name { font-weight: 700; font-size: .98rem; line-height: 1.35; }
+    .explore .ex-line { color: var(--muted); font-size: .86rem; line-height: 1.5; }
+    /* The dialect's own line reads from its own side, whatever the page's language. */
+    html[dir="ltr"] .explore .ex-line[dir="rtl"] { text-align: left; }
+    .explore .ex-arrow {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      color: var(--muted);
+      opacity: .55;
+      transition: transform .2s ease, opacity .2s ease, color .2s ease;
+    }
+    html[dir="rtl"] .explore .ex-arrow { transform: scaleX(-1); }
+    @media (hover: hover) {
+      .explore .ex-card:hover {
+        border-color: color-mix(in oklab, var(--a) 45%, var(--line));
+        box-shadow: var(--card-shadow);
+        transform: translateY(-2px);
+      }
+      .explore .ex-card:hover .ex-arrow { color: var(--accent-text); opacity: 1; transform: translateX(3px); }
+      html[dir="rtl"] .explore .ex-card:hover .ex-arrow { transform: scaleX(-1) translateX(3px); }
+    }
+    .explore .ex-card:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .explore .ex-card, .explore .ex-arrow { transition: none; }
+      .explore .ex-card:hover { transform: none; }
+    }
+    @media (max-width: 980px) {
+      .explore .ex-grid { --ex-cols: 3; }
+      .explore .ex-grid-uses { --ex-cols: 2; }
+    }
+    @media (max-width: 640px) {
+      .explore .ex-grid { --ex-cols: 2; --ex-gap: .6rem; }
+      .explore .ex-grid-uses { --ex-cols: 1; }
+      .explore .ex-voice { padding: .9rem .85rem; }
+      .explore .ex-voice .ex-arrow { top: .95rem; inset-inline-end: .8rem; width: 16px; height: 16px; }
+      .explore .ex-flags .vs-flag { width: 30px; height: 30px; }
+      .explore .ex-name { font-size: .93rem; }
+      .explore .ex-line { font-size: .82rem; }
+      /* An odd last dialect takes the whole row, flag beside its words. */
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) { flex-basis: 100%; }
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) .ex-voice { flex-direction: row; align-items: center; gap: .85rem; }
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) .ex-arrow { position: static; }
+    }
+
     /* ─── Listen Anywhere Section ─── */
     .apps-shell {
       position: relative;
@@ -1357,6 +1474,9 @@
     @include('components.home.voice-gallery')
     @include('components.home.dialogues')
     @include('components.home.environments')
+
+    {{-- The dialect and feature pages, as cards: for visitors and for search engines. --}}
+    @include('components.home.explore')
 
 
     @auth

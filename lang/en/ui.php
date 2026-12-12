@@ -251,6 +251,13 @@ return [
         'explore_stt' => 'Speech to text',
         'explore_guides' => 'Voice-over guides',
         'explore_whatsapp' => 'AI agent for WhatsApp',
+        'explore_arabic_tts_note' => 'Natural speech from any Arabic text',
+        'explore_tts_note' => 'Type or paste, and listen in seconds',
+        'explore_cloning_note' => 'Your own voice, for any text',
+        'explore_dialogue_note' => 'Two speakers in one recording',
+        'explore_stt_note' => 'Transcripts that show who said what',
+        'explore_whatsapp_note' => 'Your agent answers customers on WhatsApp',
+        'explore_guides_note' => 'Tips and steps for better voice-overs',
     ],
 
     // ===== PRICING PAGE =====
