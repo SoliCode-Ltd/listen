@@ -968,8 +968,10 @@ class PayLinkCheckout
         }
 
         if ($held['state'] === 'paid_cancelled') {
-            // Nothing is live, so the refund is owed, even when the account was made.
+            // Nothing is live, so the refund is owed, even when the account was made. The row names
+            // the subscription that was paid, for the team's refund (unclaim() saves it).
             $account = $this->accountOf($link);
+            $link->stripe_subscription_id = (string) $held['sub']->id;
 
             return $this->unclaim($link, 'paid_after_cancel', $account !== null ? ['user_id' => $account->id] : []);
         }

@@ -981,6 +981,7 @@ class PayLinkCheckoutTest extends TestCase
         $second->refresh();
         $this->assertSame(PayLink::UNCLAIMED, $second->status);
         $this->assertSame('paid_after_cancel', $second->reason);
+        $this->assertSame('sub_2', $second->stripe_subscription_id, 'the team refunds the one that was paid');
         $this->assertSame(1, User::query()->count());
         Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but no account could be made.'
             && $context === ['pay_link' => $second->id, 'reason' => 'paid_after_cancel'])->once();
