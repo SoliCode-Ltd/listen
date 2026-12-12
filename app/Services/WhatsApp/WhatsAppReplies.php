@@ -990,9 +990,10 @@ class WhatsAppReplies
      * A reply with Listen's "Pay now" button (Meta's cta_url): its words, and the button that opens the
      * link's page in the link's language. A link that can no longer be paid (claimed, expired or
      * locked by the time the reply goes out), or whose address cannot be read, sends the words alone,
-     * as the website leaves such a button out (PayLinks::withUrls). When Meta refuses a message with a
-     * button (the number may not be allowed one), the same reply goes out once more as text, the
-     * address on its own line and no preview fetching it; the row keeps the words without it.
+     * as the website leaves such a button out (PayLinks::withUrls), and the row becomes a text. When
+     * Meta refuses a message with a button (the number may not be allowed one), the same reply goes
+     * out once more as text, the address on its own line and no preview fetching it; the row keeps
+     * the words without it.
      *
      * @return array{ok: bool, id?: string, error?: string, final?: bool}
      */
@@ -1002,6 +1003,10 @@ class WhatsAppReplies
         $url = (string) $link?->url();
         // (Meta opens only an https address from a button: anything else would lose the words too.)
         if ($link === null || ! str_starts_with($url, 'https://') || ! $link->payable()) {
+            // Recorded as what went out, words alone (the link stays on the row): the admin and the
+            // agent's next conversation never read of a button the customer did not get.
+            $out->forceFill(['type' => 'text'])->save();
+
             return $this->cloud->sendText($number, $thread, (string) $out->body, false);
         }
         $sent = $this->cloud->sendCtaUrl($number, $thread, (string) $out->body, PayLinks::buttonLabel((string) $link->locale), $url);

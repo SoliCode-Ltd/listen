@@ -395,6 +395,15 @@ class PayLinkWhatsAppTest extends TestCase
         $last = $this->sent()[1];
         $this->assertSame(['type' => 'text', 'text' => ['preview_url' => false, 'body' => 'Here is your button.']], array_intersect_key($last->data(), ['type' => 1, 'text' => 1]));
         $this->assertStringNotContainsString('/pay/', json_encode($last->data()));
+
+        // Recorded as it went out: words alone, never "a button" to the admin or the agent's next conversation.
+        $out = WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->sole();
+        $this->assertSame([WhatsAppMessage::SENT, 'text', PayLink::query()->sole()->id], [$out->status, $out->type, (int) $out->pay_link_id]);
+        $this->assertSame('Here is your button.', $out->preview());
+        $later = (new \App\Models\AgentConversation)->forceFill(['id' => 999999, 'started_at' => now()->addMinute()]);
+        $earlier = (new \ReflectionMethod(WhatsAppReplies::class, 'earlier'))->invoke(app(WhatsAppReplies::class), $out->thread, $later);
+        $this->assertStringContainsString('Here is your button.', $earlier);
+        $this->assertStringNotContainsString('(sent with', $earlier);
     }
 
     public function test_the_line_after_payment_respects_the_stop_switches(): void
