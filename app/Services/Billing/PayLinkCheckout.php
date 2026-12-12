@@ -1040,6 +1040,7 @@ class PayLinkCheckout
         }
 
         $customerId = (string) $link->stripe_customer_id;
+        $active = null;
         try {
             // 7. The account's Stripe customer is the link's.
             if ((string) $user->stripe_id !== $customerId) {
@@ -1060,35 +1061,6 @@ class PayLinkCheckout
                 }
                 Log::error('Pay link paid but the plan is not on; claimed for the billing sync.', ['pay_link' => $link->id, 'user_id' => $user->id]);
             }
-
-            // 10. What the webhooks dropped while no account held the customer (each kept once).
-            $invoice = is_object($subscription->latest_invoice ?? null) ? $subscription->latest_invoice : null;
-            rescue(fn () => $this->ledger->syncStripeCustomer($customerId), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
-            if ($invoice !== null) {
-                rescue(fn () => $this->adsPurchases->recordPaidInvoice($invoice), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
-                rescue(fn () => $this->chatGptAds->recordPaidInvoice($invoice), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
-            }
-
-            // 11. The rest of the checkout's tail: the saved card, the free voices into the history.
-            rescue(fn () => $this->savedCards->rememberQuietly($user, (string) $link->stripe_payment_method_id, 'subscription'),
-                fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
-            if ($active !== null && (string) $active->slug === (string) $link->plan_slug) {
-                rescue(fn () => $this->demoHistory->syncStorageForPlan((int) $user->id, $active, 200),
-                    fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
-            }
-
-            // 12. Only the cards that pay stay with the customer (E19); none goes while one of them is not known.
-            $keep = $this->paidCards($link, $held, $named);
-            if ($keep !== null) {
-                rescue(fn () => $this->detachCards($link, $keep),
-                    fn (Throwable $e) => $this->stepFailed($link, $user, 12, $e), false);
-            }
-
-            // 13. The link that confirms the address.
-            if (! EmailVerificationMailer::linkSentRecently($user)) {
-                rescue(fn () => $this->signUp->sendConfirmation($user, (string) $link->locale, now: $via === 'sweep'),
-                    fn (Throwable $e) => $this->stepFailed($link, $user, 13, $e), false);
-            }
         } catch (Throwable $e) {
             // The account exists: no failure puts it on the refund list. Tried again until the
             // plan's wait is over, then claimed for the billing sync to finish.
@@ -1097,6 +1069,40 @@ class PayLinkCheckout
                 return ['status' => 'pending'];
             }
             Log::error('Pay link claimed although its finish did not complete.', ['pay_link' => $link->id, 'user_id' => $user->id]);
+            // Step 8 may not have been reached; it is safe to repeat.
+            rescue(fn () => $this->rememberAds($user, $link), fn (Throwable $e) => $this->stepFailed($link, $user, 8, $e), false);
+        }
+
+        // Steps 10-13 run on every way to the claim, each on its own: a claimed row is never
+        // finished again, so what is not done here is never done.
+
+        // 10. What the webhooks dropped while no account held the customer (each kept once).
+        $invoice = is_object($subscription->latest_invoice ?? null) ? $subscription->latest_invoice : null;
+        rescue(fn () => $this->ledger->syncStripeCustomer($customerId), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
+        if ($invoice !== null) {
+            rescue(fn () => $this->adsPurchases->recordPaidInvoice($invoice), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
+            rescue(fn () => $this->chatGptAds->recordPaidInvoice($invoice), fn (Throwable $e) => $this->stepFailed($link, $user, 10, $e), false);
+        }
+
+        // 11. The rest of the checkout's tail: the saved card, the free voices into the history (only once the plan is on).
+        rescue(fn () => $this->savedCards->rememberQuietly($user, (string) $link->stripe_payment_method_id, 'subscription'),
+            fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
+        if ($active !== null && (string) $active->slug === (string) $link->plan_slug) {
+            rescue(fn () => $this->demoHistory->syncStorageForPlan((int) $user->id, $active, 200),
+                fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
+        }
+
+        // 12. Only the cards that pay stay with the customer (E19); none goes while one of them is not known.
+        $keep = rescue(fn () => $this->paidCards($link, $held, $named), null, false);
+        if ($keep !== null) {
+            rescue(fn () => $this->detachCards($link, $keep),
+                fn (Throwable $e) => $this->stepFailed($link, $user, 12, $e), false);
+        }
+
+        // 13. The link that confirms the address.
+        if (! rescue(fn () => EmailVerificationMailer::linkSentRecently($user), true, false)) {
+            rescue(fn () => $this->signUp->sendConfirmation($user, (string) $link->locale, now: $via === 'sweep'),
+                fn (Throwable $e) => $this->stepFailed($link, $user, 13, $e), false);
         }
 
         try {

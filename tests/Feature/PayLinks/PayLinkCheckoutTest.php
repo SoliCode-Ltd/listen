@@ -579,11 +579,13 @@ class PayLinkCheckoutTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link finish step failed.'
             && $context['pay_link'] === $link->id && $context['step'] === 11 && ! str_contains((string) json_encode($context), 'ali@example.com'))->once();
 
-        // A failure that escapes: the plan check itself throws, after the account was made.
+        // A failure that escapes: the plan check itself throws, after the account was made. The
+        // payer came from an ad.
         $this->partialMock(PlanAccessService::class, fn ($mock) => $mock->shouldReceive('resolveActivePlanForUserId')->andThrow(new RuntimeException('Plans could not be read.')));
         [$second] = $this->payLink();
         $this->stripeFirstPayPaid($second, 'cus_2', 'sub_2', 'pi_2');
-        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com']), $this->browser('b')));
+        $fromAd = $this->visitor(null, [CaptureAdClickId::COOKIE => 'gclid_from_ad']);
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($second, $fromAd, $this->payInput($second, $fromAd, ['email' => 'second@example.com']), $this->browser('b')));
         for ($i = 0; $i < 10; $i++) {
             $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($second, $this->browser('b'), $this->visitorIp));
         }
@@ -607,6 +609,12 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame(PayLink::CLAIMED, $second->fresh()->status);
         Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link claimed although its finish did not complete.'
             && $context['pay_link'] === $second->id)->once();
+        // What the webhooks dropped is still done at that claim: a claimed row is never finished again.
+        $made = User::query()->where('email', 'second@example.com')->sole();
+        $this->assertSame(1, Payment::query()->where('user_id', $made->id)->count(), 'the payment in the site\'s own record');
+        $this->assertTrue(AdsPurchase::query()->where('user_id', $made->id)->where('reference', 'invoice:in_sub_2')->exists(), 'the ad\'s sale');
+        $this->assertTrue(SavedPaymentMethod::query()->where('user_id', $made->id)->where('stripe_payment_method_id', 'pm_card_x')->exists());
+        $this->assertTrue(EmailVerificationMailer::linkSentRecently($made), 'the link that confirms the address');
 
         // The real plans back before the wait is over: claimed, with no such error.
         [$third] = $this->payLink();
