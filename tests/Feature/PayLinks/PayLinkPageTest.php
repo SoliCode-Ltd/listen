@@ -34,7 +34,7 @@ class PayLinkPageTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Another company or product, as the page's own words would name it (CLAUDE.md, E22). */
+    /** Another company or product, as the page's own words would name it (CLAUDE.md; the Egypt line names no way to pay). */
     private const COMPANIES = '/stripe|whatsapp|واتساب|apple|google|visa|mastercard|instapay|vodafone|إنستاباي|فودافون/iu';
 
     private FakeStripeHttpClient $stripe;
@@ -273,7 +273,7 @@ class PayLinkPageTest extends TestCase
         foreach (array_keys($ar) as $key) {
             $this->assertMatchesRegularExpression('/\p{Arabic}/u', $ar[$key], "ar.{$key}");
         }
-        // The Egypt line ships neutral (E22).
+        // The Egypt line names no way to pay: there is no key for one.
         $this->assertArrayNotHasKey('egypt', $en);
         $this->assertArrayNotHasKey('or', $en);
         // The page also shows these words of the checkout's own.

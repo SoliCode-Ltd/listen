@@ -507,7 +507,7 @@ class PayLinkFlowTest extends TestCase
         $this->assertUsedForThePayer($link, $token, $before, $user);
     }
 
-    /** E16: the payer's browser, holding its value for the link, is refused: not signed in, shown no email. */
+    /** The payer's browser, holding its value for the link, is refused: not signed in, shown no email. */
     private function assertUsedForThePayer(PayLink $link, string $token, array $payerSession, User $user): void
     {
         $this->anotherBrowser();

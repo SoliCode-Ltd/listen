@@ -250,7 +250,8 @@ class PayLinkController extends Controller
 
     /**
      * One answer for Pay and for finish, from what PayLinkCheckout decided. A paid link is
-     * shown as paid only to the browser that paid it, and signs that browser in once (E16).
+     * shown as paid only to the browser that paid it, and signs that browser in once, soon after,
+     * and only into the account as it was made (PayLinkCheckout::payerMaySignIn).
      */
     private function answer(Request $request, PayLink $link, array $result, bool $fromFinish): JsonResponse
     {
@@ -360,7 +361,7 @@ class PayLinkController extends Controller
 
     /**
      * What the page's script is given of a quote. The fingerprint goes back with Pay unchanged,
-     * so the price shown is the price charged (E9).
+     * so the price shown is the price charged.
      *
      * @return array<string, mixed>
      */
@@ -477,7 +478,7 @@ class PayLinkController extends Controller
 
     /**
      * For visitors in Egypt where InstaPay or Vodafone Cash are on: one line to sign up and pay
-     * that way in the checkout, the method chosen already. Its words name neither (§7: the
+     * that way in the checkout, the method chosen already. Its words name neither (the
      * owner has not answered yet), only "Other ways to pay in Egypt".
      *
      * @return array{url: string, text: string}|null
