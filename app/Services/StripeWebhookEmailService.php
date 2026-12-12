@@ -7,6 +7,7 @@ use App\Models\SiteSetting;
 use App\Models\SubscriptionCancellation;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\CancellationLog;
 use App\Services\Billing\RenewalGrace;
 use App\Services\Newsletter\CancellationEmail;
 use App\Support\LiveServer;
@@ -470,6 +471,11 @@ class StripeWebhookEmailService
         }
 
         $subscriptionId = trim((string) ($subscription->id ?? ''));
+        // A pay link's unpaid attempt the site let go (a declined card, another try): the member
+        // never had it, so it is no cancellation of theirs (App\Services\Billing\PayLinkCheckout).
+        if (($subscription->metadata->listen_purpose ?? '') === 'pay_link' && CancellationLog::siteEnded($subscriptionId)) {
+            return;
+        }
         if ($this->shouldSkipEmail("subscription-canceled:{$subscriptionId}", 24 * 30)) {
             return;
         }
