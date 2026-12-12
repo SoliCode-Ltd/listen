@@ -139,6 +139,30 @@ class PayLinkSessionTest extends TestCase
         $this->assertSame(__('ui.auth.session_expired'), html_entity_decode($m[1], ENT_QUOTES));
     }
 
+    /**
+     * "Your account": the address sits in a cell of the page's own direction (under its label, on
+     * the right in Arabic), its own characters left to right inside it; never a left-to-right block
+     * of its own beside the label.
+     */
+    public function test_the_account_address_lines_up_with_its_label_in_arabic(): void
+    {
+        [$link, $token] = $this->payLink();
+        $this->stripeFirstPayPaid($link);
+        $html = (string) $this->page($token)->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/var cfg = (\{.*?\});\n/', $html, $cfg));
+        $quote = json_decode($cfg[1], true)['quote'];
+        $csrf = (string) session()->token();
+        $this->step('pay', ['email' => 'ali@example.com', 'payment_method' => 'pm_card_x', 'quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']], $token, $csrf)
+            ->assertOk()->assertJson(['state' => 'success']);
+
+        app()->setLocale('ar');
+        $html = (string) $this->page($token)->assertOk()->assertSee('<html lang="ar" dir="rtl"', false)->getContent();
+        $this->assertStringContainsString('<div class="pay-account-email"><bdi dir="ltr" id="pay-account-email">ali@example.com</bdi></div>', $html);
+        $this->assertStringContainsString('.pay-body .pay-account-email { margin: 0; min-width: 0; text-align: start; }', $html);
+        // Under the label's row, not a cell of the account box's own (a block of its own direction).
+        $this->assertDoesNotMatchRegularExpression('#<div class="pay-account">\s*(<div class="pay-account-row">.*?</div>)?\s*<bdi#s', $html);
+    }
+
     public function test_the_page_script_takes_the_new_token_from_a_success_answer(): void
     {
         [$link, $token] = $this->payLink();

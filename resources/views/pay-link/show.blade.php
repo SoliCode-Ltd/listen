@@ -149,6 +149,9 @@
     .pay-body .pay-account-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .pay-body .pay-account-label { color: var(--muted); font-size: 13px; }
     .pay-body .pay-account bdi { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+    /* The address in a cell of the page's own direction: under its label on the right in Arabic,
+       its own characters still left to right (the bdi inside). */
+    .pay-body .pay-account-email { margin: 0; min-width: 0; text-align: start; }
     .pay-body .pay-change-form { display: grid; gap: 10px; }
     .pay-body .pay-change-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .pay-body .pay-spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--a);
@@ -242,7 +245,7 @@
             <span class="pay-account-label">{{ __('pay_link.your_account') }}</span>
             <button class="pay-link-btn" type="button" id="pay-change-open" @unless($canChange) hidden @endunless>{{ __('pay_link.change') }}</button>
           </div>
-          <bdi dir="ltr" id="pay-account-email">{{ $state === 'success' ? $accountEmail : '' }}</bdi>
+          <div class="pay-account-email"><bdi dir="ltr" id="pay-account-email">{{ $state === 'success' ? $accountEmail : '' }}</bdi></div>
           <div class="pay-change-form" id="pay-change-form" hidden>
             <input class="pay-input" type="email" id="pay-change-email" inputmode="email" autocomplete="email" dir="ltr" maxlength="255" aria-label="{{ __('pay_link.email_label') }}">
             <p class="pay-field-error" id="pay-change-error" role="alert"></p>
