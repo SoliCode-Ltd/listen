@@ -19,6 +19,11 @@ abstract class TestCase extends BaseTestCase
         // A migration can ask about a column before a later one adds it, and once() keeps the
         // answer: let it go, so the first test of a run sees the finished database like the rest.
         \Illuminate\Support\Once::flush();
+
+        // Livewire keeps in a static that an earlier test drew a component (an admin page), and would
+        // then add its own script to every page a later test reads. Each test starts as a request
+        // of the site does: without it.
+        \Livewire\Livewire::flushState();
     }
 
     /**
