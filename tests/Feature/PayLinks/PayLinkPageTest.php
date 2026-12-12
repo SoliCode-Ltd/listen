@@ -136,10 +136,14 @@ class PayLinkPageTest extends TestCase
             $html = (string) $this->page($token)->assertOk()
                 ->assertSee('<bdi dir="ltr" id="pay-amount">'.e($plan['monthly']['amount_formatted']).'</bdi>', false)
                 ->assertSee(e($plan['discount_terms']['monthly']), false)
-                ->assertSee(e(__('pay_link.charged_as', ['usd' => "\u{2066}".$plan['monthly']['base_usd_formatted']."\u{2069}"])), false)
+                // Local currency only: no "charged as" dollars line.
+                ->assertDontSee('id="pay-charged"', false)
+                // The full price, crossed out beside the offer price, in the same currency.
+                ->assertSee('<s class="pay-was" id="pay-was" ><bdi dir="ltr">'.e(app(LocalizedPricingService::class)->convertedQuoteFromUsd((int) \App\Models\Plan::query()->where('slug', 'pro')->value('price_cents'), 'monthly', app(LocalizedPricingService::class)->resolveCountryContext(), 'stripe', $locale)['amount_formatted']).'</bdi></s>', false)
                 ->assertSee('<a href="'.e($register).'">'.e(__('pay_link.egypt', ['methods' => __('ui.billing.payment_method_instapay')])).'</a>', false)
                 ->getContent();
             $this->assertTrue($plan['monthly']['is_converted']);
+            $this->assertStringNotContainsString($plan['monthly']['base_usd_formatted'], $this->visibleText($html));
 
             // It names only the way to pay that is on, and only on that line.
             $this->assertStringNotContainsString($locale === 'ar' ? 'فودافون' : 'Vodafone', $html);
