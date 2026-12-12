@@ -159,13 +159,7 @@ class PayLinkCheckoutTest extends TestCase
 
         // The earlier attempt was let go (void first, then cancelled, its card detached) before the
         // customer took the new email.
-        $paths = $this->stripe->paths();
-        $void = array_search('post /v1/invoices/in_sub_old/void', $paths, true);
-        $cancel = array_search('delete /v1/subscriptions/sub_old', $paths, true);
-        $detach = array_search('post /v1/payment_methods/pm_card_x/detach', $paths, true);
-        $update = array_search('post /v1/customers/cus_pl', $paths, true);
-        $this->assertIsInt($void);
-        $this->assertTrue($void < $cancel && $cancel < $update && $detach < $update, implode("\n", $paths));
+        $this->assertSentInOrder(['post /v1/invoices/in_sub_old/void', 'delete /v1/subscriptions/sub_old', 'post /v1/payment_methods/pm_card_x/detach', 'post /v1/customers/cus_pl']);
         $this->assertSame('ali@example.com', $this->firstCustomerUpdate()['email'] ?? null);
 
         $user = User::query()->sole();
@@ -189,9 +183,7 @@ class PayLinkCheckoutTest extends TestCase
 
         $this->assertSame('declined', $result['status']);
         $this->assertSame('no_funds', $result['decline']);
-        $paths = $this->stripe->paths();
-        $this->assertLessThan(array_search('delete /v1/subscriptions/sub_pl', $paths, true), array_search('post /v1/invoices/in_sub_pl/void', $paths, true));
-        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertSentInOrder(['post /v1/invoices/in_sub_pl/void', 'delete /v1/subscriptions/sub_pl', 'post /v1/payment_methods/pm_card_x/detach']);
         $link->refresh();
         $this->assertSame(1, (int) $link->declines);
         $this->assertSame(PayLink::PAYING, $link->status);
@@ -304,8 +296,7 @@ class PayLinkCheckoutTest extends TestCase
 
         $this->assertSame(['status' => 'price_unconfirmed'], $result);
         $this->assertFalse($this->stripe->sent('post', '/v1/payment_intents/pi_pl/confirm'), 'nothing was charged');
-        $paths = $this->stripe->paths();
-        $this->assertLessThan(array_search('delete /v1/subscriptions/sub_pl', $paths, true), array_search('post /v1/invoices/in_sub_pl/void', $paths, true));
+        $this->assertSentInOrder(['post /v1/invoices/in_sub_pl/void', 'delete /v1/subscriptions/sub_pl']);
         $this->assertNull($link->fresh()->stripe_subscription_id);
         $this->assertSame(0, User::query()->count());
         Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link price did not match Stripe\'s invoice.'
@@ -368,11 +359,10 @@ class PayLinkCheckoutTest extends TestCase
         $result = $this->checkout()->pay($link->fresh(), $other, $inputB, $this->browser('b'));
 
         $this->assertSame('requires_action', $result['status']);
-        $paths = array_slice($this->stripe->paths(), $before);
-        $at = fn (string $call): int|false => array_search($call, $paths, true);
-        $this->assertTrue($at('post /v1/invoices/in_sub_pl/void') < $at('delete /v1/subscriptions/sub_pl'), implode("\n", $paths));
-        $this->assertTrue($at('delete /v1/subscriptions/sub_pl') < $at('get /v1/payment_methods'));
-        $this->assertTrue($at('post /v1/payment_methods/pm_other/detach') < $at('post /v1/customers/cus_pl'));
+        $this->assertSentInOrder([
+            'post /v1/invoices/in_sub_pl/void', 'delete /v1/subscriptions/sub_pl',
+            'get /v1/payment_methods', 'post /v1/payment_methods/pm_other/detach', 'post /v1/customers/cus_pl',
+        ], $before);
         $this->assertSame('b@example.com', $this->firstCustomerUpdate($before)['email']);
         $link->refresh();
         $this->assertSame($this->browser('b'), $link->session_hash);
@@ -889,9 +879,7 @@ class PayLinkCheckoutTest extends TestCase
         $this->stripe->answer('get', '/v1/payment_intents/pi_gone', $this->stripeIntent('pi_gone', 'requires_payment_method', 'card_declined'));
         $this->assertSame('retired', $retire('sub_gone'));
         $this->assertTrue(CancellationLog::siteEnded('sub_gone'));
-        $paths = $this->stripe->paths();
-        $this->assertLessThan(array_search('delete /v1/subscriptions/sub_gone', $paths, true), array_search('post /v1/invoices/in_sub_gone/void', $paths, true));
-        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertSentInOrder(['post /v1/invoices/in_sub_gone/void', 'delete /v1/subscriptions/sub_gone', 'post /v1/payment_methods/pm_card_x/detach']);
     }
 
     public function test_finish_while_the_bank_check_is_open_asks_again(): void
@@ -1123,6 +1111,24 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame(route('billing.page', ['plan' => 'pro', 'billing_cycle' => 'yearly']), $request->session()->get('url.intended'));
         $this->assertNotNull($link->fresh()->handed_over_at);
         $this->assertSame([], $this->stripe->requests);
+    }
+
+    /**
+     * Each call was sent, in this order, from request number $from on: a call never sent fails
+     * (a missing call must never pass as "earlier").
+     *
+     * @param  list<string>  $calls  "method path"
+     */
+    private function assertSentInOrder(array $calls, int $from = 0): void
+    {
+        $paths = array_slice($this->stripe->paths(), $from);
+        $last = -1;
+        foreach ($calls as $call) {
+            $at = array_search($call, $paths, true);
+            $this->assertIsInt($at, $call." was never sent:\n".implode("\n", $paths));
+            $this->assertGreaterThan($last, $at, $call." came too early:\n".implode("\n", $paths));
+            $last = $at;
+        }
     }
 
     private function stripeEvent(string $type, array $object): StripeEvent
