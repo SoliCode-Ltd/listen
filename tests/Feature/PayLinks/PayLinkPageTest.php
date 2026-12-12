@@ -261,6 +261,15 @@ class PayLinkPageTest extends TestCase
         $this->assertMatchesRegularExpression('/\p{Arabic}/u', __('pay_link.email_label', [], 'ar'));
     }
 
+    public function test_a_paid_link_says_in_arabic_that_the_plan_it_was_sent_for_is_paid(): void
+    {
+        [, $token] = $this->link(['locale' => 'ar', 'status' => PayLink::CLAIMED, 'email' => 'payer@example.com', 'claimed_at' => now()]);
+        app()->setLocale('ar');
+
+        $this->page($token)->assertOk()
+            ->assertSee('<p>الباقة التي أُرسل لها هذا الرابط مدفوعة بالفعل. سجّل الدخول لاستخدامها.</p>', false);
+    }
+
     public function test_every_pay_link_string_exists_in_both_languages_and_names_no_company(): void
     {
         $en = $this->flatten(require lang_path('en/pay_link.php'));
