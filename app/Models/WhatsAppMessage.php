@@ -63,6 +63,9 @@ class WhatsAppMessage extends Model
         'sent_at',
         'agent_conversation_id',
         'reply_key',
+        // The "Pay now" button an agent's reply carries (App\Services\Billing\PayLinks); only once
+        // its column is there (getFillable, keepsPayLink).
+        'pay_link_id',
     ];
 
     protected $casts = [
@@ -111,11 +114,15 @@ class WhatsAppMessage extends Model
 
     /**
      * One line for it, as the admin reads it: its words, after what it is ("[Photo] Here's my
-     * card"); a voice message with the words said in it, once they were written down.
+     * card"); a voice message with the words said in it, once they were written down; an agent's
+     * reply that went with Listen's "Pay now" button, after "[Pay now button]" (never its address).
      */
     public function preview(): string
     {
         $words = trim((string) $this->body);
+        if ($this->type === 'interactive' && self::keepsPayLink() && $this->pay_link_id) {
+            return '[Pay now button]'.($words !== '' ? ' '.$words : '');
+        }
         $said = $this->said();
         if ($said !== '') {
             $words = trim($words.' «'.$said.'»');
@@ -140,5 +147,28 @@ class WhatsAppMessage extends Model
     public static function keepsMedia(): bool
     {
         return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'media'), false, false));
+    }
+
+    /**
+     * pay_link_id is filled only once its column is there: until its migration runs (the files go
+     * up before it), a message is written exactly as before, never with a column the table lacks.
+     *
+     * @return array<int, string>
+     */
+    public function getFillable()
+    {
+        $fillable = parent::getFillable();
+
+        return self::keepsPayLink() ? $fillable : array_values(array_diff($fillable, ['pay_link_id']));
+    }
+
+    /**
+     * Whether a reply can carry Listen's own "Pay now" button (the pay_link_id column,
+     * 2026_12_28_090100): until that migration runs, the agent is not offered the button on
+     * WhatsApp, and messages are kept as before.
+     */
+    public static function keepsPayLink(): bool
+    {
+        return once(fn (): bool => (bool) rescue(fn (): bool => Schema::hasColumn('whatsapp_messages', 'pay_link_id'), false, false));
     }
 }

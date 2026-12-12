@@ -13,8 +13,8 @@ use Illuminate\Support\ServiceProvider;
 /**
  * Named rate limiters for the public entry points that had none: sign-in and
  * sign-up (password guessing, bot signups), the contact form and a new
- * email-confirmation link (inbox flooding) and the browser-extension API (key
- * guessing, runaway clients).
+ * email-confirmation link (inbox flooding), the browser-extension API (key
+ * guessing, runaway clients) and the pay link page (card testing).
  *
  * Limits are generous for real people; a blocked request gets the same kind of
  * response the page already handles (form error or JSON message), not a bare 429 page.
@@ -55,6 +55,23 @@ class RateLimitServiceProvider extends ServiceProvider
             Limit::perHour(5)->by('password-reset-email:'.strtolower(trim((string) $request->input('email'))))
                 ->response($this->passwordResetResponse()),
             Limit::perHour(20)->by('password-reset-ip:'.$request->ip())->response($this->passwordResetResponse()),
+        ]);
+
+        // Pay links (PayLinkController): no account is needed, so each step is limited by network address,
+        // and the steps that try an email or a card also by link (card testing, address guessing). Always
+        // the request's own address, never a forwarding header a script can change with each request.
+        RateLimiter::for('pay-link-email', fn (Request $request) => [
+            Limit::perMinute(5)->by('pay-link-email-ip:'.$request->ip())->response($this->formResponse()),
+            Limit::perHour(30)->by('pay-link-email-ip-hour:'.$request->ip())->response($this->formResponse()),
+            Limit::perHour(20)->by('pay-link-email-link:'.sha1((string) $request->route('token')))->response($this->formResponse()),
+        ]);
+        RateLimiter::for('pay-link-pay', fn (Request $request) => [
+            Limit::perMinute(5)->by('pay-link-pay-ip:'.$request->ip())->response($this->formResponse()),
+            Limit::perHour(20)->by('pay-link-pay-ip-hour:'.$request->ip())->response($this->formResponse()),
+            Limit::perHour(10)->by('pay-link-pay-link:'.sha1((string) $request->route('token')))->response($this->formResponse()),
+        ]);
+        RateLimiter::for('pay-link-finish', fn (Request $request) => [
+            Limit::perMinute(40)->by('pay-link-finish-ip:'.$request->ip())->response($this->formResponse()),
         ]);
 
         RateLimiter::for('contact', fn (Request $request) => [
@@ -156,6 +173,13 @@ class RateLimitServiceProvider extends ServiceProvider
 
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => $message], 429, $headers);
+            }
+
+            // A pay link's "Sign in to continue" form: back on its own page, by name (its address
+            // is never kept as the previous page, and the page sends only its origin as referrer).
+            if ($request->routeIs('billing.pay-link.sign-in')) {
+                return redirect()->route('billing.pay-link.show', ['token' => (string) $request->route('token')])
+                    ->withErrors(['email' => $message, 'auth' => $message]);
             }
 
             return back()

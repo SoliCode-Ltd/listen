@@ -111,6 +111,11 @@ Schedule::command('agents:settle-calls')->everyMinute()->withoutOverlapping(5);
 // again (App\Console\Commands\AnswerWhatsAppCommand). In the background: an answer can take a while.
 Schedule::command('agents:whatsapp')->everyMinute()->withoutOverlapping(5)->runInBackground();
 
+// Pay links (App\Services\Billing\PayLinkCheckout): payments whose page was closed get their account,
+// abandoned ones are let go, expired links close. Nothing before the table exists, and nothing on a
+// server that may not act on customers (App\Console\Commands\SweepPayLinksCommand).
+Schedule::command('pay-links:sweep')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
 // The public site says an agent answers WhatsApp only while members can connect a number. When
 // that changes (a setting, or the sign-up keys in .env), the kept sitemap and page copies are let
 // go and the search engines are told (App\Console\Commands\AnnounceWhatsAppPagesCommand).

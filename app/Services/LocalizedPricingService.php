@@ -217,6 +217,35 @@ class LocalizedPricingService
     }
 
     /**
+     * The pricing for a country known without a visitor's request (an agent's conversation
+     * keeps the country it was started from): the same context resolveCountryContext gives,
+     * with the admin's forced country first, and the fallback country when none is known.
+     *
+     * @return array{
+     *   country_code:string,
+     *   currency:string,
+     *   source:string,
+     *   used_fallback:bool,
+     *   is_egypt:bool
+     * }
+     */
+    public function contextForCountry(?string $countryCode): array
+    {
+        $forcedCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_forced_country_code', ''));
+        if ($forcedCountry !== null) {
+            return $this->buildContext($forcedCountry, 'forced_setting', false);
+        }
+
+        $fallbackCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_fallback_country_code', 'US')) ?? 'US';
+
+        return $this->buildContext(
+            $this->normalizeCountryCode((string) $countryCode) ?? $fallbackCountry,
+            'conversation',
+            $countryCode === null,
+        );
+    }
+
+    /**
      * @return array<int, string>
      */
     public function enabledManualMethods(?string $countryCode = null): array

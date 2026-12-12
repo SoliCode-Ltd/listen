@@ -31,6 +31,7 @@ use App\Http\Controllers\ManualPaymentController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NewsletterUnsubscribeController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\PayLinkController;
 use App\Http\Controllers\PronunciationController;
 use App\Http\Controllers\PurchaseFollowUpLinkController;
 use App\Http\Controllers\ReferralController;
@@ -485,6 +486,18 @@ Route::group([
 
     // A shared voice's page: anyone holding the link (VoiceShareController).
     Route::get('/s/{token}', [VoiceShareController::class, 'show'])->where('token', '[A-Za-z0-9]{1,40}')->name('share.show');
+
+    // A pay link from Listen's own agent (App\Services\Billing\PayLinks): a plan paid for before there
+    // is an account. Named billing.* so the apps never serve it (InApp::sellsRoute). Neither guest nor
+    // auth: a signed-in member who opens one is sent to the checkout, and a visitor pays here.
+    Route::prefix('pay/{token}')->where(['token' => '[A-Za-z0-9]{48}'])->name('billing.pay-link.')->group(function (): void {
+        Route::get('/', [PayLinkController::class, 'show'])->middleware('throttle:30,1,pay-link-view')->name('show');
+        Route::post('/email', [PayLinkController::class, 'email'])->middleware('throttle:pay-link-email')->name('email');
+        Route::post('/sign-in', [PayLinkController::class, 'signIn'])->middleware('throttle:pay-link-email')->name('sign-in');
+        Route::post('/pay', [PayLinkController::class, 'pay'])->middleware('throttle:pay-link-pay')->name('pay');
+        Route::post('/finish', [PayLinkController::class, 'finish'])->middleware('throttle:pay-link-finish')->name('finish');
+        Route::post('/email/change', [PayLinkController::class, 'changeEmail'])->middleware('throttle:pay-link-email')->name('change-email');
+    });
 
     Route::get('/contact-us', [ContactController::class, 'show'])->name('contact');
     Route::post('/contact-us', [ContactController::class, 'submit'])->middleware('throttle:contact')->name('contact.submit');

@@ -5,14 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\PasswordResetRequest;
 use App\Models\User;
 use App\Services\Auth\PasswordResetMailer;
+use App\Services\Billing\PayLinks;
+use App\Support\Auth\MemberSessions;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -71,7 +71,11 @@ class PasswordResetController extends Controller
         ]);
 
         $changed = null;
-        $status = Password::broker()->reset($input + ['password_confirmation' => $input['password']], function (User $user, string $password) use (&$changed): void {
+        $fromPayer = false;
+        $status = Password::broker()->reset($input + ['password_confirmation' => $input['password']], function (User $user, string $password) use (&$changed, &$fromPayer): void {
+            // An account a pay link made whose password nobody has chosen yet: whatever it holds
+            // was left by the payer, who may have typed someone else's address (read before the save).
+            $fromPayer = PayLinks::madeByPayLink($user) && PayLinks::passwordAsMade($user);
             // The model hashes it; a new remember token signs out every "remember me" elsewhere.
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
             $changed = $user;
@@ -82,12 +86,17 @@ class PasswordResetController extends Controller
             return $this->linkRefused();
         }
 
+        if ($fromPayer) {
+            // The payer's keys, connected apps and phones go too, not only their sessions.
+            PayLinks::endPayerAccess($changed);
+        }
+
         $this->mailer->completed($changed, $request->ip());
 
         // Every browser signed in to the account signs in again, with the new password: its
         // saved sessions end now, and any session kept elsewhere ends on its next page, as its
         // password no longer matches (AuthenticateSession, in the web group: bootstrap/app.php).
-        $this->endSessionsOf($changed);
+        MemberSessions::endAll($changed);
 
         // Whoever was signed in on this browser signs in again, with the new password.
         if (Auth::check()) {
@@ -99,15 +108,6 @@ class PasswordResetController extends Controller
         return redirect()->route('login')
             ->with('password_reset_status', __('ui.reset_password.done'))
             ->withInput(['email' => (string) $changed->email]);
-    }
-
-    /** The account's saved sessions, on every browser and device, as a blocked member's end. */
-    private function endSessionsOf(User $user): void
-    {
-        $table = (string) config('session.table', 'sessions');
-        if (Schema::hasTable($table)) {
-            DB::table($table)->where('user_id', $user->id)->delete();
-        }
     }
 
     private function linkRefused(): RedirectResponse

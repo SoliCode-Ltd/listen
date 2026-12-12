@@ -2,12 +2,17 @@
 
 namespace Tests\Feature\InApp;
 
+use App\Models\PayLink;
 use App\Models\User;
 use App\Services\Auth\AppleSignIn;
 use App\Services\BlockedUserService;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 /**
@@ -140,6 +145,36 @@ class IphoneAppleSignInTest extends InAppTestCase
         $this->signIn($this->token(['sub' => '009999.other', 'email' => 'victim@example.test', 'email_verified' => 'false']))->assertStatus(422);
         $this->assertGuest();
         $this->assertNull($other->fresh()->apple_id);
+    }
+
+    public function test_the_first_apple_join_of_an_account_a_pay_link_made_ends_the_payers_ways_in(): void
+    {
+        // A "Pay now" link made this account for the address its payer typed, and signed the payer
+        // in: the address may be someone else's (App\Services\Billing\PayLinks::beforeFirstJoin).
+        $member = User::factory()->create([
+            'email' => 'fatima@example.test', 'email_verified_at' => null, 'remember_token' => 'payers-remember-token',
+            'google_id' => null, 'apple_id' => null, 'firebase_uid' => null, 'password' => Hash::make(Str::password(32)),
+        ]);
+        $password = (string) $member->password;
+        $token = Str::random(PayLink::TOKEN_LENGTH);
+        PayLink::query()->create([
+            'token_hash' => hash('sha256', $token), 'token_encrypted' => Crypt::encryptString($token),
+            'plan_slug' => 'pro', 'billing_cycle' => 'monthly', 'locale' => 'en', 'channel' => 'chat',
+            'status' => PayLink::CLAIMED, 'user_id' => $member->id, 'created_account' => true,
+            'stripe_payment_method_id' => 'pm_card_x', 'expires_at' => now()->addDays(7),
+            'password_check' => hash('sha256', $password),
+        ]);
+        DB::table('sessions')->insert(['id' => 'payer-phone', 'user_id' => $member->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+
+        // The mailbox's owner signs in with Apple in the iPhone app.
+        $this->signIn($this->token())->assertOk();
+
+        $member->refresh();
+        $this->assertAuthenticatedAs($member);
+        $this->assertSame('001234.abcdef0123456789abcdef0123456789.0123', $member->apple_id);
+        $this->assertFalse(DB::table('sessions')->where('id', 'payer-phone')->exists(), 'the payer\'s session ended');
+        $this->assertNotSame('payers-remember-token', (string) $member->remember_token);
+        $this->assertNotSame($password, (string) $member->password, 'the password nobody knew is changed');
     }
 
     public function test_a_token_that_is_not_apples_or_not_for_this_app_signs_nobody_in(): void
