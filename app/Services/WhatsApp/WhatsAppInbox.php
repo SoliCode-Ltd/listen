@@ -171,8 +171,16 @@ class WhatsAppInbox
                 ->whereNotIn('status', [WhatsAppMessage::DELIVERED, WhatsAppMessage::READ, WhatsAppMessage::FAILED])
                 ->update(['status' => WhatsAppMessage::FAILED, 'reason' => is_numeric($code) ? (string) (int) $code : 'failed']);
             if ($failed === 1) {
+                $sent->refresh();
+                // A "Pay now" button the customer's WhatsApp could not take: the same reply goes out
+                // once as text after Meta has its answer, and is not charged only if that fails too.
+                if (WhatsAppReplies::buttonMayGoAsText($sent, (string) $sent->reason)) {
+                    WhatsAppReplies::buttonAsTextAfterResponse((int) $sent->id);
+
+                    return;
+                }
                 // Meta took it and could not deliver it: an agent's reply that never arrived is not charged.
-                app(WhatsAppReplies::class)->notCharged($sent->refresh());
+                app(WhatsAppReplies::class)->notCharged($sent);
             }
 
             return;

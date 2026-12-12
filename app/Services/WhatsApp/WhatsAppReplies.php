@@ -99,6 +99,13 @@ class WhatsAppReplies
      */
     private const BUTTON_REFUSED = ['100', '131008', '131009', '131051', '135000'];
 
+    /**
+     * Meta's reasons, in a status that comes later, why a message with a button it had taken did
+     * not reach the customer (their WhatsApp cannot take it, an old one say): the same reply then
+     * goes out once as text (payButtonFailedLater).
+     */
+    private const BUTTON_FAILED_LATER = ['100', '131009', '131026', '131051', '135000'];
+
     private const MORE = 'more';
 
     private const DONE = 'done';
@@ -908,28 +915,7 @@ class WhatsAppReplies
         $thread = $out->thread;
         $number = $thread?->number;
         $agent = $out->sent_by === self::AGENT;
-        $chat = $agent && $out->agent_conversation_id !== null ? AgentConversation::query()->find($out->agent_conversation_id) : null;
-        // The agent that wrote it, also when it was deleted since.
-        $writer = $chat?->agent;
-        $why = match (true) {
-            $thread === null || $number === null => 'gone',
-            // A newer reply to this customer was written meanwhile: this one never goes out after it.
-            // Also one only its chat kept so far (its run stopped before it was sent: the same
-            // messages asked again send it).
-            $agent && (self::newerReply($out) || self::keptAfter($chat, (string) $out->reply_key)) => 'superseded',
-            ! WhatsAppAccess::allows($number->user) => 'access',
-            $agent && (WhatsAppAccess::stopped() || AgentAccess::callsStopped()) => 'stopped',
-            $agent && ! $number->isOn() => 'off',
-            // Its agent, or the one the number answers with now, was paused, suspended or deleted
-            // while the reply waited.
-            $agent && (! self::agentSpeaks($writer) || ! self::agentSpeaks($number->agent)) => 'agent_off',
-            // ... or is no longer one this number may answer with ("Who can use it").
-            $agent && (! WhatsAppAccess::agentAllowed($number->user, $writer) || ! WhatsAppAccess::agentAllowed($number->user, $number->agent)) => 'access',
-            // The business started answering this customer itself while the reply was written.
-            $agent && $thread->isPaused() => 'paused',
-            ! $thread->windowOpen() => 'window',
-            default => null,
-        };
+        $why = $this->held($out, $thread, $number);
         if ($why !== null) {
             $out->forceFill(['status' => WhatsAppMessage::FAILED, 'reason' => $why, 'claimed_at' => null])->save();
             $this->notCharged($out);
@@ -969,12 +955,45 @@ class WhatsAppReplies
     }
 
     /**
+     * Why a reply may not go out now, or null when it may: the switches looked at again, as each
+     * time a reply that waited is sent (send(), payButtonFailedLater()).
+     */
+    private function held(WhatsAppMessage $out, ?WhatsAppThread $thread, ?WhatsAppNumber $number): ?string
+    {
+        $agent = $out->sent_by === self::AGENT;
+        $chat = $agent && $out->agent_conversation_id !== null ? AgentConversation::query()->find($out->agent_conversation_id) : null;
+        // The agent that wrote it, also when it was deleted since.
+        $writer = $chat?->agent;
+
+        return match (true) {
+            $thread === null || $number === null => 'gone',
+            // A newer reply to this customer was written meanwhile: this one never goes out after it.
+            // Also one only its chat kept so far (its run stopped before it was sent: the same
+            // messages asked again send it).
+            $agent && (self::newerReply($out) || self::keptAfter($chat, (string) $out->reply_key)) => 'superseded',
+            ! WhatsAppAccess::allows($number->user) => 'access',
+            $agent && (WhatsAppAccess::stopped() || AgentAccess::callsStopped()) => 'stopped',
+            $agent && ! $number->isOn() => 'off',
+            // Its agent, or the one the number answers with now, was paused, suspended or deleted
+            // while the reply waited.
+            $agent && (! self::agentSpeaks($writer) || ! self::agentSpeaks($number->agent)) => 'agent_off',
+            // ... or is no longer one this number may answer with ("Who can use it").
+            $agent && (! WhatsAppAccess::agentAllowed($number->user, $writer) || ! WhatsAppAccess::agentAllowed($number->user, $number->agent)) => 'access',
+            // The business started answering this customer itself while the reply was written.
+            $agent && $thread->isPaused() => 'paused',
+            ! $thread->windowOpen() => 'window',
+            default => null,
+        };
+    }
+
+    /**
      * A reply with Listen's "Pay now" button (Meta's cta_url): its words, and the button that opens the
      * link's page in the link's language. A link that can no longer be paid (claimed, expired or
      * locked by the time the reply goes out), or whose address cannot be read, sends the words alone,
-     * as the website leaves such a button out (PayLinks::withUrls). When Meta refuses a message with a
-     * button (the number may not be allowed one), the same reply goes out once more as text, the
-     * address on its own line and no preview fetching it; the row keeps the words without it.
+     * as the website leaves such a button out (PayLinks::withUrls), and the row becomes a text. When
+     * Meta refuses a message with a button (the number may not be allowed one), the same reply goes
+     * out once more as text, the address on its own line and no preview fetching it; the row keeps
+     * the words without it.
      *
      * @return array{ok: bool, id?: string, error?: string, final?: bool}
      */
@@ -984,6 +1003,10 @@ class WhatsAppReplies
         $url = (string) $link?->url();
         // (Meta opens only an https address from a button: anything else would lose the words too.)
         if ($link === null || ! str_starts_with($url, 'https://') || ! $link->payable()) {
+            // Recorded as what went out, words alone (the link stays on the row): the admin and the
+            // agent's next conversation never read of a button the customer did not get.
+            $out->forceFill(['type' => 'text'])->save();
+
             return $this->cloud->sendText($number, $thread, (string) $out->body, false);
         }
         $sent = $this->cloud->sendCtaUrl($number, $thread, (string) $out->body, PayLinks::buttonLabel((string) $link->locale), $url);
@@ -994,6 +1017,84 @@ class WhatsAppReplies
         }
 
         return $sent;
+    }
+
+    /**
+     * Whether a reply Meta reported failed after taking it is an agent's "Pay now" button that the
+     * customer's WhatsApp could not take ($code, Meta's error code): it may then go out once as text
+     * (payButtonFailedLater), and its credits wait for that.
+     */
+    public static function buttonMayGoAsText(WhatsAppMessage $sent, string $code): bool
+    {
+        return in_array($code, self::BUTTON_FAILED_LATER, true) && $sent->sent_by === self::AGENT
+            && $sent->type === 'interactive' && WhatsAppMessage::keepsPayLink() && (bool) $sent->pay_link_id;
+    }
+
+    /**
+     * Once Meta has its answer to the delivery that reported it (WhatsAppInbox): the failed button
+     * goes out as text (payButtonFailedLater), in this same process.
+     */
+    public static function buttonAsTextAfterResponse(int $messageId): void
+    {
+        dispatch(function () use ($messageId): void {
+            ignore_user_abort(true);
+            app(self::class)->payButtonFailedLater($messageId);
+        })->afterResponse();
+    }
+
+    /**
+     * A "Pay now" button Meta took and reported later it could not deliver (buttonMayGoAsText): the
+     * same reply goes out once more as text, the address on its own line and no preview fetching
+     * it, as a refused button does (sendPayButton); the row keeps the words without it, with Meta's
+     * new id. Only while a waiting reply could be sent now (held()) and its link can still be paid.
+     * Otherwise, or when the text fails too, the reply is not charged (notCharged), unless the text
+     * may have reached the customer.
+     */
+    public function payButtonFailedLater(int $messageId): bool
+    {
+        $sent = WhatsAppMessage::query()->find($messageId);
+        if ($sent === null || $sent->status !== WhatsAppMessage::FAILED || ! self::buttonMayGoAsText($sent, (string) $sent->reason)) {
+            return false;
+        }
+        try {
+            if ($this->buttonAsText($sent)) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            WhatsAppLog::error('WhatsApp: a Pay now button that failed could not be sent as text.', $e, ['message' => $sent->id]);
+        }
+        $this->notCharged($sent->refresh());
+
+        return false;
+    }
+
+    private function buttonAsText(WhatsAppMessage $sent): bool
+    {
+        $thread = $sent->thread;
+        $number = $thread?->number;
+        $link = PayLink::ready() ? PayLink::query()->find($sent->pay_link_id) : null;
+        $url = (string) $link?->url();
+        if ($this->held($sent, $thread, $number) !== null || $link === null || ! str_starts_with($url, 'https://') || ! $link->payable()
+            // Once for a reply, also when the text fails in its turn.
+            || ! Cache::add('whatsapp-pay-text:'.$sent->id, true, now()->addDays(2))) {
+            return false;
+        }
+        $code = (string) $sent->reason;
+        $resent = $this->cloud->sendText($number, $thread, (string) $sent->body."\n\n".$url, false);
+        if (! $resent['ok']) {
+            // One that may have reached them stays charged, as any reply that may have.
+            if (in_array((string) ($resent['error'] ?? ''), self::MAY_HAVE_ARRIVED, true)) {
+                $sent->forceFill(['reason' => mb_substr((string) $resent['error'], 0, 40)])->save();
+            }
+
+            return false;
+        }
+        $wamid = mb_substr(trim((string) ($resent['id'] ?? '')), 0, 191);
+        $sent->forceFill(['status' => WhatsAppMessage::SENT, 'wamid' => $wamid !== '' ? $wamid : null, 'sent_at' => now(), 'reason' => null])->save();
+        $number->forceFill(['last_message_at' => now()])->saveQuietly();
+        Log::warning('WhatsApp: the Pay now button could not be delivered; sent as text.', ['message' => $sent->id, 'error' => $code]);
+
+        return true;
     }
 
     /**

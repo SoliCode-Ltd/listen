@@ -30,6 +30,7 @@ use App\Http\Middleware\InAppMode;
 use App\Http\Middleware\RequireApiScope;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\ServePagesToAgents;
+use App\Http\Middleware\StartSessionKeepingPayLinksOut;
 use App\Http\Middleware\SyncSubscriptionStatus;
 use App\Mcp\McpErrors;
 use App\Support\Api\ApiError;
@@ -42,6 +43,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Session\Middleware\AuthenticateSession;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
@@ -97,6 +99,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // First of the web group: the public pages Cloudflare may keep (App\Support\PublicPageCache).
         $middleware->web(prepend: [CachePublicPages::class]);
+
+        // The session, keeping a pay link's address (its token) out of "the previous page".
+        $middleware->web(replace: [StartSession::class => StartSessionKeepingPayLinksOut::class]);
 
         $middleware->web(append: [
             // A session ends on its next page once the account's password has changed (a reset
@@ -191,6 +196,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
             if ($request->user() && $request->routeIs('login.submit', 'register.submit')) {
                 return redirect()->route('dashboard');
+            }
+
+            // A pay link's "Sign in to continue": back on its page (never kept as the previous
+            // page, and the page's referrer is its origin only), the message where the page shows it.
+            if ($request->routeIs('billing.pay-link.sign-in')) {
+                return redirect()->route('billing.pay-link.show', ['token' => (string) $request->route('token')])
+                    ->withErrors(['email' => __('ui.auth.session_expired'), 'auth' => __('ui.auth.session_expired')]);
             }
 
             return back()

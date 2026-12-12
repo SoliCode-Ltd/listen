@@ -17,7 +17,6 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
-use Livewire\Livewire;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
 use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
@@ -44,10 +43,6 @@ class PayLinkPageTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // Livewire remembers in a static that an earlier test (an admin page) drew a component, and
-        // would then add its own script to every page these tests read. A request of the site's
-        // starts without it; so does each test here.
-        Livewire::flushState();
 
         config([
             'services.stripe.key' => 'pk_test_fake',
@@ -259,6 +254,34 @@ class PayLinkPageTest extends TestCase
             ->assertSee(e(__('pay_link.pay', ['amount' => "\u{2066}".$amount."\u{2069}"], 'ar')), false)
             ->assertSee(e(__('pay_link.plan_monthly', ['plan' => $this->pro->getLocalizedName('ar')], 'ar')), false);
         $this->assertMatchesRegularExpression('/\p{Arabic}/u', __('pay_link.email_label', [], 'ar'));
+    }
+
+    /**
+     * "This email already has a Listen account" shows, under its title, the email the visitor typed
+     * (as text, from their own input), in a cell of the page's direction; "Use another email" stays below.
+     */
+    public function test_the_existing_account_panel_shows_the_email_typed_under_its_title(): void
+    {
+        [, $token] = $this->link();
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+            $html = (string) $this->page($token)->assertOk()->getContent();
+            $this->assertSame(1, preg_match('#<section class="pay-existing pay-box pay-section" id="pay-existing" hidden>(.*?)</section>#s', $html, $panel), $locale);
+            $this->assertMatchesRegularExpression('#^\s*<h2>[^<]+</h2>\s*<p class="pay-existing-email"><bdi dir="ltr" id="pay-existing-shown"></bdi></p>\s*<p>#', $panel[1], $locale);
+            $this->assertLessThan(strpos($panel[1], 'id="pay-other-email"'), strpos($panel[1], 'id="pay-existing-shown"'));
+            $this->assertStringContainsString("if ($('pay-existing-shown')) $('pay-existing-shown').textContent = email;", $html);
+            $this->assertStringContainsString('.pay-body .pay-existing .pay-existing-email { text-align: start;', $html);
+        }
+    }
+
+    public function test_a_paid_link_says_in_arabic_that_the_plan_it_was_sent_for_is_paid(): void
+    {
+        [, $token] = $this->link(['locale' => 'ar', 'status' => PayLink::CLAIMED, 'email' => 'payer@example.com', 'claimed_at' => now()]);
+        app()->setLocale('ar');
+
+        $this->page($token)->assertOk()
+            ->assertSee('<p>الباقة التي أُرسل لها هذا الرابط مدفوعة بالفعل. سجّل الدخول لاستخدامها.</p>', false);
     }
 
     public function test_every_pay_link_string_exists_in_both_languages_and_names_no_company(): void

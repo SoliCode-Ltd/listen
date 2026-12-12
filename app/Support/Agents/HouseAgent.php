@@ -6,6 +6,7 @@ use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Services\Billing\PayLinks;
+use App\Services\LocalizedPricingService;
 use App\Support\DialectCounts;
 use App\Support\SeoClaudePage;
 use App\Support\SeoComparePages;
@@ -236,11 +237,17 @@ final class HouseAgent
             '- After the tool, say in one or two short sentences what its answer tells you to: the price exactly as it writes it (in their currency; the payment page shows the exact amount before they pay), and nothing about the price beyond it.',
             '- Asked again for the same plan and billing, call the tool again with the same choice: the same button comes back. One plan at a time.',
             '- The payment page asks for their email and takes a card or the phone\'s wallet. If that email already has a Listen account, the page asks them to sign in, and the usual checkout continues there; a member who changes plan pays only the difference.',
-            '- In Egypt, the payment page also offers InstaPay or Vodafone Cash, after making an account.',
             '- Buying a plan is not a problem with a payment: send the button yourself. A problem with a payment already made (a charge, a refund, a card refused on their account) goes to the team, as your steps say.',
             '- Never ask for card details in the chat: the payment page takes them.',
-            'Plan codes for the tool:',
         ];
+        // Only while the page shows its Egypt line (PayLinkController::egypt): the ways to pay there
+        // that the admin switched on, never one that is off.
+        $egypt = array_values(array_intersect_key(['instapay' => 'InstaPay', 'vodafone_cash' => 'Vodafone Cash'],
+            array_flip(app(LocalizedPricingService::class)->enabledManualMethods('EG'))));
+        if ($egypt !== []) {
+            array_splice($lines, -2, 0, ['- In Egypt, the payment page also has a line "Other ways to pay in Egypt": it makes an account first, then the checkout takes '.implode(' or ', $egypt).'.']);
+        }
+        $lines[] = 'Plan codes for the tool:';
         foreach (app(PayLinks::class)->sellable() as $slug => $sold) {
             $plan = $sold['plan'];
             $cycles = (array) ($sold['cycles'] ?? []);

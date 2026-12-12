@@ -175,6 +175,13 @@ class RateLimitServiceProvider extends ServiceProvider
                 return response()->json(['ok' => false, 'message' => $message], 429, $headers);
             }
 
+            // A pay link's "Sign in to continue" form: back on its own page, by name (its address
+            // is never kept as the previous page, and the page sends only its origin as referrer).
+            if ($request->routeIs('billing.pay-link.sign-in')) {
+                return redirect()->route('billing.pay-link.show', ['token' => (string) $request->route('token')])
+                    ->withErrors(['email' => $message, 'auth' => $message]);
+            }
+
             return back()
                 ->withInput($request->except(['password', 'password_confirmation', '_token']))
                 ->withErrors(['email' => $message, 'auth' => $message]);
