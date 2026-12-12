@@ -376,8 +376,8 @@ class PayLinkController extends Controller
             'base_usd_cents' => $cents,
             'amount_formatted' => (string) ($quote['amount_formatted'] ?? ''),
             'offer' => isset($quote['offer']) && $quote['offer'] !== '' ? (string) $quote['offer'] : null,
+            'original_formatted' => isset($quote['original_formatted']) && $quote['original_formatted'] !== '' ? (string) $quote['original_formatted'] : null,
             'is_converted' => (bool) ($quote['is_converted'] ?? false),
-            'base_usd_formatted' => (string) ($quote['base_usd_formatted'] ?? ''),
             'wallet_cents' => strtoupper((string) ($quote['charge_currency'] ?? '')) === 'USD' ? $cents : 0,
         ];
     }

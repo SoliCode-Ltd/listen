@@ -169,6 +169,17 @@ class PayLinks
         });
     }
 
+    /** The full monthly price, converted as the pricing page does, while a monthly offer runs. */
+    private function originalPrice(Plan $model, string $cycle, array $plan, array $countryContext, string $offerPrice): ?string
+    {
+        if ($cycle !== 'monthly' || empty($plan['has_discount']) || (int) $model->price_cents <= 0) {
+            return null;
+        }
+        $full = (string) ($this->pricing->convertedQuoteFromUsd((int) $model->price_cents, 'monthly', $countryContext, 'stripe', app()->getLocale())['amount_formatted'] ?? '');
+
+        return $full !== '' && $full !== $offerPrice ? $full : null;
+    }
+
     /**
      * The tool's declaration (in the form LiveSession::tools gives them), or null when nothing is
      * sold. Its words stay the same from one reply to the next while the plans do: a model that
@@ -319,6 +330,9 @@ class PayLinks
                 'is_converted' => (bool) ($entry['is_converted'] ?? false),
                 'base_usd_formatted' => (string) ($entry['base_usd_formatted'] ?? ''),
                 'offer' => $cycle === 'monthly' && ! empty($plan['has_discount']) ? ($plan['discount_terms']['monthly'] ?? null) : null,
+                // The plan's full monthly price in the same currency, crossed out beside the offer
+                // price as on the pricing page; null without an offer.
+                'original_formatted' => $this->originalPrice($model, $cycle, $plan, $countryContext, (string) ($entry['amount_formatted'] ?? '')),
                 // No language in it: the same price is the same fingerprint on either page.
                 'fingerprint' => sha1((string) json_encode([$priceId, $couponId, $baseCents, $chargeCurrency])),
             ];

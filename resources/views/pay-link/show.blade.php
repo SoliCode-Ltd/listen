@@ -76,6 +76,7 @@
     .pay-body .pay-plan-name { margin: 0; color: var(--muted); font-size: 15px; font-weight: 600; }
     .pay-body .pay-price { margin: 6px 0 0; color: var(--text); font-size: 32px; font-weight: 700; line-height: 1.2; }
     .pay-body .pay-price .pay-per { font-size: 16px; font-weight: 500; color: var(--muted); }
+    .pay-body .pay-price .pay-was { font-size: 16px; font-weight: 500; color: var(--muted); white-space: nowrap; }
     .pay-body .pay-note { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
     .pay-body .pay-offer { margin: 10px 0 0; color: var(--accent-text, var(--a)); font-size: 14px; font-weight: 600; line-height: 1.6; }
     .pay-body .pay-step { display: grid; gap: 10px; }
@@ -186,8 +187,7 @@
       @php($q = \App\Http\Controllers\PayLinkController::quoteForPage($quote))
       <section class="pay-box pay-section" id="pay-form">
         <p class="pay-plan-name">{{ __('pay_link.plan_'.$cycle, ['plan' => $planName]) }}</p>
-        <p class="pay-price"><bdi dir="ltr" id="pay-amount">{{ $q['amount_formatted'] }}</bdi> <span class="pay-per">{{ __($cycle === 'yearly' ? 'pay_link.price_year' : 'pay_link.price_month') }}</span></p>
-        <p class="pay-note" id="pay-charged" @unless($q['is_converted']) hidden @endunless>{{ $q['is_converted'] ? __('pay_link.charged_as', ['usd' => $isolate($q['base_usd_formatted'])]) : '' }}</p>
+        <p class="pay-price"><bdi dir="ltr" id="pay-amount">{{ $q['amount_formatted'] }}</bdi> <span class="pay-per">{{ __($cycle === 'yearly' ? 'pay_link.price_year' : 'pay_link.price_month') }}</span> <s class="pay-was" id="pay-was" @if($q['original_formatted'] === null) hidden @endif><bdi dir="ltr">{{ $q['original_formatted'] }}</bdi></s></p>
         <p class="pay-offer" id="pay-offer" @if($q['offer'] === null) hidden @endif>{{ $q['offer'] }}</p>
         <p class="pay-note">{{ __($cycle === 'yearly' ? 'pay_link.renews_yearly' : 'pay_link.renews_monthly') }}</p>
       </section>

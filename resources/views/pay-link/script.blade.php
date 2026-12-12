@@ -23,7 +23,6 @@
           'bank_not_done' => __('pay_link.bank_not_done'),
           'pending' => __('pay_link.pending'),
           'pending_long' => __('pay_link.pending_long'),
-          'charged_as' => __('pay_link.charged_as'),
           'confirm_sent' => __('pay_link.confirm_sent'),
           'generic' => __('pay_link.errors.generic'),
           'email' => __('pay_link.errors.email'),
@@ -423,11 +422,8 @@ document.addEventListener('DOMContentLoaded', function () {
   function priceChanged(d) {
     quote = d.quote;
     $('pay-amount').textContent = quote.amount_formatted;
-    var charged = $('pay-charged');
-    if (charged) {
-      charged.hidden = !quote.is_converted;
-      charged.textContent = quote.is_converted ? fill(i18n.charged_as, 'usd', isolate(quote.base_usd_formatted)) : '';
-    }
+    var was = $('pay-was');
+    if (was) { was.hidden = !quote.original_formatted; was.firstElementChild.textContent = quote.original_formatted || ''; }
     var offer = $('pay-offer');
     if (offer) { offer.hidden = !quote.offer; offer.textContent = quote.offer || ''; }
     if (payButton) payButton.textContent = payLabel();
