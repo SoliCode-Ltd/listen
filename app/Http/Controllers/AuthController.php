@@ -13,6 +13,7 @@ use App\Services\Auth\AuthSettingsService;
 use App\Services\Auth\MemberSignIn;
 use App\Services\Auth\MemberSignUp;
 use App\Services\Auth\PhoneAuthBridgeService;
+use App\Services\Billing\PayLinks;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralService;
 use App\Http\Middleware\CaptureReferralVisit;
@@ -208,7 +209,14 @@ class AuthController extends Controller
         }
 
         $cycle = $request->query('billing_cycle') === 'yearly' ? 'yearly' : 'monthly';
-        $request->session()->put('url.intended', route('billing.page', ['plan' => $plan->slug, 'billing_cycle' => $cycle]));
+        $parameters = ['plan' => $plan->slug, 'billing_cycle' => $cycle];
+        // A way to pay by hand chosen before signing up (the pay link page's Egypt line): the
+        // checkout opens with it chosen. Only these two; anything else is left out.
+        $method = $request->query('payment_method');
+        if (is_string($method) && in_array($method, ['instapay', 'vodafone_cash'], true)) {
+            $parameters['payment_method'] = $method;
+        }
+        $request->session()->put('url.intended', route('billing.page', $parameters));
     }
 
     public function register(Request $request)
@@ -340,6 +348,8 @@ class AuthController extends Controller
             $user = User::create($payload);
             $justCreated = true;
         } else {
+            // An account a pay link made, joined to Google for the first time: its other sessions end first.
+            PayLinks::beforeFirstJoin($user);
             $user->update([
                 'google_id' => $user->google_id ?: $googleId,
                 // A new picture the column cannot hold keeps the one the member has.
@@ -496,6 +506,8 @@ class AuthController extends Controller
             ]);
             $justCreated = true;
         } else {
+            // An account a pay link made, joined to Apple for the first time: its other sessions end first.
+            PayLinks::beforeFirstJoin($user);
             $justCreated = false;
         }
 
@@ -672,6 +684,8 @@ class AuthController extends Controller
             ]);
             $justCreated = true;
         } else {
+            // An account a pay link made, joined to Apple for the first time: its other sessions end first.
+            PayLinks::beforeFirstJoin($user);
             $justCreated = false;
         }
 

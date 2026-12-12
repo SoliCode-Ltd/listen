@@ -18,6 +18,7 @@ use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Acquisition\Touch;
 use App\Support\Agents\AgentAccess;
 use App\Support\Auth\DeviceCookie;
+use App\Support\Auth\MemberSessions;
 use App\Support\EmailVerification;
 use App\Support\LiveServer;
 use App\Support\WhatsApp\WhatsAppAccess;
@@ -437,6 +438,28 @@ class PayLinks
         }
 
         return ! EmailVerification::isVerified($user) || $cardId === null || $cardId === self::payLinkCard($user);
+    }
+
+    /**
+     * The first Google, Apple or Firebase sign-in joined to an account a pay link made (E20): every
+     * other way into the account ends before the one joining is signed in. Its remember-me token
+     * changes and its saved sessions end (MemberSessions::endAll). The payer was signed in on an
+     * email that may be someone else's, and the mailbox's owner, joining, must not share the
+     * account with them.
+     *
+     * Called where a sign-in joins an account by its email, before the join writes its id, so it
+     * acts only while the account has none of the three. The password is left alone: only the
+     * mailbox's owner can have set one. Every other account is left exactly as it was.
+     */
+    public static function beforeFirstJoin(User $user): void
+    {
+        if (filled($user->google_id) || filled($user->apple_id) || filled($user->firebase_uid) || ! self::madeByPayLink($user)) {
+            return;
+        }
+
+        $user->forceFill(['remember_token' => Str::random(60)])->save();
+        MemberSessions::endAll($user);
+        Log::info('Pay link account: its first Google or Apple sign-in ended its other sessions.', ['user_id' => $user->id]);
     }
 
     /**

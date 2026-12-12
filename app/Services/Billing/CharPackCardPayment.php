@@ -95,6 +95,13 @@ class CharPackCardPayment
 
                 return ['status' => 'failed', 'purchase' => $purchase->fresh(), 'message' => __('ui.extra_credits.no_saved_card')];
             }
+            // An account a pay link made: its saved card is charged only once it can be its own
+            // (PayLinks::needsCardAgain). A card typed in the dialog is never stopped here.
+            if (PayLinks::needsCardAgain($user, $card)) {
+                $this->extraCredits->markFailed($purchase, 'Card needed: pay-link account.');
+
+                return ['status' => 'failed', 'purchase' => $purchase->fresh(), 'message' => __('pay_link.card_again')];
+            }
         }
 
         $plan = $purchase->plan()->value('slug');
