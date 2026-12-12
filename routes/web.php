@@ -27,6 +27,7 @@ use App\Http\Controllers\ExtraCreditsController;
 use App\Http\Controllers\FavoriteVoicesController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LandedController;
+use App\Http\Controllers\ListenRatingController;
 use App\Http\Controllers\ManualPaymentController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NewsletterUnsubscribeController;
@@ -683,6 +684,9 @@ Route::group([
         Route::post('/voice-shares/stop', [VoiceShareController::class, 'stop'])->middleware('throttle:30,1,voice-shares-stop')->name('voice-shares.stop');
         Route::post('/voice-shares/sent', [VoiceShareController::class, 'sent'])->middleware('throttle:60,1,voice-shares-sent')->name('voice-shares.sent');
         Route::post('/voice-ratings', [VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
+        // "How is Listen so far?": a member's stars for Listen itself, from the studio's sheet.
+        Route::post('/listen-rating/ask', [ListenRatingController::class, 'ask'])->middleware('throttle:30,1,listen-rating-ask')->name('listen-rating.ask');
+        Route::post('/listen-rating', [ListenRatingController::class, 'store'])->middleware('throttle:20,1,listen-rating')->name('listen-rating.store');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');

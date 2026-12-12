@@ -721,6 +721,30 @@ return [
     ],
 
     // ===== MANAGE SUBSCRIPTION PAGE =====
+    // "How is Listen so far?": a member's stars for Listen itself, asked once in the studio
+    // (components/listen-rating), and the home page's last section (components/home/ratings).
+    'listen_rating' => [
+        'question' => 'ما رأيك في إسمع حتى الآن؟',
+        'sub' => 'قيّم تجربتك. لن يأخذ أكثر من ثانية.',
+        'later' => 'ليس الآن',
+        'close' => 'إغلاق',
+        'star' => ':n من 5',
+        'words' => [1 => 'ضعيف', 2 => 'مقبول', 3 => 'جيد', 4 => 'جيد جدًا', 5 => 'ممتاز'],
+        'more_good' => 'ما أكثر ما أعجبك؟ (اختياري)',
+        'more_bad' => 'ما الذي نحسّنه؟ (اختياري)',
+        'placeholder' => 'اكتب لنا في كلمات قليلة…',
+        'may_show' => 'قد يظهر تعليقك في موقعنا مع اسمك الأول.',
+        'send' => 'إرسال',
+        'thanks' => 'شكرًا لك!',
+        'saved' => 'حُفظ تقييمك.',
+        'failed' => 'تعذّر حفظ تقييمك. حاول مرة أخرى.',
+        'home_title' => 'ماذا يقول الأعضاء',
+        'home_sub' => 'تقييمات من أشخاص يصنعون أصواتهم مع إسمع.',
+        'home_from' => '{1} من تقييم واحد|{2} من تقييمين|[3,10] من :count تقييمات|[11,*] من :count تقييمًا',
+        'home_plan' => 'باقة :plan',
+        'home_score' => ':average من 5، من :count تقييمًا',
+    ],
+
     // "Did this sound right?" on a voice a member made (public/js/voice-rating.js).
     'rating' => [
         'question' => 'هل الصوت كما أردت؟',
