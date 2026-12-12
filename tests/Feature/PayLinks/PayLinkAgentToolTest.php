@@ -471,6 +471,27 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertSame(2, PayLink::query()->count());
     }
 
+    public function test_the_website_chat_counts_the_links_of_the_address_it_comes_from(): void
+    {
+        // The address the chat's requests come from (api()), hashed as AgentCallController hashes it.
+        $key = 'pay-link-mint-net:'.hash('sha256', '203.0.113.9');
+        $house = $this->house();
+        Http::fake(['*:generateContent' => Http::sequence()
+            ->push(self::calls('pay_link', ['plan' => 'pro', 'cycle' => 'monthly', 'language' => 'en']))
+            ->push(self::says('Here it is.'))]);
+        $this->send($this->open($house), 'm1', 'Pro monthly')->assertOk()->assertJsonPath('links.0.network', 'pay');
+        $this->assertSame(1, (int) Cache::get($key));
+
+        // Claude's way, from another visitor string on the same address: counted for the address too.
+        $this->claudeForEveryone();
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push(self::claudeCalls('pay_link', ['plan' => 'pro', 'cycle' => 'yearly', 'language' => 'en']))
+            ->push(self::claudeSays('Here it is.'))]);
+        $this->send($this->open($house, [], 'v-2'), 'm1', 'Pro yearly')->assertOk()->assertJsonPath('links.0.network', 'pay');
+        $this->assertSame(2, (int) Cache::get($key));
+        $this->assertSame(2, PayLink::query()->count());
+    }
+
     public function test_a_call_can_never_mint_a_link(): void
     {
         Http::fake(['*auth_tokens' => Http::response(['name' => 'auth_tokens/live-key'])]);
