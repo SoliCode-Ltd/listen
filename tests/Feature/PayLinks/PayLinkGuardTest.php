@@ -12,7 +12,11 @@ use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\StripePackGateway;
 use App\Services\PlanAccessService;
 use App\Support\CreditPeriod;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Session\FileSessionHandler;
+use Illuminate\Session\Store;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -200,7 +204,9 @@ class PayLinkGuardTest extends TestCase
         $this->assertSame('google-owner', $member->google_id);
         $this->assertSame(0, DB::table('sessions')->where('user_id', $member->id)->count(), 'the payer\'s sessions ended');
         $this->assertNotSame('payers-remember-token', (string) $member->remember_token);
-        $this->assertSame($password, (string) $member->password, 'the password is left alone');
+        // Still the password the link set, which nobody knows: it changes too, so a session kept
+        // anywhere else ends on its next page.
+        $this->assertNotSame($password, (string) $member->password, 'the password nobody knows is changed');
 
         // A second join (Apple after Google) does nothing more.
         $this->signOutHere();
@@ -211,6 +217,59 @@ class PayLinkGuardTest extends TestCase
         $this->assertSame('apple-owner', $member->apple_id);
         $this->assertTrue(DB::table('sessions')->where('id', 'owner-tablet')->exists());
         $this->assertSame($token, (string) $member->remember_token);
+    }
+
+    public function test_a_password_the_mailbox_owner_chose_is_left_alone_at_the_join(): void
+    {
+        $member = $this->payLinkAccount(['remember_token' => 'payers-remember-token']);
+        $this->savedSessions($member, ['payer-phone']);
+        // The mailbox's owner reset the password first (the reset itself ended the payer's sessions).
+        $member->forceFill(['password' => Hash::make('the-mailbox-owners-own-password')])->save();
+        $password = (string) $member->fresh()->password;
+
+        $this->fakeGoogle('ali@example.com', 'google-owner');
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+
+        $member->refresh();
+        $this->assertSame('google-owner', $member->google_id);
+        $this->assertSame($password, (string) $member->password, 'theirs: they still sign in with it');
+        $this->assertTrue(Hash::check('the-mailbox-owners-own-password', (string) $member->password));
+        $this->assertFalse(DB::table('sessions')->where('id', 'payer-phone')->exists());
+        $this->assertNotSame('payers-remember-token', (string) $member->remember_token);
+    }
+
+    public function test_the_first_join_ends_a_session_kept_outside_the_database(): void
+    {
+        // A server whose sessions are files: deleting the session table's rows reaches none of them.
+        $dir = sys_get_temp_dir().'/pay-link-sessions-'.Str::random(8);
+        mkdir($dir, 0777, true);
+        config(['session.driver' => 'file', 'session.files' => $dir]);
+        app('session')->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+
+        try {
+            $member = $this->payLinkAccount(['remember_token' => 'payers-remember-token']);
+            // The payer's browser, signed in as the paying browser's one sign-in left it.
+            $id = Str::random(40);
+            $store = new Store((string) config('session.cookie'), new FileSessionHandler(new Filesystem, $dir, 120), $id, (string) config('session.serialization', 'php'));
+            $store->start();
+            $store->put(Auth::guard('web')->getName(), $member->id);
+            $store->put('_token', Str::random(40));
+            $store->save();
+            $this->assertSame(200, $this->asSession($id)->status(), 'signed in before');
+
+            // The mailbox's owner joins with Google, in their own browser.
+            $this->signOutHere();
+            $this->defaultCookies = [];
+            $this->fakeGoogle('ali@example.com', 'google-owner');
+            $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+            $this->assertSame('google-owner', $member->fresh()->google_id);
+
+            // The payer's next page: signed out.
+            $this->assertSame(401, $this->asSession($id)->status(), 'the payer no longer holds the account');
+        } finally {
+            (new Filesystem)->deleteDirectory($dir);
+        }
     }
 
     public function test_a_join_after_the_email_was_confirmed_through_the_link_still_ends_the_sessions(): void
@@ -307,9 +366,23 @@ class PayLinkGuardTest extends TestCase
             'status' => PayLink::CLAIMED, 'email' => $user->email, 'user_id' => $user->id, 'created_account' => true,
             'stripe_customer_id' => $customer, 'stripe_subscription_id' => 'sub_'.$customer, 'stripe_payment_method_id' => 'pm_card_x',
             'paid_at' => now(), 'claimed_at' => now(), 'claimed_via' => 'browser',
+            // The password as finish() made it: nobody knows it.
+            'password_check' => hash('sha256', (string) $user->password),
         ]);
 
         return $user->fresh();
+    }
+
+    /** A request from the browser holding this session (its cookie), signed in or not by it alone. */
+    private function asSession(string $sessionId): \Illuminate\Testing\TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+        $this->defaultCookies = [];
+
+        return $this->withCredentials()->withCookie((string) config('session.cookie'), $sessionId)
+            ->withHeaders(['CF-IPCountry' => 'US'])
+            ->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->getJson($this->localizedRoute('billing.extra-credits'));
     }
 
     /** @return array{id: string, brand: string, last4: string, exp_month: int, exp_year: int} */

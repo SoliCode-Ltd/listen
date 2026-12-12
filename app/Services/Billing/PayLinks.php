@@ -26,6 +26,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -448,8 +449,11 @@ class PayLinks
      * account with them.
      *
      * Called where a sign-in joins an account by its email, before the join writes its id, so it
-     * acts only while the account has none of the three. The password is left alone: only the
-     * mailbox's owner can have set one. Every other account is left exactly as it was.
+     * acts only while the account has none of the three. While the password is still the one the
+     * site set (passwordAsMade: nobody knows it), it changes too, so a session kept outside the
+     * session table (another session driver) ends on its next page (AuthenticateSession). A
+     * password someone chose since (a reset, which only the mailbox's owner can make) is left
+     * alone. Every other account is left exactly as it was.
      */
     public static function beforeFirstJoin(User $user): void
     {
@@ -457,9 +461,32 @@ class PayLinks
             return;
         }
 
-        $user->forceFill(['remember_token' => Str::random(60)])->save();
+        $fill = ['remember_token' => Str::random(60)];
+        if (self::passwordAsMade($user)) {
+            $fill['password'] = Hash::make(Str::password(32));
+        }
+        $user->forceFill($fill)->save();
         MemberSessions::endAll($user);
         Log::info('Pay link account: its first Google or Apple sign-in ended its other sessions.', ['user_id' => $user->id]);
+    }
+
+    /**
+     * Whether the account's password is still the one finish() or Change set (pay_links.password_check):
+     * nobody knows it, so changing it locks nobody out. False for every other account, and before
+     * the pay_links table exists.
+     */
+    public static function passwordAsMade(User $user): bool
+    {
+        if ((int) ($user->id ?? 0) <= 0 || ! PayLink::ready()) {
+            return false;
+        }
+
+        $check = (string) PayLink::query()
+            ->where('user_id', $user->id)
+            ->where('created_account', true)
+            ->value('password_check');
+
+        return $check !== '' && hash_equals($check, hash('sha256', (string) $user->password));
     }
 
     /**
