@@ -7,6 +7,7 @@ use App\Models\PayLink;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
+use App\Services\Billing\PayLinkCheckout;
 use App\Services\Billing\PayLinks;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
@@ -399,6 +400,67 @@ class PayLinkFlowTest extends TestCase
         $this->step('pay', $this->payBody(['quote' => $quote['fingerprint'], 'amount' => 1]), $token)
             ->assertStatus(409)->assertJson(['state' => 'price_changed']);
         $this->assertSame([], $this->stripe->requests);
+    }
+
+    public function test_an_account_made_by_the_backstop_signs_in_the_payer_who_comes_back(): void
+    {
+        [$link, $token] = $this->payLink();
+        $this->stripeNeedsAction($link);
+        $quote = $this->shownQuote($token);
+        $this->step('pay', $this->payBody(['quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']]), $token)->assertStatus(402);
+
+        // The bank said yes, but the tab was closed before the page could post finish.
+        $amount = $this->expectedCents($link);
+        $this->stripe->answer('get', '/v1/payment_intents/pi_pl', $this->stripeIntent('pi_pl', 'succeeded'));
+        $this->stripeLive($link, amount: $amount);
+
+        // Stripe's webhook, once the paying browser has been quiet for the grace: the account is made, nobody signed in.
+        $this->travel(PayLinkCheckout::GRACE_MINUTES + 1)->minutes();
+        config(['services.stripe.webhook_secret' => '']);
+        $this->postJson('/api/stripe/webhook', [
+            'id' => 'evt_pl_paid',
+            'type' => 'invoice.paid',
+            'data' => ['object' => $this->stripeInvoice('in_sub_pl', 'sub_pl', 'paid', 'pi_pl', 'cus_pl', $amount)],
+        ])->assertOk();
+        $link->refresh();
+        $this->assertSame(PayLink::CLAIMED, $link->status);
+        $this->assertSame('webhook', $link->claimed_via);
+        $this->assertNull($link->signed_in_at);
+        $user = User::query()->where('email', 'ali@example.com')->firstOrFail();
+        $this->assertGuest();
+
+        // The payer's browser comes back: the page shows the account and posts finish once, which signs in.
+        $this->page($token)->assertOk()->assertSee('data-state="success"', false)->assertSee('"needsSignIn":true', false);
+        $this->assertGuest();
+        $this->step('finish', [], $token)->assertOk()->assertJson(['ok' => true, 'state' => 'success', 'signed_in' => true, 'account' => ['email' => 'ali@example.com']]);
+        $this->assertAuthenticatedAs($user);
+        $this->assertNotNull($link->fresh()->signed_in_at);
+    }
+
+    public function test_the_egypt_line_keeps_the_payment_method_through_sign_up(): void
+    {
+        foreach (['instapay', 'vodafone_cash'] as $method) {
+            $this->anotherBrowser();
+            // As the pay page's Egypt line links it (localizedRoute keeps only the path).
+            $this->get($this->localizedRoute('register').'?'.http_build_query(['plan' => 'pro', 'billing_cycle' => 'monthly', 'payment_method' => $method]))->assertOk();
+            $intended = (string) session('url.intended');
+            $this->assertStringStartsWith(route('billing.page'), $intended);
+            $this->assertSame(['billing_cycle' => 'monthly', 'payment_method' => $method, 'plan' => 'pro'], $this->queryOf($intended));
+        }
+
+        // Only those two: anything else in the address is not carried into the checkout.
+        $this->anotherBrowser();
+        $this->get($this->localizedRoute('register').'?'.http_build_query(['plan' => 'pro', 'billing_cycle' => 'monthly', 'payment_method' => 'card_on_file']))->assertOk();
+        $this->assertSame(['billing_cycle' => 'monthly', 'plan' => 'pro'], $this->queryOf((string) session('url.intended')));
+    }
+
+    /** An address's query, sorted by name: what it carries, whatever order it is written in. @return array<string, mixed> */
+    private function queryOf(string $url): array
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        ksort($query);
+
+        return $query;
     }
 
     public function test_the_payers_session_signs_in_once_and_only_soon(): void
