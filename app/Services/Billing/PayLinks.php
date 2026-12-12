@@ -10,13 +10,17 @@ use App\Models\PayLink;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppThread;
 use App\Services\Acquisition\VisitSources;
 use App\Services\Agents\AgentChats;
 use App\Services\LocalizedPricingService;
+use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Acquisition\Touch;
+use App\Support\Agents\AgentAccess;
 use App\Support\Auth\DeviceCookie;
 use App\Support\EmailVerification;
 use App\Support\LiveServer;
+use App\Support\WhatsApp\WhatsAppAccess;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -435,14 +439,42 @@ class PayLinks
     }
 
     /**
-     * After a link's account is made and its plan is on. Part C sends the customer's WhatsApp
-     * thread one short line there ("your plan is active", no email, price or account detail),
-     * only while WhatsApp allows a free-form message and never from a server that may not act on
-     * customers. Until then it does nothing.
+     * After a link's account is made and its plan is on: a link sent on WhatsApp gets its thread
+     * one short line from Listen ("your plan is active", no email, price or account detail), once,
+     * only while WhatsApp allows a free-form message, and never from a server that may not act on
+     * customers or while the admin has stopped the replies. The website's chat gets nothing.
      */
     public function afterClaim(PayLink $link): void
     {
-        return;
+        // Never from a server that may not act on customers (E14), and never once the admin pressed
+        // "Stop all WhatsApp replies now" or stopped the agents: send() checks those only for the
+        // agent's own replies.
+        if ($link->channel !== AgentChats::WHATSAPP || ! $link->whatsapp_thread_id || ! WhatsAppAccess::ready()
+            || ! LiveServer::allowsCustomerActions() || WhatsAppAccess::stopped() || AgentAccess::callsStopped()) {
+            return;
+        }
+        $thread = WhatsAppThread::query()->find($link->whatsapp_thread_id);
+        $number = $thread?->number;
+        // Only while WhatsApp allows a free-form message (24 hours from the customer's last), and only
+        // where the business may write: a short line, with no email, price or account detail.
+        if (! $thread || ! $number || ! $thread->windowOpen() || ! $number->isOn() || ! WhatsAppAccess::allows($number->user)) {
+            return;
+        }
+        $out = WhatsAppMessage::query()->create([
+            'whatsapp_thread_id' => $thread->id,
+            'direction' => WhatsAppMessage::OUT,
+            'type' => 'text',
+            'body' => (string) __('pay_link.whatsapp_paid', [], $link->locale === 'en' ? 'en' : 'ar'),
+            // Listen's own line: it pauses nothing, never counts as the agent's reply or the owner's
+            // words, and is sent once, never again (WhatsAppReplies::send).
+            'sent_by' => WhatsAppReplies::LISTEN,
+            'status' => WhatsAppMessage::QUEUED,
+        ]);
+        $replies = app(WhatsAppReplies::class);
+        if ($replies->send($out)) {
+            // Kept in the agent's open conversation, if one is open: it knows the plan is on.
+            $replies->businessWrote($thread, $out);
+        }
     }
 
     /** The button's words in a language, at most 20 characters (a WhatsApp button's limit). */
