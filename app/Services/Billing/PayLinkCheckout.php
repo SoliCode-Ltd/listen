@@ -218,13 +218,6 @@ class PayLinkCheckout
                 return ['status' => 'price_changed', 'quote' => $quote];
             }
 
-            if ((int) $link->attempts >= self::MAX_ATTEMPTS) {
-                $link->forceFill(['status' => PayLink::LOCKED, 'reason' => 'attempts'])->save();
-                rescue(fn () => $this->detachCards($link), null, false);
-
-                return ['status' => 'locked'];
-            }
-
             $emailLock = Cache::lock(self::emailLockKey($email), 120);
             if (! $emailLock->get()) {
                 $emailLock = null;
@@ -600,7 +593,7 @@ class PayLinkCheckout
     // The payment
 
     /**
-     * Steps 9-16 of Pay, under both locks: the card, earlier attempts, binding, the customer, the
+     * Steps 9-16 of Pay, under both locks: the card, earlier attempts, the attempts lock, binding, the customer, the
      * subscription, the price check against Stripe's invoice, the server's confirm and its outcome.
      * 'paid' means money was taken and the caller finishes once the locks are let go.
      *
@@ -655,6 +648,15 @@ class PayLinkCheckout
                 if ($takeover) {
                     $this->detachCards($link);
                 }
+            }
+
+            // Out of attempts: locked only now, once Stripe said none was paid (a paid one finished
+            // above for its payer) and the unpaid ones were let go, so no paying card is detached.
+            if ((int) $link->attempts >= self::MAX_ATTEMPTS) {
+                $link->forceFill(['status' => PayLink::LOCKED, 'reason' => 'attempts'])->save();
+                rescue(fn () => $this->detachCards($link), null, false);
+
+                return ['status' => 'locked'];
             }
 
             $name = Str::limit(strip_tags(trim((string) ($input['name'] ?? ''))), 120, '');

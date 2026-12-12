@@ -855,6 +855,51 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_sub_old/void'), 'the sweep lets it go, not the page');
     }
 
+    public function test_the_attempts_lock_asks_stripe_first_whether_the_link_was_paid(): void
+    {
+        // The sixth attempt's confirm timed out after Stripe charged: its subscription is live.
+        // The payer presses Pay again.
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'bound_at' => now()->subMinutes(2), 'touched_at' => now()->subMinute(), 'attempts' => PayLinkCheckout::MAX_ATTEMPTS,
+            'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => 'sub_pl', 'stripe_payment_method_id' => 'pm_card_x',
+        ]);
+        $request = $this->visitor();
+        $this->stripeLive($link);
+        $this->stripe->answer('post', '/v1/payment_methods/pm_card_x/detach', $this->stripeCard('pm_card_x'));
+
+        $result = $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser());
+
+        // Paid: finished for its payer, and the card that pays it stays.
+        $this->assertSame('claimed', $result['status']);
+        $this->assertSame(PayLink::CLAIMED, $link->fresh()->status);
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/subscriptions'));
+
+        // Nothing paid: locked, and the cards go.
+        [$unpaid] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'second@example.com', 'session_hash' => $this->browser('b'),
+            'bound_at' => now()->subMinutes(2), 'touched_at' => now()->subMinute(), 'attempts' => PayLinkCheckout::MAX_ATTEMPTS,
+            'stripe_customer_id' => 'cus_2', 'stripe_subscription_id' => null, 'stripe_payment_method_id' => 'pm_card_y',
+        ]);
+        $this->stripe->answer('get', '/v1/payment_methods/pm_card_y', $this->stripeCard('pm_card_y', 'cus_2'));
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([], '/v1/subscriptions'));
+        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([$this->stripeCard('pm_card_y', 'cus_2')], '/v1/payment_methods'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_card_y/detach', $this->stripeCard('pm_card_y'));
+        $before = count($this->stripe->requests);
+
+        $result = $this->checkout()->pay($unpaid, $request, $this->payInput($unpaid, $request, ['email' => 'second@example.com', 'payment_method' => 'pm_card_y']), $this->browser('b'));
+
+        $this->assertSame(['status' => 'locked'], $result);
+        $unpaid->refresh();
+        $this->assertSame(PayLink::LOCKED, $unpaid->status);
+        $this->assertSame('attempts', $unpaid->reason);
+        $this->assertSame(PayLinkCheckout::MAX_ATTEMPTS, (int) $unpaid->attempts);
+        $this->assertSentInOrder(['get /v1/subscriptions', 'get /v1/payment_methods', 'post /v1/payment_methods/pm_card_y/detach'], $before);
+        $this->assertFalse($this->stripe->sent('post', '/v1/subscriptions'), 'no attempt is made for this press');
+        $this->assertSame([], array_values(array_filter(array_slice($this->stripe->paths(), $before), fn (string $path): bool => str_starts_with($path, 'post /v1/customers'))));
+    }
+
     public function test_an_intent_that_succeeded_before_the_subscription_turned_active_is_paid(): void
     {
         [$link] = $this->payLink();
