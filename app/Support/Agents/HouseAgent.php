@@ -5,6 +5,7 @@ namespace App\Support\Agents;
 use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Services\Billing\PayLinks;
 use App\Support\DialectCounts;
 use App\Support\SeoClaudePage;
 use App\Support\SeoComparePages;
@@ -215,6 +216,43 @@ final class HouseAgent
         return $facts === '' ? '' : "# Agents on WhatsApp (facts, true now)\n"
             .'Members\' agents can also answer the messages customers send to the business\'s own WhatsApp number. Answer questions about it from these lines, as from the rest of the facts. They are about members\' agents, not about you or Listen\'s own help, which is as the facts say. The window that opens to connect a number is WhatsApp\'s own: never name the company that owns WhatsApp, or Facebook.'
             ."\n".$facts;
+    }
+
+    /**
+     * Its rule for the pay_link tool (App\Services\Billing\PayLinks), given in a written chat only
+     * while the tool is (AgentInstructions::build with $payLinks): when to send the "Pay now" button,
+     * what to say with it, and the plan codes the tool takes, read from the plans sold there. Fixed
+     * words, not texts(): an agent whose words the owner edited would never get new ones. The ways to
+     * pay named are those its facts name (CLAUDE.md, twelfth exception).
+     *
+     * @return list<string>
+     */
+    public static function payLinkRules(): array
+    {
+        $lines = [
+            '# Paying for a plan (the pay_link tool)',
+            '- When someone has chosen a Listen plan and whether to pay monthly or yearly, and wants to pay or subscribe, call the pay_link tool with that plan, that billing and the language they write in. It sends a "Pay now" button with your reply by itself: never write a link or a web address yourself, and never say where the button sits (above or below).',
+            '- If they have not said which plan or which billing yet, ask (one question at a time); when they are unsure, help them choose from the facts first. Send the button once they have chosen.',
+            '- After the tool, say in one or two short sentences what its answer tells you to: the price exactly as it writes it (in their currency; the payment page shows the exact amount before they pay), and nothing about the price beyond it.',
+            '- Asked again for the same plan and billing, call the tool again with the same choice: the same button comes back. One plan at a time.',
+            '- The payment page asks for their email and takes a card or the phone\'s wallet. If that email already has a Listen account, the page asks them to sign in, and the usual checkout continues there; a member who changes plan pays only the difference.',
+            '- In Egypt, the payment page also offers InstaPay or Vodafone Cash, after making an account.',
+            '- Buying a plan is not a problem with a payment: send the button yourself. A problem with a payment already made (a charge, a refund, a card refused on their account) goes to the team, as your steps say.',
+            '- Never ask for card details in the chat: the payment page takes them.',
+            'Plan codes for the tool:',
+        ];
+        foreach (app(PayLinks::class)->sellable() as $slug => $sold) {
+            $plan = $sold['plan'];
+            $cycles = (array) ($sold['cycles'] ?? []);
+            $only = match (true) {
+                ! in_array('yearly', $cycles, true) => ' (monthly only)',
+                ! in_array('monthly', $cycles, true) => ' (yearly only)',
+                default => '',
+            };
+            $lines[] = '- '.$plan->name.' ('.self::arabicPlan($plan).'): '.$slug.$only;
+        }
+
+        return $lines;
     }
 
     /**
