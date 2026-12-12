@@ -4,10 +4,12 @@ namespace App\Services\WhatsApp;
 
 use App\Models\Agent;
 use App\Models\AgentConversation;
+use App\Models\PayLink;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppNumber;
 use App\Models\WhatsAppThread;
 use App\Services\Agents\AgentChats;
+use App\Services\Billing\PayLinks;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentVisits;
 use App\Support\WhatsApp\WhatsAppAccess;
@@ -17,6 +19,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -89,6 +92,12 @@ class WhatsAppReplies
 
     /** Why a reply failed when it may still have reached the customer: it stays charged. */
     public const MAY_HAVE_ARRIVED = [...WhatsAppCloud::MAY_HAVE_ARRIVED, 'interrupted'];
+
+    /**
+     * Meta's refusals of a message's own form (WhatsAppCloud::FINAL): the number may not be allowed
+     * a message with a button. The same reply then goes out once as text, the address on its own line.
+     */
+    private const BUTTON_REFUSED = ['100', '131008', '131009', '131051', '135000'];
 
     private const MORE = 'more';
 
@@ -305,11 +314,17 @@ class WhatsAppReplies
                     $left[] = $old->id;
                 }
             }
+            // Listen's own "Pay now" goes as the reply's button (sendPayButton): one row, so the
+            // ceilings and newerReply() see one reply, and its address is never in the words.
+            [$pay, $others] = self::splitPay((array) ($result['links'] ?? []));
+            $button = $pay !== null && WhatsAppMessage::keepsPayLink();
+            $reply = (string) ($result['reply'] ?? '');
             $out = WhatsAppMessage::query()->create([
                 'whatsapp_thread_id' => $thread->id,
                 'direction' => WhatsAppMessage::OUT,
-                'type' => 'text',
-                'body' => self::replyText((string) ($result['reply'] ?? ''), (array) ($result['links'] ?? [])),
+                'type' => $button ? 'interactive' : 'text',
+                'body' => $button ? self::buttonText($reply, $others) : self::replyText($reply, $others),
+            ] + ($button ? ['pay_link_id' => (int) $pay['pay_link']] : []) + [
                 'sent_by' => self::AGENT,
                 'status' => WhatsAppMessage::QUEUED,
                 'agent_conversation_id' => $conversation->id,
@@ -672,9 +687,11 @@ class WhatsAppReplies
 
         $lines = [];
         foreach ($messages as $message) {
+            // A reply that went with a "Pay now" button says so: the model knows it was sent, never its address.
             $lines[] = $message->direction === WhatsAppMessage::IN
                 ? ['Customer', self::wordsOf($message)]
-                : [$message->sent_by === self::AGENT ? 'You' : 'Team', (string) $message->body];
+                : [$message->sent_by === self::AGENT ? 'You' : 'Team', (string) $message->body
+                    .($message->type === 'interactive' && WhatsAppMessage::keepsPayLink() && $message->pay_link_id ? ' (sent with a "Pay now" button)' : '')];
         }
 
         return AgentChats::record($lines, 300, 2400);
@@ -790,19 +807,83 @@ class WhatsAppReplies
     /** The reply as it is sent: the agent's words, then the links it was asked for, one a line. */
     private static function replyText(string $reply, array $links): string
     {
+        $urls = self::urlsOf($links);
+        $text = trim($reply);
+        if ($urls !== []) {
+            $text .= "\n\n".implode("\n", $urls);
+        }
+
+        return mb_substr($text, 0, WhatsAppCloud::MAX_TEXT);
+    }
+
+    /**
+     * The addresses of the links a reply was asked for (show_links), each once, eight at most. Never a
+     * "Pay now" (PayLinks): its address pays the plan and never goes in a message's words, where
+     * WhatsApp's preview would fetch it.
+     *
+     * @return list<string>
+     */
+    private static function urlsOf(array $links): array
+    {
         $urls = [];
         foreach ($links as $link) {
-            $url = is_array($link) ? trim((string) ($link['url'] ?? '')) : '';
+            $url = is_array($link) && ($link['network'] ?? '') !== PayLinks::NETWORK ? trim((string) ($link['url'] ?? '')) : '';
             if (preg_match('#^https?://\S+$#i', $url) === 1) {
                 $urls[$url] = $url;
             }
         }
-        $text = trim($reply);
-        if ($urls !== []) {
-            $text .= "\n\n".implode("\n", array_slice(array_values($urls), 0, 8));
+
+        return array_slice(array_values($urls), 0, 8);
+    }
+
+    /**
+     * A reply's links, apart: its "Pay now" (the first item of Listen's own pay link, PayLinks), or
+     * null, and the other links.
+     *
+     * @return array{0: ?array<string, mixed>, 1: list<array<string, mixed>>}
+     */
+    private static function splitPay(array $links): array
+    {
+        $pay = null;
+        $others = [];
+        foreach ($links as $link) {
+            if (! is_array($link)) {
+                continue;
+            }
+            if (($link['network'] ?? '') === PayLinks::NETWORK) {
+                $pay ??= (int) ($link['pay_link'] ?? 0) > 0 ? $link : null;
+
+                continue;
+            }
+            $others[] = $link;
         }
 
-        return mb_substr($text, 0, WhatsAppCloud::MAX_TEXT);
+        return [$pay, $others];
+    }
+
+    /**
+     * The words of a reply that goes with Listen's "Pay now" button (Meta's cta_url): within its 1024
+     * characters, and never cut inside an address, as Meta links the addresses in it. The other
+     * links' addresses come whole at the end, one a line (the last ones dropped when they would
+     * leave the words less than 200); the words are cut first, at a space near the end when there
+     * is one, with an ellipsis.
+     */
+    private static function buttonText(string $reply, array $others): string
+    {
+        $urls = self::urlsOf($others);
+        $room = fn (array $urls): int => WhatsAppCloud::MAX_BUTTON_BODY - ($urls === [] ? 0 : mb_strlen("\n\n".implode("\n", $urls)));
+        while ($urls !== [] && $room($urls) < 200) {
+            array_pop($urls);
+        }
+        $max = $room($urls);
+        $words = trim($reply);
+        if (mb_strlen($words) > $max) {
+            $cut = mb_substr($words, 0, $max - 1);
+            $space = max(mb_strrpos($cut, ' ') ?: 0, mb_strrpos($cut, "\n") ?: 0);
+            $words = rtrim($space > 0 && $space >= $max - 1 - 80 ? mb_substr($cut, 0, $space) : $cut).'…';
+        }
+
+        return $urls === [] ? $words : $words."\n\n".implode("\n", $urls);
     }
 
     /** The country of the customer's number, as Meta's id for them starts ("SA.…"). */
@@ -856,7 +937,9 @@ class WhatsAppReplies
             return false;
         }
 
-        $sent = $this->cloud->sendText($number, $thread, (string) $out->body, preg_match('#https?://#i', (string) $out->body) === 1);
+        $sent = $out->type === 'interactive' && WhatsAppMessage::keepsPayLink() && $out->pay_link_id
+            ? $this->sendPayButton($number, $thread, $out)
+            : $this->cloud->sendText($number, $thread, (string) $out->body, preg_match('#https?://#i', (string) $out->body) === 1);
         if ($sent['ok']) {
             // Meta's id for it, when Meta gave one (its later statuses find the reply by it).
             $wamid = mb_substr(trim((string) ($sent['id'] ?? '')), 0, 191);
@@ -883,6 +966,34 @@ class WhatsAppReplies
         $this->notCharged($out);
 
         return false;
+    }
+
+    /**
+     * A reply with Listen's "Pay now" button (Meta's cta_url): its words, and the button that opens the
+     * link's page in the link's language. A link that can no longer be paid (claimed, expired or
+     * locked by the time the reply goes out), or whose address cannot be read, sends the words alone,
+     * as the website leaves such a button out (PayLinks::withUrls). When Meta refuses a message with a
+     * button (the number may not be allowed one), the same reply goes out once more as text, the
+     * address on its own line and no preview fetching it; the row keeps the words without it.
+     *
+     * @return array{ok: bool, id?: string, error?: string, final?: bool}
+     */
+    private function sendPayButton(WhatsAppNumber $number, WhatsAppThread $thread, WhatsAppMessage $out): array
+    {
+        $link = PayLink::ready() ? PayLink::query()->find($out->pay_link_id) : null;
+        $url = (string) $link?->url();
+        // (Meta opens only an https address from a button: anything else would lose the words too.)
+        if ($link === null || ! str_starts_with($url, 'https://') || ! $link->payable()) {
+            return $this->cloud->sendText($number, $thread, (string) $out->body, false);
+        }
+        $sent = $this->cloud->sendCtaUrl($number, $thread, (string) $out->body, PayLinks::buttonLabel((string) $link->locale), $url);
+        if (! $sent['ok'] && ($sent['final'] ?? false) && in_array((string) ($sent['error'] ?? ''), self::BUTTON_REFUSED, true)) {
+            Log::warning('WhatsApp: the Pay now button was refused; sent as text.', ['message' => $out->id, 'error' => (string) $sent['error']]);
+
+            return $this->cloud->sendText($number, $thread, (string) $out->body."\n\n".$url, false);
+        }
+
+        return $sent;
     }
 
     /**
