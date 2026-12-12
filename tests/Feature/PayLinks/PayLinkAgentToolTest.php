@@ -325,6 +325,38 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertSame('en', app()->getLocale());
     }
 
+    /** A customer who pays in their own currency hears every price in it, never the facts' dollars. */
+    public function test_the_house_chat_gives_prices_in_the_customers_currency(): void
+    {
+        $links = app(PayLinks::class);
+        $house = $this->house('ar');
+
+        // Paying in dollars: nothing is added, the facts' prices stand.
+        $us = $this->started($house, ['visitor' => 'v-us']);
+        $us->forceFill(['country' => 'US'])->save();
+        $this->assertNull($links->localPrices($us, 'ar'));
+
+        // Paying in Egyptian pounds: every plan in pounds, with the rule against dollars.
+        SiteSetting::set('pricing_forced_country_code', 'EG', 'billing');
+        $eg = $this->started($house, ['visitor' => 'v-eg']);
+        $block = (string) $links->localPrices($eg, 'ar');
+        $quote = $links->quote('pro', 'monthly', app(\App\Services\LocalizedPricingService::class)->contextForCountry($eg->country), 'ar');
+        $this->assertTrue($quote['is_converted']);
+        $this->assertStringContainsString('# Prices in this customer\'s currency ('.$quote['currency'].')', $block);
+        $this->assertStringContainsString('never in dollars', $block);
+        $this->assertStringContainsString($quote['plan_name'].': '.$quote['amount_formatted'].' a month', $block);
+
+        // In the chat's instructions, after today's date and before the language line; a member's agent never.
+        Http::fake(['*:generateContent' => Http::response(self::says('أهلًا'))]);
+        $this->send($this->open($house, [], 'v-eg2'), 'm1', 'بكم باقة احترافي؟')->assertOk();
+        $system = (string) data_get(Http::recorded()->last()[0]->data(), 'systemInstruction.parts.0.text');
+        $this->assertStringContainsString($quote['amount_formatted'], $system);
+        $this->assertGreaterThan(strpos($system, '# Today'), strpos($system, '# Prices in this customer'));
+        $member = $this->agent($this->owner());
+        $this->send($this->open($member, [], 'v-eg3'), 'm1', 'Hi')->assertOk();
+        $this->assertStringNotContainsString('# Prices in this customer', (string) data_get(Http::recorded()->last()[0]->data(), 'systemInstruction.parts.0.text'));
+    }
+
     public function test_a_signed_in_member_hears_that_the_button_opens_their_checkout(): void
     {
         if (! AgentConversation::keepsCaller()) {

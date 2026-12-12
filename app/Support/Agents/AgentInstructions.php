@@ -53,7 +53,7 @@ final class AgentInstructions
      * (App\Services\Billing\PayLinks::offeredIn, decided by AgentChats::answer): its rule for it, and
      * the safety and links lines that name its "Pay now" button, are part of the instructions only then.
      */
-    public static function build(Agent $agent, bool $chat = false, string $place = self::SITE, bool $payLinks = false): string
+    public static function build(Agent $agent, bool $chat = false, string $place = self::SITE, bool $payLinks = false, string $localPrices = ''): string
     {
         // Only Listen's own agent in a written chat: a call, or a member's agent, reads exactly
         // what it read before, whatever a caller passes.
@@ -327,6 +327,12 @@ final class AgentInstructions
             $lines[] = '';
             $lines[] = '# Today';
             $lines[] = self::today($agent);
+            // Listen's own agent: the plans' prices in this customer's currency (PayLinks::localPrices),
+            // here in the part read anew each reply, as it changes with the customer.
+            if (trim($localPrices) !== '' && (bool) $agent->setting('house')) {
+                $lines[] = '';
+                $lines[] = trim($localPrices);
+            }
             $lines[] = '';
             $lines[] = self::writeIn($agent);
         }

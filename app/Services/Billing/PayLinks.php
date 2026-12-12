@@ -124,6 +124,52 @@ class PayLinks
     }
 
     /**
+     * The plans' prices in this conversation's own currency, for Listen's own agents' written chats:
+     * their saved facts and offers are in dollars, and a customer in Egypt or the Gulf must hear the
+     * price the pricing and payment pages show them. The same quote as the Pay now button, so the
+     * chat and the page agree. Null where the visitor's prices are in dollars anyway (nothing to
+     * change), or nothing is sold. Kept ten minutes per country and language.
+     */
+    public function localPrices(AgentConversation $conversation, string $locale): ?string
+    {
+        $locale = $locale === 'en' ? 'en' : 'ar';
+        $country = strtoupper(trim((string) $conversation->country));
+
+        return Cache::remember('pay-links:local-prices:'.($country !== '' ? $country : 'none').':'.$locale, 600, function () use ($conversation, $locale): ?string {
+            $context = $this->pricing->contextForCountry($conversation->country);
+            $lines = [];
+            $converted = false;
+            $currency = '';
+            foreach ($this->sellable() as $slug => $sold) {
+                $parts = [];
+                $name = '';
+                foreach ($sold['cycles'] as $cycle) {
+                    $quote = $this->quote($slug, $cycle, $context, $locale);
+                    if ($quote === null) {
+                        continue;
+                    }
+                    $converted = $converted || (bool) $quote['is_converted'];
+                    $currency = (string) $quote['currency'];
+                    $name = (string) $quote['plan_name'];
+                    $offer = $quote['offer'] !== null ? (string) preg_replace('/[.\s]+$/u', '', trim((string) $quote['offer'])) : '';
+                    $parts[] = $quote['amount_formatted'].' '.($cycle === 'yearly' ? 'a year' : 'a month').($offer !== '' ? ' ('.$offer.')' : '');
+                }
+                if ($parts !== []) {
+                    $lines[] = '- '.$name.': '.implode('; ', $parts);
+                }
+            }
+            if (! $converted || $lines === []) {
+                return null;
+            }
+
+            return implode("\n", array_merge([
+                '# Prices in this customer\'s currency ('.$currency.')',
+                'This customer pays in '.$currency.'. Give them every price, offer and saving in '.$currency.', exactly as written here: never in dollars, and never the dollar prices in your facts and offers above, which are for customers who pay in dollars. Give dollars only if they ask for dollars. The payment page shows the exact amount before they pay.',
+            ], $lines));
+        });
+    }
+
+    /**
      * The tool's declaration (in the form LiveSession::tools gives them), or null when nothing is
      * sold. Its words stay the same from one reply to the next while the plans do: a model that
      * caches the start of a chat reads the tools first.
