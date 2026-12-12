@@ -157,7 +157,7 @@ class PayLinkAgentToolTest extends TestCase
         }
         // The rest of the tools are the same for all of them.
         $this->assertSame($asked[1], array_values(array_diff($asked[0], ['pay_link'])));
-        // Never on a call: the call's tools (and Gemini Live's setup) never hold it.
+        // Never on a call: the call's tools (and the live call's setup) never hold it.
         $this->assertNotContains('pay_link', array_column(LiveSession::tools($house), 'name'));
         $this->assertNotContains('pay_link', array_column(LiveSession::tools($member), 'name'));
         $this->assertSame(0, PayLink::query()->count());
