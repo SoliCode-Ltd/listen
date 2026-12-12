@@ -63,8 +63,9 @@ return [
     'missing_title' => "This link doesn't work",
     'see_plans' => 'See plans',
     'sign_in' => 'Sign in',
-    // Names no way to pay until the owner says the page may.
-    'egypt_plain' => 'Other ways to pay in Egypt',
+    // Egypt's own ways to pay that are switched on, by the checkout's names for them.
+    'egypt' => 'Or pay by :methods',
+    'or' => 'or',
     'card_again' => 'For your safety, enter your card to pay this time.',
     'whatsapp_paid' => 'Your payment went through and your Listen plan is active. Thank you!',
     // The chat's record of the button (the admin and the owner's agent page): never its address.

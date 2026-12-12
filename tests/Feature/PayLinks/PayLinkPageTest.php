@@ -137,15 +137,13 @@ class PayLinkPageTest extends TestCase
                 ->assertSee('<bdi dir="ltr" id="pay-amount">'.e($plan['monthly']['amount_formatted']).'</bdi>', false)
                 ->assertSee(e($plan['discount_terms']['monthly']), false)
                 ->assertSee(e(__('pay_link.charged_as', ['usd' => "\u{2066}".$plan['monthly']['base_usd_formatted']."\u{2069}"])), false)
-                ->assertSee('<a href="'.e($register).'">'.e(__('pay_link.egypt_plain')).'</a>', false)
+                ->assertSee('<a href="'.e($register).'">'.e(__('pay_link.egypt', ['methods' => __('ui.billing.payment_method_instapay')])).'</a>', false)
                 ->getContent();
             $this->assertTrue($plan['monthly']['is_converted']);
 
-            // The other ways to pay are not named: not in the HTML, not in any case in the words.
-            foreach (['InstaPay', 'Vodafone', 'إنستاباي', 'فودافون'] as $name) {
-                $this->assertStringNotContainsString($name, $html, $name);
-            }
-            $this->assertDoesNotMatchRegularExpression('/instapay|vodafone/i', $this->visibleText($html));
+            // It names only the way to pay that is on, and only on that line.
+            $this->assertStringNotContainsString($locale === 'ar' ? 'فودافون' : 'Vodafone', $html);
+            $this->assertSame(1, substr_count($html, (string) __('ui.billing.payment_method_instapay')));
             // The wallet is charged the dollars the card is.
             $this->assertSame((int) $plan['monthly']['base_usd_cents'], $this->scriptConfig($html)['walletCents']);
         }
@@ -153,7 +151,13 @@ class PayLinkPageTest extends TestCase
         // Outside Egypt, or with the other ways to pay off, there is no such line.
         SiteSetting::set('manual_instapay_enabled', '0', 'billing');
         app()->setLocale('en');
-        $this->page($token)->assertOk()->assertDontSee(e(__('pay_link.egypt_plain')), false);
+        $this->page($token)->assertOk()->assertDontSee('class="pay-egypt"', false);
+
+        // Both on: both named, joined by the page's own "or".
+        SiteSetting::set('manual_instapay_enabled', '1', 'billing');
+        SiteSetting::set('manual_vodafone_cash_enabled', '1', 'billing');
+        SiteSetting::set('manual_vodafone_cash_number', '0123456780', 'billing');
+        $this->page($token)->assertOk()->assertSee('Or pay by InstaPay or Vodafone Cash', false);
     }
 
     public function test_a_signed_in_member_is_sent_to_the_checkout(): void
@@ -296,9 +300,9 @@ class PayLinkPageTest extends TestCase
         foreach (array_keys($ar) as $key) {
             $this->assertMatchesRegularExpression('/\p{Arabic}/u', $ar[$key], "ar.{$key}");
         }
-        // The Egypt line names no way to pay: there is no key for one.
-        $this->assertArrayNotHasKey('egypt', $en);
-        $this->assertArrayNotHasKey('or', $en);
+        // The Egypt line takes the ways to pay from the checkout's own names, never written here.
+        $this->assertDoesNotMatchRegularExpression(self::COMPANIES, $en['egypt']);
+        $this->assertDoesNotMatchRegularExpression(self::COMPANIES, $ar['egypt']);
         // The page also shows these words of the checkout's own.
         foreach (['ui.billing.decline_no_funds', 'ui.billing.decline_card_details', 'ui.billing.decline_try_again', 'ui.billing.decline_refused',
             'ui.billing.invalid_card_details', 'ui.billing.card_form_unavailable', 'ui.billing.wallet_or_card', 'ui.auth.phone_too_many_requests'] as $key) {

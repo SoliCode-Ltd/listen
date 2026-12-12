@@ -245,7 +245,7 @@ final class HouseAgent
         $egypt = array_values(array_intersect_key(['instapay' => 'InstaPay', 'vodafone_cash' => 'Vodafone Cash'],
             array_flip(app(LocalizedPricingService::class)->enabledManualMethods('EG'))));
         if ($egypt !== []) {
-            array_splice($lines, -2, 0, ['- In Egypt, the payment page also has a line "Other ways to pay in Egypt": it makes an account first, then the checkout takes '.implode(' or ', $egypt).'.']);
+            array_splice($lines, -2, 0, ['- In Egypt, the payment page also has a line "Or pay by '.implode(' or ', $egypt).'": it makes an account first, then the checkout takes '.implode(' or ', $egypt).'.']);
         }
         $lines[] = 'Plan codes for the tool:';
         foreach (app(PayLinks::class)->sellable() as $slug => $sold) {

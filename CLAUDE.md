@@ -171,6 +171,17 @@ These are the owner's standing instructions. Follow them in every session.
   say WhatsApp for agents is not available at the moment, and inside the apps
   they say nothing of it. Their rule is `HouseAgent::NEVER_NAME`. Members' own
   agents are not part of this.
+  A thirteenth exception the owner approved (12 December 2026): the page where a
+  visitor pays the plan Raed or Sara sent them a "Pay now" link for
+  (`/{ar|en}/pay/{token}`, `resources/views/pay-link/show.blade.php`). The Apple Pay
+  and Google Pay buttons there, the same wallet button as the checkout
+  (`<x-wallet-button>`, drawn by Stripe), with no sentence naming them; and, for
+  visitors in Egypt, one line naming InstaPay and Vodafone Cash (only those switched
+  on, by the checkout's own names, `ui.billing.payment_method_*`) that leads to
+  sign-up with that way to pay chosen (`PayLinkController::egypt`). Nothing else on
+  the page names another company: not WhatsApp, not the payment processor, not the
+  sign-in providers. The page loads no script but Stripe's and is never served
+  inside the apps (`billing.pay-link.*`).
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

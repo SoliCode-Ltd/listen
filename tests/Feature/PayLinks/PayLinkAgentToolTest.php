@@ -616,12 +616,12 @@ class PayLinkAgentToolTest extends TestCase
 
         SiteSetting::set('manual_instapay_enabled', '1', 'billing');
         SiteSetting::set('manual_instapay_number', '01000000000', 'billing');
-        $this->assertStringContainsString('- In Egypt, the payment page also has a line "Other ways to pay in Egypt": it makes an account first, then the checkout takes InstaPay.', $rules());
+        $this->assertStringContainsString('- In Egypt, the payment page also has a line "Or pay by InstaPay": it makes an account first, then the checkout takes InstaPay.', $rules());
         $this->assertStringNotContainsString('Vodafone', $rules());
 
         SiteSetting::set('manual_vodafone_cash_enabled', '1', 'billing');
         SiteSetting::set('manual_vodafone_cash_number', '01000000001', 'billing');
-        $this->assertStringContainsString('then the checkout takes InstaPay or Vodafone Cash.', $rules());
+        $this->assertStringContainsString('a line "Or pay by InstaPay or Vodafone Cash": it makes an account first, then the checkout takes InstaPay or Vodafone Cash.', $rules());
         // Still with the rest of the rule, before the plan codes.
         $this->assertLessThan(strpos($rules(), 'Plan codes for the tool:'), strpos($rules(), 'In Egypt'));
     }

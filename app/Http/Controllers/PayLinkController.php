@@ -480,8 +480,8 @@ class PayLinkController extends Controller
 
     /**
      * For visitors in Egypt where InstaPay or Vodafone Cash are on: one line to sign up and pay
-     * that way in the checkout, the method chosen already. Its words name neither (the
-     * owner has not answered yet), only "Other ways to pay in Egypt".
+     * that way in the checkout, the method chosen already. It names only the ways that are
+     * switched on, by the checkout's own names for them (the owner approved naming them here).
      *
      * @return array{url: string, text: string}|null
      */
@@ -501,7 +501,8 @@ class PayLinkController extends Controller
                 'billing_cycle' => (string) $link->billing_cycle,
                 'payment_method' => (string) $methods[0],
             ]),
-            'text' => __('pay_link.egypt_plain'),
+            'text' => __('pay_link.egypt', ['methods' => implode(' '.__('pay_link.or').' ', array_map(
+                static fn (string $method): string => __('ui.billing.payment_method_'.$method), $methods))]),
         ];
     }
 
