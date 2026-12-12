@@ -4,7 +4,6 @@ namespace Tests\Feature\PayLinks;
 
 use App\Models\Agent;
 use App\Models\PayLink;
-use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppNumber;
@@ -15,13 +14,13 @@ use App\Support\WhatsApp\AgentWhatsApp;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Once;
-use Stripe\ApiRequestor;
-use Tests\Support\FakeStripeHttpClient;
+use Illuminate\Support\Sleep;
+use Tests\Support\PayLinkFixtures;
 use Tests\Support\WhatsAppFakes;
 use Tests\TestCase;
 
@@ -35,10 +34,9 @@ use Tests\TestCase;
  */
 class PayLinkWhatsAppTest extends TestCase
 {
+    use PayLinkFixtures;
     use RefreshDatabase;
     use WhatsAppFakes;
-
-    private FakeStripeHttpClient $stripe;
 
     protected function setUp(): void
     {
@@ -50,22 +48,13 @@ class PayLinkWhatsAppTest extends TestCase
             'services.whatsapp.verify_token' => 'verify-me',
             'services.whatsapp.token' => 'site-token',
             'services.whatsapp.gather_seconds' => 0,
-            'services.stripe.key' => 'pk_test_fake',
-            'services.stripe.secret' => 'sk_test_fake',
-            'cashier.key' => 'pk_test_fake',
-            'cashier.secret' => 'sk_test_fake',
-            'listen.pay_links.enabled' => true,
             'listen.agents.chat_price_per_million' => ['in' => 0.0, 'out' => 0.0],
             'listen.agents.chat_price_changes' => [],
         ]);
-        $this->stripe = new FakeStripeHttpClient;
-        ApiRequestor::setHttpClient($this->stripe);
-        Plan::factory()->free()->create(['slug' => 'free', 'monthly_chars' => 10000, 'voice_tier' => 'standard']);
-        Plan::factory()->create(['slug' => 'pro', 'name' => 'Pro', 'price_cents' => 1000, 'monthly_chars' => 500000, 'is_active' => true,
-            'stripe_price_monthly' => 'price_pro_m', 'stripe_price_yearly' => 'price_pro_y',
-            'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER, 'stripe_coupon_id' => 'listen_pro_discount_30_forever']);
-        Cache::put('stripe_price_meta:price_pro_m', ['amount_cents' => 1000, 'currency' => 'USD', 'interval' => 'month', 'interval_count' => 1], now()->addDay());
-        Cache::put('stripe_price_meta:price_pro_y', ['amount_cents' => 9600, 'currency' => 'USD', 'interval' => 'year', 'interval_count' => 1], now()->addDay());
+        // Stripe faked, the switch on, and the plans Free and Pro (monthly and yearly) on sale.
+        $this->setUpPayLinks();
+        // A finish waiting on a lock sleeps on the test's clock, never on the machine's.
+        Sleep::fake(syncWithCarbon: true);
         // The customer writes from Saudi Arabia (their id starts "SA."): the rate is the admin's, never fetched.
         SiteSetting::set('pricing_exchange_rate_SAR', '3.75', 'billing');
         SiteSetting::set('agents_credits_per_minute', '8100', 'agents');
@@ -74,7 +63,7 @@ class PayLinkWhatsAppTest extends TestCase
 
     protected function tearDown(): void
     {
-        ApiRequestor::setHttpClient(null);
+        $this->tearDownPayLinks();
 
         parent::tearDown();
     }
@@ -206,16 +195,25 @@ class PayLinkWhatsAppTest extends TestCase
 
     public function test_after_payment_the_thread_gets_one_line_inside_the_window(): void
     {
+        Mail::fake();
         $this->houseNumber();
         $this->fake([self::payCall('ar'), self::says('هذا زر الدفع.')]);
         $this->deliver($this->text('عايز برو شهري', 'wamid.IN1'))->assertOk();
         $link = PayLink::query()->sole();
         $thread = WhatsAppThread::query()->sole();
         $this->assertSame($thread->id, (int) $link->whatsapp_thread_id);
-        $link->forceFill(['status' => PayLink::CLAIMED, 'claimed_at' => now()])->save();
         $before = count($this->sent());
 
-        app(PayLinks::class)->afterClaim($link);
+        // Paid on the page, which was closed after the bank's check: the sweep makes the account
+        // (PayLinkCheckout::finish) and, inline, sends the thread its line.
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+        $this->stripeLive($link, amount: $this->expectedCents($link));
+        $this->travel(6)->minutes();
+        $this->checkout()->sweep();
+        $link->refresh();
+        $this->assertSame([PayLink::CLAIMED, 'sweep'], [$link->status, $link->claimed_via]);
 
         $sent = $this->sent();
         $this->assertCount($before + 1, $sent);
