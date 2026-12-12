@@ -129,7 +129,9 @@ document.addEventListener('DOMContentLoaded', function () {
   function finishLoop() {
     var started = Date.now();
     var tries = 0;
-    var sawPending = false;
+    // Opened in the pending state, the page has no card to offer (the payment was taken): it only waits.
+    var canPay = Boolean($('pay-form'));
+    var sawPending = !canPay;
     var step = function () {
       return post(cfg.routes.finish, {}).then(function (r) {
         tries += 1;
@@ -140,6 +142,8 @@ document.addEventListener('DOMContentLoaded', function () {
           sawPending = true;
           if ($('pay-pending-text')) $('pay-pending-text').textContent = i18n.pending;
           only(['pay-pending']);
+        } else if (!canPay && r.status !== 403 && r.status !== 404 && r.status !== 410) {
+          // Any other answer here is a moment's wait, never a card form this state does not have.
         } else if (r.status === 402 && d.requires_action) {
           // The bank's check was left open: nothing was charged. A tap opens it again, never a loop.
           lastSecret = String(d.client_secret || lastSecret);
