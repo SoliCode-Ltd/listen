@@ -78,6 +78,7 @@ class PayLinkFlowTest extends TestCase
                 'can_change' => true,
                 'signed_in' => true,
                 'studio_url' => route('dashboard'),
+                'csrf' => session()->token(),
             ])
             ->assertCookie('listen_demo_device');
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));

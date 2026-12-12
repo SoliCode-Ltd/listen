@@ -83,6 +83,8 @@ document.addEventListener('DOMContentLoaded', function () {
   // ── Success (and its Change form) ──
   var account = cfg.account;
   function showSuccess(data) {
+    // Signed in just now: the new session's form token, for Change (a page drawn before has the old one).
+    if (data && typeof data.csrf === 'string' && data.csrf) { csrf = data.csrf; var meta = document.querySelector('meta[name="csrf-token"]'); if (meta) meta.setAttribute('content', csrf); }
     account = data.account || account || {};
     var email = String(account.email || '');
     if ($('pay-account-email')) $('pay-account-email').textContent = email;

@@ -328,6 +328,8 @@ class PayLinkController extends Controller
             'can_change' => $signedIn && $this->canChange($request, $link, $user),
             'signed_in' => $signedIn,
             'studio_url' => route('dashboard'),
+            // Signing in starts a new session and its form token: the page sends this one next (Change).
+            'csrf' => $request->session()->token(),
         ]);
     }
 
