@@ -189,7 +189,8 @@ class PayLinks
 
         $plan = (string) $quote['plan_name'];
         $price = ($quote['is_converted'] ? 'about ' : '').$quote['amount_formatted'].' '.($cycle === 'yearly' ? 'a year' : 'a month');
-        $offer = $quote['offer'] !== null ? rtrim(trim((string) $quote['offer']), '.。') : null;
+        // The sentence's own full stop goes (unicode-aware: Arabic letters share bytes with other marks).
+        $offer = $quote['offer'] !== null ? (string) preg_replace('/[.\s]+$/u', '', trim((string) $quote['offer'])) : null;
         $start = 'A "Pay now" button for the '.$plan.' plan, paid '.$cycle.', is sent with your reply. In one or two short sentences, in the customer\'s language: say the price is '.$price;
         $end = ' Never write a link or a web address, and never say where the button sits.';
 
