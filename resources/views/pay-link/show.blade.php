@@ -144,7 +144,7 @@
     .pay-body .pay-egypt { margin: 0; text-align: center; font-size: 14px; line-height: 1.9; }
     /* The underline sits clear of the letters' tails (p, y), thin, and skips them where they cross. */
     .pay-body .pay-egypt a { color: var(--accent-text, var(--a)); font-weight: 600; text-decoration: underline;
-      text-decoration-thickness: 1px; text-underline-offset: 5px; text-decoration-skip-ink: auto; }
+      text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-skip-ink: auto; }
     .pay-body .pay-check { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
       background: color-mix(in oklab, var(--ok) 16%, transparent); color: var(--ok); }
     .pay-body .pay-check svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.5; }
@@ -165,10 +165,10 @@
     @media (prefers-reduced-motion: reduce) { .pay-body .pay-spinner { animation-duration: 3s; } }
     .pay-body .auth-legal { width: 100%; line-height: 1.9; }
     /* Links' underlines sit clear of the letters: below the tails of p and y, and of the Arabic
-       letters' dots and tails (deeper in Arabic), thin, and skipping them where they cross. */
+       letters' dots and tails (a little lower in Arabic), thin, and skipping them where they cross. */
     .pay-body .auth-legal a, .pay-body .pay-egypt a { text-decoration: underline; text-decoration-thickness: 1px;
-      text-underline-offset: 5px; text-decoration-skip-ink: auto; }
-    html[dir="rtl"] .pay-body .auth-legal a, html[dir="rtl"] .pay-body .pay-egypt a { text-underline-offset: 8px; }
+      text-underline-offset: 3px; text-decoration-skip-ink: auto; }
+    html[dir="rtl"] .pay-body .auth-legal a, html[dir="rtl"] .pay-body .pay-egypt a { text-underline-offset: 4px; }
     @media (max-width: 480px) {
       html body.pay-body main.pay-main { padding-top: 20px; }
       .pay-body .pay-box { padding: 16px; }
