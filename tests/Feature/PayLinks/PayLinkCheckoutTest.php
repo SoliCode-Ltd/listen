@@ -755,6 +755,106 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame('ali@example.com', User::query()->sole()->email);
     }
 
+    public function test_a_failed_clean_up_never_lets_a_second_subscription_be_made_while_the_first_can_be_paid(): void
+    {
+        // The same browser presses Pay again with another card. Its first attempt's bank check is
+        // still open (the bank's app can still approve it), and Stripe cannot list its invoices just
+        // now, so it cannot be let go.
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'bound_at' => now()->subMinutes(3), 'touched_at' => now()->subMinutes(3), 'attempts' => 1,
+            'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => 'sub_old', 'stripe_payment_method_id' => 'pm_card_x',
+        ]);
+        $request = $this->visitor();
+        $amount = $this->expectedCents($link);
+        $this->stripeRetryPaid($link);
+        $this->stripe->answer('get', '/v1/payment_intents/pi_old', $this->stripeIntent('pi_old', 'requires_action', null, 'pm_card_x', $amount));
+        $this->stripe->answer('get', '/v1/invoices', ['error' => ['type' => 'api_error', 'message' => 'Stripe is down (test).']], 500);
+        $before = $link->fresh()->only(['email', 'session_hash', 'status', 'attempts', 'stripe_subscription_id', 'stripe_payment_method_id']);
+
+        $result = $this->checkout()->pay($link, $request, $this->payInput($link, $request, ['payment_method' => 'pm2']), $this->browser());
+
+        $this->assertSame(['status' => 'busy'], $result);
+        $this->assertFalse($this->stripe->sent('post', '/v1/subscriptions'), 'no second subscription');
+        $this->assertFalse($this->stripe->sent('post', '/v1/customers/cus_pl'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm2/attach'));
+        $this->assertSame($before, $link->fresh()->only(array_keys($before)));
+
+        // An attempt nothing can complete without our own confirm (its card was refused) goes on.
+        [$second] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'second@example.com', 'session_hash' => $this->browser('b'),
+            'bound_at' => now()->subMinutes(3), 'touched_at' => now()->subMinutes(3), 'attempts' => 1,
+            'stripe_customer_id' => 'cus_2', 'stripe_subscription_id' => 'sub_old2', 'stripe_payment_method_id' => 'pm_card_x',
+        ]);
+        $this->stripeRetryPaid($second, 'sub_old2', 'pi_old2', 'sub_2', 'pi_2', 'pm2', 'cus_2');
+        $this->stripe->answer('get', '/v1/invoices', ['error' => ['type' => 'api_error', 'message' => 'Stripe is down (test).']], 500);
+
+        $result = $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com', 'payment_method' => 'pm2']), $this->browser('b'));
+
+        $this->assertSame('claimed', $result['status']);
+        $this->assertSame('sub_2', $second->fresh()->stripe_subscription_id);
+        $this->assertSame(1, $this->stripe->count('post', '/v1/subscriptions'));
+    }
+
+    public function test_two_paid_link_subscriptions_are_claimed_on_the_older_with_both_cards_kept(): void
+    {
+        Log::spy();
+        // The first attempt's bank check was approved late, after a second attempt was paid too.
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'touched_at' => now(), 'attempts' => 2, 'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => 'sub_new',
+            'stripe_payment_method_id' => 'pm2',
+        ]);
+        $this->stripeLive($link, 'cus_pl', 'sub_new', 'pi_new');
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([
+            $this->stripeSub('sub_new', 'active', $link->id, 'pi_new'),
+            $this->stripeSub('sub_old', 'active', $link->id, 'pi_old', 'price_pro_m', 'paid', 'cus_pl', now()->subMinutes(20)->getTimestamp()),
+        ], '/v1/subscriptions'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_old', $this->stripeIntent('pi_old', 'succeeded', null, 'pm_card_x'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_new', $this->stripeIntent('pi_new', 'succeeded', null, 'pm2'));
+        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([
+            $this->stripeCard('pm_card_x', 'cus_pl'), $this->stripeCard('pm2', 'cus_pl'), $this->stripeCard('pm_other', 'cus_pl'),
+        ], '/v1/payment_methods'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_other/detach', $this->stripeCard('pm_other'));
+
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp);
+
+        $link->refresh();
+        $this->assertSame('sub_old', $link->stripe_subscription_id, 'the older one');
+        $this->assertSame('two_subscriptions', $link->reason);
+        // Each card that pays a live subscription stays, so neither renewal fails; any other goes.
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_other/detach'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm2/detach'));
+        // The team is told which ones, once.
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link has two paid subscriptions.'
+            && $context === ['pay_link' => $link->id, 'subscriptions' => ['sub_old', 'sub_new']])->once();
+    }
+
+    public function test_an_older_attempts_refused_payment_is_not_counted_as_a_decline(): void
+    {
+        // The row names its newest attempt (at the bank's check); Stripe still lists an older one
+        // whose card was refused, the only incomplete one it shows.
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'touched_at' => now(), 'attempts' => 2, 'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => 'sub_new',
+            'stripe_payment_method_id' => 'pm2',
+        ]);
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([
+            $this->stripeSub('sub_old', 'incomplete', $link->id, 'pi_old', 'price_pro_m', 'open', 'cus_pl', now()->subMinutes(20)->getTimestamp()),
+        ], '/v1/subscriptions'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_old', $this->stripeIntent('pi_old', 'requires_payment_method', 'card_declined'));
+
+        $this->assertSame(['status' => 'not_paid'], $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp));
+
+        $link->refresh();
+        $this->assertSame(0, (int) $link->declines);
+        $this->assertSame('sub_new', $link->stripe_subscription_id);
+        $this->assertNull(Cache::get('pay-link-declines-ip:'.hash('sha256', $this->visitorIp)));
+        $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_sub_old/void'), 'the sweep lets it go, not the page');
+    }
+
     public function test_an_intent_that_succeeded_before_the_subscription_turned_active_is_paid(): void
     {
         [$link] = $this->payLink();

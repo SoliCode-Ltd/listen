@@ -643,7 +643,9 @@ class PayLinkCheckout
                     if ($retired === 'paid') {
                         return ['status' => 'paid'];
                     }
-                    if ($retired === 'pending' || ($retired === 'failed' && $takeover)) {
+                    // A clean-up that failed leaves the attempt payable: never a second one beside an
+                    // attempt the bank can still complete by itself (or that cannot be read now).
+                    if ($retired === 'pending' || ($retired === 'failed' && ($takeover || $this->mayStillComplete($old)))) {
                         return ['status' => 'busy'];
                     }
                     if (in_array($retired, ['retired', 'gone'], true) && (string) $link->stripe_subscription_id === $oldId) {
@@ -1001,9 +1003,14 @@ class PayLinkCheckout
         }
         if ($held['count'] > 1 && ! in_array($link->reason, ['mismatch', 'two_subscriptions'], true)) {
             $link->reason = 'two_subscriptions';
-            Log::error('Pay link has two paid subscriptions.', ['pay_link' => $link->id]);
+            // Which ones: the team refunds every one but the one the row names.
+            Log::error('Pay link has two paid subscriptions.', [
+                'pay_link' => $link->id,
+                'subscriptions' => array_map(fn (object $live): string => (string) $live->id, $held['live']),
+            ]);
         }
-        if ((string) $link->stripe_subscription_id !== (string) $subscription->id) {
+        $named = (string) $link->stripe_subscription_id;
+        if ($named !== (string) $subscription->id) {
             $link->stripe_subscription_id = (string) $subscription->id;
         }
 
@@ -1068,9 +1075,10 @@ class PayLinkCheckout
                     fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
             }
 
-            // 12. Only the card that paid stays with the customer (E19); none goes while that card is not known.
-            if (filled($link->stripe_payment_method_id)) {
-                rescue(fn () => $this->detachCards($link, (string) $link->stripe_payment_method_id),
+            // 12. Only the cards that pay stay with the customer (E19); none goes while one of them is not known.
+            $keep = $this->paidCards($link, $held, $named);
+            if ($keep !== null) {
+                rescue(fn () => $this->detachCards($link, $keep),
                     fn (Throwable $e) => $this->stepFailed($link, $user, 12, $e), false);
             }
 
@@ -1289,11 +1297,11 @@ class PayLinkCheckout
      * that customer that carry this link's id. live (any Stripe charges: the oldest, and how many),
      * paid_cancelled (ended after it was paid), incomplete (the newest, with its payment), or none.
      *
-     * @return array{state: string, sub: ?object, pi: ?object, count: int, incomplete: list<object>}
+     * @return array{state: string, sub: ?object, pi: ?object, count: int, live: list<object>, incomplete: list<object>}
      */
     private function linkSubscriptions(PayLink $link, bool $withIntent = true): array
     {
-        $none = ['state' => 'none', 'sub' => null, 'pi' => null, 'count' => 0, 'incomplete' => []];
+        $none = ['state' => 'none', 'sub' => null, 'pi' => null, 'count' => 0, 'live' => [], 'incomplete' => []];
         $customerId = trim((string) $link->stripe_customer_id);
         if ($customerId === '') {
             return $none;
@@ -1317,13 +1325,13 @@ class PayLinkCheckout
 
         $live = $byCreated(array_values(array_filter($mine, fn (object $sub): bool => in_array((string) ($sub->status ?? ''), self::LIVE, true))));
         if ($live !== []) {
-            return ['state' => 'live', 'sub' => $live[0], 'pi' => null, 'count' => count($live), 'incomplete' => []];
+            return ['state' => 'live', 'sub' => $live[0], 'pi' => null, 'count' => count($live), 'live' => $live, 'incomplete' => []];
         }
 
         foreach ($mine as $sub) {
             $invoice = is_object($sub->latest_invoice ?? null) ? $sub->latest_invoice : null;
             if (in_array((string) ($sub->status ?? ''), ['canceled', 'incomplete_expired'], true) && (string) ($invoice->status ?? '') === 'paid') {
-                return ['state' => 'paid_cancelled', 'sub' => $sub, 'pi' => null, 'count' => 0, 'incomplete' => []];
+                return ['state' => 'paid_cancelled', 'sub' => $sub, 'pi' => null, 'count' => 0, 'live' => [], 'incomplete' => []];
             }
         }
 
@@ -1331,7 +1339,7 @@ class PayLinkCheckout
         if ($incomplete !== []) {
             $newest = $incomplete[count($incomplete) - 1];
 
-            return ['state' => 'incomplete', 'sub' => $newest, 'pi' => $withIntent ? $this->intentOf($newest) : null, 'count' => 0, 'incomplete' => $incomplete];
+            return ['state' => 'incomplete', 'sub' => $newest, 'pi' => $withIntent ? $this->intentOf($newest) : null, 'count' => 0, 'live' => [], 'incomplete' => $incomplete];
         }
 
         return $none;
@@ -1487,8 +1495,54 @@ class PayLinkCheckout
         return $outcome;
     }
 
-    /** The cards on the link's customer go, all of them or all but one (E19). */
-    private function detachCards(PayLink $link, ?string $keep = null): void
+    /**
+     * An attempt the bank can still complete without us: its payment waits on the bank's check, is
+     * on its way or was taken, or cannot be read now. One refused, or never confirmed, cannot.
+     */
+    private function mayStillComplete(object $subscription): bool
+    {
+        $intent = rescue(fn () => $this->intentOf($subscription), null, false);
+
+        return $intent === null || in_array((string) ($intent->status ?? ''), ['requires_action', 'processing', 'succeeded'], true);
+    }
+
+    /**
+     * The cards that pay the link's live subscriptions: the row's own, and, when more than one is
+     * live or the live one is not the attempt the row named ($named), the card of each live one
+     * (so no renewal is left without its card). Null while any of them cannot be known: then no
+     * card goes.
+     *
+     * @param  array<string, mixed>  $held
+     * @return list<string>|null
+     */
+    private function paidCards(PayLink $link, array $held, string $named): ?array
+    {
+        $keep = array_values(array_filter([trim((string) $link->stripe_payment_method_id)]));
+        if ($keep === []) {
+            return null;
+        }
+        if ((int) $held['count'] <= 1 && (string) ($held['sub']->id ?? '') === $named) {
+            return $keep;
+        }
+
+        foreach ($held['live'] as $live) {
+            $intent = rescue(fn () => $this->intentOf($live), null, false);
+            $card = self::idOf($intent->payment_method ?? null);
+            if ($card === '') {
+                return null;
+            }
+            $keep[] = $card;
+        }
+
+        return array_values(array_unique($keep));
+    }
+
+    /**
+     * The cards on the link's customer go, all of them or all but those named (E19).
+     *
+     * @param  list<string>  $keep
+     */
+    private function detachCards(PayLink $link, array $keep = []): void
     {
         $customerId = trim((string) $link->stripe_customer_id);
         if ($customerId === '') {
@@ -1499,7 +1553,7 @@ class PayLinkCheckout
         $cards = $stripe->paymentMethods->all(['customer' => $customerId, 'type' => 'card', 'limit' => 100]);
         foreach ((array) ($cards->data ?? []) as $card) {
             $cardId = (string) $card->id;
-            if ($keep !== null && $cardId === $keep) {
+            if (in_array($cardId, $keep, true)) {
                 continue;
             }
             $stripe->paymentMethods->detach($cardId, []);
