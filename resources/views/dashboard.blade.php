@@ -3247,6 +3247,7 @@
   @endphp
   <x-voice-rating />
   <x-voice-share />
+  @include('components.listen-rating')
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>

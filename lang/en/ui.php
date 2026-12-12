@@ -722,6 +722,30 @@ return [
     ],
 
     // ===== MANAGE SUBSCRIPTION PAGE =====
+    // "How is Listen so far?": a member's stars for Listen itself, asked once in the studio
+    // (components/listen-rating), and the home page's last section (components/home/ratings).
+    'listen_rating' => [
+        'question' => 'How is Listen so far?',
+        'sub' => 'Rate your experience. It takes a second.',
+        'later' => 'Not now',
+        'close' => 'Close',
+        'star' => ':n out of 5',
+        'words' => [1 => 'Poor', 2 => 'Fair', 3 => 'Good', 4 => 'Very good', 5 => 'Excellent'],
+        'more_good' => 'What do you like most? (optional)',
+        'more_bad' => 'What should we improve? (optional)',
+        'placeholder' => 'Tell us in a few words…',
+        'may_show' => 'Your comment may be shown on our site with your first name.',
+        'send' => 'Send',
+        'thanks' => 'Thank you!',
+        'saved' => 'Your rating was saved.',
+        'failed' => 'We could not save your rating. Please try again.',
+        'home_title' => 'What members say',
+        'home_sub' => 'Ratings from people who make voices with Listen.',
+        'home_from' => '{1} from :count rating|[2,*] from :count ratings',
+        'home_plan' => ':plan plan',
+        'home_score' => ':average out of 5, from :count ratings',
+    ],
+
     // "Did this sound right?" on a voice a member made (public/js/voice-rating.js).
     'rating' => [
         'question' => 'Did this sound right?',

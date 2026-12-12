@@ -1,0 +1,426 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\ListenRatingResource\Pages\ListListenRatings;
+use App\Filament\Widgets\ListenRatingPanel;
+use App\Models\AudioGeneration;
+use App\Models\ListenRating;
+use App\Models\Plan;
+use App\Models\User;
+use App\Support\PageCopies;
+use App\Support\Ratings\ListenRatings;
+use App\Support\VoiceRatingStats;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
+use Tests\TestCase;
+
+/**
+ * Members rate Listen itself (App\Support\Ratings\ListenRatings): who is asked and when, what is
+ * kept, what counts, what the home page and search engines are shown, and the owner's switches.
+ */
+class ListenRatingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        VoiceRatingStats::forget();
+        ListenRatings::forgetReady();
+        Cache::flush();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        ListenRatings::forgetReady();
+
+        parent::tearDown();
+    }
+
+    // ── Who is asked, and when ───────────────────────────────────────────────
+
+    public function test_a_member_is_asked_once_after_three_finished_voices_and_not_in_their_first_day(): void
+    {
+        $new = $this->member(voices: 3, age: 2);
+        $two = $this->member(voices: 2);
+        $ready = $this->member(voices: 3);
+        // A failed voice is not a finished one.
+        $failed = $this->member(voices: 2);
+        $this->voice($failed, 'failed');
+
+        $this->ask($new)->assertOk()->assertExactJson(['ask' => false]);
+        $this->ask($two)->assertOk()->assertExactJson(['ask' => false]);
+        $this->ask($failed)->assertOk()->assertExactJson(['ask' => false]);
+        $this->assertSame(0, ListenRating::query()->count());
+
+        $this->ask($ready)->assertOk()->assertExactJson(['ask' => true]);
+        $row = ListenRating::query()->where('user_id', $ready->id)->sole();
+        $this->assertSame([1, null], [$row->asked_times, $row->stars]);
+        // Shown once: the next voice they hear does not bring it back.
+        $this->ask($ready)->assertExactJson(['ask' => false]);
+    }
+
+    public function test_not_now_waits_fourteen_days_and_a_second_no_is_final(): void
+    {
+        $member = $this->member(voices: 3);
+        $this->ask($member)->assertExactJson(['ask' => true]);
+
+        Carbon::setTestNow(now()->addDays(13));
+        $this->ask($member)->assertExactJson(['ask' => false]);
+        Carbon::setTestNow(now()->addDays(2));
+        $this->ask($member)->assertExactJson(['ask' => true]);
+        $this->assertSame(2, ListenRating::query()->where('user_id', $member->id)->value('asked_times'));
+
+        Carbon::setTestNow(now()->addDays(60));
+        $this->ask($member)->assertExactJson(['ask' => false]);
+    }
+
+    public function test_nobody_is_asked_with_the_switch_off_everything_off_or_no_table(): void
+    {
+        $member = $this->member(voices: 3);
+
+        ListenRatings::set(ListenRatings::ASK, false);
+        $this->ask($member)->assertExactJson(['ask' => false]);
+        // A member can still not be made to rate through the address alone once everything is off.
+        ListenRatings::set(ListenRatings::ASK, true);
+        ListenRatings::set(ListenRatings::ENABLED, false);
+        $this->ask($member)->assertExactJson(['ask' => false]);
+        $this->rate($member, 5)->assertStatus(409)->assertJson(['ok' => false]);
+        $this->assertSame(0, ListenRating::query()->rated()->count());
+
+        // The files are uploaded before the table is made: nobody is asked, nothing breaks.
+        ListenRatings::set(ListenRatings::ENABLED, true);
+        Schema::drop('listen_ratings');
+        ListenRatings::forgetReady();
+        $this->ask($member)->assertOk()->assertExactJson(['ask' => false]);
+        $this->studio($member)->assertOk()->assertDontSee('listenRatingPanel', false);
+        $this->getLocalizedRoute('home')->assertOk()->assertDontSee('homeRatingsTitle', false);
+        $this->assertSame(['count' => 0, 'average' => null], array_intersect_key(ListenRatings::stats(), ['count' => 0, 'average' => 0]));
+    }
+
+    // ── What a member gives ──────────────────────────────────────────────────
+
+    public function test_the_stars_are_kept_at_once_and_the_comment_added_to_the_same_rating(): void
+    {
+        $member = $this->member(voices: 3, plan: 'creator');
+        $this->ask($member);
+
+        $this->rate($member, 4)->assertOk()->assertExactJson(['ok' => true, 'stars' => 4]);
+        // They change their mind while the sheet is open, then write a comment: one rating.
+        $this->rate($member, 5, "  The <b>Egyptian</b> dialect\n sounds real.  ")->assertOk()->assertJson(['stars' => 5]);
+
+        $row = ListenRating::query()->sole();
+        $this->assertSame([5, 'The Egyptian dialect sounds real.', 'en', 'creator', 'web'], [$row->stars, $row->comment, $row->locale, $row->plan_slug, $row->made_in]);
+        $this->assertNotNull($row->rated_at);
+        // Rated: never asked again, and the studio no longer carries the sheet.
+        $this->ask($member)->assertExactJson(['ask' => false]);
+        $this->studio($member)->assertOk()->assertDontSee('listenRatingPanel', false);
+
+        // Later it cannot be rewritten through the address.
+        Carbon::setTestNow(now()->addMinutes(11));
+        $this->rate($member, 1, 'changed')->assertOk()->assertJson(['stars' => 5]);
+        $this->assertSame([5, 'The Egyptian dialect sounds real.'], [$row->fresh()->stars, $row->fresh()->comment]);
+    }
+
+    public function test_only_one_to_five_stars_and_a_short_comment_are_taken_and_only_from_a_member(): void
+    {
+        $member = $this->member(voices: 3);
+
+        foreach ([0, 6, 'x', null] as $bad) {
+            $this->rate($member, $bad)->assertStatus(422);
+        }
+        $this->rate($member, 5, str_repeat('a', 501))->assertStatus(422);
+        // A member the studio has not asked cannot rate through the address alone.
+        $this->rate($member, 5)->assertStatus(409);
+        $this->rate($this->member(age: 1), 5)->assertStatus(409);
+        $this->assertSame(0, ListenRating::query()->count());
+
+        auth()->logout();
+        $this->flushSession();
+        $this->withoutMiddleware([ValidateCsrfToken::class, LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->postJson($this->localizedRoute('listen-rating.store'), ['stars' => 5])->assertStatus(401);
+    }
+
+    public function test_a_rating_from_the_apps_is_kept_with_where_it_was_made(): void
+    {
+        $member = $this->member(voices: 3);
+        $this->ask($member);
+
+        $this->actingAs($member)
+            ->withoutMiddleware([ValidateCsrfToken::class, LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)')
+            ->postJson($this->localizedRoute('listen-rating.store'), ['stars' => 5])->assertOk();
+
+        $this->assertSame('ios', ListenRating::query()->sole()->made_in);
+    }
+
+    public function test_the_studio_carries_the_sheet_only_for_a_member_who_may_still_be_asked(): void
+    {
+        $member = $this->member(voices: 3);
+
+        $this->studio($member)->assertOk()
+            ->assertSee('id="listenRatingPanel"', false)
+            ->assertSee(__('ui.listen_rating.question'))
+            ->assertSee(__('ui.listen_rating.may_show'))
+            // Hidden until its moment: it is never on the page from the start.
+            ->assertSee('<div class="lr-panel" id="listenRatingPanel" hidden', false);
+
+        ListenRatings::set(ListenRatings::ASK, false);
+        $this->studio($member)->assertOk()->assertDontSee('listenRatingPanel', false);
+    }
+
+    // ── What counts ──────────────────────────────────────────────────────────
+
+    public function test_the_figures_leave_out_staff_and_what_the_owner_left_out(): void
+    {
+        $this->rated(5);
+        $this->rated(4);
+        $spam = $this->rated(1, 'buy my course');
+        $admin = User::factory()->create(['is_admin' => true]);
+        ListenRating::query()->create(['user_id' => $admin->id, 'stars' => 1, 'rated_at' => now()]);
+        // Asked, not answered: not a rating.
+        ListenRating::query()->create(['user_id' => $this->member()->id, 'asked_times' => 1, 'asked_at' => now()]);
+        VoiceRatingStats::forget();
+        ListenRatings::changed();
+
+        $this->assertSame(['count' => 3, 'average' => 3.3], array_intersect_key(ListenRatings::stats(), ['count' => 0, 'average' => 0]));
+
+        ListenRatings::leaveOut($spam, true);
+        $stats = ListenRatings::stats();
+        $this->assertSame([2, 4.5, 1, 1, 0], [$stats['count'], $stats['average'], $stats['stars'][5], $stats['stars'][4], $stats['stars'][1]]);
+
+        ListenRatings::leaveOut($spam->fresh(), false);
+        $this->assertSame(3, ListenRatings::stats()['count']);
+    }
+
+    // ── The home page and search engines ─────────────────────────────────────
+
+    public function test_the_home_page_shows_nothing_by_default_however_many_ratings_there_are(): void
+    {
+        $this->enoughForHome();
+
+        $this->assertFalse(ListenRatings::homeSwitch());
+        $this->assertNull(ListenRatings::home('en'));
+        $this->assertNull(ListenRatings::forSearchEngines('en'));
+        $this->getLocalizedRoute('home')->assertOk()
+            ->assertDontSee('homeRatingsTitle', false)
+            ->assertDontSee('aggregateRating', false);
+    }
+
+    public function test_switched_on_the_last_section_shows_the_real_figures_and_chosen_comments_and_search_engines_are_told(): void
+    {
+        $featured = $this->enoughForHome();
+        ListenRatings::set(ListenRatings::HOME, true);
+
+        $home = ListenRatings::home('en');
+        $this->assertNotNull($home);
+        $this->assertSame([8, 4.8, 6], [$home['count'], $home['average'], count($home['comments'])]);
+
+        $html = (string) $this->getLocalizedRoute('home')->assertOk()
+            ->assertSee('id="homeRatingsTitle"', false)
+            ->assertSee(__('ui.listen_rating.home_title'))
+            ->assertSee('from 8 ratings')
+            ->assertSee('<strong dir="ltr">4.8</strong>', false)
+            ->getContent();
+        // A member is shown by first name and last initial, never the whole name or the email.
+        $this->assertStringContainsString('<b><bdi>Mona A.</bdi></b>', $html);
+        $this->assertStringNotContainsString('Mona Ahmed', $html);
+        $this->assertStringNotContainsString((string) $featured[0]->user->email, $html);
+        $this->assertStringContainsString('Great voices number 1', $html);
+        // The rating search engines are given is the one on the page.
+        $this->assertMatchesRegularExpression('/"aggregateRating":\{"@type":"AggregateRating","ratingValue":"4\.8","ratingCount":8,"bestRating":"5","worstRating":"1"\}/', $html);
+        // The section is after the page's main part, before the footer.
+        $this->assertGreaterThan(strpos($html, '</main>'), strpos($html, 'homeRatingsTitle'));
+        // Only the home page says it.
+        $this->getLocalizedRoute('pricing')->assertOk()->assertDontSee('aggregateRating', false)->assertDontSee('homeRatingsTitle', false);
+
+        // In Arabic, with Arabic words around the same figures.
+        app()->setLocale('ar');
+        $this->getLocalizedRoute('home')->assertOk()->assertSee('ماذا يقول الأعضاء')->assertSee('<strong dir="ltr">4.8</strong>', false);
+        app()->setLocale('en');
+    }
+
+    public function test_the_section_waits_for_enough_ratings_and_six_chosen_comments_and_goes_with_any_switch(): void
+    {
+        $featured = $this->enoughForHome();
+        ListenRatings::set(ListenRatings::HOME, true);
+        $this->assertNotNull(ListenRatings::home('en'));
+
+        // Fewer ratings than the owner's number.
+        ListenRatings::set(ListenRatings::MINIMUM, 9);
+        $this->assertNull(ListenRatings::home('en'));
+        $this->assertNull(ListenRatings::forSearchEngines('en'));
+        $this->assertSame([false, true, 8, 9, 6, 6], array_values(ListenRatings::homeStatus()));
+        ListenRatings::set(ListenRatings::MINIMUM, 8);
+        $this->assertNotNull(ListenRatings::home('en'));
+
+        // One chosen comment taken off: five are too few.
+        ListenRatings::feature($featured[0], false);
+        $this->assertNull(ListenRatings::home('en'));
+        $this->getLocalizedRoute('home')->assertOk()->assertDontSee('homeRatingsTitle', false)->assertDontSee('aggregateRating', false);
+        ListenRatings::feature($featured[0]->fresh(), true);
+        $this->assertNotNull(ListenRatings::home('en'));
+
+        // Everything off: the section and the search engines' rating go with it.
+        ListenRatings::set(ListenRatings::ENABLED, false);
+        $this->assertNull(ListenRatings::home('en'));
+        $this->getLocalizedRoute('home')->assertOk()->assertDontSee('homeRatingsTitle', false)->assertDontSee('aggregateRating', false);
+    }
+
+    public function test_only_a_counted_rating_with_a_comment_and_a_name_can_be_shown_and_leaving_out_takes_it_off(): void
+    {
+        $plain = $this->rated(5);
+        $nameless = $this->rated(5, 'Nice', name: 'someone@example.com');
+        $good = $this->rated(5, 'Nice', name: 'Omar Tariq');
+
+        ListenRatings::feature($plain, true);
+        ListenRatings::feature($nameless, true);
+        ListenRatings::feature($good, true);
+        $this->assertSame([null, null, true], [$plain->fresh()->featured_at, $nameless->fresh()->featured_at, $good->fresh()->featured_at !== null]);
+        $this->assertSame('Omar T.', $good->fresh()->publicName());
+
+        ListenRatings::leaveOut($good->fresh(), true);
+        $this->assertNull($good->fresh()->featured_at);
+    }
+
+    // ── The admin ────────────────────────────────────────────────────────────
+
+    public function test_the_admin_lists_ratings_with_the_figures_and_the_switches_work(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $a = $this->rated(5, 'Love it', name: 'Mona Ahmed');
+        $b = $this->rated(2, 'Too slow', name: 'Rania Hassan');
+        $asked = ListenRating::query()->create(['user_id' => $this->member()->id, 'asked_times' => 1, 'asked_at' => now()]);
+        VoiceRatingStats::forget();
+        ListenRatings::changed();
+
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListListenRatings::class)->assertOk()
+            ->assertCanSeeTableRecords([$a, $b])
+            ->assertCanNotSeeTableRecords([$asked])
+            ->assertSee('Love it')->assertSee('Too slow')
+            ->callTableAction('feature', $a)
+            ->callTableAction('leave_out', $b);
+        $this->assertNotNull($a->fresh()->featured_at);
+        $this->assertNotNull($b->fresh()->left_out_at);
+
+        Livewire::test(ListenRatingPanel::class)->assertOk()
+            ->assertSee('Ask members to rate Listen')
+            ->assertSee('Show the rating on the home page')
+            ->assertSee('Ratings switched on')
+            // One counted rating now: 5.0.
+            ->assertSee('5.0')
+            // Off by default on the home page; the rest on.
+            ->assertSee('Switched off by you.')
+            ->call('flip', 'home')
+            ->assertSee('Waiting')
+            ->set('minimum', 1)->call('saveMinimum')
+            ->call('flip', 'ask');
+        $this->assertSame([true, false, 1, true], [ListenRatings::homeSwitch(), ListenRatings::asks(), ListenRatings::minimum(), ListenRatings::enabled()]);
+
+        Livewire::test(ListenRatingPanel::class)->call('flip', 'enabled');
+        $this->assertFalse(ListenRatings::enabled());
+    }
+
+    public function test_a_member_cannot_use_the_admins_switches(): void
+    {
+        $member = $this->member();
+        $this->actingAs($member);
+
+        Livewire::test(ListenRatingPanel::class)->call('flip', 'home')->set('minimum', 1)->call('saveMinimum')->call('flip', 'enabled');
+
+        $this->assertSame([false, ListenRatings::DEFAULT_MINIMUM, true], [ListenRatings::homeSwitch(), ListenRatings::minimum(), ListenRatings::enabled()]);
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private function member(int $voices = 0, int $age = 72, ?string $plan = null, string $name = 'Test Member'): User
+    {
+        $member = User::factory()->create(['name' => $name, 'created_at' => now()->subHours($age), 'subscription_status_checked_at' => now()]);
+        if ($plan !== null) {
+            $p = Plan::query()->where('slug', $plan)->first() ?? Plan::factory()->create(['slug' => $plan, 'name' => ucfirst($plan), 'price_cents' => 2200, 'is_active' => true]);
+            \App\Models\Subscription::query()->create(['user_id' => $member->id, 'plan_id' => $p->id, 'status' => 'active']);
+        }
+        for ($i = 0; $i < $voices; $i++) {
+            $this->voice($member);
+        }
+
+        return $member;
+    }
+
+    private function voice(User $member, string $status = 'done'): AudioGeneration
+    {
+        static $n = 0;
+
+        return AudioGeneration::query()->create([
+            'user_id' => $member->id, 'user_sequence_number' => ++$n, 'input_text' => 'هلا والله، حياكم.', 'source_language' => 'ar',
+            'target_language' => 'ar', 'voice_tier' => 'hd', 'voice_name' => 'Zephyr', 'status' => $status, 'dialect' => 'ar-SA',
+            'audio_path' => 'audio/lr'.$n.'.mp3',
+        ]);
+    }
+
+    private function rated(int $stars, ?string $comment = null, string $name = 'Test Member'): ListenRating
+    {
+        $rating = ListenRating::query()->create(['user_id' => $this->member(name: $name)->id, 'stars' => $stars, 'comment' => $comment, 'rated_at' => now(), 'locale' => 'en', 'made_in' => 'web']);
+        ListenRatings::changed();
+
+        return $rating;
+    }
+
+    /**
+     * Eight counted ratings (six fives with comments, shown on the home page; two fours), with
+     * the owner's number set to eight: all the section needs but its switch.
+     *
+     * @return list<ListenRating>
+     */
+    private function enoughForHome(): array
+    {
+        $featured = [];
+        foreach (['Mona Ahmed', 'Khalid Saleh', 'Rania Hassan', 'Omar Tariq', 'Sara Mansour', 'Yousef Karim'] as $i => $name) {
+            $r = $this->rated(5, 'Great voices number '.($i + 1), name: $name);
+            $r->forceFill(['featured_at' => now()->subMinutes($i)])->save();
+            $featured[] = $r->load('user');
+        }
+        // 6 × 5 and 2 × 4: 4.75, shown as 4.8.
+        $this->rated(4);
+        $this->rated(4);
+        ListenRatings::set(ListenRatings::MINIMUM, 8);
+        rescue(fn () => PageCopies::forget(), null, false);
+
+        return $featured;
+    }
+
+    private function ask(User $member): TestResponse
+    {
+        return $this->actingAs($member)
+            ->withoutMiddleware([ValidateCsrfToken::class, LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->postJson($this->localizedRoute('listen-rating.ask'));
+    }
+
+    private function rate(User $member, mixed $stars, ?string $comment = null): TestResponse
+    {
+        return $this->actingAs($member)
+            ->withoutMiddleware([ValidateCsrfToken::class, LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->postJson($this->localizedRoute('listen-rating.store'), array_filter(['stars' => $stars, 'comment' => $comment], fn ($v) => $v !== null));
+    }
+
+    private function studio(User $member): TestResponse
+    {
+        return $this->actingAs($member)
+            ->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->get($this->localizedRoute('dashboard'));
+    }
+}

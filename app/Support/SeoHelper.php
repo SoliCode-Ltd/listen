@@ -1521,7 +1521,15 @@ class SeoHelper
         $isPublicProductPage = ($definition['indexable'] ?? false) && ! in_array($page, ['privacy', 'terms', 'cookies', 'contact'], true);
         if ($isPublicProductPage) {
             $webPage['about'] = ['@id' => $appId];
-            $graph[] = self::softwareApplicationNode($appId, $organizationId, $homeUrl, $locale);
+            $app = self::softwareApplicationNode($appId, $organizationId, $homeUrl, $locale);
+            // Members' rating of Listen, on the home page only and only while its last section
+            // shows the same figures to visitors (App\Support\Ratings\ListenRatings): a rating a
+            // visitor cannot see on the page is against the search engines' rules.
+            $rating = $page === 'home' && ! InApp::active() ? \App\Support\Ratings\ListenRatings::forSearchEngines($locale) : null;
+            if ($rating !== null) {
+                $app['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $rating['ratingValue'], 'ratingCount' => $rating['ratingCount'], 'bestRating' => '5', 'worstRating' => '1'];
+            }
+            $graph[] = $app;
             // The iPhone and Android apps, on the home page only and never inside the apps
             // (CLAUDE.md: the owner approved naming them in the structured data, 6 December 2026).
             if ($page === 'home' && ! InApp::active()) {

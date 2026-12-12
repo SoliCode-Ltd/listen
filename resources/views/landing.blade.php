@@ -1493,6 +1493,9 @@
     @endauth
   </main>
 
+  {{-- Members' ratings of Listen: the last section, only once the owner switches it on. --}}
+  @include('components.home.ratings')
+
   @include('components.footer')
   @include('components.scripts')
   @include('components.motion')
