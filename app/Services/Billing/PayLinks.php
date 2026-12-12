@@ -542,12 +542,19 @@ class PayLinks
 
                 $website = in_array($conversation->channel, self::WEBSITE_CHANNELS, true);
                 $networkKey = 'pay-link-mint-net:'.$network;
-                if (PayLink::query()->where('agent_conversation_id', $conversation->id)->count() >= self::PER_CONVERSATION
-                    || ($visitor !== '' && PayLink::query()->where('visitor_hash', $visitor)->where('created_at', '>=', today())->count() >= self::PER_VISITOR_DAY)
+                // Never where the buttons sit: a chat may draw them anywhere, and a day's limit can be
+                // reached in a chat that has none.
+                if (PayLink::query()->where('agent_conversation_id', $conversation->id)->count() >= self::PER_CONVERSATION) {
+                    return [
+                        'result' => 'enough',
+                        'say' => 'The payment buttons for this chat were already sent with your earlier replies. Tell them to use the one for the plan they want, or ask the team for help, without sending another.',
+                    ];
+                }
+                if (($visitor !== '' && PayLink::query()->where('visitor_hash', $visitor)->where('created_at', '>=', today())->count() >= self::PER_VISITOR_DAY)
                     || ($website && $network !== '' && (int) Cache::get($networkKey, 0) >= self::PER_NETWORK_DAY)) {
                     return [
                         'result' => 'enough',
-                        'say' => 'The payment buttons are already in this chat above. Tell them to use the one for the plan they want, or ask the team for help, without sending another.',
+                        'say' => 'No more payment buttons can be sent from here today. Send the pricing page with show_links (page pricing) if you can, or tell them to choose the plan on the pricing page.',
                     ];
                 }
 

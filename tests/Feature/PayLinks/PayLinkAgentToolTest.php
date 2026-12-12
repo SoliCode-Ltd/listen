@@ -570,6 +570,43 @@ class PayLinkAgentToolTest extends TestCase
         }
     }
 
+    /**
+     * "Enough" says where the buttons are only when this chat has them: a conversation's own limit
+     * points to the buttons sent with its earlier replies, and a day's limit reached in a new chat
+     * (one visitor's, or one network address's) points to the pricing page. Neither says where a
+     * button sits.
+     */
+    public function test_the_enough_answer_never_points_to_buttons_that_are_not_there(): void
+    {
+        $house = $this->house();
+        $links = app(PayLinks::class);
+        $net = hash('sha256', '198.51.100.7');
+
+        // Three links in one chat (each paid before the next was asked for, so none is given again).
+        $chat = $this->started($house);
+        foreach (['monthly', 'yearly', 'monthly'] as $cycle) {
+            $this->assertSame('sent', $links->forAgent($chat, ['plan' => 'pro', 'cycle' => $cycle, 'language' => 'en'], $net)['result']);
+            PayLink::query()->update(['status' => PayLink::CLAIMED]);
+        }
+        $inChat = $links->forAgent($chat, ['plan' => 'pro', 'cycle' => 'yearly', 'language' => 'en'], $net);
+        $this->assertSame('enough', $inChat['result']);
+        $this->assertStringContainsString('already sent with your earlier replies', $inChat['say']);
+
+        // The network address's day is full: a new chat has no button, and is pointed to the pricing page.
+        Cache::put('pay-link-mint-net:'.$net, PayLinks::PER_NETWORK_DAY, now()->addDay());
+        $fresh = $this->started($house, ['visitor' => 'brand-new']);
+        $atCap = $links->forAgent($fresh, ['plan' => 'pro', 'cycle' => 'monthly', 'language' => 'en'], $net);
+        $this->assertSame('enough', $atCap['result']);
+        $this->assertStringContainsString('pricing page', $atCap['say']);
+        $this->assertStringNotContainsString('already', $atCap['say']);
+        $this->assertSame(0, PayLink::query()->where('agent_conversation_id', $fresh->id)->count());
+
+        foreach ([$inChat['say'], $atCap['say']] as $words) {
+            $this->assertDoesNotMatchRegularExpression('/\b(under|below|above)\b/i', $words);
+            $this->assertDoesNotMatchRegularExpression('#http|/pay/|whatsapp|stripe#i', $words);
+        }
+    }
+
     public function test_the_widget_draws_a_pay_button_with_no_address_and_keeps_it(): void
     {
         $widget = (string) file_get_contents(public_path('js/agent-widget.js'));
