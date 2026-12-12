@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
 use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
@@ -43,6 +44,10 @@ class PayLinkPageTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Livewire remembers in a static that an earlier test (an admin page) drew a component, and
+        // would then add its own script to every page these tests read. A request of the site's
+        // starts without it; so does each test here.
+        Livewire::flushState();
 
         config([
             'services.stripe.key' => 'pk_test_fake',
