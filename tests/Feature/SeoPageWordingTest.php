@@ -69,20 +69,20 @@ class SeoPageWordingTest extends TestCase
         $this->assertStringContainsString('an American accent', (string) json_encode(SeoEnglishPages::content('american', 'en')));
     }
 
-    public function test_the_home_page_body_links_the_main_dialect_and_feature_pages(): void
+    public function test_the_home_page_no_longer_shows_the_link_chips_or_the_wherever_you_work_cards(): void
     {
-        foreach (['ar' => ['moroccan', 'iraqi'], 'en' => []] as $locale => $extra) {
+        // The owner had the two chip sections (dialects, features and uses) taken off the home page;
+        // those pages stay reachable from the footer, the related pages and the sitemap.
+        foreach (['ar', 'en'] as $locale) {
             $html = (string) $this->page($locale, 'home')->assertOk()->getContent();
-            $this->assertStringContainsString('class="section explore', $html);
-            $section = substr($html, strpos($html, 'class="section explore'));
-            $section = substr($section, 0, (int) strpos($section, '</section>'));
-
-            foreach (['egyptian', 'saudi', 'fusha', ...$extra] as $dialect) {
-                $this->assertStringContainsString('href="'.route('seo.dialect', ['dialect' => $dialect]).'"', $section, "{$locale} {$dialect}");
-            }
-            $this->assertStringContainsString('href="'.route('seo.dialect-region', ['region' => 'gulf']).'"', $section);
-            $this->assertStringContainsString('href="'.route('seo.text-to-speech-arabic').'"', $section);
-            $this->assertStringContainsString('href="'.route('seo.guides').'"', $section);
+            $this->assertStringNotContainsString('class="section explore', $html, $locale);
+            $this->assertStringNotContainsString('exploreTitle', $html, $locale);
+            // Nor the "Use Listen wherever you work" cards (web studio, browser extension).
+            $this->assertStringNotContainsString('class="apps-shell"', $html, $locale);
+            $this->assertStringNotContainsString(__('ui.landing.section1_title', [], $locale), $html, $locale);
+            // Nor the "Everything you need to sound professional" cards that followed them.
+            $this->assertStringNotContainsString('class="premium-grid"', $html, $locale);
+            $this->assertStringNotContainsString(__('ui.landing.section2_title', [], $locale), $html, $locale);
         }
     }
 

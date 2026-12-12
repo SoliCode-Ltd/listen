@@ -134,50 +134,6 @@
       text-wrap: pretty;
     }
 
-    /* ─── Explore: plain links to the dialect and feature pages ─── */
-    .explore-groups {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1.5rem 2.5rem;
-      max-width: 980px;
-      margin: 0 auto;
-    }
-    .explore-group h3 {
-      margin: 0 0 .8rem;
-      font-size: 1rem;
-      color: var(--muted);
-      font-weight: 600;
-    }
-    .explore-group ul {
-      display: flex;
-      flex-wrap: wrap;
-      gap: .5rem;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .explore-group a {
-      display: inline-flex;
-      align-items: center;
-      min-height: 40px;
-      padding: .35rem 1rem;
-      border: 1px solid var(--line-strong);
-      border-radius: 999px;
-      background: var(--surface);
-      color: var(--text);
-      font-size: .95rem;
-      font-weight: 600;
-      text-decoration: none;
-      transition: border-color .15s ease, color .15s ease;
-    }
-    @media (hover: hover) {
-      .explore-group a:hover { border-color: color-mix(in oklab, var(--text) 45%, var(--line-strong)); }
-    }
-    .explore-group a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-    @media (max-width: 720px) {
-      .explore-groups { grid-template-columns: 1fr; }
-    }
-
     /* ─── Listen Anywhere Section ─── */
     .apps-shell {
       position: relative;
@@ -1402,86 +1358,6 @@
     @include('components.home.dialogues')
     @include('components.home.environments')
 
-    {{-- Plain links to the dialect and feature pages. --}}
-    @include('components.home.explore')
-
-    <section class="section reveal">
-      <div class="apps-shell">
-        <div class="apps-intro">
-          <div class="apps-copy">
-            <!-- <span class="apps-kicker">{{ __('ui.landing.section1_eyebrow') }}</span> -->
-            <h2>{{ __('ui.landing.section1_title') }}</h2>
-            <p class="section-lead">{{ __('ui.landing.section1_subtitle') }}</p>
-          </div>
-          <!-- <div class="apps-points" aria-hidden="true">
-            <span class="apps-point">{{ __('ui.landing.section1_point1') }}</span>
-            <span class="apps-point">{{ __('ui.landing.section1_point2') }}</span>
-            <span class="apps-point">{{ __('ui.landing.section1_point3') }}</span>
-          </div> -->
-        </div>
-        <div class="apps-grid">
-          <article class="app-card reveal">
-            <div class="app-card-head">
-              <div class="app-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7.5 12.5v-3M10.5 13.5v-5M13.5 13.5v-5M16.5 12.5v-3"/></svg>
-              </div>
-              <h3>{{ __('ui.landing.section1_card1_title') }}</h3>
-            </div>
-            <p>{{ __('ui.landing.section1_card1_body') }}</p>
-            <div class="app-card-footer">
-              @auth
-                <a class="app-link" href="{{ route('dashboard') }}">{{ __('ui.landing.section1_card1_cta') }}</a>
-              @else
-                <a class="app-link" href="{{ route('register') }}">{{ __('ui.landing.section1_card1_cta') }}</a>
-              @endauth
-            </div>
-          </article>
-          <article class="app-card reveal">
-            <div class="app-card-head">
-              <div class="app-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M10 3.5a2 2 0 0 1 4 0V5h3.5A1.5 1.5 0 0 1 19 6.5V10h-1.5a2 2 0 0 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 0 0-4 0V19H6.5A1.5 1.5 0 0 1 5 17.5V14h1.5a2 2 0 0 0 0-4H5V6.5A1.5 1.5 0 0 1 6.5 5H10z"/></svg>
-              </div>
-              <h3>{{ __('ui.landing.section1_card2_title') }}</h3>
-            </div>
-            <p>{{ __('ui.landing.section1_card2_body') }}</p>
-            <div class="app-card-footer">
-              <a class="app-link" href="{{ route('browsers-extension.page') }}">{{ __('ui.landing.section1_card2_cta') }}</a>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section reveal">
-      <h2>{{ __('ui.landing.section2_title') }}</h2>
-      <p class="section-lead">{{ __('ui.landing.section2_subtitle') }}</p>
-      <div class="premium-grid">
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card1_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card1_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card1_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12z"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card2_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card2_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card2_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card3_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card3_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card3_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M7 6h.01M10 6h.01"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card4_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card4_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card4_metric') }}</span>
-        </article>
-      </div>
-    </section>
 
     @auth
       <x-closing-panel :title="__('ui.landing.cta_title')" :body="__('ui.landing.cta_subtitle')"
