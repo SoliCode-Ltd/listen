@@ -607,6 +607,25 @@ class PayLinkAgentToolTest extends TestCase
         }
     }
 
+    /** The rule speaks of the page's Egypt line only while the page shows it, naming only the ways to pay that are on. */
+    public function test_the_egypt_line_of_the_rule_follows_the_ways_to_pay_that_are_on(): void
+    {
+        $rules = fn (): string => implode("\n", \App\Support\Agents\HouseAgent::payLinkRules());
+        $this->assertSame([], app(\App\Services\LocalizedPricingService::class)->enabledManualMethods('EG'));
+        $this->assertStringNotContainsString('In Egypt', $rules());
+
+        SiteSetting::set('manual_instapay_enabled', '1', 'billing');
+        SiteSetting::set('manual_instapay_number', '01000000000', 'billing');
+        $this->assertStringContainsString('- In Egypt, the payment page also has a line "Other ways to pay in Egypt": it makes an account first, then the checkout takes InstaPay.', $rules());
+        $this->assertStringNotContainsString('Vodafone', $rules());
+
+        SiteSetting::set('manual_vodafone_cash_enabled', '1', 'billing');
+        SiteSetting::set('manual_vodafone_cash_number', '01000000001', 'billing');
+        $this->assertStringContainsString('then the checkout takes InstaPay or Vodafone Cash.', $rules());
+        // Still with the rest of the rule, before the plan codes.
+        $this->assertLessThan(strpos($rules(), 'Plan codes for the tool:'), strpos($rules(), 'In Egypt'));
+    }
+
     public function test_the_widget_draws_a_pay_button_with_no_address_and_keeps_it(): void
     {
         $widget = (string) file_get_contents(public_path('js/agent-widget.js'));
