@@ -17,6 +17,7 @@ use App\Services\Billing\PayLinks;
 use App\Services\Billing\PurchaseFollowUps;
 use App\Services\PlanAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -132,7 +133,10 @@ class PayLinkBackstopTest extends TestCase
         // A subscription event without a customer at all.
         $this->deliver('customer.subscription.updated', ['id' => 'sub_x', 'object' => 'subscription', 'status' => 'active'])->assertOk();
         // An event pay links do not read, for the link's own customer.
-        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_pl', 'sub_pl', 'open', 'pi_pl'))->assertOk();
+        $this->deliver('payment_intent.payment_failed', $this->stripeIntent('pi_pl', 'requires_payment_method', 'card_declined') + ['customer' => 'cus_pl'])->assertOk();
+        // A failed payment for another customer's invoice, and one for a subscription the link no longer names.
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_other', 'sub_other', 'open', 'pi_other', 'cus_other'))->assertOk();
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_old', 'sub_old', 'open', 'pi_old'))->assertOk();
 
         $this->assertSame([], $this->stripe->requests, 'nothing was asked of Stripe');
         $this->assertSame(PayLink::OPEN, $open->fresh()->status);
@@ -362,6 +366,96 @@ class PayLinkBackstopTest extends TestCase
         $this->assertTrue(app(PayLinks::class)->enabled());
     }
 
+    public function test_a_decline_confirmed_in_the_browser_is_counted_and_ends_the_attempt(): void
+    {
+        // The bank asked to check the card: the page was given the payment's secret.
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        // A failure reported while the bank's check is still open changes nothing.
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'incomplete', $link->id, 'pi_pl')]));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_pl', $this->stripeIntent('pi_pl', 'requires_action'));
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_pl', 'sub_pl', 'open', 'pi_pl'))->assertOk();
+        $this->assertSame(0, (int) $link->fresh()->declines);
+        $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_sub_pl/void'));
+
+        // A script confirms that payment with another card, straight at Stripe with the secret,
+        // and never asks the page to finish. Stripe tells the webhook.
+        $this->stripe->answer('get', '/v1/payment_intents/pi_pl', $this->stripeIntent('pi_pl', 'requires_payment_method', 'card_declined', 'pm_tried'));
+        $this->stripeRetire($link, 'sub_pl', 'pi_pl', 'cus_pl', 'pm_tried');
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_pl', 'sub_pl', 'open', 'pi_pl'))->assertOk();
+
+        // Counted on the link, the address that paid and the site, and the attempt let go: its
+        // secret confirms nothing any more.
+        $link->refresh();
+        $this->assertSame(1, (int) $link->declines);
+        $this->assertSame(PayLink::PAYING, $link->status);
+        $this->assertNull($link->stripe_subscription_id);
+        $this->assertSame(1, (int) Cache::get('pay-link-declines-site'));
+        $this->assertSame(1, (int) Cache::get('pay-link-declines-ip:'.hash('sha256', $this->visitorIp)));
+        $this->assertTrue($this->stripe->sent('post', '/v1/invoices/in_sub_pl/void'));
+        $this->assertTrue($this->stripe->sent('delete', '/v1/subscriptions/sub_pl'));
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_tried/detach'));
+
+        // The same event again (Stripe retries): nothing more.
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_pl', 'sub_pl', 'open', 'pi_pl'))->assertOk();
+        $this->assertSame(1, (int) $link->fresh()->declines);
+        $this->assertSame(1, (int) Cache::get('pay-link-declines-site'));
+
+        // The page comes back to finish after all: told of the decline once, never counted again.
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'canceled', $link->id, 'pi_pl', 'price_pro_m', 'void')]));
+        $result = $this->checkout()->finishFromBrowser($link->fresh(), $this->browser(), $this->visitorIp);
+        $this->assertSame(['status' => 'declined', 'decline' => 'refused', 'locked' => false], $result);
+        $this->assertSame(['status' => 'not_paid'], $this->checkout()->finishFromBrowser($link->fresh(), $this->browser(), $this->visitorIp));
+        $this->assertSame(1, (int) $link->fresh()->declines);
+
+        // Two more such rounds, each after a Pay press, lock the link.
+        foreach (['sub_2' => 'pi_2', 'sub_3' => 'pi_3'] as $sub => $pi) {
+            $this->pressNeedsActionAgain($link->fresh(), $sub, $pi);
+            $this->assertSame('requires_action', $this->checkout()->pay($link->fresh(), $request, $this->payInput($link, $request), $this->browser())['status']);
+            $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub($sub, 'incomplete', $link->id, $pi)]));
+            $this->stripe->answer('get', '/v1/payment_intents/'.$pi, $this->stripeIntent($pi, 'requires_payment_method', 'card_declined'));
+            $this->stripeRetire($link, $sub, $pi);
+            $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([], '/v1/payment_methods'));
+            $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_'.$sub, $sub, 'open', $pi))->assertOk();
+        }
+
+        $link->refresh();
+        $this->assertSame(PayLinkCheckout::MAX_DECLINES, (int) $link->declines);
+        $this->assertSame(PayLink::LOCKED, $link->status);
+        $this->assertSame('declines', $link->reason);
+        $this->assertSame(3, (int) Cache::get('pay-link-declines-ip:'.hash('sha256', $this->visitorIp)));
+        $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_a_failure_counted_by_the_page_and_the_webhook_is_counted_once(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        // The bank's check failed in the page; Stripe cannot take the void just now, so the attempt
+        // stays named on the row for the sweep.
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'incomplete', $link->id, 'pi_pl')]));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_pl', $this->stripeIntent('pi_pl', 'requires_payment_method', 'card_declined'));
+        $this->stripeRetire($link, 'sub_pl', 'pi_pl');
+        $this->stripe->answer('post', '/v1/invoices/in_sub_pl/void', ['error' => ['type' => 'api_error', 'message' => 'Stripe is down (test).']], 500);
+        $this->stripe->answer('get', '/v1/invoices/in_sub_pl', ['id' => 'in_sub_pl', 'object' => 'invoice', 'status' => 'open']);
+
+        $this->assertSame('declined', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        $this->assertSame('sub_pl', $link->fresh()->stripe_subscription_id);
+        // Stripe's report of the same failure, and the page asking again: still one.
+        $this->deliver('invoice.payment_failed', $this->stripeInvoice('in_sub_pl', 'sub_pl', 'open', 'pi_pl'))->assertOk();
+        $this->assertSame('declined', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+
+        $this->assertSame(1, (int) $link->fresh()->declines);
+        $this->assertSame(1, (int) Cache::get('pay-link-declines-site'));
+        $this->assertSame(1, (int) Cache::get('pay-link-declines-ip:'.hash('sha256', $this->visitorIp)));
+    }
+
     public function test_an_unclaimed_payment_that_renews_is_logged(): void
     {
         Log::spy();
@@ -456,6 +550,21 @@ class PayLinkBackstopTest extends TestCase
             'amount_cents' => 700, 'currency' => 'USD',
             'capture' => ['ip' => $this->visitorIp],
         ], $attrs));
+    }
+
+    /**
+     * Another Pay press on a link whose earlier attempt was let go: its customer is read, the card
+     * attached again, and the new subscription's payment asks for the bank's check.
+     */
+    private function pressNeedsActionAgain(PayLink $link, string $sub, string $pi): void
+    {
+        $this->stripe->queue('get', '/v1/subscriptions', $this->stripeList([]));
+        $this->stripe->answer('get', '/v1/payment_methods/pm_card_x', $this->stripeCard('pm_card_x'));
+        $this->stripe->answer('post', '/v1/customers/cus_pl', ['id' => 'cus_pl', 'object' => 'customer']);
+        $this->stripe->answer('post', '/v1/payment_methods/pm_card_x/attach', $this->stripeCard('pm_card_x', 'cus_pl'));
+        $this->stripe->answer('post', '/v1/subscriptions', $this->stripeSub($sub, 'incomplete', $link->id, $pi));
+        $this->stripe->queue('get', '/v1/payment_intents/'.$pi, $this->stripeIntent($pi, 'requires_confirmation'));
+        $this->stripe->answer('post', '/v1/payment_intents/'.$pi.'/confirm', $this->stripeIntent($pi, 'requires_action'));
     }
 
     /** @param  array<string, mixed>  $object */

@@ -257,6 +257,22 @@ class PayLinkNotMigratedTest extends TestCase
         }
     }
 
+    #[DataProvider('modes')]
+    public function test_a_failed_invoice_payment_is_handled_as_before(string $mode): void
+    {
+        $this->prepare($mode);
+        if ($mode !== self::SWITCH_OFF && class_exists(PayLinkCheckout::class)) {
+            // Not even asked before the table is there.
+            $this->mock(PayLinkCheckout::class, fn ($mock) => $mock->shouldNotReceive('fromWebhook'));
+        }
+        $failed = ['status' => 'open', 'amount_paid' => 0, 'customer' => 'cus_nobody', 'billing_reason' => 'subscription_create'] + $this->invoice();
+
+        $this->deliver('invoice.payment_failed', $failed)->assertOk()->assertSee('Webhook Handled');
+
+        $this->assertTrue(Cache::has('stripe_webhook_event_processed:evt_not_migrated'));
+        $this->assertSame([], $this->stripe->requests);
+    }
+
     public function test_a_pay_link_step_that_throws_still_lets_the_event_be_handled(): void
     {
         if (! class_exists(PayLinkCheckout::class)) {

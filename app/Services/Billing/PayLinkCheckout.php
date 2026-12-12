@@ -70,7 +70,7 @@ class PayLinkCheckout
 
     public const MAX_EMAIL_CHANGES = 3;
 
-    public const WEBHOOK_EVENTS = ['invoice.paid', 'invoice.payment_succeeded', 'customer.subscription.created', 'customer.subscription.updated'];
+    public const WEBHOOK_EVENTS = ['invoice.paid', 'invoice.payment_succeeded', 'customer.subscription.created', 'customer.subscription.updated', 'invoice.payment_failed'];
 
     /** A backstop's failed create is counted at most once in this many minutes (the page's polls never). */
     private const CREATE_FAILURE_MINUTES = 5;
@@ -348,8 +348,9 @@ class PayLinkCheckout
     /**
      * Stripe's webhook for a pay link's customer (WEBHOOK_EVENTS): the backstop when the page was
      * closed. It finishes the link (which makes the account only after the browser's grace), counts
-     * a renewal of a payment no account holds, and flags a second paid link subscription. Never
-     * throws: the event's other handlers run whatever happens here.
+     * a decline confirmed in the browser (failedElsewhere), counts a renewal of a payment no account
+     * holds, and flags a second paid link subscription. Never throws: the event's other handlers run
+     * whatever happens here.
      */
     public function fromWebhook(object $event): void
     {
@@ -379,6 +380,16 @@ class PayLinkCheckout
             // The customer is one per link and made by us: no subscription id has to match.
             $link = PayLink::query()->where('stripe_customer_id', $customer)->first();
             if ($link === null) {
+                return;
+            }
+
+            // A payment that failed while its bank check was open can have been confirmed with its
+            // secret straight at Stripe, from a page or a script that never asks us to finish.
+            if ($type === 'invoice.payment_failed') {
+                if ($link->status === PayLink::PAYING) {
+                    $this->failedElsewhere($link, StripeInvoice::subscriptionId($object));
+                }
+
                 return;
             }
 
@@ -659,6 +670,8 @@ class PayLinkCheckout
             }
             $link->forceFill($fill)->save();
             $attempt = (int) $link->attempts;
+            // A decline the webhook counted for the attempt before is no news for this one.
+            Cache::forget(self::toldKey($link));
 
             // One customer per link (E19), made the way Cashier makes a member's.
             $customerId = (string) $link->stripe_customer_id;
@@ -752,7 +765,7 @@ class PayLinkCheckout
                 $status === 'succeeded' => ['status' => 'paid'],
                 $status === 'processing' => ['status' => 'pending'],
                 $status === 'requires_action' => ['status' => 'requires_action', 'client_secret' => (string) $intent->client_secret],
-                in_array($status, ['requires_payment_method', 'canceled'], true) => $this->declineSteps($link, $this->declineKind($intent), $madeSub, $ip),
+                in_array($status, ['requires_payment_method', 'canceled'], true) => $this->declineSteps($link, $this->declineKind($intent), $madeSub, $ip, $intent),
                 // Not decided (requires_confirmation after a confirm): the next press or the sweep lets it go.
                 default => ['status' => 'error'],
             };
@@ -779,11 +792,12 @@ class PayLinkCheckout
      * A declined card (the payment is requires_payment_method or canceled): the attempt is let go,
      * the decline counted on the link, the address and the site. Only money overrides it: when the
      * bank's last word came after the read, 'paid' or 'pending' is answered instead. A clean-up that
-     * fails still counts the decline: it never spares a card tester the counters.
+     * fails still counts the decline: it never spares a card tester the counters. One failure is
+     * counted once, whoever reads it ($intent: the page's finish, Pay, or Stripe's webhook).
      *
      * @return array<string, mixed>
      */
-    private function declineSteps(PayLink $link, string $kind, ?string $subscriptionId, ?string $ip): array
+    private function declineSteps(PayLink $link, string $kind, ?string $subscriptionId, ?string $ip, ?object $intent = null): array
     {
         if ($subscriptionId !== null && $subscriptionId !== '') {
             $retired = $this->retire($subscriptionId);
@@ -793,6 +807,15 @@ class PayLinkCheckout
             if (in_array($retired, ['retired', 'gone'], true) && (string) $link->stripe_subscription_id === $subscriptionId) {
                 $link->stripe_subscription_id = null;
             }
+        }
+
+        // A clean-up that failed keeps the attempt named, so the same failure can be read again (the
+        // page's next poll, Stripe's event for it): its payment and charge are counted once.
+        $failure = $intent !== null ? (string) ($intent->id ?? '').':'.self::idOf($intent->latest_charge ?? null) : '';
+        if ($failure !== ':' && $failure !== '' && ! Cache::add('pay-link-decline:'.$failure, 1, now()->addDay())) {
+            $link->save();
+
+            return ['status' => 'declined', 'decline' => $kind, 'locked' => $link->status === PayLink::LOCKED];
         }
 
         $link->declines = (int) $link->declines + 1;
@@ -823,6 +846,61 @@ class PayLinkCheckout
         }
 
         return ['status' => 'declined', 'decline' => $kind, 'locked' => $locked];
+    }
+
+    /**
+     * Stripe's invoice.payment_failed for a link being paid: the payment of its current attempt
+     * failed, maybe confirmed with its secret straight at Stripe (the page's bank check, or a
+     * script trying card after card that never asks us to finish). Counted as the page's own
+     * finish counts a decline, and the attempt let go, so its secret confirms nothing any more.
+     * Under the link's lock, only for the subscription the row names, and only once Stripe's own
+     * payment reads as refused. When Pay or the page's finish holds the lock it decides itself.
+     */
+    private function failedElsewhere(PayLink $link, string $subscriptionId): void
+    {
+        $lock = Cache::lock('pay-link:'.$link->id, 90);
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $link->refresh();
+            if ($link->status !== PayLink::PAYING || $subscriptionId === '' || (string) $link->stripe_subscription_id !== $subscriptionId) {
+                return;
+            }
+            $held = $this->linkSubscriptions($link);
+            $intent = $held['pi'];
+            if ($held['state'] !== 'incomplete' || (string) ($held['sub']->id ?? '') !== $subscriptionId
+                || ! in_array((string) ($intent->status ?? ''), ['requires_payment_method', 'canceled'], true)) {
+                return;
+            }
+
+            $before = (int) $link->declines;
+            $kind = $this->declineKind($intent);
+            $this->declineSteps($link, $kind, $subscriptionId, (string) (((array) ($link->capture ?? []))['ip'] ?? ''), $intent);
+            if ((int) $link->declines > $before) {
+                // The page, if it comes back to finish, is told of it once (never counted again).
+                Cache::put(self::toldKey($link), $kind, now()->addMinutes(15));
+            }
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Nothing was paid. The paying page is told once of a decline Stripe's webhook counted before
+     * its own finish came (a bank check that failed in the page): the attempt is gone by then.
+     *
+     * @return array<string, mixed>
+     */
+    private function notPaid(PayLink $link, bool $browser): array
+    {
+        $kind = $browser ? Cache::pull(self::toldKey($link)) : null;
+        if (is_string($kind) && $kind !== '') {
+            return ['status' => 'declined', 'decline' => $kind, 'locked' => $link->status === PayLink::LOCKED];
+        }
+
+        return ['status' => 'not_paid'];
     }
 
     /** Why the bank refused, asking Stripe for the charge when the payment does not say. */
@@ -870,7 +948,7 @@ class PayLinkCheckout
         }
 
         if ($held['state'] === 'none') {
-            return ['status' => 'not_paid'];
+            return $this->notPaid($link, $browser);
         }
 
         if ($held['state'] === 'paid_cancelled') {
@@ -893,13 +971,15 @@ class PayLinkCheckout
             }
             if (in_array($status, ['requires_payment_method', 'canceled'], true)
                 && $browser && (string) $held['sub']->id === (string) $link->stripe_subscription_id) {
-                $declined = $this->declineSteps($link, $this->declineKind($intent), (string) $held['sub']->id, $ip);
+                // This page is told now: nothing is left for it to be told later.
+                Cache::forget(self::toldKey($link));
+                $declined = $this->declineSteps($link, $this->declineKind($intent), (string) $held['sub']->id, $ip, $intent);
 
                 return in_array($declined['status'], ['paid', 'pending'], true) ? ['status' => 'pending'] : $declined;
             }
 
             // An older attempt, a backstop's look, or nothing charged yet: the sweep lets it go.
-            return ['status' => 'not_paid'];
+            return $this->notPaid($link, $browser);
         }
 
         // Live: money was taken on this link.
@@ -1543,6 +1623,12 @@ class PayLinkCheckout
     private static function emailLockKey(string $email): string
     {
         return 'pay-link-email:'.sha1(mb_strtolower(trim($email)));
+    }
+
+    /** A decline the webhook counted that the paying page has not been told of yet. */
+    private static function toldKey(PayLink $link): string
+    {
+        return 'pay-link-declined-told:'.$link->id;
     }
 
     private static function ipDeclinesKey(string $ip): string
