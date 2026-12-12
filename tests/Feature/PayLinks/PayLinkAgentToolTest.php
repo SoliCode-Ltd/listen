@@ -309,6 +309,13 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertSame('ar', $link->locale);
         $this->assertStringContainsString('/ar/pay/', $heard['links'][0]['url']);
         $this->assertSame('ادفع الآن', $heard['links'][0]['label']);
+        // The model is told the button's own Arabic words, so an Arabic reply never calls it "Pay now".
+        $this->assertStringContainsString('"ادفع الآن"', (string) $heard['say']);
+        $this->assertStringNotContainsString('Pay now', (string) $heard['say']);
+        $english = app(PayLinks::class)->forAgent($this->started($house, ['visitor' => 'v-en']), ['plan' => 'pro', 'cycle' => 'monthly', 'language' => 'en']);
+        $this->assertStringContainsString('"Pay now"', (string) $english['say']);
+        $this->assertStringNotContainsString('ادفع', (string) $english['say']);
+        $this->assertSame('en', app()->getLocale());
         // The price and the offer as the Arabic pay page shows them (it reads the same quote).
         $quote = app(PayLinks::class)->quote('pro', 'monthly', app(\App\Services\LocalizedPricingService::class)->contextForCountry($link->country), 'ar');
         $this->assertStringContainsString($quote['amount_formatted'], (string) $heard['price']);

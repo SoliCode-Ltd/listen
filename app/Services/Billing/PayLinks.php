@@ -139,7 +139,7 @@ class PayLinks
 
         return [
             'name' => 'pay_link',
-            'description' => 'Send the customer a "Pay now" button for a Listen plan, once they have chosen the plan and whether to pay monthly or yearly and want to pay or subscribe. The button opens Listen\'s own payment page: they enter their email and pay there, and their account is made once they pay. One plan at a time. Never write a link yourself: the button is sent with your reply by itself.',
+            'description' => 'Send the customer a payment button for a Listen plan, once they have chosen the plan and whether to pay monthly or yearly and want to pay or subscribe. The button opens Listen\'s own payment page: they enter their email and pay there, and their account is made once they pay. One plan at a time. Never write a link yourself: the button is sent with your reply by itself.',
             'parameters' => [
                 'type' => 'OBJECT',
                 'properties' => [
@@ -201,8 +201,10 @@ class PayLinks
         $price = ($quote['is_converted'] ? 'about ' : '').$quote['amount_formatted'].' '.($cycle === 'yearly' ? 'a year' : 'a month');
         // The sentence's own full stop goes (unicode-aware: Arabic letters share bytes with other marks).
         $offer = $quote['offer'] !== null ? (string) preg_replace('/[.\s]+$/u', '', trim((string) $quote['offer'])) : null;
-        $start = 'A "Pay now" button for the '.$plan.' plan, paid '.$cycle.', is sent with your reply. In one or two short sentences, in the customer\'s language: say the price is '.$price;
-        $end = ' Never write a link or a web address, and never say where the button sits.';
+        // The button's own words, in the page's language: the reply names it as the customer sees it.
+        $label = self::buttonLabel($locale);
+        $start = 'A payment button for the '.$plan.' plan, paid '.$cycle.', is sent with your reply; its words are "'.$label.'". In one or two short sentences, in the customer\'s language: say the price is '.$price;
+        $end = ' If you name the button, call it exactly "'.$label.'", never by words in another language. Never write a link or a web address, and never say where the button sits.';
 
         // A signed-in member (the website chat says who it is) opens their own account's checkout:
         // no account is made for them.
