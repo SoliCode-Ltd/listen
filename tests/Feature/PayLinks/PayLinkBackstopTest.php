@@ -9,6 +9,7 @@ use App\Models\PayLink;
 use App\Models\PurchaseFollowUp;
 use App\Models\SubscriptionCancellation;
 use App\Models\User;
+use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\AdsPurchases;
 use App\Services\Billing\CancellationLog;
 use App\Services\Billing\PayLinkCheckout;
@@ -301,10 +302,35 @@ class PayLinkBackstopTest extends TestCase
         $this->assertSame(PayLink::PAYING, $paying->fresh()->status);
         $this->assertSame(PayLink::OPEN, $open->fresh()->status);
 
+        // The copied row's own browser comes back to staging: its finish makes no account, sends
+        // no mail and asks Stripe nothing, though Stripe would say the link is paid.
+        $this->stripeLive($paying);
+        $this->assertSame(['status' => 'unavailable'], $this->checkout()->finishFromBrowser($paying, $this->browser(), $this->visitorIp));
+        $this->assertSame(['status' => 'unavailable'], $this->checkout()->finish($paying, 'browser', $this->visitorIp));
+        $this->assertSame(PayLink::PAYING, $paying->fresh()->status);
+
+        // Change on a copied claimed row: nothing moves, at Stripe or in the mail.
+        $member = User::factory()->create(['email' => 'payer@example.com', 'stripe_id' => 'cus_claimed', 'email_verified_at' => null]);
+        [$claimed] = $this->paying([
+            'status' => PayLink::CLAIMED, 'email' => 'payer@example.com', 'user_id' => $member->id, 'created_account' => true,
+            'stripe_customer_id' => 'cus_claimed', 'paid_at' => now(), 'claimed_at' => now(), 'claimed_via' => 'browser',
+            'password_check' => hash('sha256', (string) $member->password),
+        ]);
+        $this->stripe->answer('post', '/v1/customers/cus_claimed', ['id' => 'cus_claimed', 'object' => 'customer']);
+        $this->actingAs($member);
+        $change = $this->visitor();
+        $change->setLaravelSession(app('session')->driver());
+        $this->assertSame(['status' => 'closed'], $this->checkout()->changeEmail($claimed, $member, 'new@example.com', $change));
+        $this->assertSame('payer@example.com', $member->fresh()->email);
+        $this->assertSame('payer@example.com', $claimed->fresh()->email);
+        $this->assertSame(0, (int) $claimed->fresh()->email_changes);
+        $this->assertFalse(EmailVerificationMailer::linkSentRecently($member), 'no confirmation link');
+        $this->assertSame([], $this->stripe->requests);
+
         // Nothing goes to WhatsApp after a payment either.
         $links->afterClaim($paying);
         Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'graph.facebook.com'));
-        $this->assertSame(0, User::query()->count());
+        $this->assertSame(1, User::query()->count(), 'only the claimed row\'s own member');
     }
 
     public function test_a_run_of_declines_pauses_every_pay_link(): void

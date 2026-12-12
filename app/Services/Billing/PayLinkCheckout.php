@@ -282,6 +282,14 @@ class PayLinkCheckout
      */
     public function finish(PayLink $link, string $via, ?string $ip = null): array
     {
+        // Staging holds a copy of live's rows and live's keys: a copied row's browser coming back
+        // there must make no account, send no mail and change nothing at Stripe (E14).
+        if (! LiveServer::allowsCustomerActions()) {
+            LiveServer::skipped('pay link finish', ['pay_link' => $link->id]);
+
+            return ['status' => 'unavailable'];
+        }
+
         $browser = $via === 'browser';
         $lock = Cache::lock('pay-link:'.$link->id, 90);
         try {
@@ -517,6 +525,11 @@ class PayLinkCheckout
     public function changeEmail(PayLink $link, User $user, string $email, Request $request): array
     {
         $link->refresh();
+        // Never on a server that may not act on customers: it would move a copied member's
+        // address at Stripe with live's keys and mail them (E14).
+        if (! LiveServer::allowsCustomerActions()) {
+            return ['status' => 'closed'];
+        }
         if ($link->status !== PayLink::CLAIMED || ! $link->created_account || (int) $link->user_id !== (int) $user->id
             || $user->email_verified_at !== null || filled($user->google_id) || filled($user->apple_id)
             || (int) $link->email_changes >= self::MAX_EMAIL_CHANGES) {
