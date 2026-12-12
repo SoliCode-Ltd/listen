@@ -3,29 +3,43 @@
 namespace Tests\Feature\PayLinks;
 
 use App\Http\Middleware\CaptureAdClickId;
+use App\Http\Middleware\CaptureReferralVisit;
 use App\Mail\NewsletterMail;
 use App\Models\AdsPurchase;
 use App\Models\ChatGptAdsEvent;
+use App\Models\MemberSource;
 use App\Models\PayLink;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\ReferralCampaign;
 use App\Models\SavedPaymentMethod;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Models\UserReferralProfile;
+use App\Services\Acquisition\VisitSources;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Auth\MemberSignUp;
+use App\Services\Billing\CancellationLog;
 use App\Services\Billing\ChatGptAdsConversions;
 use App\Services\Billing\PayLinkCheckout;
 use App\Services\DemoHistoryImporter;
 use App\Services\PlanAccessService;
+use App\Services\Referral\ReferralService;
+use App\Support\Acquisition\Channels;
+use App\Support\Acquisition\Touch;
+use App\Support\Auth\DeviceCookie;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use RuntimeException;
+use Stripe\Event as StripeEvent;
 use Tests\Support\PayLinkFixtures;
 use Tests\TestCase;
 
@@ -685,6 +699,405 @@ class PayLinkCheckoutTest extends TestCase
         $held->release();
         $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
         $this->assertSame('ali@example.com', User::query()->sole()->email);
+    }
+
+    public function test_a_second_browser_never_gets_the_first_payers_money(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser('a'))['status']);
+        $captured = $link->fresh()->capture;
+
+        // A's bank check went through at Stripe, but A's page never came back to finish.
+        $this->stripeLive($link);
+        $this->travel(31)->minutes();
+
+        $other = $this->visitor('198.51.100.20');
+        $this->stripe->answer('get', '/v1/payment_methods/pm_b', $this->stripeCard('pm_b'));
+        $result = $this->checkout()->pay($link->fresh(), $other, $this->payInput($link, $other, ['email' => 'b@example.com', 'payment_method' => 'pm_b']), $this->browser('b'));
+
+        $this->assertSame(['status' => 'used'], $result);
+        $link->refresh();
+        $this->assertSame('ali@example.com', $link->email);
+        $this->assertSame($this->browser('a'), $link->session_hash);
+        $this->assertEquals($captured, $link->capture);
+        $this->assertSame(1, (int) $link->attempts);
+        $this->assertFalse($this->stripe->sent('post', '/v1/customers/cus_pl'), 'B\'s email never reaches the customer');
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm_b/attach'));
+
+        // The backstop makes the account for A, with A's email.
+        $this->checkout()->sweep();
+        $this->assertSame(PayLink::CLAIMED, $link->fresh()->status);
+        $this->assertSame('ali@example.com', User::query()->sole()->email);
+    }
+
+    public function test_a_takeover_that_races_a_bank_check_cancels_nothing_paid(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser('a'))['status']);
+        $before = $link->fresh()->only(['email', 'session_hash', 'status', 'attempts', 'stripe_subscription_id', 'stripe_payment_method_id']);
+
+        // 31 quiet minutes, and B presses Pay. A's subscription still reads incomplete with its bank
+        // check open, but A completes it just then: Stripe refuses the void, as the invoice is paid.
+        $this->travel(31)->minutes();
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'incomplete', $link->id, 'pi_pl')]));
+        $this->stripeRetire($link, 'sub_pl', 'pi_pl');
+        $this->stripe->answer('post', '/v1/invoices/in_sub_pl/void', ['error' => ['type' => 'invalid_request_error', 'message' => 'You can only pass in open invoices.']], 400);
+        $this->stripe->answer('get', '/v1/invoices/in_sub_pl', ['id' => 'in_sub_pl', 'object' => 'invoice', 'status' => 'paid']);
+        $this->stripe->answer('get', '/v1/payment_methods/pm_b', $this->stripeCard('pm_b'));
+        $other = $this->visitor('198.51.100.20');
+
+        $result = $this->checkout()->pay($link->fresh(), $other, $this->payInput($link, $other, ['email' => 'b@example.com', 'payment_method' => 'pm_b']), $this->browser('b'));
+
+        $this->assertSame(['status' => 'used'], $result);
+        $this->assertFalse($this->stripe->sent('delete', '/v1/subscriptions/sub_pl'), 'nothing paid is cancelled');
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertFalse($this->stripe->sent('get', '/v1/payment_methods'), 'A\'s cards stay');
+        $this->assertFalse(CancellationLog::siteEnded('sub_pl'));
+        $this->assertSame($before, $link->fresh()->only(array_keys($before)));
+
+        // It finishes for A.
+        $this->stripeLive($link);
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser('a'), $this->visitorIp)['status']);
+        $this->assertSame('ali@example.com', User::query()->sole()->email);
+    }
+
+    public function test_an_intent_that_succeeded_before_the_subscription_turned_active_is_paid(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPay($link, 'succeeded');
+        // The payment succeeded; the subscription turns active a moment later.
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'incomplete', $link->id, 'pi_pl')]));
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+
+        $this->assertFalse($this->stripe->sent('delete', '/v1/subscriptions/sub_pl'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_sub_pl/void'));
+        $this->assertSame(0, (int) $link->fresh()->declines);
+        $this->assertSame(0, User::query()->count());
+
+        $this->stripeLive($link);
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+    }
+
+    public function test_a_confirm_that_times_out_leaves_the_subscription_alone(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPay($link, 'succeeded');
+        // Stripe charged, but its answer never came back.
+        $this->stripe->failNext('post', '/v1/payment_intents/pi_pl/confirm');
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+
+        $link->refresh();
+        $this->assertSame(PayLink::PAYING, $link->status);
+        $this->assertSame('sub_pl', $link->stripe_subscription_id);
+        $this->assertFalse($this->stripe->sent('delete', '/v1/subscriptions/sub_pl'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/invoices/in_sub_pl/void'));
+        $this->assertFalse($this->stripe->sent('get', '/v1/invoices'));
+        $this->assertSame(0, (int) $link->declines);
+
+        $this->stripeLive($link);
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+    }
+
+    public function test_a_paid_subscription_the_row_no_longer_names_is_found(): void
+    {
+        Log::spy();
+        // The row's subscription id was cleared (an earlier decline); a later attempt was paid.
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'touched_at' => now(), 'attempts' => 2, 'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => null,
+            'stripe_payment_method_id' => 'pm_card_x',
+        ]);
+        $this->stripeLive($link, 'cus_pl', 'sub_new', 'pi_new');
+        $this->travel(6)->minutes();
+
+        $this->checkout()->fromWebhook($this->stripeEvent('invoice.paid', $this->stripeInvoice('in_sub_new', 'sub_new', 'paid', 'pi_new', 'cus_pl')));
+
+        $link->refresh();
+        $this->assertSame(PayLink::CLAIMED, $link->status);
+        $this->assertSame('webhook', $link->claimed_via);
+        $this->assertSame('sub_new', $link->stripe_subscription_id);
+        $this->assertSame('cus_pl', User::query()->sole()->stripe_id);
+
+        // Paid, then cancelled (by hand in Stripe): nothing is live, the refund is owed.
+        [$second] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'second@example.com', 'session_hash' => $this->browser('b'),
+            'touched_at' => now()->subMinutes(10), 'attempts' => 1, 'stripe_customer_id' => 'cus_2', 'stripe_subscription_id' => null,
+        ]);
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_2', 'canceled', $second->id, 'pi_2', 'price_pro_m', 'paid', 'cus_2')]));
+
+        $this->checkout()->fromWebhook($this->stripeEvent('invoice.paid', $this->stripeInvoice('in_sub_2', 'sub_2', 'paid', 'pi_2', 'cus_2')));
+
+        $second->refresh();
+        $this->assertSame(PayLink::UNCLAIMED, $second->status);
+        $this->assertSame('paid_after_cancel', $second->reason);
+        $this->assertSame(1, User::query()->count());
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but no account could be made.'
+            && $context === ['pay_link' => $second->id, 'reason' => 'paid_after_cancel'])->once();
+    }
+
+    public function test_retire_never_cancels_a_paid_subscription(): void
+    {
+        [$link] = $this->payLink();
+        $retire = fn (string $id): string => (fn (string $id): string => $this->retire($id))->call($this->checkout(), $id);
+
+        // Live: never touched.
+        $this->stripe->answer('get', '/v1/subscriptions/sub_active', $this->stripeSub('sub_active', 'active', $link->id, 'pi_a'));
+        $this->assertSame('paid', $retire('sub_active'));
+
+        // Incomplete, but its payment went through or is on its way.
+        $this->stripe->answer('get', '/v1/subscriptions/sub_ok', $this->stripeSub('sub_ok', 'incomplete', $link->id, 'pi_ok'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_ok', $this->stripeIntent('pi_ok', 'succeeded'));
+        $this->assertSame('paid', $retire('sub_ok'));
+        $this->stripe->answer('get', '/v1/subscriptions/sub_proc', $this->stripeSub('sub_proc', 'incomplete', $link->id, 'pi_proc'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_proc', $this->stripeIntent('pi_proc', 'processing'));
+        $this->assertSame('pending', $retire('sub_proc'));
+
+        // Ended after it was paid.
+        $this->stripe->answer('get', '/v1/subscriptions/sub_ended', $this->stripeSub('sub_ended', 'incomplete_expired', $link->id, 'pi_e', 'price_pro_m', 'paid'));
+        $this->assertSame('paid', $retire('sub_ended'));
+
+        // The bank check completes between the first read and the void: no open invoice is left to
+        // void, and the subscription reads live again. Nothing ends, no card goes.
+        $this->stripe->queue('get', '/v1/subscriptions/sub_race', $this->stripeSub('sub_race', 'incomplete', $link->id, 'pi_race'));
+        $this->stripe->answer('get', '/v1/subscriptions/sub_race', $this->stripeSub('sub_race', 'active', $link->id, 'pi_race'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_race', $this->stripeIntent('pi_race', 'requires_action'));
+        $this->stripe->answer('get', '/v1/invoices', $this->stripeList([], '/v1/invoices'));
+        $this->assertSame('paid', $retire('sub_race'));
+        $this->assertFalse(CancellationLog::siteEnded('sub_race'));
+
+        // No open invoice, and still incomplete: not cancelled blind either; the next run tries again.
+        $this->stripe->answer('get', '/v1/subscriptions/sub_blind', $this->stripeSub('sub_blind', 'incomplete', $link->id, 'pi_blind'));
+        $this->stripe->answer('get', '/v1/payment_intents/pi_blind', $this->stripeIntent('pi_blind', 'requires_action'));
+        $this->assertSame('failed', $retire('sub_blind'));
+
+        foreach ($this->stripe->requests as $request) {
+            $this->assertNotSame('delete', $request['method'], 'nothing was cancelled: '.$request['path']);
+            $this->assertStringEndsNotWith('/void', $request['path']);
+            $this->assertStringEndsNotWith('/detach', $request['path']);
+        }
+
+        // An attempt really given up is let go: void first, then cancelled, its card detached.
+        $this->stripeRetire($link, 'sub_gone', 'pi_gone');
+        $this->stripe->answer('get', '/v1/payment_intents/pi_gone', $this->stripeIntent('pi_gone', 'requires_payment_method', 'card_declined'));
+        $this->assertSame('retired', $retire('sub_gone'));
+        $this->assertTrue(CancellationLog::siteEnded('sub_gone'));
+        $paths = $this->stripe->paths();
+        $this->assertLessThan(array_search('delete /v1/subscriptions/sub_gone', $paths, true), array_search('post /v1/invoices/in_sub_gone/void', $paths, true));
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+    }
+
+    public function test_finish_while_the_bank_check_is_open_asks_again(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser());
+        // The bank window was closed before it was answered.
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([$this->stripeSub('sub_pl', 'incomplete', $link->id, 'pi_pl')]));
+
+        $this->assertSame(['status' => 'requires_action', 'client_secret' => 'pi_pl_secret_test'], $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp));
+        $this->assertSame(['status' => 'pending'], $this->checkout()->finish($link, 'webhook'));
+
+        $link->refresh();
+        $this->assertSame(PayLink::PAYING, $link->status);
+        $this->assertNull($link->paid_at);
+        $this->assertFalse($this->stripe->sent('delete', '/v1/subscriptions/sub_pl'));
+        $this->assertSame(0, (int) $link->declines);
+    }
+
+    public function test_the_account_takes_its_source_referral_and_device_from_the_paying_visit(): void
+    {
+        Mail::fake();
+        ReferralCampaign::forgetCache();
+        ReferralCampaign::query()->updateOrCreate(['slug' => 'default'], [
+            'name' => 'Default', 'is_active' => true, 'qualification_step' => ReferralCampaign::QUALIFICATION_PAID_PLAN,
+            'reward_chars' => 1000, 'visit_window_days' => 30, 'max_conversions_per_referrer_per_day' => 100,
+            'max_conversions_per_referrer_total' => 10000,
+        ]);
+        $referrer = User::factory()->create(['email' => 'friend@example.com']);
+        $code = app(ReferralService::class)->ensureProfile($referrer)->referral_code;
+
+        $touch = Touch::fromPage(['r' => 'https://www.google.com/', 'p' => '/ar/pricing', 'q' => ['utm_source' => 'google', 'utm_medium' => 'cpc', 'utm_campaign' => 'gulf']], [])->toArray();
+        $device = 'device-from-the-paying-browser-01';
+        $request = $this->visitor('203.0.113.9', [
+            VisitSources::COOKIE => (string) json_encode(['f' => $touch, 'l' => $touch]),
+            CaptureReferralVisit::COOKIE_NAME => $code,
+            DeviceCookie::NAME => $device,
+        ]);
+        [$link] = $this->payLink(['locale' => 'ar']);
+        $this->stripeNeedsAction($link);
+        $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser());
+
+        // The page was closed after the bank's check: the sweep makes the account, from the capture.
+        $this->stripeLive($link);
+        $this->travel(6)->minutes();
+        $this->checkout()->sweep();
+
+        $user = User::query()->where('email', 'ali@example.com')->sole();
+        $this->assertSame('sweep', $link->fresh()->claimed_via);
+        $this->assertSame('203.0.113.9', $user->registration_ip);
+        $this->assertSame($device, $user->registration_device_id);
+        $source = MemberSource::query()->where('user_id', $user->id)->sole();
+        $this->assertSame(Channels::classify(Touch::fromStored($touch))['channel'], $source->channel);
+        $this->assertSame('gulf', $source->campaign);
+        $profile = UserReferralProfile::query()->where('user_id', $user->id)->sole();
+        $this->assertSame($referrer->id, (int) $profile->referred_by_user_id);
+        $this->assertSame('203.0.113.9', $profile->referral_source_ip);
+        $this->assertSame($device, $profile->referral_source_device_id);
+        $subject = (string) __('ui.verify_email.mail_subject', [], 'ar');
+        Mail::assertSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->hasTo('ali@example.com') && str_contains($mail->subjectLine, $subject));
+
+        // A WhatsApp link opened with no visits on the browser: the tap in WhatsApp is the source.
+        [$whatsapp] = $this->payLink(['channel' => 'whatsapp']);
+        $this->stripeFirstPayPaid($whatsapp, 'cus_w', 'sub_w', 'pi_w');
+        $plain = $this->visitor('203.0.113.10');
+        $this->assertSame('claimed', $this->checkout()->pay($whatsapp, $plain, $this->payInput($whatsapp, $plain, ['email' => 'wa@example.com']), $this->browser('w'))['status']);
+        $source = MemberSource::query()->where('user_id', User::query()->where('email', 'wa@example.com')->value('id'))->sole();
+        $this->assertSame([Channels::SOCIAL, 'WhatsApp', 'pay_link'], [$source->channel, $source->detail, $source->campaign]);
+    }
+
+    public function test_the_capture_never_holds_the_token(): void
+    {
+        Http::fake(['bzr.openai.com/*' => Http::response(['ok' => true])]);
+        SiteSetting::set(ChatGptAdsConversions::ENABLED, '1', ChatGptAdsConversions::GROUP);
+        SiteSetting::set(ChatGptAdsConversions::PIXEL_ID, 'X3wiXsHtetMpUTppXyHw5b', ChatGptAdsConversions::GROUP);
+        app(ChatGptAdsConversions::class)->saveApiKey('test-key');
+
+        [$link, $token] = $this->payLink();
+        $touch = Touch::fromPage(['p' => '/en/pricing', 'q' => ['utm_source' => 'chatgpt.com']], [])->toArray();
+        // The Pay POST's Referer is the page itself, token and all; a forwarding header names another address.
+        $request = $this->visitor(null, [
+            CaptureAdClickId::PIXEL_OPPREF_COOKIE => 'oppref_from_ad',
+            VisitSources::COOKIE => (string) json_encode(['f' => $touch]),
+        ], ['Referer' => 'https://listen.example/en/pay/'.$token, 'CF-Connecting-IP' => '198.51.100.99']);
+        $this->stripeFirstPayPaid($link);
+
+        $this->assertSame('claimed', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        $link->refresh();
+        $user = User::query()->sole();
+        $this->assertStringNotContainsString($token, (string) json_encode($link->capture));
+        $this->assertStringNotContainsString($token, (string) json_encode($user->fresh()->chatgpt_ads_context));
+        $this->assertStringNotContainsString($token, (string) json_encode(MemberSource::query()->where('user_id', $user->id)->sole()->toArray()));
+        $this->assertStringNotContainsString($token, (string) json_encode(ChatGptAdsEvent::query()->get()->toArray()));
+        $this->assertSame(rtrim((string) config('app.url'), '/').'/en/pay', $link->capture['chatgpt']['source_url']);
+        $this->assertSame(rtrim((string) config('app.url'), '/').'/en/pay', $user->fresh()->chatgpt_ads_context['source_url']);
+        $this->assertSame($this->visitorIp, $link->capture['ip'], 'the address every guard counts, never a forwarding header');
+        $this->assertSame($this->visitorIp, $user->registration_ip);
+    }
+
+    public function test_the_payers_browser_signs_in_once_and_only_into_the_account_as_finish_made_it(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser());
+        // Closed after the bank's check: the sweep makes the account, and signs nobody in.
+        $this->stripeLive($link);
+        $this->travel(6)->minutes();
+        $this->checkout()->sweep();
+        $this->assertGuest();
+        $link->refresh();
+        $user = $link->user;
+
+        $this->assertTrue($this->checkout()->payerMaySignIn($link, $user));
+
+        // Whoever holds the mailbox may have taken it over: a confirmed email, a Google or Apple
+        // sign-in joined, another account, or a sign-in already used.
+        $this->assertFalse($this->checkout()->payerMaySignIn($link, (clone $user)->forceFill(['email_verified_at' => now()])));
+        $this->assertFalse($this->checkout()->payerMaySignIn($link, (clone $user)->forceFill(['google_id' => 'g-1'])));
+        $this->assertFalse($this->checkout()->payerMaySignIn($link, (clone $user)->forceFill(['apple_id' => 'a-1'])));
+        $this->assertFalse($this->checkout()->payerMaySignIn($link, User::factory()->create()));
+        $this->assertFalse($this->checkout()->payerMaySignIn((clone $link)->forceFill(['signed_in_at' => now()]), $user));
+
+        // The mailbox's owner reset the password: the payer's browser no longer signs in.
+        $user->forceFill(['password' => Hash::make('the-mailbox-owners-own-password')])->save();
+        $this->assertFalse($this->checkout()->payerMaySignIn($link->fresh(), $user->fresh()));
+
+        // Untouched, the one sign-in is used once, within the hour.
+        [$second] = $this->payLink();
+        $this->stripeFirstPayPaid($second, 'cus_2', 'sub_2', 'pi_2');
+        $result = $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com']), $this->browser('b'));
+        $second->refresh();
+        $this->assertTrue($this->checkout()->payerMaySignIn($second, $result['user']));
+        $this->checkout()->markSignedIn($second);
+        $signedAt = $second->fresh()->signed_in_at;
+        $this->assertNotNull($signedAt);
+        $this->assertFalse($this->checkout()->payerMaySignIn($second->fresh(), $result['user']));
+        $this->travel(5)->minutes();
+        $this->checkout()->markSignedIn($second);
+        $this->assertEquals($signedAt, $second->fresh()->signed_in_at);
+
+        [$third] = $this->payLink();
+        $this->stripeFirstPayPaid($third, 'cus_3', 'sub_3', 'pi_3');
+        $made = $this->checkout()->pay($third, $request, $this->payInput($third, $request, ['email' => 'third@example.com']), $this->browser('c'))['user'];
+        $this->travel(PayLinkCheckout::SIGN_IN_MINUTES + 1)->minutes();
+        $this->assertFalse($this->checkout()->payerMaySignIn($third->fresh(), $made), 'an hour after the claim');
+    }
+
+    public function test_change_moves_the_address_and_ends_every_other_way_in(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+        $user = $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['user'];
+        $this->stripe->answer('post', '/v1/customers/cus_pl', ['id' => 'cus_pl', 'object' => 'customer']);
+        $this->actingAs($user);
+        $mine = Str::random(40);
+        $theirs = Str::random(40);
+        foreach ([$mine, $theirs] as $id) {
+            DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+        }
+        $session = app('session')->driver();
+        $session->setId($mine);
+        $request->setLaravelSession($session);
+        $oldPassword = $user->password;
+        $oldToken = (string) $user->remember_token;
+
+        // Not for another account, a link not claimed, or once someone else may hold the mailbox.
+        $this->assertSame('closed', $this->checkout()->changeEmail($link, User::factory()->create(), 'new@example.com', $request)['status']);
+        $this->assertSame('closed', $this->checkout()->changeEmail($link, (clone $user)->forceFill(['email_verified_at' => now()]), 'new@example.com', $request)['status']);
+        $this->assertSame('closed', $this->checkout()->changeEmail($link, (clone $user)->forceFill(['google_id' => 'g-1']), 'new@example.com', $request)['status']);
+        // Not to an address that has an account, or that another link is paying with.
+        User::factory()->create(['email' => 'Taken@Example.com']);
+        $this->assertSame('taken', $this->checkout()->changeEmail($link, $user, 'taken@example.com', $request)['status']);
+        $this->payLink(['status' => PayLink::PAID, 'email' => 'busy@example.com', 'paid_at' => now()]);
+        $this->assertSame('taken', $this->checkout()->changeEmail($link, $user, 'busy@example.com', $request)['status']);
+        $this->assertSame('invalid', $this->checkout()->changeEmail($link, $user, 'not-an-email', $request)['status']);
+        $this->assertSame('ali@example.com', $user->fresh()->email);
+
+        $result = $this->checkout()->changeEmail($link, $user, 'new@example.com', $request);
+
+        $this->assertSame(['status' => 'changed', 'email' => 'new@example.com'], $result);
+        $user->refresh();
+        $this->assertSame('new@example.com', $user->email);
+        $this->assertNotSame($oldPassword, $user->password);
+        $this->assertNotSame($oldToken, (string) $user->remember_token);
+        $this->assertTrue(DB::table('sessions')->where('id', $mine)->exists(), 'this browser stays signed in');
+        $this->assertFalse(DB::table('sessions')->where('id', $theirs)->exists(), 'every other session ends');
+        $link->refresh();
+        $this->assertSame('new@example.com', $link->email);
+        $this->assertSame(1, (int) $link->email_changes);
+        $this->assertSame(hash('sha256', (string) $user->password), $link->password_check);
+        $this->assertSame('new@example.com', $this->stripe->last('post', '/v1/customers/cus_pl')['email'] ?? null);
+        $this->assertTrue(EmailVerificationMailer::linkSentRecently($user));
+
+        // At most three changes.
+        $link->forceFill(['email_changes' => PayLinkCheckout::MAX_EMAIL_CHANGES])->save();
+        $this->assertSame('closed', $this->checkout()->changeEmail($link, $user, 'again@example.com', $request)['status']);
+    }
+
+    private function stripeEvent(string $type, array $object): StripeEvent
+    {
+        return StripeEvent::constructFrom(['id' => 'evt_'.Str::random(8), 'object' => 'event', 'type' => $type, 'data' => ['object' => $object]]);
     }
 
     /**
