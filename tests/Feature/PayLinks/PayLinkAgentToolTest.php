@@ -444,6 +444,33 @@ class PayLinkAgentToolTest extends TestCase
         $this->assertSame('http_500 api_error', $last['fallback']);
     }
 
+    public function test_the_network_address_given_with_a_message_reaches_the_tool(): void
+    {
+        // The counter of links one network address made today (PayLinks, E18), for the address the
+        // website's chat passes with the message (reply()'s context).
+        $net = hash('sha256', '198.51.100.20');
+        $house = $this->house();
+        $chats = app(AgentChats::class);
+        Http::fake(['*:generateContent' => Http::sequence()
+            ->push(self::calls('pay_link', ['plan' => 'pro', 'cycle' => 'monthly', 'language' => 'en']))
+            ->push(self::says('Here it is.'))]);
+
+        $first = $chats->reply($this->started($house), 'm1', 'Pro monthly', ['network' => $net]);
+        $this->assertTrue($first['ok']);
+        $this->assertSame('pay', $first['links'][0]['network']);
+        $this->assertSame(1, (int) Cache::get('pay-link-mint-net:'.$net));
+
+        // Claude's way passes it too.
+        $this->claudeForEveryone();
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push(self::claudeCalls('pay_link', ['plan' => 'pro', 'cycle' => 'yearly', 'language' => 'en']))
+            ->push(self::claudeSays('Here it is.'))]);
+        $second = $chats->reply($this->started($house, ['visitor' => 'v-2']), 'm1', 'Pro yearly', ['network' => $net]);
+        $this->assertSame('pay', $second['links'][0]['network']);
+        $this->assertSame(2, (int) Cache::get('pay-link-mint-net:'.$net));
+        $this->assertSame(2, PayLink::query()->count());
+    }
+
     public function test_a_call_can_never_mint_a_link(): void
     {
         Http::fake(['*auth_tokens' => Http::response(['name' => 'auth_tokens/live-key'])]);
