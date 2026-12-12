@@ -74,7 +74,11 @@ class ShowcaseSamplesTest extends TestCase
         $en->assertSee('data-vp-dialogue', false);
         $en->assertSee('data-vp-region="uk_ie"', false);
         $en->assertSee('css/voice-showcase.css', false);
-        $en->assertDontSee('images/flags/sa.svg', false);
+        // The voices are the page's language only; the cards that link the dialect pages carry
+        // the Arabic dialects' flags on the English page too, so they are left out of this check.
+        $enVoices = (string) preg_replace('~<section class="section explore.*?</section>~s', '', (string) $en->getContent());
+        $this->assertStringContainsString('images/flags/sa.svg', (string) $en->getContent());
+        $this->assertStringNotContainsString('images/flags/sa.svg', $enVoices);
         $en->assertDontSee('images/speakers/ar-', false);
         $en->assertDontSee('flagcdn.com', false);
         $en->assertDontSee('&lt;laugh&gt;', false);
