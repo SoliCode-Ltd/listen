@@ -153,6 +153,42 @@ class PayLinkFlowTest extends TestCase
         $this->page($token)->assertOk()->assertSee('data-state="pay"', false)->assertSee('value="ali@example.com"', false);
     }
 
+    public function test_a_declined_card_charges_nothing_keeps_the_email_and_three_lock_the_link(): void
+    {
+        [$link, $token] = $this->payLink();
+        $this->stripeDeclined($link);
+        $quote = $this->shownQuote($token);
+
+        $this->step('pay', $this->payBody(['quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']]), $token)
+            ->assertStatus(422)
+            ->assertExactJson(['ok' => false, 'state' => 'declined', 'decline' => 'no_funds', 'message' => __('ui.billing.decline_no_funds'), 'locked' => false]);
+        $this->assertGuest();
+        $this->assertSame(0, User::query()->count());
+        $this->assertSame(1, (int) $link->fresh()->declines);
+        // The page, reloaded, still has the email: "Use another card" is all that is left to do.
+        $this->page($token)->assertOk()->assertSee('data-state="pay"', false)->assertSee('value="ali@example.com"', false);
+
+        // A link that had two declines already: the third stops it, and the page says so without the email.
+        [$second, $secondToken] = $this->payLink(['declines' => 2]);
+        $this->stripeDeclined($second, 'insufficient_funds', 'cus_2', 'sub_2', 'pi_2');
+        $this->step('pay', $this->payBody(['email' => 'sam@example.com', 'quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']]), $secondToken)
+            ->assertStatus(422)->assertJson(['state' => 'declined', 'locked' => true]);
+        $this->assertSame(PayLink::LOCKED, $second->fresh()->status);
+        $html = (string) $this->page($secondToken)->assertOk()->assertSee('<h1>'.e(__('pay_link.locked_title')).'</h1>', false)->getContent();
+        $this->assertStringNotContainsString('sam@example.com', $html);
+        $this->step('pay', $this->payBody(['email' => 'sam@example.com', 'quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']]), $secondToken)
+            ->assertStatus(410)->assertJson(['state' => 'locked', 'message' => __('pay_link.locked_body')]);
+
+        // A card tester at one address, whatever link it tries next: the address's declines stop it before Stripe.
+        Cache::put('pay-link-declines-ip:'.hash('sha256', $this->visitorIp), 5, now()->addDay());
+        [$third, $thirdToken] = $this->payLink();
+        $before = count($this->stripe->requests);
+        $this->step('pay', $this->payBody(['email' => 'kim@example.com', 'quote' => $quote['fingerprint'], 'amount' => $quote['base_usd_cents']]), $thirdToken)
+            ->assertStatus(429)->assertExactJson(['ok' => false, 'message' => __('ui.auth.phone_too_many_requests')]);
+        $this->assertCount($before, $this->stripe->requests);
+        $this->assertSame(PayLink::OPEN, $third->fresh()->status);
+    }
+
     public function test_an_email_with_an_account_signs_in_and_finds_the_plan_waiting(): void
     {
         $owner = User::factory()->create(['email' => 'Ali@Example.com']);
