@@ -16,6 +16,7 @@ use App\Services\Billing\CancelOffers;
 use App\Services\Billing\CardDecline;
 use App\Services\Billing\CheckoutPlans;
 use App\Services\Billing\ExtraCredits;
+use App\Services\Billing\PayLinks;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\RenewalGrace;
 use App\Services\Billing\SavedPaymentMethodRecorder;
@@ -113,7 +114,11 @@ class BillingController extends Controller
             'selectedPlan' => in_array($selectedPlan, $validPlanSlugs, true) ? $selectedPlan : '',
             'stripeReady' => $stripeReady,
             'stripeKey' => $stripeKey,
-            'defaultPaymentMethod' => $defaultPaymentMethod,
+            // An account a pay link made types its card again while the saved one may not be its own
+            // (PayLinks::needsCardAgain): the saved card is not offered.
+            'defaultPaymentMethod' => PayLinks::madeByPayLink($user) && PayLinks::needsCardAgain($user, $this->cardIdOf($defaultPaymentMethod))
+                ? null
+                : $defaultPaymentMethod,
             'countryContext' => $countryContext,
             'paymentBrandAssets' => $this->localizedPricingService->paymentBrandAssets(),
             'trialOffer' => $this->trialEligibility->offerFor($user),
@@ -618,6 +623,18 @@ class BillingController extends Controller
 
         // Resolve active discount coupon for this plan/cycle.
         $couponId = $this->resolveCheckoutCouponId($planRecord, (string) $validated['billing_cycle']);
+
+        // No card given: a plan change or a new plan charges the saved one. An account a pay link
+        // made is charged that way only once the card can be its own (PayLinks::needsCardAgain).
+        // Stripe is asked for the card for these accounts only.
+        if ($paymentMethod === '' && PayLinks::madeByPayLink($user)) {
+            if (PayLinks::needsCardAgain($user, $this->cardIdOf(rescue(fn () => $user->defaultPaymentMethod(), null, false)))) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => __('pay_link.card_again'),
+                ], 422);
+            }
+        }
 
         try {
             $this->ensureStripeCustomer($user);
@@ -2249,6 +2266,14 @@ class BillingController extends Controller
 
             return ['rows' => [], 'last_paid' => null];
         }
+    }
+
+    /** A saved card's Stripe id (a Stripe payment method, or Cashier's wrapper of one), or null. */
+    private function cardIdOf(mixed $paymentMethod): ?string
+    {
+        $id = is_object($paymentMethod) ? $paymentMethod->id : null;
+
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     private function loadDefaultPaymentMethod(User $user, bool $stripeReady, ?BillingSubscription $subscription = null): mixed
