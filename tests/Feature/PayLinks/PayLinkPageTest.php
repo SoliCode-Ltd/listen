@@ -328,11 +328,23 @@ class PayLinkPageTest extends TestCase
         // finish and Change belong to a browser that paid: this one did not.
         $this->postJsonLocalizedRoute('billing.pay-link.finish', [], ['token' => $token])->assertForbidden()->assertJson(['state' => 'used']);
         $this->postJsonLocalizedRoute('billing.pay-link.change-email', ['email' => 'new@example.com'], ['token' => $token])->assertForbidden();
+        // "Sign in to continue", posted by hand with an email that has an account: back to the page, which says why.
+        $member = User::factory()->create(['email' => 'member@example.com']);
+        $this->postLocalizedRoute('billing.pay-link.sign-in', ['email' => 'member@example.com'], ['token' => $token])
+            ->assertRedirect(route('billing.pay-link.show', ['token' => $token]));
+        $this->assertNull(session('url.intended'));
 
         $this->assertSame([], $this->stripe->requests);
-        $this->assertSame(0, User::query()->count());
-        $this->assertSame(PayLink::OPEN, $link->fresh()->status);
-        $this->assertSame($before['session_hash'], $link->fresh()->session_hash);
+        $this->assertSame([$member->id], User::query()->pluck('id')->all());
+        $this->assertSame($before, $link->fresh()->getAttributes());
+
+        // The same for a link that has expired while switched on: no hand-over from a page that no longer pays.
+        config(['listen.pay_links.enabled' => true]);
+        [$expired, $expiredToken] = $this->link(['expires_at' => now()->subMinute()]);
+        $this->postLocalizedRoute('billing.pay-link.sign-in', ['email' => 'member@example.com'], ['token' => $expiredToken])
+            ->assertRedirect(route('billing.pay-link.show', ['token' => $expiredToken]));
+        $this->assertNull(session('url.intended'));
+        $this->assertNull($expired->fresh()->handed_over_at);
     }
 
     /**

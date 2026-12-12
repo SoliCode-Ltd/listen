@@ -157,7 +157,9 @@ class PayLinkController extends Controller
             return redirect()->to($this->checkoutUrl($link));
         }
         $email = $this->validEmail($request);
-        if ($email !== null && $this->checkout->handOver($link, $request, $email)) {
+        // The form is on the page only while the link can be paid: a link switched off, paid,
+        // locked or expired is shown as it stands, and nothing is written to it.
+        if ($email !== null && $this->acceptsPayment($link) && $this->checkout->handOver($link, $request, $email)) {
             return redirect()->route('login')->withInput(['email' => $email]);
         }
 
@@ -456,6 +458,15 @@ class PayLinkController extends Controller
     private function link(string $token): ?PayLink
     {
         return PayLink::ready() ? PayLink::findByToken($token) : null;
+    }
+
+    /** The link is in the page's pay state: switched on, and not paid, locked or expired (as the service's own steps check). */
+    private function acceptsPayment(PayLink $link): bool
+    {
+        return $this->links->enabled()
+            && ! in_array($link->status, PayLink::MONEY_TAKEN, true)
+            && $link->status !== PayLink::LOCKED
+            && $link->payable();
     }
 
     /** The checkout for the link's plan, where a signed-in member pays (or changes plan) as usual. */
