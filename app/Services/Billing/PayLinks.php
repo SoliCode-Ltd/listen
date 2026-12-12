@@ -52,13 +52,13 @@ class PayLinks
 
     public const PER_VISITOR_DAY = 6;      // distinct links one visitor (website visitor or WhatsApp thread) may mint a day
 
-    public const PER_NETWORK_DAY = 12;     // distinct links one network address may mint a day (website channels, E18)
+    public const PER_NETWORK_DAY = 12;     // distinct links one network address may mint a day (website channels, where the visitor string is the browser's own choice)
 
-    public const PER_SITE_DAY = 300;       // links minted a day site-wide; above it the tool answers unavailable (E18)
+    public const PER_SITE_DAY = 300;       // links minted a day site-wide; above it the tool answers unavailable (against card testing from many addresses)
 
     public const NETWORK = 'pay';          // the links item's network: the widget draws it as a button
 
-    /** The website's own chat channels, where the visitor's network address is known (E18). */
+    /** The website's own chat channels, where the visitor's network address is known. */
     private const WEBSITE_CHANNELS = ['chat', 'chat_link'];
 
     public function __construct(
@@ -67,8 +67,9 @@ class PayLinks
     ) {}
 
     /**
-     * The kill switch, a server that may act on customers (E14), not paused by the site-wide
-     * decline breaker (E18), the table and Stripe's keys.
+     * The kill switch, a server that may act on customers (never staging, which runs live's Stripe
+     * keys on a copy of live's rows), not paused by the site-wide decline breaker, the table and
+     * Stripe's keys.
      */
     public function enabled(): bool
     {
@@ -204,7 +205,7 @@ class PayLinks
         $end = ' Never write a link or a web address, and never say where the button sits.';
 
         // A signed-in member (the website chat says who it is) opens their own account's checkout:
-        // no account is made for them (F4).
+        // no account is made for them.
         $say = ! empty($conversation->caller)
             ? $start.($offer !== null && $offer !== '' ? ', '.$offer : '')
                 .', and that the button opens their own account\'s checkout for that plan, where a member who changes plan pays only the difference.'.$end
@@ -225,7 +226,8 @@ class PayLinks
 
     /**
      * The price a plan is paid at here, as the checkout works it out (CheckoutPlans::plan), with a
-     * fingerprint the Pay POST must send back unchanged (E9). Null when the plan or cycle is not sold.
+     * fingerprint the Pay POST must send back unchanged, so the price shown is the price charged.
+     * Null when the plan or cycle is not sold.
      *
      * Worked out in the link's language: the offer's sentence and the amount are written as the
      * page in that language shows them, wherever the tool runs (the agent API, Meta's webhook and
@@ -293,7 +295,8 @@ class PayLinks
     }
 
     /**
-     * For the transcript: pay items keep their id, label and network, with url '' (E4); other
+     * For the transcript: pay items keep their id, label and network, with url '' (a link's token is
+     * kept only encrypted on its row, and the transcript is shown and fed back to the model); other
      * links unchanged.
      *
      * @param  array<int, mixed>  $links
@@ -381,11 +384,11 @@ class PayLinks
     }
 
     /**
-     * What the account will need, read from the paying visitor's request (E2): the account may be
+     * What the account will need, read from the paying visitor's request: the account may be
      * made later without it (Stripe's webhook, the sweep), and must still be the visitor's.
      *
      * The address is $request->ip(), as sign-up's and every limiter's: the forwarding headers can
-     * be sent by anyone (E18). The ChatGPT context's page is the pay page without its token: the
+     * be sent by anyone. The ChatGPT context's page is the pay page without its token: the
      * Pay POST's Referer is the page itself, with the token in its path.
      *
      * @return array<string, mixed>
@@ -428,10 +431,11 @@ class PayLinks
     }
 
     /**
-     * Whether this member must enter a card again before a saved-card charge (E6, E17). Only for an
-     * account a pay link made, and then while either holds:
-     * - its email is not yet confirmed (the decision); or
-     * - the card that would be charged ($cardId) is still the pay link's own card (E17): the mailbox's
+     * Whether this member must enter a card again before a saved-card charge. Only for an account a
+     * pay link made, whose typed email may be someone else's (who must not spend on the payer's
+     * card), and then while either holds:
+     * - its email is not yet confirmed; or
+     * - the card that would be charged ($cardId) is still the pay link's own card: the mailbox's
      *   owner can confirm the email, or join with Google, without the payer. It lifts once the member
      *   makes another card the default (billing's card update, a checkout or extra credits with a new
      *   card saved). An unknown $cardId (null) counts as the link's card.
@@ -446,7 +450,7 @@ class PayLinks
     }
 
     /**
-     * The first Google, Apple or Firebase sign-in joined to an account a pay link made (E20): every
+     * The first Google, Apple or Firebase sign-in joined to an account a pay link made: every
      * other way into the account ends before the one joining is signed in. Its remember-me token
      * changes and its saved sessions end (MemberSessions::endAll). The payer was signed in on an
      * email that may be someone else's, and the mailbox's owner, joining, must not share the
@@ -525,7 +529,7 @@ class PayLinks
      */
     public function afterClaim(PayLink $link): void
     {
-        // Never from a server that may not act on customers (E14), and never once the admin pressed
+        // Never from a server that may not act on customers, and never once the admin pressed
         // "Stop all WhatsApp replies now" or stopped the agents: send() checks those only for the
         // agent's own replies.
         if ($link->channel !== AgentChats::WHATSAPP || ! $link->whatsapp_thread_id || ! WhatsAppAccess::ready()

@@ -446,7 +446,7 @@ class PayLinkAgentToolTest extends TestCase
 
     public function test_the_network_address_given_with_a_message_reaches_the_tool(): void
     {
-        // The counter of links one network address made today (PayLinks, E18), for the address the
+        // The counter of links one network address made today (PayLinks::PER_NETWORK_DAY), for the address the
         // website's chat passes with the message (reply()'s context).
         $net = hash('sha256', '198.51.100.20');
         $house = $this->house();

@@ -301,7 +301,7 @@ class PayLinkBackstopTest extends TestCase
 
     public function test_staging_never_offers_takes_or_finishes_a_pay_link(): void
     {
-        // Staging: the kill switch on, but not a server that may act on customers (E14).
+        // Staging: the kill switch on, but not a server that may act on customers.
         config(['listen.live_actions' => false, 'listen.pay_links.enabled' => true]);
         Http::fake();
         $links = app(PayLinks::class);

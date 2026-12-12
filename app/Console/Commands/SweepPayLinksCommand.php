@@ -27,7 +27,7 @@ class SweepPayLinksCommand extends Command
             return self::SUCCESS;
         }
         // Staging holds a copy of live's rows and live's Stripe keys: it must never retire or
-        // finish them (E14). sweep() checks this again itself.
+        // finish them. sweep() checks this again itself.
         if (! LiveServer::allowsCustomerActions()) {
             LiveServer::skipped('pay-links:sweep');
 

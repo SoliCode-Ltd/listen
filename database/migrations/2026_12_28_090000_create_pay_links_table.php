@@ -54,17 +54,18 @@ return new class extends Migration
             $table->unsignedSmallInteger('declines')->default(0);
             $table->unsignedSmallInteger('email_checks')->default(0);
             $table->unsignedTinyInteger('email_changes')->default(0);
-            // ip, device, referral, visits, gclid(+at), chatgpt, user_agent: what the account needs (E2).
+            // ip, device, referral, visits, gclid(+at), chatgpt, user_agent: what the account needs, kept here
+            // because the webhook or the sweep may make it later, with no visitor request.
             $table->text('capture')->nullable();          // cast encrypted:array
             $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
             $table->boolean('created_account')->default(false);
-            // sha256 of users.password as finish() set it (E16): the payer's one sign-in is refused once it changed.
+            // sha256 of users.password as finish() set it: the payer's one sign-in is refused once it changed.
             $table->char('password_check', 64)->nullable();
             $table->string('claimed_via', 10)->nullable(); // browser | webhook | sweep
             $table->timestamp('touched_at')->nullable();   // the paying browser's last pay/finish
             $table->timestamp('paid_at')->nullable();
             $table->timestamp('claimed_at')->nullable();
-            $table->timestamp('signed_in_at')->nullable(); // the payer's one sign-in by the session nonce (E16)
+            $table->timestamp('signed_in_at')->nullable(); // the payer's one sign-in by the session nonce
             $table->timestamp('handed_over_at')->nullable();
             $table->unsignedSmallInteger('renewals')->default(0); // renewals Stripe charged while paid_unclaimed
             $table->timestamp('expires_at');

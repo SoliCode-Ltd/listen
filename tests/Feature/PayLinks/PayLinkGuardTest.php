@@ -39,10 +39,10 @@ use Tests\TestCase;
 
 /**
  * An account a pay link made pays with its saved card only once that card can be its own
- * (PayLinks::needsCardAgain, E6, E17): extra credits, the checkout page and a plan bought
+ * (PayLinks::needsCardAgain): extra credits, the checkout page and a plan bought
  * without a card all ask for a card while its email is unconfirmed, or while the card is still
  * the one the link paid with. Its first Google, Apple or Firebase sign-in ends every other way
- * into it (E20). Every other member is left exactly as before.
+ * into it. Every other member is left exactly as before.
  */
 class PayLinkGuardTest extends TestCase
 {

@@ -89,7 +89,7 @@ class PayLink extends Model
     }
 
     /**
-     * {app.url}/{ar|en}/pay/{token}, in the link's own language unless one is given (E3): the
+     * {app.url}/{ar|en}/pay/{token}, in the link's own language unless one is given: the
      * agent's tool runs outside the localized routes (the agent API, Meta's webhook, the
      * console), where route() cannot be trusted. Null when the token cannot be read.
      */

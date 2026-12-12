@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 use Laravel\Cashier\Cashier;
 
 /**
- * Read only, run by hand on live before pay links are switched on (E12): for each plan and
+ * Read only, run by hand on live before pay links are switched on: for each plan and
  * billing a pay link sells, the first payment Stripe would charge (its price, less the offer's
  * coupon) beside the amount the pay page shows and checks the invoice against (the plan's
  * amount in the database). A pay link refuses to charge when the two differ, so any drift is

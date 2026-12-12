@@ -57,7 +57,9 @@ return [
     'pay_links' => [
         // Listen's own agents send "Pay now" links (App\Services\Billing\PayLinks). Off: the tool is
         // not offered and open links show "unavailable"; a link already paid still finishes. Off until
-        // it is switched on by hand on live (E13); never on a server that may not act on customers (E14).
+        // it is switched on by hand on live, so running the migrations never switches it on before its
+        // checks (pay-links:check-prices); never on a server that may not act on customers (staging
+        // runs live's Stripe keys on a copy of live's rows).
         'enabled' => (bool) env('LISTEN_PAY_LINKS', false),
     ],
 

@@ -119,7 +119,7 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame('pay_link', $sub['metadata']['listen_purpose']);
         $this->assertSame((string) $link->id, $sub['metadata']['listen_pay_link_id']);
 
-        // The idempotency key carries the host's short hash: ids copied to another server never repeat live's (E14).
+        // The idempotency key carries the host's short hash: ids copied to another server never repeat live's.
         $host = substr(sha1((string) parse_url((string) config('app.url'), PHP_URL_HOST)), 0, 8);
         $this->assertSame('listen-'.$host.'-pay-link-'.$link->id.'-sub-1', $this->stripe->lastHeaders('post', '/v1/subscriptions')['Idempotency-Key'] ?? null);
         $this->assertSame('listen-'.$host.'-pay-link-'.$link->id.'-customer-1', $this->stripe->lastHeaders('post', '/v1/customers')['Idempotency-Key'] ?? null);

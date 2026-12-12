@@ -41,20 +41,20 @@ use Throwable;
  *
  * One finish path (finish()) makes the account, whoever calls it: the paying browser, which then
  * signs in on the spot, or, when the page was closed after paying, Stripe's webhook or the minute
- * sweep, from what was read from the payer's request (E1, E2). Every outcome is read from Stripe's
- * payment, never guessed, and nothing paid is ever cancelled here (E15). A payment no account can
+ * sweep, from what was read from the payer's request. Every outcome is read from Stripe's
+ * payment, never guessed, and nothing paid is ever cancelled here. A payment no account can
  * be made for is never attached to an existing account: the row waits in the admin's list for the
  * team's refund (paid_unclaimed).
  */
 class PayLinkCheckout
 {
-    public const GRACE_MINUTES = 5;        // E1: the paying browser's time to finish before the backstop does
+    public const GRACE_MINUTES = 5;        // the paying browser's time to finish (it signs the payer in) before the webhook or the sweep does
 
     public const BINDING_MINUTES = 30;     // another browser may take over an unpaid link after this much quiet (touched_at)
 
-    public const SIGN_IN_MINUTES = 60;     // E16: the paying browser's one sign-in, counted from claimed_at
+    public const SIGN_IN_MINUTES = 60;     // the paying browser's one sign-in, counted from claimed_at
 
-    public const PLAN_WAIT_MINUTES = 30;   // E21: claimed anyway, with Log::error, this long after paid_at
+    public const PLAN_WAIT_MINUTES = 30;   // a paid row whose plan is not on yet is claimed anyway, with Log::error, this long after paid_at
 
     public const MAX_DECLINES = 3;         // then the link is locked
 
@@ -62,7 +62,7 @@ class PayLinkCheckout
 
     public const IP_DECLINES_DAY = 5;      // card-testing guard, all links, by $request->ip()
 
-    public const SITE_DECLINES_HOUR = 10;  // E18: the site-wide breaker
+    public const SITE_DECLINES_HOUR = 10;  // card-testing guard, site-wide: this many declines in an hour pause pay links for an hour
 
     public const PAUSED_KEY = 'pay-links-paused';
 
@@ -209,7 +209,8 @@ class PayLinkCheckout
             }
             $takeover = $bound && ! $sameBrowser;
 
-            // The price shown is the price charged (E9, first check): nothing is made at Stripe otherwise.
+            // The price shown is the price charged (first check: the page's quote against a fresh one,
+            // since a link lives for days): nothing is made at Stripe otherwise.
             $quote = $this->links->quote((string) $link->plan_slug, (string) $link->billing_cycle, $this->pricing->resolveCountryContext($request), (string) $link->locale);
             if ($quote === null) {
                 return ['status' => 'unavailable'];
@@ -276,7 +277,7 @@ class PayLinkCheckout
     public function finish(PayLink $link, string $via, ?string $ip = null): array
     {
         // Staging holds a copy of live's rows and live's keys: a copied row's browser coming back
-        // there must make no account, send no mail and change nothing at Stripe (E14).
+        // there must make no account, send no mail and change nothing at Stripe.
         if (! LiveServer::allowsCustomerActions()) {
             LiveServer::skipped('pay link finish', ['pay_link' => $link->id]);
 
@@ -311,7 +312,7 @@ class PayLinkCheckout
     }
 
     /**
-     * Whether the paying browser may sign in with its session's value (E16): once, within an hour
+     * Whether the paying browser may sign in with its session's value: once, within an hour
      * of the claim, and only into the account as finish() made it. A password reset, a Change, a
      * confirmed email or a Google or Apple sign-in means the mailbox's owner may have taken it over.
      */
@@ -351,7 +352,7 @@ class PayLinkCheckout
         if (! in_array($type, self::WEBHOOK_EVENTS, true)) {
             return;
         }
-        // Staging holds a copy of live's rows and live's keys: it must never finish or message them (E14).
+        // Staging holds a copy of live's rows and live's keys: it must never finish or message them.
         if (! LiveServer::allowsCustomerActions()) {
             LiveServer::skipped('pay link webhook', ['type' => $type]);
 
@@ -395,7 +396,8 @@ class PayLinkCheckout
             if ($link->status === PayLink::UNCLAIMED) {
                 // invoice.paid only: Stripe also sends invoice.payment_succeeded for the same renewal.
                 if ($type === 'invoice.paid' && StripeInvoice::billingReason($object) === 'subscription_cycle') {
-                    // Still live in Stripe until the team acts: never refunded or cancelled here (decision).
+                    // Still live in Stripe until the team acts: never refunded or cancelled here, the team
+                    // refunds it by hand from the admin's list.
                     $link->increment('renewals');
                     Log::error('Pay link renewed while no account holds it.', ['pay_link' => $link->id]);
                 }
@@ -414,7 +416,7 @@ class PayLinkCheckout
     /**
      * The minute sweep: paid links whose page was closed get their account (money first),
      * abandoned bank checks are let go, expired links close. Never on a server that may not act
-     * on customers (E14).
+     * on customers.
      *
      * @return array{finished: int, expired: int, retired: int}
      */
@@ -535,7 +537,7 @@ class PayLinkCheckout
     {
         $link->refresh();
         // Never on a server that may not act on customers: it would move a copied member's
-        // address at Stripe with live's keys and mail them (E14).
+        // address at Stripe with live's keys and mail them.
         if (! LiveServer::allowsCustomerActions()) {
             return ['status' => 'closed'];
         }
@@ -682,7 +684,8 @@ class PayLinkCheckout
             // A decline the webhook counted for the attempt before is no news for this one.
             Cache::forget(self::toldKey($link));
 
-            // One customer per link (E19), made the way Cashier makes a member's.
+            // One customer per link, made the way Cashier makes a member's: the webhook and the sweep
+            // find the link's payments by it.
             $customerId = (string) $link->stripe_customer_id;
             try {
                 if ($customerId === '') {
@@ -730,7 +733,8 @@ class PayLinkCheckout
                 'currency' => $quote['charge_currency'],
             ])->save();
 
-            // The price shown is the price charged (E9, second check), before anything is charged.
+            // The price shown is the price charged (second check: the new invoice against the amount
+            // shown), before anything is charged.
             $invoice = is_object($subscription->latest_invoice ?? null) ? $subscription->latest_invoice : null;
             if ($quote['charge_currency'] === 'USD' && ($invoice === null || abs((int) ($invoice->amount_due ?? 0) - (int) $quote['base_usd_cents']) > 1)) {
                 $retired = $this->retire($madeSub);
@@ -767,7 +771,8 @@ class PayLinkCheckout
                 }
             }
 
-            // Decided on the payment (E15), never on the subscription's status.
+            // Decided on the payment, as Cashier decides (processing is money on its way, not a
+            // decline), never on the subscription's status.
             $status = (string) $intent->status;
 
             return match (true) {
@@ -946,7 +951,7 @@ class PayLinkCheckout
             return ['status' => 'unclaimed'];
         }
 
-        // What Stripe holds for this link, read from its own customer (E1, E15): never only the
+        // What Stripe holds for this link, read from its own customer: never only the
         // stored subscription id, which a decline clears and a new attempt replaces.
         try {
             $held = $this->linkSubscriptions($link);
@@ -1038,7 +1043,7 @@ class PayLinkCheckout
         $link->paid_at ??= now();
         $link->save();
 
-        // The browser has priority: it signs the payer in on the spot (E1).
+        // The browser has priority: it signs the payer in on the spot.
         if (! $browser && $link->touched_at !== null && $link->touched_at->gt(now()->subMinutes(self::GRACE_MINUTES))) {
             return ['status' => 'pending'];
         }
@@ -1068,7 +1073,8 @@ class PayLinkCheckout
             // 8. The ads click and the ChatGPT context, as the checkout keeps them.
             rescue(fn () => $this->rememberAds($user, $link), fn (Throwable $e) => $this->stepFailed($link, $user, 8, $e), false);
 
-            // 9. The plan on, and checked (E21): the checkout's own rule.
+            // 9. The plan on, and checked: the checkout's own rule. Claimed only once the plan is really
+            // on, or the payer would be told their plan is active while still on Free.
             $this->billingSync->syncIfStale($user, true);
             $active = $this->planAccess->resolveActivePlanForUserId((int) $user->id);
             if ((string) ($active?->slug ?? '') !== (string) $link->plan_slug) {
@@ -1110,7 +1116,8 @@ class PayLinkCheckout
                 fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
         }
 
-        // 12. Only the cards that pay stay with the customer (E19); none goes while one of them is not known.
+        // 12. Only the cards that pay stay with the customer, so no one else's card is left on it; none
+        // goes while one of them is not known.
         $keep = rescue(fn () => $this->paidCards($link, $held, $named), null, false);
         if ($keep !== null) {
             rescue(fn () => $this->detachCards($link, $keep),
@@ -1255,7 +1262,10 @@ class PayLinkCheckout
         return $customerId !== '' ? User::query()->where('stripe_id', $customerId)->first() : null;
     }
 
-    /** The wallet's name when it gave one, else the part of the email before the @ (E7). */
+    /**
+     * The wallet's name when it gave one, else the part of the email before the @: never a chat's
+     * profile name, which may belong to whoever forwarded the link.
+     */
     private function nameFor(PayLink $link): string
     {
         $name = trim((string) $link->name);
@@ -1319,7 +1329,7 @@ class PayLinkCheckout
     // What Stripe holds
 
     /**
-     * What Stripe holds for this link, read from its own customer (E1, E15): only subscriptions of
+     * What Stripe holds for this link, read from its own customer: only subscriptions of
      * that customer that carry this link's id. live (any Stripe charges: the oldest, and how many),
      * paid_cancelled (ended after it was paid), incomplete (the newest, with its payment), or none.
      *
@@ -1390,7 +1400,7 @@ class PayLinkCheckout
     }
 
     /**
-     * Lets an unpaid attempt go, never a paid one (E15): retired, gone (it had ended), paid (money
+     * Lets an unpaid attempt go, never a paid one: retired, gone (it had ended), paid (money
      * was taken: nothing is cancelled), pending (its payment is processing) or failed (it could not
      * be let go now; nothing was paid). Its open invoice is voided first, so a bank check that
      * completes meanwhile makes Stripe refuse the void rather than the site cancel a paid plan.
@@ -1564,7 +1574,8 @@ class PayLinkCheckout
     }
 
     /**
-     * The cards on the link's customer go, all of them or all but those named (E19).
+     * The cards on the link's customer go, all of them or all but those named: a card never stays
+     * with a customer that is not its owner's.
      *
      * @param  list<string>  $keep
      */
@@ -1691,7 +1702,7 @@ class PayLinkCheckout
 
     /**
      * "listen-{host}-pay-link-{id}-{what}": the host's short hash keeps ids copied from live to
-     * another server from ever sending live's keys (E14).
+     * another server from ever sending live's keys.
      */
     private function idempotencyKey(PayLink $link, string $what): string
     {

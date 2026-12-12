@@ -63,7 +63,7 @@ return [
     'missing_title' => "This link doesn't work",
     'see_plans' => 'See plans',
     'sign_in' => 'Sign in',
-    // Names no way to pay until the owner says the page may (E22).
+    // Names no way to pay until the owner says the page may.
     'egypt_plain' => 'Other ways to pay in Egypt',
     'card_again' => 'For your safety, enter your card to pay this time.',
     'whatsapp_paid' => 'Your payment went through and your Listen plan is active. Thank you!',
