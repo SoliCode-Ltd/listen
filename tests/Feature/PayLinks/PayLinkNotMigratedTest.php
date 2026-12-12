@@ -256,6 +256,24 @@ class PayLinkNotMigratedTest extends TestCase
     }
 
     #[DataProvider('modes')]
+    public function test_the_minute_sweep_does_nothing_and_asks_stripe_nothing(string $mode): void
+    {
+        if (! class_exists(\App\Console\Commands\SweepPayLinksCommand::class)) {
+            $this->markTestSkipped('No pay links in this code.');
+        }
+        $this->prepare($mode);
+        $this->cardMember();
+
+        // Scheduled every minute from the upload on, before the migration is run.
+        $this->artisan('pay-links:sweep')->assertSuccessful();
+
+        $this->assertSame([], $this->stripe->requests);
+        if ($mode !== self::SWITCH_OFF) {
+            $this->assertFalse(Schema::hasTable('pay_links'));
+        }
+    }
+
+    #[DataProvider('modes')]
     public function test_the_admin_list_of_pay_links_waits_for_its_table(string $mode): void
     {
         $this->prepare($mode);
