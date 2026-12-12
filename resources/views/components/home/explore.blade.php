@@ -27,7 +27,8 @@
     'cloning' => '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     'dialogue' => '<path d="M4 5h11v8H8l-4 3z"/><path d="M15 9h5v8l-3-2h-6v-2"/>',
     'stt' => '<path d="M5 9v6M8.5 6v12M12 9v6"/><path d="M15 8h5M15 12h5M15 16h3"/>',
-    'whatsapp' => '<path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4.2A8 8 0 1 1 20 11.5z"/>',
+    // The same plain chat icon as the agents' channels drawing: never the app's own mark.
+    'whatsapp' => '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
     'guides' => '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h6"/>',
   ];
   $exUses = [

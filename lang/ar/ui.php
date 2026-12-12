@@ -257,7 +257,7 @@ return [
         'explore_cloning_note' => 'صوتك أنت، لأي نص تكتبه',
         'explore_dialogue_note' => 'متحدثان في تسجيل واحد',
         'explore_stt_note' => 'نص مكتوب يوضح من قال ماذا',
-        'explore_whatsapp_note' => 'وكيلك يرد على عملائك في واتساب',
+        'explore_whatsapp_note' => 'وكيلك يرد على واتساب',
         'explore_guides_note' => 'نصائح وخطوات لتعليق صوتي أفضل',
     ],
 

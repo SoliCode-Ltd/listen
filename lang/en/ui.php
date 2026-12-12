@@ -256,7 +256,7 @@ return [
         'explore_cloning_note' => 'Your own voice, for any text',
         'explore_dialogue_note' => 'Two speakers in one recording',
         'explore_stt_note' => 'Transcripts that show who said what',
-        'explore_whatsapp_note' => 'Your agent answers customers on WhatsApp',
+        'explore_whatsapp_note' => 'Your agent replies on WhatsApp',
         'explore_guides_note' => 'Tips and steps for better voice-overs',
     ],
 
