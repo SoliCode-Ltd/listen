@@ -214,11 +214,15 @@ class PayLinkCheckoutTest extends TestCase
         $this->pressDeclinedAgain($third->fresh(), 'cus_3', 'sub_3b', 'pi_3b', ['sub_3a']);
         $this->assertSame('declined', $this->checkout()->pay($third->fresh(), $request, $input, $this->browser('c'))['status']);
         $this->pressDeclinedAgain($third->fresh(), 'cus_3', 'sub_3c', 'pi_3c', ['sub_3a', 'sub_3b']);
-        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([$this->stripeCard('pm_card_x', 'cus_3')], '/v1/payment_methods'));
+        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([$this->stripeCard('pm_card_x', 'cus_3'), $this->stripeCard('pm_extra', 'cus_3')], '/v1/payment_methods'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_extra/detach', $this->stripeCard('pm_extra'));
         $result = $this->checkout()->pay($third->fresh(), $request, $input, $this->browser('c'));
 
         $this->assertSame('declined', $result['status']);
         $this->assertTrue($result['locked']);
+        // Every card on the link's customer goes, not only the declined attempt's.
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_extra/detach'));
         $third->refresh();
         $this->assertSame(PayLink::LOCKED, $third->status);
         $this->assertSame('declines', $third->reason);
@@ -234,6 +238,70 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertCount($asked, $this->stripe->requests);
         $this->assertSame(PayLink::OPEN, $fourth->fresh()->status);
         $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_the_address_decline_counter_ignores_forwarding_headers(): void
+    {
+        // A card tester at one address sends a new forwarding header with every press.
+        $forwarded = [];
+        for ($i = 1; $i <= PayLinkCheckout::IP_DECLINES_DAY; $i++) {
+            [$link] = $this->payLink();
+            $headers = ['CF-Connecting-IP' => '198.51.100.'.$i, 'True-Client-IP' => '198.51.101.'.$i, 'X-Real-IP' => '198.51.102.'.$i, 'X-Forwarded-For' => '192.0.2.'.$i];
+            $forwarded = array_merge($forwarded, array_values($headers));
+            $request = $this->visitor('203.0.113.5', [], $headers);
+            $this->stripeDeclined($link, 'insufficient_funds', 'cus_'.$i, 'sub_'.$i, 'pi_'.$i);
+            $this->assertSame('declined', $this->checkout()->pay($link, $request, $this->payInput($link, $request, ['email' => 'p'.$i.'@example.com']), $this->browser('p'.$i))['status']);
+        }
+
+        // Every decline was counted on the address the request came from, none on a header's.
+        $this->assertSame(PayLinkCheckout::IP_DECLINES_DAY, (int) Cache::get('pay-link-declines-ip:'.hash('sha256', '203.0.113.5')));
+        foreach ($forwarded as $address) {
+            $this->assertNull(Cache::get('pay-link-declines-ip:'.hash('sha256', $address)), $address);
+        }
+
+        // So the next press, with yet another header, is refused before Stripe is asked anything.
+        [$next] = $this->payLink();
+        $request = $this->visitor('203.0.113.5', [], ['CF-Connecting-IP' => '198.51.100.99', 'X-Forwarded-For' => '192.0.2.99']);
+        $asked = count($this->stripe->requests);
+        $this->assertSame(['status' => 'too_many'], $this->checkout()->pay($next, $request, $this->payInput($next, $request, ['email' => 'next@example.com']), $this->browser('n')));
+        $this->assertCount($asked, $this->stripe->requests);
+        $this->assertSame(PayLink::OPEN, $next->fresh()->status);
+    }
+
+    public function test_a_failure_before_the_confirm_lets_the_attempt_go(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPay($link, 'succeeded');
+        $this->stripeRetire($link, 'sub_pl', 'pi_pl');
+        // The new subscription's payment cannot be read: nothing was confirmed, nothing charged.
+        $this->stripe->failNext('get', '/v1/payment_intents/pi_pl');
+        $this->stripe->answer('get', '/v1/payment_intents/pi_pl', $this->stripeIntent('pi_pl', 'requires_confirmation'));
+
+        $this->assertSame(['status' => 'error'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_intents/pi_pl/confirm'));
+        $this->assertSentInOrder(['post /v1/invoices/in_sub_pl/void', 'delete /v1/subscriptions/sub_pl']);
+        $link->refresh();
+        $this->assertNull($link->stripe_subscription_id);
+        $this->assertSame(0, (int) $link->declines, 'not a decline: the bank was never asked');
+        $this->assertSame(PayLink::PAYING, $link->status);
+        $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_after_the_claim_only_the_paid_card_stays(): void
+    {
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([$this->stripeCard('pm_card_x', 'cus_pl'), $this->stripeCard('pm_other', 'cus_pl')], '/v1/payment_methods'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_other/detach', $this->stripeCard('pm_other'));
+
+        $this->assertSame('claimed', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_other/detach'));
+        $this->assertFalse($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertSame([], $this->stripe->missed);
     }
 
     public function test_three_d_secure_hands_the_browser_the_secret_then_finishes(): void

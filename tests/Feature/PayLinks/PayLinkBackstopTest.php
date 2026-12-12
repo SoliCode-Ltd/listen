@@ -209,6 +209,26 @@ class PayLinkBackstopTest extends TestCase
         $this->assertSame(0, User::query()->count());
     }
 
+    public function test_an_expired_link_with_no_money_loses_its_cards(): void
+    {
+        [$link] = $this->paying([
+            'touched_at' => now()->subHours(2), 'expires_at' => now()->subHour(), 'stripe_subscription_id' => null,
+        ]);
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([], '/v1/subscriptions'));
+        $this->stripe->answer('get', '/v1/payment_methods', $this->stripeList([$this->stripeCard('pm_card_x', 'cus_pl'), $this->stripeCard('pm_other', 'cus_pl')], '/v1/payment_methods'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_card_x/detach', $this->stripeCard('pm_card_x'));
+        $this->stripe->answer('post', '/v1/payment_methods/pm_other/detach', $this->stripeCard('pm_other'));
+
+        $this->assertSame(1, $this->checkout()->sweep()['expired']);
+
+        $link->refresh();
+        $this->assertSame(PayLink::EXPIRED, $link->status);
+        $this->assertSame('expired', $link->reason);
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_card_x/detach'));
+        $this->assertTrue($this->stripe->sent('post', '/v1/payment_methods/pm_other/detach'));
+        $this->assertSame(0, User::query()->count());
+    }
+
     public function test_late_events_of_an_earlier_attempt_send_the_member_nothing(): void
     {
         app(PurchaseFollowUps::class)->save(['failed_enabled' => true, 'left_enabled' => true]);
