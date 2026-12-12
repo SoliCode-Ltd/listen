@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\PayLinks;
 
+use App\Models\ApiKey;
 use App\Models\PayLink;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -12,12 +13,15 @@ use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\PayLinkCheckout;
 use App\Services\Billing\StripePackGateway;
 use App\Services\PlanAccessService;
+use App\Support\Api\ApiScopes;
 use App\Support\CreditPeriod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Once;
 use Illuminate\Testing\TestResponse;
@@ -212,6 +216,24 @@ class PayLinkNotMigratedTest extends TestCase
         $this->assertNotNull($member->email_verified_at);
         $this->assertSame('members-token', (string) $member->remember_token);
         $this->assertTrue(DB::table('sessions')->where('id', 'member-phone')->exists());
+    }
+
+    #[DataProvider('modes')]
+    public function test_a_password_reset_works_as_before(string $mode): void
+    {
+        $this->prepare($mode);
+        $member = User::factory()->create(['email' => 'reset@example.test', 'password' => Hash::make('old password 1'), 'remember_token' => 'members-token']);
+        DB::table('sessions')->insert(['id' => 'member-phone', 'user_id' => $member->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+        $key = ApiKey::issue($member, 'mine', [ApiScopes::HISTORY_READ]);
+
+        $this->postLocalizedRoute('password.update', ['token' => Password::broker()->createToken($member), 'email' => 'reset@example.test',
+            'password' => 'a new password 1', 'password_confirmation' => 'a new password 1'])->assertRedirect(route('login'));
+
+        $member->refresh();
+        $this->assertTrue(Hash::check('a new password 1', (string) $member->password));
+        $this->assertNotSame('members-token', (string) $member->remember_token);
+        $this->assertFalse(DB::table('sessions')->where('id', 'member-phone')->exists());
+        $this->assertNotNull(ApiKey::findActiveByPlain($key['plain']), 'a member\'s own keys stay');
     }
 
     #[DataProvider('modes')]

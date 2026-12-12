@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\PayLinks;
 
+use App\Mcp\ConnectedApps;
+use App\Models\ApiKey;
+use App\Models\AppDevice;
 use App\Models\CharPackPurchase;
 use App\Models\PayLink;
 use App\Models\SiteSetting;
@@ -11,6 +14,7 @@ use App\Services\Auth\PhoneAuthBridgeService;
 use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\StripePackGateway;
 use App\Services\PlanAccessService;
+use App\Support\Api\ApiScopes;
 use App\Support\CreditPeriod;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,6 +24,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
@@ -272,6 +277,73 @@ class PayLinkGuardTest extends TestCase
         }
     }
 
+    public function test_the_first_join_ends_the_payers_keys_and_apps(): void
+    {
+        // A plan that includes the developer API.
+        $this->pro->forceFill(['api_access_enabled' => true, 'commercial_use_allowed' => true, 'voice_tier' => 'hd'])->save();
+        $member = $this->payLinkAccount();
+        $other = $this->payersWaysIn($member);
+        $this->withHeaders(['X-Listen-Api-Key' => $other['key']])->getJson('/v1/history')->assertOk();
+
+        // The mailbox's owner joins with Google.
+        $this->fakeGoogle('ali@example.com', 'google-owner');
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+        $this->assertSame('google-owner', $member->fresh()->google_id);
+
+        $this->assertNull(ApiKey::findActiveByPlain($other['key']), 'the payer\'s developer key');
+        $this->assertNull($member->fresh()->api_key_hash, 'the payer\'s extension key');
+        $this->assertTrue($other['app']->fresh()->isRevoked(), 'the AI app the payer connected');
+        $this->assertSame(0, AppDevice::query()->where('user_id', $member->id)->count(), 'the payer\'s phone gets no more notices');
+        $this->signOutHere();
+        $this->withHeaders(['X-Listen-Api-Key' => $other['key']])->getJson('/v1/history')->assertUnauthorized();
+    }
+
+    public function test_keys_made_after_a_reset_survive_the_join(): void
+    {
+        $this->pro->forceFill(['api_access_enabled' => true, 'commercial_use_allowed' => true, 'voice_tier' => 'hd'])->save();
+        $member = $this->payLinkAccount();
+        $payers = $this->payersWaysIn($member);
+
+        // The mailbox's owner resets the password: the payer's keys, apps and phone go with it.
+        $this->postLocalizedRoute('password.update', ['token' => Password::broker()->createToken($member), 'email' => $member->email,
+            'password' => 'the owners own password', 'password_confirmation' => 'the owners own password'])->assertRedirect(route('login'));
+        $this->assertNull(ApiKey::findActiveByPlain($payers['key']));
+        $this->assertNull($member->fresh()->api_key_hash);
+        $this->assertTrue($payers['app']->fresh()->isRevoked());
+        $this->assertSame(0, AppDevice::query()->where('user_id', $member->id)->count());
+
+        // The owner, signed in with their password, makes their own; a Google join later leaves them alone.
+        $owners = $this->payersWaysIn($member->fresh(), 'owner');
+        $this->signOutHere();
+        $this->fakeGoogle('ali@example.com', 'google-owner');
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+
+        $member->refresh();
+        $this->assertSame('google-owner', $member->google_id);
+        $this->assertNotNull(ApiKey::findActiveByPlain($owners['key']));
+        $this->assertNotNull($member->api_key_hash);
+        $this->assertFalse($owners['app']->fresh()->isRevoked());
+        $this->assertSame(1, AppDevice::query()->where('user_id', $member->id)->count());
+        $this->assertTrue(Hash::check('the owners own password', (string) $member->password));
+    }
+
+    public function test_a_reset_of_any_other_account_keeps_its_keys(): void
+    {
+        $member = User::factory()->create(['email' => 'member@example.com', 'password' => Hash::make('old password 1')]);
+        // A pay link made some other account.
+        $this->payLinkAccount();
+        $theirs = $this->payersWaysIn($member);
+
+        $this->postLocalizedRoute('password.update', ['token' => Password::broker()->createToken($member), 'email' => $member->email,
+            'password' => 'a new password 1', 'password_confirmation' => 'a new password 1'])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check('a new password 1', (string) $member->fresh()->password));
+        $this->assertNotNull(ApiKey::findActiveByPlain($theirs['key']));
+        $this->assertNotNull($member->fresh()->api_key_hash);
+        $this->assertFalse($theirs['app']->fresh()->isRevoked());
+        $this->assertSame(1, AppDevice::query()->where('user_id', $member->id)->count());
+    }
+
     public function test_a_join_after_the_email_was_confirmed_through_the_link_still_ends_the_sessions(): void
     {
         $member = $this->payLinkAccount(['remember_token' => 'payers-remember-token', 'email_verified_at' => now()]);
@@ -371,6 +443,23 @@ class PayLinkGuardTest extends TestCase
         ]);
 
         return $user->fresh();
+    }
+
+    /**
+     * What a signed-in member can leave behind on an account: a developer key, the extension's
+     * key, an AI app connected with "Sign in with Listen", and a phone with the app.
+     *
+     * @return array{key: string, app: ApiKey}
+     */
+    private function payersWaysIn(User $user, string $name = 'payer'): array
+    {
+        $issued = ApiKey::issue($user, $name, [ApiScopes::HISTORY_READ, ApiScopes::USER_READ]);
+        $user->issueApiKey();
+        $app = ApiKey::forConnectedApp($user, 'An AI app', (string) Str::uuid(), ConnectedApps::SCOPES);
+        $push = $name.'-push-token';
+        AppDevice::query()->create(['user_id' => $user->id, 'platform' => 'android', 'token_hash' => AppDevice::hashOf($push), 'token' => $push, 'last_seen_at' => now()]);
+
+        return ['key' => $issued['plain'], 'app' => $app];
     }
 
     /** A request from the browser holding this session (its cookie), signed in or not by it alone. */

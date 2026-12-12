@@ -4,8 +4,11 @@ namespace App\Services\Billing;
 
 use App\Http\Middleware\CaptureAdClickId;
 use App\Http\Middleware\CaptureReferralVisit;
+use App\Mcp\ConnectedApps;
 use App\Models\Agent;
 use App\Models\AgentConversation;
+use App\Models\ApiKey;
+use App\Models\AppDevice;
 use App\Models\PayLink;
 use App\Models\Plan;
 use App\Models\User;
@@ -462,12 +465,36 @@ class PayLinks
         }
 
         $fill = ['remember_token' => Str::random(60)];
-        if (self::passwordAsMade($user)) {
+        $asMade = self::passwordAsMade($user);
+        if ($asMade) {
             $fill['password'] = Hash::make(Str::password(32));
         }
         $user->forceFill($fill)->save();
         MemberSessions::endAll($user);
+        if ($asMade) {
+            // Nobody has chosen a password yet, so whatever the account holds was left by its payer.
+            self::endPayerAccess($user);
+        }
         Log::info('Pay link account: its first Google or Apple sign-in ended its other sessions.', ['user_id' => $user->id]);
+    }
+
+    /**
+     * Every way into the account a signed-in payer can leave behind beyond a session: developer
+     * keys, the extension's key, AI apps connected with "Sign in with Listen" (their tokens too),
+     * and phones that get its notices. Called where the account changes hands while the payer
+     * may still hold it (the first join above, and a password reset while the password is as
+     * made): a payer who typed someone else's address must not keep reading that person's
+     * history or voices. What the mailbox's owner makes afterwards is theirs and stays.
+     */
+    public static function endPayerAccess(User $user): void
+    {
+        ApiKey::query()->where('user_id', $user->id)->active()->get()
+            ->each(fn (ApiKey $key) => $key->isConnectedApp() ? ConnectedApps::disconnect($key) : $key->revoke());
+        if (filled($user->api_key_hash)) {
+            $user->revokeApiKey();
+        }
+        AppDevice::query()->where('user_id', $user->id)->delete();
+        Log::info('Pay link account: the payer\'s keys, connected apps and phones were let go.', ['user_id' => $user->id]);
     }
 
     /**

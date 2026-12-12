@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PasswordResetRequest;
 use App\Models\User;
 use App\Services\Auth\PasswordResetMailer;
+use App\Services\Billing\PayLinks;
 use App\Support\Auth\MemberSessions;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
@@ -70,7 +71,11 @@ class PasswordResetController extends Controller
         ]);
 
         $changed = null;
-        $status = Password::broker()->reset($input + ['password_confirmation' => $input['password']], function (User $user, string $password) use (&$changed): void {
+        $fromPayer = false;
+        $status = Password::broker()->reset($input + ['password_confirmation' => $input['password']], function (User $user, string $password) use (&$changed, &$fromPayer): void {
+            // An account a pay link made whose password nobody has chosen yet: whatever it holds
+            // was left by the payer, who may have typed someone else's address (read before the save).
+            $fromPayer = PayLinks::madeByPayLink($user) && PayLinks::passwordAsMade($user);
             // The model hashes it; a new remember token signs out every "remember me" elsewhere.
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
             $changed = $user;
@@ -79,6 +84,11 @@ class PasswordResetController extends Controller
 
         if ($status !== Password::PASSWORD_RESET || ! $changed) {
             return $this->linkRefused();
+        }
+
+        if ($fromPayer) {
+            // The payer's keys, connected apps and phones go too, not only their sessions.
+            PayLinks::endPayerAccess($changed);
         }
 
         $this->mailer->completed($changed, $request->ip());
