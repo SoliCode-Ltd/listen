@@ -965,9 +965,11 @@ class PayLinkCheckout
                     fn (Throwable $e) => $this->stepFailed($link, $user, 11, $e), false);
             }
 
-            // 12. Only the card that paid stays with the customer (E19).
-            rescue(fn () => $this->detachCards($link, (string) $link->stripe_payment_method_id),
-                fn (Throwable $e) => $this->stepFailed($link, $user, 12, $e), false);
+            // 12. Only the card that paid stays with the customer (E19); none goes while that card is not known.
+            if (filled($link->stripe_payment_method_id)) {
+                rescue(fn () => $this->detachCards($link, (string) $link->stripe_payment_method_id),
+                    fn (Throwable $e) => $this->stepFailed($link, $user, 12, $e), false);
+            }
 
             // 13. The link that confirms the address.
             if (! EmailVerificationMailer::linkSentRecently($user)) {
