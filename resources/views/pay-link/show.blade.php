@@ -141,7 +141,9 @@
     .pay-body .pay-existing, .pay-body .pay-final, .pay-body .pay-done { display: grid; gap: 14px; }
     .pay-body .pay-secure { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
     .pay-body .pay-egypt { margin: 0; text-align: center; font-size: 14px; }
-    .pay-body .pay-egypt a { color: var(--accent-text, var(--a)); font-weight: 600; }
+    /* The underline sits clear of the letters' tails (p, y), thin, and skips them where they cross. */
+    .pay-body .pay-egypt a { color: var(--accent-text, var(--a)); font-weight: 600; text-decoration: underline;
+      text-decoration-thickness: 1px; text-underline-offset: 5px; text-decoration-skip-ink: auto; }
     .pay-body .pay-check { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
       background: color-mix(in oklab, var(--ok) 16%, transparent); color: var(--ok); }
     .pay-body .pay-check svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.5; }
