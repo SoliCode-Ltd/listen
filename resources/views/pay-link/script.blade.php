@@ -287,6 +287,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   function showExisting(email) {
     $('pay-existing-email').value = email;
+    if ($('pay-existing-shown')) $('pay-existing-shown').textContent = email;
     message('');
     only(['pay-form', 'pay-existing']);
   }

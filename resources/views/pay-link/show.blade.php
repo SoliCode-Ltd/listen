@@ -152,6 +152,8 @@
     /* The address in a cell of the page's own direction: under its label on the right in Arabic,
        its own characters still left to right (the bdi inside). */
     .pay-body .pay-account-email { margin: 0; min-width: 0; text-align: start; }
+    /* The email typed, under the title of "This email already has an account", the same way. */
+    .pay-body .pay-existing .pay-existing-email { text-align: start; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
     .pay-body .pay-change-form { display: grid; gap: 10px; }
     .pay-body .pay-change-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .pay-body .pay-spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--a);
@@ -207,6 +209,8 @@
 
       <section class="pay-existing pay-box pay-section" id="pay-existing" hidden>
         <h2>{{ __('pay_link.existing_title') }}</h2>
+        {{-- The email they typed (filled by the script), so they see which one has the account. --}}
+        <p class="pay-existing-email"><bdi dir="ltr" id="pay-existing-shown"></bdi></p>
         <p>{{ __('pay_link.existing_body') }}</p>
         <form method="POST" action="{{ route('billing.pay-link.sign-in', ['token' => $token]) }}">
           @csrf
