@@ -2,14 +2,30 @@
 
 namespace Tests\Feature\PayLinks;
 
+use App\Http\Middleware\CaptureAdClickId;
+use App\Mail\NewsletterMail;
+use App\Models\AdsPurchase;
+use App\Models\ChatGptAdsEvent;
 use App\Models\PayLink;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\SavedPaymentMethod;
+use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
+use App\Services\Auth\MemberSignUp;
+use App\Services\Billing\ChatGptAdsConversions;
+use App\Services\Billing\PayLinkCheckout;
+use App\Services\DemoHistoryImporter;
 use App\Services\PlanAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
+use RuntimeException;
 use Tests\Support\PayLinkFixtures;
 use Tests\TestCase;
 
@@ -349,6 +365,326 @@ class PayLinkCheckoutTest extends TestCase
         $this->assertSame('b@example.com', $link->email);
         $this->assertSame('sub_b', $link->stripe_subscription_id);
         $this->assertSame([], $this->stripe->missed);
+    }
+
+    public function test_a_payment_whose_email_was_taken_meanwhile_is_left_for_the_team(): void
+    {
+        Log::spy();
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeNeedsAction($link);
+        $this->assertSame('requires_action', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        // While the payer is at their bank, someone signs up with the same address.
+        $other = User::factory()->create(['email' => 'ali@example.com']);
+        $this->stripeLive($link);
+
+        $result = $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp);
+
+        $this->assertSame(['status' => 'unclaimed'], $result);
+        $link->refresh();
+        $this->assertSame(PayLink::UNCLAIMED, $link->status);
+        $this->assertSame('email_taken', $link->reason);
+        $this->assertNull($link->user_id);
+        $this->assertSame(1, User::query()->count());
+        $this->assertNull($other->fresh()->stripe_id, 'the payment is never attached to the account that holds the address');
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but no account could be made.'
+            && $context === ['pay_link' => $link->id, 'reason' => 'email_taken'])->once();
+
+        // Final: a later finish asks Stripe nothing and changes nothing.
+        $asked = count($this->stripe->requests);
+        $this->assertSame(['status' => 'unclaimed'], $this->checkout()->finish($link, 'sweep'));
+        $this->assertCount($asked, $this->stripe->requests);
+    }
+
+    public function test_finish_repeats_what_the_webhooks_drop(): void
+    {
+        Http::fake(['bzr.openai.com/*' => Http::response(['ok' => true])]);
+        SiteSetting::set(ChatGptAdsConversions::ENABLED, '1', ChatGptAdsConversions::GROUP);
+        SiteSetting::set(ChatGptAdsConversions::PIXEL_ID, 'X3wiXsHtetMpUTppXyHw5b', ChatGptAdsConversions::GROUP);
+        app(ChatGptAdsConversions::class)->saveApiKey('test-key');
+
+        [$link] = $this->payLink();
+        $request = $this->visitor(null, [CaptureAdClickId::COOKIE => 'gclid_from_ad', CaptureAdClickId::PIXEL_OPPREF_COOKIE => 'oppref_from_ad']);
+        $this->stripeFirstPayPaid($link);
+
+        $this->assertSame('claimed', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+
+        $user = User::query()->sole();
+        $this->assertSame(1, Payment::query()->where('user_id', $user->id)->count(), 'the payment in the site\'s own record');
+        $this->assertTrue(AdsPurchase::query()->where('user_id', $user->id)->where('reference', 'invoice:in_sub_pl')->exists());
+        $this->assertTrue(ChatGptAdsEvent::query()->where('user_id', $user->id)->where('reference', 'invoice:in_sub_pl')->exists());
+        $this->assertTrue(SavedPaymentMethod::query()->where('user_id', $user->id)->where('stripe_payment_method_id', 'pm_card_x')->exists());
+        $this->assertSame('paid:pro', Cache::get('demo_history_plan_state:'.$user->id), 'the demo history was moved for the paid plan');
+        $this->assertSame('gclid_from_ad', $user->fresh()->ads_click_id);
+
+        // Run again (a reload): each is kept once.
+        $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp);
+        $this->assertSame(1, Payment::query()->where('user_id', $user->id)->count());
+        $this->assertSame(1, AdsPurchase::query()->where('user_id', $user->id)->count());
+    }
+
+    public function test_finish_never_trusts_a_subscription_that_is_not_the_links(): void
+    {
+        Log::spy();
+        $starter = Plan::create([
+            'slug' => 'starter', 'name' => 'Starter', 'price_cents' => 500, 'monthly_chars' => 100000, 'monthly_minutes' => 60,
+            'monthly_requests' => 500, 'max_chars_per_request' => 3000, 'is_active' => true, 'stripe_price_monthly' => 'price_starter_m',
+        ]);
+        $paying = fn (string $cus, array $more = []): PayLink => $this->payLink(array_merge([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'touched_at' => now(), 'attempts' => 1, 'stripe_customer_id' => $cus, 'stripe_subscription_id' => 'sub_'.$cus,
+            'stripe_payment_method_id' => 'pm_card_x',
+        ], $more))[0];
+
+        // A live subscription on the customer that names another link, or another customer's.
+        $link = $paying('cus_a');
+        $this->stripe->answer('get', '/v1/subscriptions', $this->stripeList([
+            $this->stripeSub('sub_x', 'active', $link->id + 1000, 'pi_x', 'price_pro_m', 'paid', 'cus_a'),
+            $this->stripeSub('sub_y', 'active', $link->id, 'pi_y', 'price_pro_m', 'paid', 'cus_someone_else'),
+        ]));
+        $this->assertSame(['status' => 'not_paid'], $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp));
+        $this->assertSame(PayLink::PAYING, $link->fresh()->status);
+        $this->assertSame(0, User::query()->count());
+
+        // The link's own subscription, live, but for another plan: no account is made, the team refunds it.
+        $mismatch = $paying('cus_b');
+        $this->stripeLive($mismatch, 'cus_b', 'sub_b', 'pi_b', 'price_starter_m', 500);
+        $this->assertSame(['status' => 'unclaimed'], $this->checkout()->finishFromBrowser($mismatch, $this->browser(), $this->visitorIp));
+        $this->assertSame('mismatch', $mismatch->fresh()->reason);
+        $this->assertSame(PayLink::UNCLAIMED, $mismatch->fresh()->status);
+        $this->assertSame(0, User::query()->count());
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but no account could be made.'
+            && $context === ['pay_link' => $mismatch->id, 'reason' => 'mismatch'])->once();
+
+        // The same once the link's account exists (it waited on its plan, and the plan was changed in
+        // the normal checkout meanwhile): it holds a live subscription, so it never goes on the refund
+        // list. Noted once, then claimed when the plan's wait is over.
+        $member = User::factory()->create(['email' => 'held@example.com', 'stripe_id' => 'cus_c']);
+        $held = $paying('cus_c', ['status' => PayLink::PAID, 'paid_at' => now(), 'user_id' => $member->id, 'created_account' => true, 'email' => 'held@example.com']);
+        $this->stripeLive($held, 'cus_c', 'sub_c', 'pi_c', 'price_starter_m', 500);
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($held, $this->browser(), $this->visitorIp));
+        $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($held, $this->browser(), $this->visitorIp));
+        $this->assertSame(PayLink::PAID, $held->fresh()->status);
+        $this->assertSame('mismatch', $held->fresh()->reason);
+        $this->assertSame('starter', app(PlanAccessService::class)->resolveActivePlanForUserId($member->id)?->slug);
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link subscription is for another plan.'
+            && $context['pay_link'] === $held->id)->once();
+
+        $this->travel(PayLinkCheckout::PLAN_WAIT_MINUTES + 1)->minutes();
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($held, $this->browser(), $this->visitorIp)['status']);
+        $this->assertSame(PayLink::CLAIMED, $held->fresh()->status);
+        $this->assertSame('mismatch', $held->fresh()->reason, 'still shown to the team');
+        $this->assertSame(1, User::query()->count());
+    }
+
+    public function test_the_row_is_claimed_only_once_the_plan_is_on(): void
+    {
+        Log::spy();
+        Mail::fake();
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+        // The sync cannot read Stripe once: it catches it, and the plan stays Free.
+        $this->stripe->queue('get', '/v1/customers/cus_pl', ['error' => ['type' => 'api_error', 'message' => 'Stripe is down (test).']], 500);
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+
+        $user = User::query()->sole();
+        $link->refresh();
+        $this->assertSame(PayLink::PAID, $link->status);
+        $this->assertSame($user->id, (int) $link->user_id);
+        $this->assertSame('free', app(PlanAccessService::class)->resolveActivePlanForUserId($user->id)?->slug);
+        $this->assertGuest();
+
+        // The next poll: the plan is on, and the row is claimed for the same account.
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        $this->assertSame('pro', app(PlanAccessService::class)->resolveActivePlanForUserId($user->id)?->slug);
+        $this->assertSame(1, User::query()->count());
+        $this->assertSame(PayLink::CLAIMED, $link->fresh()->status);
+        $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp);
+        app(DeferredCallbackCollection::class)->invoke();
+        $subject = (string) __('ui.verify_email.mail_subject', [], 'en');
+        $this->assertSame(1, Mail::sent(NewsletterMail::class, fn (NewsletterMail $mail): bool => str_contains($mail->subjectLine, $subject))->count(), 'one confirmation link');
+
+        // The sync fails for good: the row waits, then is claimed for the billing sync to finish.
+        [$second] = $this->payLink();
+        $this->stripeFirstPayPaid($second, 'cus_2', 'sub_2', 'pi_2');
+        $this->stripe->answer('get', '/v1/customers/cus_2', ['error' => ['type' => 'api_error', 'message' => 'Stripe is down (test).']], 500);
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com']), $this->browser('b')));
+
+        $this->travel(PayLinkCheckout::PLAN_WAIT_MINUTES + 1)->minutes();
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($second, $this->browser('b'), $this->visitorIp)['status']);
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but the plan is not on; claimed for the billing sync.'
+            && $context['pay_link'] === $second->id)->once();
+        $this->assertSame(0, PayLink::query()->where('status', PayLink::UNCLAIMED)->count());
+    }
+
+    public function test_an_account_whose_row_write_was_lost_is_picked_up(): void
+    {
+        // The INSERT and the row's user_id went through together; the free plan's write after them failed.
+        $this->partialMock(PlanAccessService::class, fn ($mock) => $mock->shouldReceive('ensureFreePlanForUser')->andThrow(new RuntimeException('The free plan could not be written.')));
+
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+        $user = User::query()->sole();
+        $this->assertSame($user->id, (int) $link->fresh()->user_id);
+        $this->assertArrayNotHasKey('create_failures', (array) $link->fresh()->capture);
+
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        $this->assertSame($user->id, (int) $link->fresh()->user_id);
+        $this->assertSame(1, User::query()->count());
+
+        // The row's write lost altogether (user_id cleared by hand): found again by its Stripe customer.
+        [$second] = $this->payLink();
+        $this->stripeFirstPayPaid($second, 'cus_2', 'sub_2', 'pi_2');
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com']), $this->browser('b')));
+        $made = User::query()->where('email', 'second@example.com')->sole();
+        $second->forceFill(['user_id' => null, 'created_account' => false])->save();
+
+        $result = $this->checkout()->finishFromBrowser($second, $this->browser('b'), $this->visitorIp);
+
+        $this->assertSame('claimed', $result['status']);
+        $this->assertSame($made->id, $result['user']->id);
+        $second->refresh();
+        $this->assertSame($made->id, (int) $second->user_id);
+        $this->assertTrue($second->created_account);
+        $this->assertSame(2, User::query()->count());
+        $this->assertSame(0, PayLink::query()->where('status', PayLink::UNCLAIMED)->count());
+    }
+
+    public function test_a_finish_that_fails_after_the_account_exists_never_leaves_it_for_the_refund_list(): void
+    {
+        Log::spy();
+        // A step after the account keeps throwing (with the email in its message) while the page polls.
+        $this->mock(DemoHistoryImporter::class, fn ($mock) => $mock->shouldReceive('syncStorageForPlan')->andThrow(new RuntimeException('Storage failed for ali@example.com.')));
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+
+        $this->assertSame('claimed', $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser())['status']);
+        $this->assertSame('pro', app(PlanAccessService::class)->resolveActivePlanForUserId(User::query()->sole()->id)?->slug);
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        }
+        $this->assertSame(PayLink::CLAIMED, $link->fresh()->status);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link finish step failed.'
+            && $context['pay_link'] === $link->id && $context['step'] === 11 && ! str_contains((string) json_encode($context), 'ali@example.com'))->once();
+
+        // A failure that escapes: the plan check itself throws, after the account was made.
+        $this->partialMock(PlanAccessService::class, fn ($mock) => $mock->shouldReceive('resolveActivePlanForUserId')->andThrow(new RuntimeException('Plans could not be read.')));
+        [$second] = $this->payLink();
+        $this->stripeFirstPayPaid($second, 'cus_2', 'sub_2', 'pi_2');
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($second, $request, $this->payInput($second, $request, ['email' => 'second@example.com']), $this->browser('b')));
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($second, $this->browser('b'), $this->visitorIp));
+        }
+        $second->refresh();
+        $this->assertSame(PayLink::PAID, $second->status);
+        $this->assertNotNull($second->user_id);
+        $this->assertArrayNotHasKey('create_failures', (array) $second->capture);
+
+        // The backstop tries every few minutes: never the refund list.
+        $this->travel(6)->minutes();
+        foreach ([0, 5, 5] as $minutes) {
+            $this->travel($minutes)->minutes();
+            $this->checkout()->sweep();
+            $this->assertSame(PayLink::PAID, $second->fresh()->status);
+        }
+        $this->assertArrayNotHasKey('create_failures', (array) $second->fresh()->capture);
+
+        // The plan's wait is over: claimed, with one error for the team, and the billing sync takes over.
+        $this->travel(PayLinkCheckout::PLAN_WAIT_MINUTES - 15)->minutes();
+        $this->checkout()->sweep();
+        $this->assertSame(PayLink::CLAIMED, $second->fresh()->status);
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link claimed although its finish did not complete.'
+            && $context['pay_link'] === $second->id)->once();
+
+        // The real plans back before the wait is over: claimed, with no such error.
+        [$third] = $this->payLink();
+        $this->stripeFirstPayPaid($third, 'cus_3', 'sub_3', 'pi_3');
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($third, $request, $this->payInput($third, $request, ['email' => 'third@example.com']), $this->browser('c')));
+        $this->app->forgetInstance(PlanAccessService::class);
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($third, $this->browser('c'), $this->visitorIp)['status']);
+        Log::shouldNotHaveReceived('error', fn (string $message, array $context = []): bool => $message === 'Pay link claimed although its finish did not complete.'
+            && $context['pay_link'] === $third->id);
+        $this->assertSame(0, PayLink::query()->where('status', PayLink::UNCLAIMED)->count());
+    }
+
+    public function test_a_create_that_keeps_failing_is_counted_only_by_the_backstop_and_slowly(): void
+    {
+        Log::spy();
+        $this->partialMock(MemberSignUp::class, fn ($mock) => $mock->shouldReceive('create')->andThrow(new RuntimeException('The database went away.')));
+        [$link] = $this->payLink();
+        $request = $this->visitor();
+        $this->stripeFirstPayPaid($link);
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->pay($link, $request, $this->payInput($link, $request), $this->browser()));
+        for ($i = 0; $i < 9; $i++) {
+            $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp));
+        }
+        $this->assertSame(0, User::query()->count());
+        $this->assertArrayNotHasKey('create_failures', (array) $link->fresh()->capture, 'the page\'s polls never count');
+
+        $failures = function () use ($link): int {
+            return (int) (((array) $link->fresh()->capture)['create_failures'] ?? 0);
+        };
+        $this->travel(6)->minutes();
+        $seen = [];
+        for ($minute = 6; $minute <= 16; $minute++) {
+            if ($minute > 6) {
+                $this->travel(1)->minutes();
+            }
+            $this->checkout()->sweep();
+            $seen[$minute] = $failures();
+        }
+        $this->assertSame(1, $seen[6]);
+        $this->assertSame(1, $seen[10]);
+        $this->assertSame(2, $seen[11]);
+        $this->assertSame(3, $seen[16]);
+        $this->assertSame(PayLink::PAID, $link->fresh()->status, 'not 30 minutes since it was paid yet');
+
+        $this->travel(15)->minutes();
+        $this->checkout()->sweep();
+
+        $link->refresh();
+        $this->assertSame(PayLink::UNCLAIMED, $link->status);
+        $this->assertSame('create_failed', $link->reason);
+        $this->assertSame(0, User::query()->count());
+        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => $message === 'Pay link paid but no account could be made.'
+            && $context === ['pay_link' => $link->id, 'reason' => 'create_failed'])->once();
+    }
+
+    public function test_an_email_lock_held_elsewhere_is_never_a_failed_create(): void
+    {
+        [$link] = $this->payLink([
+            'status' => PayLink::PAYING, 'email' => 'ali@example.com', 'session_hash' => $this->browser(),
+            'touched_at' => now(), 'attempts' => 1, 'stripe_customer_id' => 'cus_pl', 'stripe_subscription_id' => 'sub_pl',
+            'stripe_payment_method_id' => 'pm_card_x',
+        ]);
+        $this->stripeLive($link);
+        $this->travel(6)->minutes();
+        // Someone else is paying with this email right now.
+        $held = Cache::lock('pay-link-email:'.sha1('ali@example.com'), 120);
+        $this->assertTrue($held->get());
+
+        $before = now()->copy();
+        $this->assertSame(['status' => 'pending'], $this->checkout()->finish($link, 'sweep'));
+        $this->assertTrue(now()->equalTo($before), 'the backstop does not wait');
+        $this->assertSame(PayLink::PAID, $link->fresh()->status);
+
+        $this->assertSame(['status' => 'pending'], $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp));
+        $this->assertGreaterThanOrEqual(7, $before->diffInSeconds(now()), 'the browser waits its few seconds');
+        $this->assertSame(0, User::query()->count());
+        $this->assertArrayNotHasKey('create_failures', (array) $link->fresh()->capture);
+
+        $held->release();
+        $this->assertSame('claimed', $this->checkout()->finishFromBrowser($link, $this->browser(), $this->visitorIp)['status']);
+        $this->assertSame('ali@example.com', User::query()->sole()->email);
     }
 
     /**
