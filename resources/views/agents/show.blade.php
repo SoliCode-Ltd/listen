@@ -489,9 +489,9 @@
                         {{-- The links the agent wrote in the chat when the caller asked for them. --}}
                         <div class="ag-bubble is-agent is-links" style="opacity:1;transform:none"><small>{{ $agent->name }} · {{ __('agents.links_shown') }}</small><bdi dir="ltr">{{ (string) $t['text'] }}</bdi></div>
                       @else
-                        {{-- Who said it: the agent; the business itself, on WhatsApp ("You"); the owner in their own test ("You"); the customer. --}}
+                        {{-- Who said it: the agent; the business itself, on WhatsApp ("You"), or Listen after a payment; the owner in their own test ("You"); the customer. --}}
                         @php $team = ! empty($t['by']) && $t['role'] === 'agent'; @endphp
-                        <div class="ag-bubble is-{{ $team ? 'team' : $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $team ? __('agents.whatsapp.by.'.($t['by'] === 'phone' ? 'phone' : 'owner')) : ($t['role'] === 'agent' ? $agent->name : ($c->channel === 'test' ? __('agents.talk_you') : __('agents.talk_customer'))) }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) ($t['shown'] ?? $t['text']), $agent->language !== 'en') }}</div>
+                        <div class="ag-bubble is-{{ $team ? 'team' : $t['role'] }}" style="opacity:1;transform:none" dir="auto"><small>{{ $team ? __('agents.whatsapp.by.'.(in_array($t['by'], ['phone', 'listen'], true) ? $t['by'] : 'owner')) : ($t['role'] === 'agent' ? $agent->name : ($c->channel === 'test' ? __('agents.talk_you') : __('agents.talk_customer'))) }}</small>{{ \App\Support\Agents\SpokenNumbers::forDisplay((string) ($t['shown'] ?? $t['text']), $agent->language !== 'en') }}</div>
                       @endif
                     @endforeach
                   </div>

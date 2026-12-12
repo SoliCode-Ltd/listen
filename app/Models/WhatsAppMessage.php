@@ -114,11 +114,15 @@ class WhatsAppMessage extends Model
 
     /**
      * One line for it, as the admin reads it: its words, after what it is ("[Photo] Here's my
-     * card"); a voice message with the words said in it, once they were written down.
+     * card"); a voice message with the words said in it, once they were written down; an agent's
+     * reply that went with Listen's "Pay now" button, after "[Pay now button]" (never its address).
      */
     public function preview(): string
     {
         $words = trim((string) $this->body);
+        if ($this->type === 'interactive' && self::keepsPayLink() && $this->pay_link_id) {
+            return '[Pay now button]'.($words !== '' ? ' '.$words : '');
+        }
         $said = $this->said();
         if ($said !== '') {
             $words = trim($words.' «'.$said.'»');

@@ -11,15 +11,20 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Meta's WhatsApp Cloud API, as Listen uses it: send a text reply, mark a message read with
- * the typing dots while the answer is written, read a number's name, and fetch a customer's
- * photo or voice message to be read for the agent. Nothing here writes a message's words, a
- * file or a customer's number to the logs.
+ * Meta's WhatsApp Cloud API, as Listen uses it: send a text reply (or the words with Listen's
+ * own "Pay now" button, sendCtaUrl), mark a message read with the typing dots while the answer
+ * is written, read a number's name, and fetch a customer's photo or voice message to be read for
+ * the agent. Nothing here writes a message's words, a file or a customer's number to the logs.
  */
 class WhatsAppCloud
 {
     /** WhatsApp's longest text message. */
     public const MAX_TEXT = 4096;
+
+    /** The longest words of a message with a button (Meta's cta_url body), and of its button. */
+    public const MAX_BUTTON_BODY = 1024;
+
+    public const MAX_BUTTON_LABEL = 20;
 
     /**
      * Errors that will not go away by sending again (Meta's list of error codes): the 24-hour
@@ -41,9 +46,8 @@ class WhatsAppCloud
     public const MAY_HAVE_ARRIVED = ['timeout', 'http_502', 'http_504'];
 
     /**
-     * Sends a text to the customer of $thread: to their phone number when Meta gave it, with its
-     * + (Meta's advice: without it Meta may put the business number's country code in front, and
-     * the message goes to another number), otherwise to their business-scoped user id.
+     * Sends a text to the customer of $thread (recipient(): their phone number, or their
+     * business-scoped user id).
      *
      * @return array{ok: bool, id?: string, error?: string, final?: bool}
      */
@@ -56,9 +60,8 @@ class WhatsAppCloud
         if (mb_strlen($text) > self::MAX_TEXT) {
             $text = mb_substr($text, 0, self::MAX_TEXT - 1).'…';
         }
-        $phone = preg_replace('/\D+/', '', (string) $thread->wa_id) ?? '';
-        $to = $phone !== '' ? ['to' => '+'.$phone] : ['recipient' => trim((string) $thread->bsuid)];
-        if (($to['to'] ?? $to['recipient'] ?? '') === '') {
+        $to = $this->recipient($thread);
+        if ($to === null) {
             return ['ok' => false, 'error' => 'no_recipient', 'final' => true];
         }
 
@@ -72,6 +75,62 @@ class WhatsAppCloud
         }
 
         return $response;
+    }
+
+    /**
+     * Words with one button that opens a web page (Meta's cta_url message): Listen's own "Pay now". A
+     * free-form message, so only inside the 24-hour window, like a text. The body is cut to Meta's 1024
+     * characters and the button's words to 20; the address is never in the words, so no preview fetches it.
+     *
+     * @return array{ok: bool, id?: string, error?: string, final?: bool}
+     */
+    public function sendCtaUrl(WhatsAppNumber $number, WhatsAppThread $thread, string $body, string $label, string $url): array
+    {
+        $body = trim($body);
+        if ($body === '') {
+            return ['ok' => false, 'error' => 'empty', 'final' => true];
+        }
+        if (preg_match('#^https://\S+$#i', $url) !== 1) {
+            return ['ok' => false, 'error' => 'bad_url', 'final' => true];
+        }
+        if (mb_strlen($body) > self::MAX_BUTTON_BODY) {
+            $body = mb_substr($body, 0, self::MAX_BUTTON_BODY - 1).'…';
+        }
+        $label = mb_substr(trim($label), 0, self::MAX_BUTTON_LABEL);
+        $to = $this->recipient($thread);
+        if ($to === null) {
+            return ['ok' => false, 'error' => 'no_recipient', 'final' => true];
+        }
+
+        $response = $this->post($number, ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual'] + $to + [
+            'type' => 'interactive',
+            'interactive' => [
+                'type' => 'cta_url',
+                'body' => ['text' => $body],
+                'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => $label, 'url' => $url]],
+            ],
+        ]);
+        if ($response['ok']) {
+            // Meta took it, with or without its id for it: never sent a second time.
+            return ['ok' => true, 'id' => (string) data_get($response['json'], 'messages.0.id', '')];
+        }
+
+        return $response;
+    }
+
+    /**
+     * Who a message goes to: the customer's phone number when Meta gave it, with its + (Meta's
+     * advice: without it Meta may put the business number's country code in front, and the
+     * message goes to another number), otherwise their business-scoped user id; null with neither.
+     *
+     * @return array{to: string}|array{recipient: string}|null
+     */
+    private function recipient(WhatsAppThread $thread): ?array
+    {
+        $phone = preg_replace('/\D+/', '', (string) $thread->wa_id) ?? '';
+        $to = $phone !== '' ? ['to' => '+'.$phone] : ['recipient' => trim((string) $thread->bsuid)];
+
+        return ($to['to'] ?? $to['recipient'] ?? '') === '' ? null : $to;
     }
 
     /**

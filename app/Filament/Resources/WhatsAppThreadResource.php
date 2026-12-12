@@ -398,6 +398,7 @@ class WhatsAppThreadResource extends Resource
             WhatsAppReplies::AGENT => 'Agent',
             WhatsAppReplies::OWNER => 'The business, from here',
             WhatsAppReplies::PHONE => 'The business, from its phone',
+            WhatsAppReplies::LISTEN => 'Listen, after a payment',
             default => 'The business',
         };
     }
