@@ -157,7 +157,7 @@ class AgentChats
             return false;
         }
         $house = (bool) $agent->setting('house');
-        if (! $house && ($agent->setting('suspended') || ! AgentAccess::limitsFor((int) $agent->user_id)['included'])) {
+        if (! $house && ($agent->setting('suspended') || $agent->ownerBlocked() || ! AgentAccess::limitsFor((int) $agent->user_id)['included'])) {
             return false;
         }
         $rate = (int) ($conversation->reservation['rate'] ?? 0);
@@ -183,7 +183,8 @@ class AgentChats
         if ($agent->setting('house')) {
             return null;
         }
-        if ($agent->setting('suspended')) {
+        // An agent the team suspended, or whose owner is blocked (Agent::ownerBlocked).
+        if ($agent->setting('suspended') || $agent->ownerBlocked()) {
             return 'suspended';
         }
         if (! AgentAccess::limitsFor((int) $agent->user_id)['included']) {
@@ -209,7 +210,7 @@ class AgentChats
         if (AgentAccess::callsStopped()) {
             return ['ok' => false, 'error' => 'stopped'];
         }
-        if (! $house && $agent->setting('suspended')) {
+        if (! $house && ($agent->setting('suspended') || $agent->ownerBlocked())) {
             return ['ok' => false, 'error' => 'suspended'];
         }
         if (! $house && ! AgentAccess::limitsFor($userId)['included']) {
@@ -378,7 +379,8 @@ class AgentChats
                 return ['ok' => false, 'error' => 'off'];
             }
             $house = (bool) $agent->setting('house');
-            if (! $house && ($agent->setting('suspended') || ! AgentAccess::limitsFor((int) $agent->user_id)['included'])) {
+            // An open chat stops too once its agent's owner is blocked (Agent::ownerBlocked).
+            if (! $house && ($agent->setting('suspended') || $agent->ownerBlocked() || ! AgentAccess::limitsFor((int) $agent->user_id)['included'])) {
                 return ['ok' => false, 'error' => 'off'];
             }
             if ($this->left($conversation) < 1) {
