@@ -43,9 +43,18 @@ class ServerDeployWorkflowTest extends TestCase
         $this->assertNotFalse($start);
         $block = substr($yaml, $start, (int) strpos($yaml, "\n          fi\n", $start) - $start);
 
-        // Only the owner's account may get a set-up code, before anything reaches the server.
-        $this->assertStringContainsString('[ "$GITHUB_ACTOR" = WalledMahmoud ] || {', $block);
+        // Only the owner's account may get a set-up code, before anything reaches the server: the one who
+        // started the run and the one who pressed re-run (a re-run keeps GITHUB_ACTOR as the first run's).
+        $guard = '[ "$GITHUB_ACTOR" = WalledMahmoud ] && [ "${GITHUB_TRIGGERING_ACTOR:-}" = WalledMahmoud ] || {';
+        $this->assertStringContainsString($guard, $block);
         $this->assertLessThan(strpos($block, '$S "$FIND;'), strpos($block, 'GITHUB_ACTOR'));
+        foreach ([['WalledMahmoud', 'WalledMahmoud', 'accepted'], ['WalledMahmoud', 'someone-else', 'refused'],
+            ['someone-else', 'WalledMahmoud', 'refused'], ['WalledMahmoud', null, 'refused']] as [$actor, $triggering, $want]) {
+            $env = ['GITHUB_ACTOR' => $actor] + ($triggering !== null ? ['GITHUB_TRIGGERING_ACTOR' => $triggering] : []);
+            $script = ($triggering === null ? 'unset GITHUB_TRIGGERING_ACTOR; ' : '').substr($guard, 0, -1).'{ echo refused; exit 1; }; echo accepted';
+            $result = Process::env($env)->run(['bash', '-c', $script]);
+            $this->assertSame($want, trim($result->output()), 'actor '.$actor.', re-run by '.json_encode($triggering));
+        }
         // The email is checked whole: grep -q would pass a value whose second line breaks out of the quotes.
         $this->assertStringContainsString('[[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || {', $block);
         $this->assertStringNotContainsString('grep', $block);

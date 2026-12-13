@@ -877,8 +877,10 @@ jobs:
           if [ "$MODE" = admin-mfa-enrol ] || [ "$MODE" = admin-mfa-reset ]; then
             # Owner only: a set-up code for the admin's authenticator app (php artisan admin:mfa-enrol),
             # or clears the app and prints a new set-up code (php artisan admin:mfa-reset).
-            # Only the owner's GitHub account may start these two; the code they print opens the admin's set-up.
-            [ "$GITHUB_ACTOR" = WalledMahmoud ] || { echo "$MODE may be started by the owner's GitHub account only"; exit 1; }
+            # Started (and re-run) by the owner's GitHub account only: on a re-run GITHUB_ACTOR stays whoever
+            # started the first run, and GITHUB_TRIGGERING_ACTOR is who pressed re-run. The code they print opens
+            # the admin's set-up. (A copy of this file edited on a branch is not held by this line.)
+            [ "$GITHUB_ACTOR" = WalledMahmoud ] && [ "${GITHUB_TRIGGERING_ACTOR:-}" = WalledMahmoud ] || { echo "$MODE may be started by the owner's GitHub account only"; exit 1; }
             # [[ =~ ]] checks the whole value; a line-by-line match would pass a value with a second line.
             [[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "member must be the admin's email"; exit 1; }
             failed=0
