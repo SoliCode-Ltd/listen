@@ -177,6 +177,27 @@ class IphoneAppleSignInTest extends InAppTestCase
         $this->assertNotSame($password, (string) $member->password, 'the password nobody knew is changed');
     }
 
+    public function test_the_first_apple_join_of_a_never_confirmed_account_takes_it_back(): void
+    {
+        // Someone signed up first with this address and a password of their own (App\Services\Auth\FirstJoin).
+        $member = User::factory()->create([
+            'email' => 'fatima@example.test', 'email_verified_at' => null, 'remember_token' => 'strangers-remember-token',
+            'google_id' => null, 'apple_id' => null, 'firebase_uid' => null, 'password' => Hash::make('the strangers password 1'),
+        ]);
+        DB::table('sessions')->insert(['id' => 'stranger-phone', 'user_id' => $member->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+
+        // The mailbox's owner signs in with Apple in the iPhone app.
+        $this->signIn($this->token())->assertOk();
+
+        $member->refresh();
+        $this->assertAuthenticatedAs($member);
+        $this->assertSame('001234.abcdef0123456789abcdef0123456789.0123', $member->apple_id);
+        $this->assertNotNull($member->email_verified_at);
+        $this->assertFalse(Hash::check('the strangers password 1', (string) $member->password));
+        $this->assertNotSame('strangers-remember-token', (string) $member->remember_token);
+        $this->assertFalse(DB::table('sessions')->where('id', 'stranger-phone')->exists());
+    }
+
     public function test_a_token_that_is_not_apples_or_not_for_this_app_signs_nobody_in(): void
     {
         $stranger = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);

@@ -3,7 +3,6 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
-use App\Services\Billing\PayLinks;
 use App\Services\PlanAccessService;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -210,9 +209,10 @@ class PhoneAuthBridgeService
         $attributes = [];
 
         if (! filled($user->firebase_uid)) {
-            // An account a pay link made, joined to Google for the first time: its other sessions
-            // end before the member is signed in (PayLinks::beforeFirstJoin).
-            PayLinks::beforeFirstJoin($user);
+            // Joined to Google for the first time: an account a pay link made, or one whose email was
+            // never confirmed, is taken back from whoever else may hold it before the member is
+            // signed in (FirstJoin).
+            FirstJoin::before($user);
             $attributes['firebase_uid'] = $firebaseUid;
         } elseif ($user->firebase_uid !== $firebaseUid) {
             throw new RuntimeException('firebase_uid_mismatch');

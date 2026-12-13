@@ -386,7 +386,9 @@ class PayLinkGuardTest extends TestCase
 
     public function test_other_accounts_joined_the_same_way_keep_their_sessions(): void
     {
-        $member = User::factory()->create(['email' => 'ali@example.com', 'remember_token' => 'members-remember-token', 'email_verified_at' => null]);
+        // Its email confirmed: a confirmed account a pay link did not make is joined as before. (One whose
+        // email was never confirmed is taken back at its first join: GoogleSignInLinkingTest.)
+        $member = User::factory()->create(['email' => 'ali@example.com', 'remember_token' => 'members-remember-token', 'email_verified_at' => now()]);
         $this->savedSessions($member, ['member-phone']);
 
         $this->fakeGoogle('ali@example.com', 'google-member');
