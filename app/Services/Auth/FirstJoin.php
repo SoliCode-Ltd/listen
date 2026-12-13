@@ -23,17 +23,18 @@ use Illuminate\Support\Str;
  * its id, and before the member joining is signed in.
  *
  * - An account a pay link made: PayLinks::beforeFirstJoin, exactly as before.
- * - An account whose email was never confirmed: whoever made it may not own the mailbox. They
- *   could have signed up first with someone else's address and a password of their own, and the
- *   mailbox's owner, joining now, must not share the account with them. So the email is marked
- *   confirmed (the provider has just vouched for it), the password becomes a new random one
- *   ("Forgot password" sets one again), the remember-me token changes and every saved session
- *   ends (MemberSessions::endAll; a session kept elsewhere ends on its next page because the
- *   password changed: AuthenticateSession). The member joining is signed in after this, on a
- *   session of their own. Developer keys, the extension's key, connected AI apps and the phones
- *   that get its notices go too (PayLinks::endPayerAccess), but only while the account has never
- *   paid (hasPaid): a stranger does not pay for someone else's account, and a member who paid
- *   keeps their integrations working.
+ * - An account whose email was never confirmed and that has never paid (hasPaid): whoever made it
+ *   may not own the mailbox. They could have signed up first with someone else's address and a
+ *   password of their own, and the mailbox's owner, joining now, must not share the account with
+ *   them. So the email is marked confirmed (the provider has just vouched for it), the password
+ *   becomes a new random one ("Forgot password" sets one again), the remember-me token changes,
+ *   every saved session ends (MemberSessions::endAll; a session kept elsewhere ends on its next
+ *   page because the password changed: AuthenticateSession), and developer keys, the extension's
+ *   key, connected AI apps and the phones that get its notices go (PayLinks::endPayerAccess). The
+ *   member joining is signed in after this, on a session of their own.
+ * - An account that has paid is left exactly as it was, confirmed or not: a stranger does not pay
+ *   for someone else's account, and the many paying members who signed up with a password before
+ *   confirmation emails existed must keep their password, their signed-in apps and their keys.
  * - Every other account (email confirmed, or a join that is not the first) is left exactly as it was.
  *
  * Nothing is sent, and the studio history, voices, agents, credits and plan are never touched.
@@ -56,8 +57,10 @@ final class FirstJoin
             return;
         }
 
-        // Read before anything changes.
-        $paid = self::hasPaid($user);
+        // A member who paid keeps everything exactly as today.
+        if (self::hasPaid($user)) {
+            return;
+        }
 
         $user->forceFill([
             'email_verified_at' => now(),
@@ -65,13 +68,10 @@ final class FirstJoin
             'remember_token' => Str::random(60),
         ])->save();
         MemberSessions::endAll($user);
-        if (! $paid) {
-            PayLinks::endPayerAccess($user);
-        }
+        PayLinks::endPayerAccess($user);
 
-        Log::info('Unconfirmed account: its first Google or Apple sign-in reset its password and ended its other sessions.', [
+        Log::info('Unconfirmed account that never paid: its first Google or Apple sign-in reset its password, ended its other sessions and let go its keys.', [
             'user_id' => $user->id,
-            'keys_kept' => $paid,
         ]);
     }
 

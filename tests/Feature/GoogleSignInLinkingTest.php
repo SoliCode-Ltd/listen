@@ -172,7 +172,7 @@ class GoogleSignInLinkingTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_an_unconfirmed_account_that_paid_keeps_its_keys(): void
+    public function test_an_unconfirmed_account_that_paid_is_joined_exactly_as_before(): void
     {
         $member = $this->strangersAccount();
         $ways = $this->waysIn($member);
@@ -185,11 +185,12 @@ class GoogleSignInLinkingTest extends TestCase
 
         $member->refresh();
         $this->assertAuthenticatedAs($member);
-        $this->assertNotNull($member->email_verified_at);
-        $this->assertFalse(Hash::check('the strangers password 1', (string) $member->password), 'the password is still reset');
-        $this->assertNotSame('strangers-remember-token', (string) $member->remember_token);
-        $this->assertFalse(DB::table('sessions')->where('id', 'stranger-phone')->exists(), 'other sessions still end');
-        // Paid: the integrations keep working.
+        $this->assertSame('google-123', $member->google_id);
+        // Paid: the password, the remember-me token, the other devices and the integrations all stay.
+        $this->assertNotNull($member->email_verified_at, 'Google confirms the email, as it already did');
+        $this->assertTrue(Hash::check('the strangers password 1', (string) $member->password), 'the member\'s own password still works');
+        $this->assertSame('strangers-remember-token', (string) $member->remember_token);
+        $this->assertTrue(DB::table('sessions')->where('id', 'stranger-phone')->exists(), 'the member\'s other devices stay signed in');
         $this->assertNotNull(ApiKey::findActiveByPlain($ways['key']));
         $this->assertNotNull($member->api_key_hash);
         $this->assertFalse($ways['app']->fresh()->isRevoked());
