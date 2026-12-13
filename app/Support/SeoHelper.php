@@ -1621,7 +1621,7 @@ class SeoHelper
             }
         }
 
-        // JSON_HEX_TAG writes < and > as < and >, so a name such as
+        // JSON_HEX_TAG writes < and > as \u003C and \u003E, so a name such as
         // "</script>" cannot end this script tag early. The data reads the same.
         return '<script type="application/ld+json">'.json_encode([
             '@context' => 'https://schema.org',
