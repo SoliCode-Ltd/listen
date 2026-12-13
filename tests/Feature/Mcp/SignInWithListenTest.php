@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Filament\Resources\ApiKeyResource\Pages\ListApiKeys;
+use App\Filament\Resources\ApiKeyResource\Pages\ViewApiKey;
 use App\Filament\Resources\AudioGenerationResource;
 use App\Models\ApiKey;
 use App\Models\ApiRequestLog;
@@ -14,6 +16,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\Feature\Api\InteractsWithDeveloperApi;
 use Tests\TestCase;
 
@@ -150,6 +153,40 @@ class SignInWithListenTest extends TestCase
         $again = $this->connect($user, (string) $app->oauth_client_id);
         $this->mcp($again['access_token'], 'tools/list')->assertOk();
         $this->assertSame(2, ApiKey::query()->connectedApps()->active()->count());
+    }
+
+    public function test_an_admin_revoking_an_apps_key_disconnects_the_app(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $admin = User::factory()->create(['is_admin' => true]);
+        $user = $this->member();
+        $listed = $this->connect($user, $this->registerApp('Example AI'));
+        $viewed = $this->connect($user, $this->registerApp('Another app'));
+        $plain = ApiKey::issue($user, 'Plain key')['key'];
+        $this->mcp($listed['access_token'], 'tools/list')->assertOk();
+        $this->mcp($viewed['access_token'], 'tools/list')->assertOk();
+        $fromList = ApiKey::query()->where('name', 'Example AI')->sole();
+        $fromPage = ApiKey::query()->where('name', 'Another app')->sole();
+
+        // Revoke in the keys list: the app's old token is refused and no new key is made for it.
+        Livewire::actingAs($admin)->test(ListApiKeys::class)->callTableAction('revoke', $fromList)->assertHasNoTableActionErrors();
+        $this->assertTrue($fromList->fresh()->isRevoked());
+        $this->mcp($listed['access_token'], 'tools/list')->assertStatus(401)->assertJsonPath('error.data.code', 'invalid_token');
+        $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'refresh_token' => $listed['refresh_token'], 'client_id' => $fromList->oauth_client_id])->assertStatus(400);
+        $this->assertSame(1, ApiKey::query()->where('oauth_client_id', $fromList->oauth_client_id)->count());
+        // The other app is not touched.
+        $this->mcp($viewed['access_token'], 'tools/list')->assertOk();
+
+        // Revoke on the key's own page: the same.
+        Livewire::actingAs($admin)->test(ViewApiKey::class, ['record' => $fromPage->getRouteKey()])->callAction('revoke')->assertHasNoActionErrors();
+        $this->assertTrue($fromPage->fresh()->isRevoked());
+        $this->mcp($viewed['access_token'], 'tools/list')->assertStatus(401)->assertJsonPath('error.data.code', 'invalid_token');
+        $this->assertSame(1, ApiKey::query()->where('oauth_client_id', $fromPage->oauth_client_id)->count());
+        $this->assertSame(0, ApiKey::query()->connectedApps()->active()->count());
+
+        // A plain key is only revoked, as before.
+        Livewire::actingAs($admin)->test(ListApiKeys::class)->callTableAction('revoke', $plain)->assertHasNoTableActionErrors();
+        $this->assertTrue($plain->fresh()->isRevoked());
     }
 
     public function test_only_paid_plans_with_the_premium_voices_can_connect_apps(): void
