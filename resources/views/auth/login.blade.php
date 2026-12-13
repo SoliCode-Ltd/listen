@@ -34,7 +34,9 @@
     'configurationError' => __('ui.auth.phone_configuration_error'),
   ];
 @endphp
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@23.8.0/build/css/intlTelInput.css">
+  @if($phoneEnabled)
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@23.8.0/build/css/intlTelInput.css">
+  @endif
   <style>
     .auth-page {
       min-height: calc(100vh - 180px);
