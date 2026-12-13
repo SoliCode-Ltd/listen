@@ -33,6 +33,7 @@ class EnvEditorTest extends TestCase
             'APP_NAME=Listen',
             '# comment stays',
             'GOOGLE_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----\n"',
+            'LISTEN_WELCOME_TEMPLATE="Hello\nWelcome to Listen\n"',
             'LISTEN_BILLING_GRACE_DAYS=7',
             '',
         ]));
@@ -174,13 +175,30 @@ class EnvEditorTest extends TestCase
     {
         $page = Livewire::test(EnvEditor::class);
         $entries = $page->get('data.entries');
-        $entries['new-row'] = ['key' => 'DB_PASSWORD', 'value' => 'pa\ss "word"', 'is_new' => true];
+        $entries['new-row'] = ['key' => 'MAIL_FROM_NAME', 'value' => 'pa\ss "word"', 'is_new' => true];
         $page->set('data.entries', $entries)->call('save');
         $saved = $this->env();
 
         $page = Livewire::test(EnvEditor::class);
-        $shown = collect($page->get('data.entries'))->firstWhere('key', 'DB_PASSWORD');
+        $shown = collect($page->get('data.entries'))->firstWhere('key', 'MAIL_FROM_NAME');
         $this->assertSame('pa\ss "word"', $shown['value']);
+
+        $page->call('save');
+        $this->assertSame($saved, $this->env());
+    }
+
+    public function test_a_saved_secret_is_hidden_and_saving_again_changes_nothing(): void
+    {
+        $page = Livewire::test(EnvEditor::class);
+        $entries = $page->get('data.entries');
+        $entries['new-row'] = ['key' => 'DB_PASSWORD', 'value' => 'pa\ss "word"', 'is_new' => true];
+        $page->set('data.entries', $entries)->call('save');
+        $saved = $this->env();
+        $this->assertSame('pa\ss "word"', $this->readEnv()['DB_PASSWORD']);
+
+        $page = Livewire::test(EnvEditor::class);
+        $shown = collect($page->get('data.entries'))->firstWhere('key', 'DB_PASSWORD');
+        $this->assertSame('', $shown['value'], 'a secret is never sent back to the page');
 
         $page->call('save');
         $this->assertSame($saved, $this->env());
@@ -192,9 +210,27 @@ class EnvEditorTest extends TestCase
         $page = Livewire::test(EnvEditor::class);
         $entries = $page->get('data.entries');
         foreach ($entries as $id => $entry) {
-            if ($entry['key'] === 'GOOGLE_PRIVATE_KEY') {
+            if ($entry['key'] === 'LISTEN_WELCOME_TEMPLATE') {
                 // Shown as written in .env (it runs over several lines); \q is no escape phpdotenv knows.
-                $this->assertSame('-----BEGIN KEY-----\nabc\n-----END KEY-----\n', $entry['value']);
+                $this->assertSame('Hello\nWelcome to Listen\n', $entry['value']);
+                $entries[$id]['value'] = 'Hello\nWel\qcome\n';
+            }
+        }
+
+        $page->set('data.entries', $entries)->call('save')->assertNotified('Nothing was saved');
+
+        $this->assertSame($before, $this->env());
+        $this->assertSame([], glob($this->dir.'/storage/app/listen-deploy/env.backup-*') ?: []);
+    }
+
+    public function test_a_secret_replacement_that_would_not_load_is_refused_and_the_file_is_untouched(): void
+    {
+        $before = $this->env();
+        $page = Livewire::test(EnvEditor::class);
+        $entries = $page->get('data.entries');
+        foreach ($entries as $id => $entry) {
+            if ($entry['key'] === 'GOOGLE_PRIVATE_KEY') {
+                $this->assertSame('', $entry['value'], 'hidden: only a new value can be typed');
                 $entries[$id]['value'] = '-----BEGIN KEY-----\nab\qc\n-----END KEY-----\n';
             }
         }
@@ -206,6 +242,21 @@ class EnvEditorTest extends TestCase
     }
 
     public function test_a_value_over_several_lines_keeps_its_line_breaks_when_edited(): void
+    {
+        $page = Livewire::test(EnvEditor::class);
+        $entries = $page->get('data.entries');
+        foreach ($entries as $id => $entry) {
+            if ($entry['key'] === 'LISTEN_WELCOME_TEMPLATE') {
+                $entries[$id]['value'] = 'Hi\nsay "hello"\n';
+            }
+        }
+
+        $page->set('data.entries', $entries)->call('save')->assertNotified('.env file updated successfully');
+
+        $this->assertSame("Hi\nsay \"hello\"\n", $this->readEnv()['LISTEN_WELCOME_TEMPLATE']);
+    }
+
+    public function test_a_secret_over_several_lines_keeps_its_line_breaks_when_replaced(): void
     {
         $page = Livewire::test(EnvEditor::class);
         $entries = $page->get('data.entries');
