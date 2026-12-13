@@ -5,6 +5,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{{ \App\Support\SiteFont::stylesheetUrl() }}" rel="stylesheet">
+{{-- The code font (code text and snippets, --font-mono), fetched without holding up the page's first paint. --}}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
 <style id="listen-site-font">
   html:root {
     --site-font: {!! \App\Support\SiteFont::stack() !!};

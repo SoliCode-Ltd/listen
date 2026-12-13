@@ -411,6 +411,23 @@ class CreatorTrialFlowTest extends TestCase
             ->assertDontSee('7 days free', false);
     }
 
+    public function test_a_plan_name_cannot_break_the_billing_pages_script(): void
+    {
+        // "<!--<script>" inside a script makes the browser miss the script's real end.
+        $name = '<!--<script>alert(1)</script>';
+        Plan::query()->where('slug', 'starter')->update(['name' => $name, 'name_en' => $name, 'name_ar' => $name]);
+        SiteSetting::set('billing_trial_quota_plan_slug', 'starter', 'billing');
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $html = (string) $this->actingAs($user)->getLocalizedRoute('billing.page')->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('<!--<script>', $html);
+        // The trial's data still reads the name as typed, and keeps its plain quotes.
+        $this->assertSame(1, preg_match('#const trialOffer = (\{.*?\});\n#', $html, $match));
+        $this->assertStringContainsString('"enabled":true', $match[1]);
+        $this->assertSame($name, json_decode($match[1], true, 512, JSON_THROW_ON_ERROR)['quota_plan_name']);
+    }
+
     public function test_an_old_trial_link_while_trials_are_off_says_so_on_the_plans_page(): void
     {
         SiteSetting::set('billing_trial_enabled', '0', 'billing');
