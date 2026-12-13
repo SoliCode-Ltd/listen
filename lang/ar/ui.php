@@ -1772,6 +1772,8 @@ return [
         'or_email_signup' => 'أو التسجيل بالبريد الإلكتروني',
         'name' => 'الاسم الكامل',
         'confirm_password' => 'تأكيد كلمة المرور',
+        'show_password' => 'إظهار كلمة المرور',
+        'hide_password' => 'إخفاء كلمة المرور',
         'create_account' => 'إنشاء الحساب',
         'already_account' => 'لديك حساب بالفعل؟',
         'send_code' => 'إرسال الكود',

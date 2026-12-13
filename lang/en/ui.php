@@ -1773,6 +1773,8 @@ return [
         'or_email_signup' => 'Or sign up with email',
         'name' => 'Full Name',
         'confirm_password' => 'Confirm Password',
+        'show_password' => 'Show password',
+        'hide_password' => 'Hide password',
         'create_account' => 'Create Account',
         'already_account' => 'Already have an account?',
         'send_code' => 'Send Code',

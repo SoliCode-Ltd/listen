@@ -171,6 +171,27 @@
       grid-template-columns: 1fr 1fr;
       gap: .75rem;
     }
+    /* The password and the eye that shows it: the eye sits inside the field, at its end. */
+    .password-field { position: relative; }
+    .password-field input { padding-inline-end: 3rem; }
+    .password-eye {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius);
+      background: none;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .password-eye:hover { color: var(--text); }
+    .password-eye:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
+    .password-eye .eye-off, .password-eye[aria-pressed="true"] .eye-on { display: none; }
+    .password-eye[aria-pressed="true"] .eye-off { display: block; }
     .phone-grid {
       display: grid;
       gap: .75rem;
@@ -679,14 +700,16 @@
             <label for="email">{{ __('ui.auth.email') }}</label>
             <input type="email" id="email" name="email" value="{{ old('email') }}" required autocomplete="email">
           </div>
-          <div class="two-col">
-            <div>
-              <label for="password">{{ __('ui.auth.password') }}</label>
+          {{-- Asked for once: the eye shows what was typed, so nobody types it twice on a phone. --}}
+          <div>
+            <label for="password">{{ __('ui.auth.password') }}</label>
+            <div class="password-field">
               <input type="password" id="password" name="password" required autocomplete="new-password">
-            </div>
-            <div>
-              <label for="password_confirmation">{{ __('ui.auth.confirm_password') }}</label>
-              <input type="password" id="password_confirmation" name="password_confirmation" required autocomplete="new-password">
+              <button type="button" class="password-eye" data-password-eye aria-controls="password" aria-pressed="false"
+                      aria-label="{{ __('ui.auth.show_password') }}" data-show="{{ __('ui.auth.show_password') }}" data-hide="{{ __('ui.auth.hide_password') }}">
+                <svg class="eye-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.5 6.6A17.3 17.3 0 0 0 2 12s3.6 7 10 7a9.9 9.9 0 0 0 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
             </div>
           </div>
           <button class="submit-btn" type="submit">{{ __('ui.auth.create_account') }}</button>
@@ -713,6 +736,20 @@
     'contact_prompt' => __('ui.auth.blocked_notice_contact_prompt'),
     'email' => 'help@listenai.studio',
   ])
+  <script>
+    /* The eye in the password field: shows what was typed, and hides it again. */
+    document.addEventListener('click', function (event) {
+      var eye = event.target.closest && event.target.closest('[data-password-eye]');
+      if (!eye) return;
+      var field = document.getElementById(eye.getAttribute('aria-controls'));
+      if (!field) return;
+      var show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      eye.setAttribute('aria-pressed', show ? 'true' : 'false');
+      eye.setAttribute('aria-label', eye.getAttribute(show ? 'data-hide' : 'data-show'));
+      field.focus();
+    });
+  </script>
   <script>
     window.__showBlockedNotice = function(notice) {
       var wrap = document.getElementById('jsBlockedNotice');
