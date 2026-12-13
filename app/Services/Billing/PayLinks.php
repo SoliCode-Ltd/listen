@@ -551,7 +551,9 @@ class PayLinks
      * and phones that get its notices. Called where the account changes hands while the payer
      * may still hold it (the first join above, and a password reset while the password is as
      * made): a payer who typed someone else's address must not keep reading that person's
-     * history or voices. What the mailbox's owner makes afterwards is theirs and stays.
+     * history or voices. What the mailbox's owner makes afterwards is theirs and stays. Also used
+     * at the first Google or Apple join of a never-confirmed account that never paid
+     * (App\Services\Auth\FirstJoin).
      */
     public static function endPayerAccess(User $user): void
     {
@@ -561,7 +563,7 @@ class PayLinks
             $user->revokeApiKey();
         }
         AppDevice::query()->where('user_id', $user->id)->delete();
-        Log::info('Pay link account: the payer\'s keys, connected apps and phones were let go.', ['user_id' => $user->id]);
+        Log::info('Account changed hands: the earlier holder\'s keys, connected apps and phones were let go.', ['user_id' => $user->id]);
     }
 
     /**
