@@ -29,9 +29,10 @@ class ContactController extends Controller
             return redirect()->back()->with('error', __('ui.backend.contact_disabled'));
         }
 
+        // The length first, and stop there: checking a very long "address" ties up the server.
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255',
+            'email' => 'bail|required|string|max:255|email',
             'subject' => 'required|string|max:255',
             'message' => 'required|string|max:50000',
         ]);
