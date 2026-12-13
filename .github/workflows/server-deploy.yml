@@ -498,8 +498,15 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$K" | tr -d '\r' > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -T 15 -H "$H" >> ~/.ssh/known_hosts 2>/dev/null
-          S="ssh -i $HOME/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=20 $U@$H"
+          # The server's key, asked for up to three times: a first try can go unanswered.
+          for try in 1 2 3; do ssh-keyscan -T 15 -H "$H" >> ~/.ssh/known_hosts 2>/dev/null; [ -s ~/.ssh/known_hosts ] && break; sleep 5; done
+          # One connection for the whole run, opened here and shared by every step below (each "$S"
+          # opened its own before, a dozen in a deploy), and one that goes quiet ends within a minute
+          # instead of holding the run to its time limit. If it cannot be opened, each step connects
+          # by itself as before.
+          SSHO="-i $HOME/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlPath=$HOME/.ssh/cm-%C"
+          ssh $SSHO -o ControlMaster=yes -o ControlPersist=300 -N -f "$U@$H" < /dev/null > /dev/null 2>&1 || true
+          S="ssh $SSHO $U@$H"
           FIND="for d in ${P:+'$P'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done"
           # A support script as it is in the commit this run was started from (live checks out main, which may not have it yet).
           tool() { git fetch -q --depth=1 origin "$GITHUB_SHA" && git show "$GITHUB_SHA:scripts/support/$1"; }
