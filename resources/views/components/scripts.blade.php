@@ -1129,16 +1129,23 @@
       }, 260);
     }
 
-    // Prefetch alternate locale links
-    var localeLinks = document.querySelectorAll('.locale-link:not(.active)');
-    Array.prototype.forEach.call(localeLinks, function(link) {
-      var href = link.getAttribute('href');
-      if (href && !document.querySelector('link[rel="prefetch"][href="' + href + '"]')) {
-        var prefetch = document.createElement('link');
-        prefetch.rel = 'prefetch';
-        prefetch.href = href;
-        document.head.appendChild(prefetch);
-      }
+    // Fetch the other language's page ahead only when the visitor reaches for the switch (hover,
+    // touch or focus), as the app switch does, never on every page load.
+    function prefetchLocale(link) {
+      var href = link && link.getAttribute('href');
+      if (!href || link.__prefetched) return;
+      link.__prefetched = true;
+      if (document.querySelector('link[rel="prefetch"][href="' + href + '"]')) return;
+      var prefetch = document.createElement('link');
+      prefetch.rel = 'prefetch';
+      prefetch.href = href;
+      document.head.appendChild(prefetch);
+    }
+    ['pointerenter', 'touchstart', 'focusin'].forEach(function(type) {
+      document.addEventListener(type, function(e) {
+        var link = e.target && e.target.closest && e.target.closest('.locale-link:not(.active)');
+        if (link) prefetchLocale(link);
+      }, { passive: true, capture: true });
     });
 
     // Intercept locale link clicks for smooth transition
