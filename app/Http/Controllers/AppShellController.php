@@ -343,7 +343,10 @@ class AppShellController extends Controller
         }
 
         $code = (string) $request->query('code', '');
-        $user = preg_match('/^[A-Za-z0-9]{64}$/', $code) === 1 ? self::stillTheirs(Cache::pull(self::webKey($code))) : null;
+        // A link made by the version before this one is under its old key, holding the id alone.
+        $user = preg_match('/^[A-Za-z0-9]{64}$/', $code) === 1
+            ? self::stillTheirs(Cache::pull(self::webKey($code)) ?? Cache::pull(self::oldWebKey($code)))
+            : null;
 
         if ($user && ! $blocked->isBlocked($user) && (int) $request->user()?->id !== (int) $user->id) {
             Auth::login($user, true);
@@ -492,12 +495,12 @@ class AppShellController extends Controller
 
     /**
      * The member a code was made for, while their password is still the one it was made under.
-     * A code made before this check (only the member's id, kept for a few minutes at most) is
-     * still taken as it was.
+     * A code made by the version before this one (the member's id alone, or a sign-in code with
+     * no fingerprint, kept for a few minutes at most) is still taken as it was.
      */
     private static function stillTheirs(mixed $held): ?User
     {
-        $userId = is_array($held) ? (int) ($held['user_id'] ?? 0) : (int) $held;
+        $userId = is_array($held) ? (int) ($held['user_id'] ?? 0) : (is_int($held) ? $held : 0);
         $user = $userId > 0 ? User::query()->find($userId) : null;
         if (! $user) {
             return null;
@@ -510,7 +513,17 @@ class AppShellController extends Controller
         return $user;
     }
 
+    /**
+     * Its own key since links keep the password's fingerprint: the version before this one read
+     * whatever its key held as a member's id, so it must never find one of these there.
+     */
     private static function webKey(string $code): string
+    {
+        return 'app-web-v2:'.hash('sha256', $code);
+    }
+
+    /** The key of links the version before this one made (the member's id alone, 5 minutes at most). */
+    private static function oldWebKey(string $code): string
     {
         return 'app-web:'.hash('sha256', $code);
     }

@@ -175,7 +175,8 @@ class AppPlansOnWebTest extends InAppTestCase
 
     public function test_a_link_made_before_the_password_check_existed_still_works_for_its_few_minutes(): void
     {
-        // Links made by the version before this one hold only the member's id (for 5 minutes at most).
+        // Links made by the version before this one hold only the member's id under the old key (for 5
+        // minutes at most). New links are under a key of their own, which that version never reads.
         $this->seedPlansWithEverythingOpen();
         $member = $this->memberOn('starter');
         $code = \Illuminate\Support\Str::random(64);
@@ -186,6 +187,10 @@ class AppPlansOnWebTest extends InAppTestCase
         $this->flushSession();
         $this->inBrowser(null)->get('/app/continue?'.http_build_query(['code' => $code, 'to' => $to]))->assertRedirect(url($to));
         $this->assertAuthenticatedAs($member);
+
+        // A new link is never kept under the old key.
+        parse_str((string) parse_url($this->webUrl($this->inApp($member)->get($to)), PHP_URL_QUERY), $query);
+        $this->assertNull(\Illuminate\Support\Facades\Cache::get('app-web:'.hash('sha256', $query['code'])));
     }
 
     public function test_a_visitor_goes_to_the_same_page_and_signs_in_on_the_web(): void
