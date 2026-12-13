@@ -98,7 +98,7 @@ class ListExpenses extends ListRecords
                         ->label('In Google Ads')
                         ->content(new HtmlString(
                             '1. Open Goals, Conversions, Uploads, then Schedules.<br>'
-                            .'2. Add a schedule: choose HTTPS as the source and paste the first address below. No user name or password is needed.<br>'
+                            .'2. Add a schedule: choose HTTPS as the source and paste the first address below. If it asks for a user name and a password, type any word in each: the address itself is the key.<br>'
                             .'3. Set it to run every day and save. Then add a second schedule the same way for the second address.'
                         )),
                     TextInput::make('purchases')
@@ -115,7 +115,7 @@ class ListExpenses extends ListRecords
                         ->helperText(fn (): string => self::lastFetched(AdsConversionsLink::TRIALS)),
                     Placeholder::make('holds')
                         ->label('What the files hold')
-                        ->content('No names or emails: only the click id, the conversion name, the time, the amount and the currency, for the last 90 days. Sending the same sale again is harmless, because Google skips a row it already has. Each address holds this site\'s secret: keep it to the Google Ads account.'),
+                        ->content('No names or emails: only the click id, the conversion name, the time, the amount and the currency, for the last 90 days. The same sales are sent again each day: Google does not count a sale twice, and lists the ones it already has as duplicates in the results of the upload, which is expected. Each address holds this site\'s secret: keep it to the Google Ads account.'),
                 ])
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Close')

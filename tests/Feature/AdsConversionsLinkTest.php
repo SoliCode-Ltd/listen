@@ -77,8 +77,8 @@ class AdsConversionsLinkTest extends TestCase
         $csv = app(PurchaseAdsConversionExport::class)->csv();
         $this->assertSame(
             "\"Google Click ID\",\"Conversion Name\",\"Conversion Time\",\"Conversion Value\",\"Conversion Currency\"\n"
-            ."Cj0-card,\"Card purchase (server)\",\"2026-11-28 09:30:00+00:00\",22.00,USD\n"
-            ."Cj0-manual,\"Manual purchase\",\"2026-11-29 10:00:00+00:00\",995.00,EGP\n",
+            ."Cj0-card,\"Card purchase (server)\",\"2026-11-28 09:30:00+0000\",22.00,USD\n"
+            ."Cj0-manual,\"Manual purchase\",\"2026-11-29 10:00:00+0000\",995.00,EGP\n",
             $csv,
         );
 
@@ -98,7 +98,7 @@ class AdsConversionsLinkTest extends TestCase
         $csv = app(TrialAdsConversionExport::class)->csv();
         $this->assertSame(
             "\"Google Click ID\",\"Conversion Name\",\"Conversion Time\",\"Conversion Value\",\"Conversion Currency\"\n"
-            ."Cj0-trial,\"Trial converted\",\"2026-12-01 08:00:00+00:00\",22.00,USD\n",
+            ."Cj0-trial,\"Trial converted\",\"2026-12-01 08:00:00+0000\",22.00,USD\n",
             $csv,
         );
 
@@ -253,7 +253,7 @@ class AdsConversionsLinkTest extends TestCase
             ->assertMountedActionModalSee('choose HTTPS as the source')
             ->assertMountedActionModalSee('Set it to run every day')
             ->assertMountedActionModalSee('No names or emails: only the click id, the conversion name, the time, the amount and the currency')
-            ->assertMountedActionModalSee('Google skips a row it already has')
+            ->assertMountedActionModalSee('Google does not count a sale twice')
             ->assertMountedActionModalSee('Not fetched yet.');
 
         $this->get($this->path($token, 'purchases'))->assertOk();
