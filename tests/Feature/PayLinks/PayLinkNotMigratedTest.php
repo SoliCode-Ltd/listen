@@ -199,7 +199,8 @@ class PayLinkNotMigratedTest extends TestCase
     public function test_a_google_join_to_an_existing_account_works_as_before(string $mode): void
     {
         $this->prepare($mode);
-        $member = User::factory()->create(['email' => 'member@gmail.com', 'remember_token' => 'members-token', 'email_verified_at' => null]);
+        // Its email confirmed (one never confirmed is taken back at its first join: the next test).
+        $member = User::factory()->create(['email' => 'member@gmail.com', 'remember_token' => 'members-token', 'email_verified_at' => now()->subDay()]);
         DB::table('sessions')->insert(['id' => 'member-phone', 'user_id' => $member->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
         $google = (new SocialiteUser)->setRaw(['sub' => 'google-123', 'email' => 'member@gmail.com', 'email_verified' => true])->map([
             'id' => 'google-123', 'name' => 'Google Member', 'nickname' => null, 'email' => 'member@gmail.com', 'avatar' => null,
@@ -216,6 +217,31 @@ class PayLinkNotMigratedTest extends TestCase
         $this->assertNotNull($member->email_verified_at);
         $this->assertSame('members-token', (string) $member->remember_token);
         $this->assertTrue(DB::table('sessions')->where('id', 'member-phone')->exists());
+    }
+
+    #[DataProvider('modes')]
+    public function test_the_first_google_join_of_a_never_confirmed_account_takes_it_back_in_every_mode(string $mode): void
+    {
+        $this->prepare($mode);
+        $member = User::factory()->create(['email' => 'member@gmail.com', 'password' => Hash::make('someone elses 1'),
+            'remember_token' => 'members-token', 'email_verified_at' => null]);
+        DB::table('sessions')->insert(['id' => 'member-phone', 'user_id' => $member->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+        $google = (new SocialiteUser)->setRaw(['sub' => 'google-123', 'email' => 'member@gmail.com', 'email_verified' => true])->map([
+            'id' => 'google-123', 'name' => 'Google Member', 'nickname' => null, 'email' => 'member@gmail.com', 'avatar' => null,
+        ]);
+        $provider = Mockery::mock(GoogleProvider::class);
+        $provider->shouldReceive('user')->andReturn($google);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+
+        $this->assertAuthenticatedAs($member);
+        $member->refresh();
+        $this->assertSame('google-123', $member->google_id);
+        $this->assertNotNull($member->email_verified_at);
+        $this->assertFalse(Hash::check('someone elses 1', (string) $member->password));
+        $this->assertNotSame('members-token', (string) $member->remember_token);
+        $this->assertFalse(DB::table('sessions')->where('id', 'member-phone')->exists());
     }
 
     #[DataProvider('modes')]

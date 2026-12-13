@@ -10,10 +10,10 @@ use App\Services\BlockedUserService;
 use App\Services\MultiAccountEnforcementService;
 use App\Services\Auth\AppleSignIn;
 use App\Services\Auth\AuthSettingsService;
+use App\Services\Auth\FirstJoin;
 use App\Services\Auth\MemberSignIn;
 use App\Services\Auth\MemberSignUp;
 use App\Services\Auth\PhoneAuthBridgeService;
-use App\Services\Billing\PayLinks;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralService;
 use App\Http\Middleware\CaptureReferralVisit;
@@ -350,8 +350,9 @@ class AuthController extends Controller
             $user = User::create($payload);
             $justCreated = true;
         } else {
-            // An account a pay link made, joined to Google for the first time: its other sessions end first.
-            PayLinks::beforeFirstJoin($user);
+            // Joined to Google for the first time: an account a pay link made, or one whose email was
+            // never confirmed, is taken back from whoever else may hold it first (FirstJoin).
+            FirstJoin::before($user);
             $user->update([
                 'google_id' => $user->google_id ?: $googleId,
                 // A new picture the column cannot hold keeps the one the member has.
@@ -508,8 +509,9 @@ class AuthController extends Controller
             ]);
             $justCreated = true;
         } else {
-            // An account a pay link made, joined to Apple for the first time: its other sessions end first.
-            PayLinks::beforeFirstJoin($user);
+            // Joined to Apple for the first time: an account a pay link made, or one whose email was
+            // never confirmed, is taken back from whoever else may hold it first (FirstJoin).
+            FirstJoin::before($user);
             $justCreated = false;
         }
 
@@ -686,8 +688,9 @@ class AuthController extends Controller
             ]);
             $justCreated = true;
         } else {
-            // An account a pay link made, joined to Apple for the first time: its other sessions end first.
-            PayLinks::beforeFirstJoin($user);
+            // Joined to Apple for the first time: an account a pay link made, or one whose email was
+            // never confirmed, is taken back from whoever else may hold it first (FirstJoin).
+            FirstJoin::before($user);
             $justCreated = false;
         }
 
