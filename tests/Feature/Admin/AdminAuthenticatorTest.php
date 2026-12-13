@@ -450,8 +450,16 @@ class AdminAuthenticatorTest extends TestCase
         });
         $this->actingAs(User::query()->find($this->admin->id));
 
-        $this->get('/admin')->assertOk();
+        $this->get('/admin')->assertOk()->assertDontSee('Sign-in security');
         $this->artisan('admin:mfa-reset', ['email' => 'owner@example.test'])->assertFailed();
+
+        // Sign-in security is not there yet (its columns are not), rather than an error on MySQL.
+        \DB::enableQueryLog();
+        $this->get('/admin/sign-in-security')->assertNotFound();
+        $this->assertSame(['in_a_row' => 0, 'total' => 0, 'last' => null], AdminAuthenticator::failureSummary(User::query()->find($this->admin->id)));
+        foreach (\DB::getQueryLog() as $query) {
+            $this->assertStringNotContainsString('app_authentication_failures', $query['query'], 'No query names a column the migration has not added.');
+        }
     }
 
     public function test_the_reset_command_clears_an_admins_app_so_set_up_is_asked_again(): void

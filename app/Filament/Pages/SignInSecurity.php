@@ -35,7 +35,8 @@ class SignInSecurity extends Page
 
     public function mount(): void
     {
-        $this->admin();
+        // Before the migration (run by hand after the deploy) there is no app to show: not found, as before.
+        abort_unless(AdminAuthenticator::ready($this->admin()), 404);
     }
 
     public function isOn(): bool

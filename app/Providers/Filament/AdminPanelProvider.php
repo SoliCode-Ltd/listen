@@ -9,7 +9,10 @@ use App\Http\Middleware\EnsureUserIsNotBlocked;
 use App\Http\Middleware\ForceAdminLocale;
 use App\Http\Middleware\RequireAdminAuthenticator;
 use App\Http\Middleware\SecurityHeaders;
+use App\Models\User;
+use App\Support\Admin\AdminAuthenticator;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -135,7 +138,10 @@ class AdminPanelProvider extends PanelProvider
                 'sign-in-security' => Action::make('sign-in-security')
                     ->label('Sign-in security')
                     ->icon('heroicon-o-lock-closed')
-                    ->url(fn (): string => SignInSecurity::getUrl()),
+                    ->url(fn (): string => SignInSecurity::getUrl())
+                    // Not before the migration (run by hand after the deploy): nothing to show there yet.
+                    // (Read from the signed-in admin's own row: no extra query once the columns exist.)
+                    ->visible(fn (): bool => ($admin = Filament::auth()->user()) instanceof User && AdminAuthenticator::ready($admin)),
             ]);
     }
 }

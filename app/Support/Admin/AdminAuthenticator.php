@@ -388,6 +388,10 @@ class AdminAuthenticator
     /** The wrong codes given in all, and the last one's time, for the admin to see. */
     public static function failureSummary(User $user): array
     {
+        // Before the migration: none (MySQL refuses a column that is not there yet).
+        if (! self::columnsExist()) {
+            return ['in_a_row' => 0, 'total' => 0, 'last' => null];
+        }
         $row = DB::table('users')->where('id', $user->getKey())
             ->first(['app_authentication_failures', 'app_authentication_failures_total', 'app_authentication_failed_at']);
 
