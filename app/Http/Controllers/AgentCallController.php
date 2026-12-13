@@ -114,7 +114,8 @@ class AgentCallController extends Controller
         $look = $widget->style();
 
         return [
-            'available' => $agent->isLive(),
+            // A blocked owner's agent is drawn as a paused one (Agent::ownerBlocked).
+            'available' => $agent->isLive() && ! $agent->ownerBlocked(),
             // The button and the call, versioned: a new version reaches every website on its own.
             'assets' => [
                 'widget' => asset('js/agent-widget.js').'?v='.@filemtime(public_path('js/agent-widget.js')),
@@ -261,7 +262,8 @@ class AgentCallController extends Controller
 
             return $this->error('origin', 403, __('agents.error_origin'));
         }
-        if (! $agent->isLive()) {
+        // Paused, or its owner is blocked: before the caller's limits, so a block never uses them up.
+        if (! $agent->isLive() || $agent->ownerBlocked()) {
             return $this->error('paused', 409, __('agents.error_paused'));
         }
         if (! $agent->live_voice) {
@@ -362,6 +364,10 @@ class AgentCallController extends Controller
         $locale = $agent->language === 'en' ? 'en' : 'ar';
         if (! empty($in['key']) && ! $widget->allowsOrigin($request->headers->get('Origin'))) {
             return $this->error('origin', 403, trans('agents.error_origin', [], $locale));
+        }
+        // A blocked owner's agent takes no numbers either (Agent::ownerBlocked).
+        if ($agent->ownerBlocked()) {
+            return $this->error('not_waiting', 429, trans('agents.callback.not_now', [], $locale));
         }
         $network = (string) $request->ip();
         $visitor = $network.'|'.substr((string) ($in['visitor'] ?? ''), 0, 64);
@@ -520,7 +526,7 @@ class AgentCallController extends Controller
         }
         $language = $agent->language === 'en' ? 'en' : 'ar';
         $away = fn (): JsonResponse => $this->error('paused', 409, trans('agents.chat.away', [], $language));
-        if (! $agent->isLive() || ! AgentChannels::chat($agent)) {
+        if (! $agent->isLive() || $agent->ownerBlocked() || ! AgentChannels::chat($agent)) {
             return $away();
         }
 
