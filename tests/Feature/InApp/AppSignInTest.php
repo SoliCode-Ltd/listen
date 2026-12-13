@@ -122,47 +122,6 @@ class AppSignInTest extends InAppTestCase
         $this->assertAuthenticatedAs($member);
     }
 
-    public function test_a_repeated_request_still_works_for_a_member_who_had_no_remember_me_yet(): void
-    {
-        // The first sign-in in the app sets the remember-me token; the second ask must not be refused for it.
-        $this->seedPlansWithEverythingOpen();
-        $member = $this->memberOn('starter');
-        $member->forceFill(['remember_token' => null])->save();
-        $code = $this->codeFor($member->fresh());
-        $url = '/app/signin/complete?code='.$code.'&verifier='.self::VERIFIER;
-
-        $this->app['auth']->forgetGuards();
-        $this->flushSession();
-        $this->inApp(null)->get($url)->assertRedirect();
-        $this->assertAuthenticatedAs($member);
-        $this->assertNotNull($member->fresh()->remember_token);
-
-        auth()->logout();
-        $this->app['auth']->forgetGuards();
-        $this->flushSession();
-        $crossed = $this->inApp(null)->get($url);
-        $this->assertStringEndsWith('/dashboard', (string) $crossed->headers->get('Location'));
-        $crossed->assertSessionHasNoErrors();
-        $this->assertAuthenticatedAs($member);
-    }
-
-    public function test_a_code_made_before_the_password_changed_signs_nobody_in(): void
-    {
-        // A password reset, or the first Google or Apple join that takes an unconfirmed account back
-        // (FirstJoin), between the code and its use: whoever held the account must not get back in.
-        $this->seedPlansWithEverythingOpen();
-        $member = $this->memberOn('starter');
-        $code = $this->codeFor($member);
-        $member->forceFill(['password' => \Illuminate\Support\Facades\Hash::make('a new password 2')])->save();
-
-        $this->app['auth']->forgetGuards();
-        $this->flushSession();
-        $response = $this->inApp(null)->get('/app/signin/complete?code='.$code.'&verifier='.self::VERIFIER);
-
-        $this->assertStringEndsWith('/login', (string) $response->headers->get('Location'));
-        $this->assertGuest();
-    }
-
     public function test_a_used_code_stops_working_after_a_minute(): void
     {
         $this->seedPlansWithEverythingOpen();

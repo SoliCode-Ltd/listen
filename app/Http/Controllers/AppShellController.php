@@ -175,7 +175,6 @@ class AppShellController extends Controller
         Cache::put(self::codeKey($code), [
             'user_id' => (int) $request->user()->id,
             'challenge' => $challenge,
-            'password' => self::passwordMark($request->user()),
         ], now()->addMinutes(self::CODE_MINUTES));
 
         return view('app.signin-done', [
@@ -220,7 +219,7 @@ class AppShellController extends Controller
             Cache::put($key, $held + ['used' => true], now()->addSeconds(self::CODE_REUSE_SECONDS));
         }
 
-        $user = self::stillTheirs($held);
+        $user = User::query()->find((int) ($held['user_id'] ?? 0));
         if (! $user) {
             return $failed();
         }
@@ -269,7 +268,7 @@ class AppShellController extends Controller
         }
 
         $code = Str::random(64);
-        Cache::put(self::webKey($code), ['user_id' => (int) $user->id, 'password' => self::passwordMark($user)], now()->addMinutes(self::WEB_MINUTES));
+        Cache::put(self::webKey($code), (int) $user->id, now()->addMinutes(self::WEB_MINUTES));
 
         return url('/app/continue').'?'.http_build_query(['code' => $code, 'to' => $to]);
     }
@@ -343,7 +342,8 @@ class AppShellController extends Controller
         }
 
         $code = (string) $request->query('code', '');
-        $user = preg_match('/^[A-Za-z0-9]{64}$/', $code) === 1 ? self::stillTheirs(Cache::pull(self::webKey($code))) : null;
+        $userId = preg_match('/^[A-Za-z0-9]{64}$/', $code) === 1 ? (int) Cache::pull(self::webKey($code), 0) : 0;
+        $user = $userId > 0 ? User::query()->find($userId) : null;
 
         if ($user && ! $blocked->isBlocked($user) && (int) $request->user()?->id !== (int) $user->id) {
             Auth::login($user, true);
@@ -477,37 +477,6 @@ class AppShellController extends Controller
     private function localized(string $route, string $locale): string
     {
         return (string) LaravelLocalization::getLocalizedURL($locale, route($route, [], true), [], true);
-    }
-
-    /**
-     * A fingerprint of the account's password as it is now (a hash of its hash), kept with each
-     * one-time code. A code made before the password changed (a password reset, or the first
-     * Google or Apple join that takes an unconfirmed account back: App\Services\Auth\FirstJoin)
-     * no longer signs anyone in: whoever held the account then must not get back in with it.
-     */
-    private static function passwordMark(User $user): string
-    {
-        return hash('sha256', (string) $user->getAuthPassword());
-    }
-
-    /**
-     * The member a code was made for, while their password is still the one it was made under.
-     * A code made before this check (only the member's id, kept for a few minutes at most) is
-     * still taken as it was.
-     */
-    private static function stillTheirs(mixed $held): ?User
-    {
-        $userId = is_array($held) ? (int) ($held['user_id'] ?? 0) : (int) $held;
-        $user = $userId > 0 ? User::query()->find($userId) : null;
-        if (! $user) {
-            return null;
-        }
-        if (is_array($held) && array_key_exists('password', $held)
-            && ! hash_equals((string) $held['password'], self::passwordMark($user))) {
-            return null;
-        }
-
-        return $user;
     }
 
     private static function webKey(string $code): string
