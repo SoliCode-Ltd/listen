@@ -172,7 +172,7 @@ class AudioGeneration extends Model
         $voiceTier = VoiceTier::normalize((string) ($this->voice_tier ?: VoiceTier::STANDARD));
         $snapshot = is_array($this->settings_snapshot) ? $this->settings_snapshot : [];
         $dialogueMetadata = is_array($this->dialogue_metadata) ? $this->dialogue_metadata : [];
-        $voiceName = trim((string) ($snapshot['voice_name'] ?? $this->voice_name ?? ''));
+        $voiceName = $this->reusableVoiceName();
 
         if ($voiceName === '') {
             return null;
@@ -218,9 +218,22 @@ class AudioGeneration extends Model
         return array_filter($settings, static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
     }
 
+    /**
+     * Whether reusableSettings() has something to give: only a voice with no voice name has
+     * nothing. Answered from the name alone, so a long history does not build every row's
+     * settings just to show its "reuse" button.
+     */
     public function hasReusableSettings(): bool
     {
-        return $this->reusableSettings() !== null;
+        return $this->reusableVoiceName() !== '';
+    }
+
+    /** The voice the generation was made with, as reusableSettings() reads it. */
+    private function reusableVoiceName(): string
+    {
+        $snapshot = is_array($this->settings_snapshot) ? $this->settings_snapshot : [];
+
+        return trim((string) ($snapshot['voice_name'] ?? $this->voice_name ?? ''));
     }
 
     /** The member's "Did this sound right?" on this voice (App\Services\Ratings\VoiceRatings). */
