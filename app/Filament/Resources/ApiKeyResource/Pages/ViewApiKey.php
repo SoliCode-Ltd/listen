@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ApiKeyResource\Pages;
 
 use App\Filament\Resources\ApiKeyResource;
+use App\Mcp\ConnectedApps;
 use App\Models\ApiKey;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -38,7 +39,10 @@ class ViewApiKey extends ViewRecord
                 ->requiresConfirmation()
                 ->modalDescription('The key stops working at once. The member can make a new one if their plan includes the API.')
                 ->action(function (): void {
-                    $this->getRecord()->revoke();
+                    /** @var ApiKey $key */
+                    $key = $this->getRecord();
+                    // A connected AI app loses its key and every token it holds, as when the member disconnects it.
+                    $key->isConnectedApp() ? ConnectedApps::disconnect($key) : $key->revoke();
                     Notification::make()->title('Key revoked')->success()->send();
                 }),
         ];
