@@ -626,7 +626,7 @@ class CreatorTrialFlowTest extends TestCase
         ]);
 
         $this->assertSame([
-            ['Cj0KCQ-test_click', 'Trial converted', '2026-09-20 10:00:00+00:00', '22.00', 'USD'],
+            ['Cj0KCQ-test_click', 'Trial converted', '2026-09-20 10:00:00+0000', '22.00', 'USD'],
         ], $export->rows());
         $this->assertStringStartsWith("\"Google Click ID\",\"Conversion Name\",\"Conversion Time\",\"Conversion Value\",\"Conversion Currency\"\n", $export->csv());
 

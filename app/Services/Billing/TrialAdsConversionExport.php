@@ -41,7 +41,8 @@ class TrialAdsConversionExport
             ->map(fn (BillingTrial $trial): array => [
                 (string) $trial->gclid,
                 $name,
-                $trial->paid_at->copy()->utc()->format('Y-m-d H:i:sP'),
+                // Google's upload takes the time difference as four digits (+0000), never with a colon.
+                $trial->paid_at->copy()->utc()->format('Y-m-d H:i:sO'),
                 number_format(((int) ($trial->amount_paid_cents ?? $trial->amount_cents)) / 100, 2, '.', ''),
                 strtoupper((string) ($trial->currency ?: 'usd')),
             ])

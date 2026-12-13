@@ -204,9 +204,9 @@ class AdsPurchaseUploadTest extends TestCase
 
         $export = app(PurchaseAdsConversionExport::class);
         $this->assertSame([
-            ['Cj0-card', 'Card purchase (server)', '2026-10-28 09:30:00+00:00', '22.00', 'USD'],
-            ['Cj0-manual', 'Manual purchase', '2026-10-28 10:00:00+00:00', '995.00', 'EGP'],
-            ['Cj0-kwd', 'Manual purchase', '2026-10-28 11:00:00+00:00', '2.81', 'KWD'],
+            ['Cj0-card', 'Card purchase (server)', '2026-10-28 09:30:00+0000', '22.00', 'USD'],
+            ['Cj0-manual', 'Manual purchase', '2026-10-28 10:00:00+0000', '995.00', 'EGP'],
+            ['Cj0-kwd', 'Manual purchase', '2026-10-28 11:00:00+0000', '2.81', 'KWD'],
         ], $export->rows());
 
         SiteSetting::set('google_ads_manual_purchase_conversion_name', 'InstaPay sale', 'seo');
