@@ -131,8 +131,9 @@ class AuthController extends Controller
             ]);
         }
 
+        // The length first, and stop there: checking a very long "address" ties up the server.
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['bail', 'required', 'string', 'max:255', 'email'],
             'password' => ['required', 'string'],
             'remember' => ['nullable', 'boolean'],
         ]);
@@ -227,9 +228,10 @@ class AuthController extends Controller
             ]);
         }
 
+        // The length first, and stop there: checking a very long "address" ties up the server.
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email', new NotDisposableEmail],
+            'email' => ['bail', 'required', 'string', 'max:255', 'email', 'unique:users,email', new NotDisposableEmail],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 

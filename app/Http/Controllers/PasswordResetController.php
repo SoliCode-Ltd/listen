@@ -37,7 +37,8 @@ class PasswordResetController extends Controller
      */
     public function sendLink(Request $request): RedirectResponse
     {
-        $email = (string) $request->validate(['email' => ['required', 'string', 'email', 'max:255']])['email'];
+        // The length first, and stop there: checking a very long "address" ties up the server.
+        $email = (string) $request->validate(['email' => ['bail', 'required', 'string', 'max:255', 'email']])['email'];
 
         $this->mailer->request($email, app()->getLocale(), $request->ip(), $request->userAgent());
 
@@ -61,9 +62,10 @@ class PasswordResetController extends Controller
 
     public function reset(Request $request): RedirectResponse
     {
+        // The length first, and stop there: checking a very long "address" ties up the server.
         $input = $request->validate([
             'token' => ['required', 'string'],
-            'email' => ['required', 'string', 'email', 'max:255'],
+            'email' => ['bail', 'required', 'string', 'max:255', 'email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ], [
             'password.min' => __('ui.reset_password.password_too_short'),
