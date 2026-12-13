@@ -1340,8 +1340,25 @@
         transform: translate(-50%, 0);
       }
     }
+
+    /* The agents section's buttons: the .ag-btn rules it uses, copied as they are from css/agents.css
+       (the studio's stylesheet, no longer loaded on this page). */
+    .ag-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+      min-height: 44px; padding: .62rem 1.15rem; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      font: inherit; font-weight: 600; font-size: .95rem; line-height: 1.2; cursor: pointer; text-decoration: none;
+      transition: transform .18s var(--ag-ease), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease;
+    }
+    .ag-btn:hover { border-color: var(--line-strong); }
+    .ag-btn:active { transform: scale(.97); }
+    .ag-btn:focus-visible { outline: 3px solid var(--ag-soft-2); outline-offset: 2px; }
+    .ag-btn[disabled] { opacity: .5; cursor: not-allowed; transform: none; }
+    .ag-btn svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ag-btn-primary { background: var(--a); border-color: var(--a); color: #fff; box-shadow: var(--lift); }
+    .ag-btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .ag-btn-lg { min-height: 54px; padding: .8rem 1.6rem; font-size: 1.02rem; }
   </style>
-  <link rel="stylesheet" href="{{ asset('css/agents.css') }}?v={{ filemtime(public_path('css/agents.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/agents-landing.css') }}?v={{ filemtime(public_path('css/agents-landing.css')) }}">
 </head>
 <body>
