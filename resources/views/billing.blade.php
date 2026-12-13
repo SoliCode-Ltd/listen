@@ -1528,7 +1528,9 @@
     const initialPaymentMethod = @json($selectedPaymentMethod);
     const gadsConversionSendTo = @json(\App\Support\SeoHelper::googleAdsConversionSendTo());
     const gadsTrialConversionSendTo = @json(\App\Support\SeoHelper::googleAdsTrialConversionSendTo());
-    const trialOffer = @json($trialOffer ?? ['available' => false, 'quota' => []]);
+    {{-- Not @json: it splits its argument at commas and so dropped its safe flags here. JSON_HEX_TAG
+         keeps a plan name with "<!--<script>" from breaking this script; the rest is printed as before. --}}
+    const trialOffer = {!! json_encode($trialOffer ?? ['available' => false, 'quota' => []], JSON_HEX_TAG | JSON_PARTIAL_OUTPUT_ON_ERROR) !!};
     // Why a bank refused a card, by Stripe's decline code (App\Services\Billing\CardDecline).
     const declineCodes = @json(\App\Services\Billing\CardDecline::CODES);
     const paymentBrandAssets = @json($paymentBrandAssets);
