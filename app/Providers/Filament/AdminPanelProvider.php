@@ -2,9 +2,14 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Authenticator\ChallengeAuthenticator;
+use App\Filament\Authenticator\SetUpAuthenticator;
+use App\Filament\Pages\SignInSecurity;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
 use App\Http\Middleware\ForceAdminLocale;
+use App\Http\Middleware\RequireAdminAuthenticator;
 use App\Http\Middleware\SecurityHeaders;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -22,6 +27,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -113,8 +119,23 @@ class AdminPanelProvider extends PanelProvider
                 ForceAdminLocale::class,
                 SecurityHeaders::class,
             ])
+            // The code from the admin's authenticator app, once per session, before any admin page
+            // (App\Support\Admin\AdminAuthenticator). Persistent: Livewire applies it again to every
+            // click inside an admin page, not only to the page load.
             ->authMiddleware([
                 Authenticate::class,
+                RequireAdminAuthenticator::class,
+            ], isPersistent: true)
+            // Its own two pages: setting the app up (the first time) and the code (each session).
+            ->authenticatedRoutes(function (): void {
+                Route::get('authenticator/set-up', SetUpAuthenticator::class)->name('authenticator.set-up');
+                Route::get('authenticator', ChallengeAuthenticator::class)->name('authenticator.challenge');
+            })
+            ->userMenuItems([
+                'sign-in-security' => Action::make('sign-in-security')
+                    ->label('Sign-in security')
+                    ->icon('heroicon-o-lock-closed')
+                    ->url(fn (): string => SignInSecurity::getUrl()),
             ]);
     }
 }

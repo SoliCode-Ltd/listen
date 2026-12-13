@@ -9,6 +9,8 @@ use App\Services\PlanAccessService;
 use App\Services\Sharing\VoiceShares;
 use App\Support\MailboxKey;
 use Database\Factories\UserFactory;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -27,7 +29,7 @@ use Laravel\Cashier\Billable;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\HasApiTokens;
 
-class User extends Authenticatable implements FilamentUser, OAuthenticatable
+class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
     use Billable, HasApiTokens, HasFactory, Notifiable;
@@ -121,6 +123,9 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
         'remember_token',
         'api_key_hash',
         'apple_refresh_token',
+        // The admin's authenticator app (App\Support\Admin\AdminAuthenticator): never in any output.
+        'app_authentication_secret',
+        'app_authentication_recovery_codes',
     ];
 
     /** The longest picture address kept, once the column takes long ones (its migration); 255 until then. */
@@ -269,7 +274,52 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             'favorite_voices' => 'array',
             // Lets the site tell Apple to forget the member's link (App\Services\Auth\AppleSignIn).
             'apple_refresh_token' => 'encrypted',
+            // The admin's authenticator app: its secret, and the recovery codes (as hashes).
+            'app_authentication_secret' => 'encrypted',
+            'app_authentication_recovery_codes' => 'encrypted:array',
         ];
+    }
+
+    /**
+     * The secret of the admin's authenticator app (App\Support\Admin\AdminAuthenticator), or
+     * null when none is set up yet (and for every member).
+     */
+    public function getAppAuthenticationSecret(): ?string
+    {
+        $secret = $this->getAttribute('app_authentication_secret');
+
+        return is_string($secret) && $secret !== '' ? $secret : null;
+    }
+
+    public function saveAppAuthenticationSecret(#[\SensitiveParameter] ?string $secret): void
+    {
+        $this->forceFill(['app_authentication_secret' => $secret])->save();
+    }
+
+    /** The name the authenticator app shows beside the codes: the admin's email (or phone). */
+    public function getAppAuthenticationHolderName(): string
+    {
+        return $this->displayContact();
+    }
+
+    /**
+     * The recovery codes still unused, as hashes (each works once).
+     *
+     * @return ?array<string>
+     */
+    public function getAppAuthenticationRecoveryCodes(): ?array
+    {
+        $codes = $this->getAttribute('app_authentication_recovery_codes');
+
+        return is_array($codes) ? array_values(array_filter($codes, 'is_string')) : null;
+    }
+
+    /**
+     * @param  ?array<string>  $codes
+     */
+    public function saveAppAuthenticationRecoveryCodes(#[\SensitiveParameter] ?array $codes): void
+    {
+        $this->forceFill(['app_authentication_recovery_codes' => $codes])->save();
     }
 
     public function canAccessPanel(Panel $panel): bool
