@@ -1260,6 +1260,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Check the public footer
+        # Runs even when the step above failed (for example a file that still differs after a deploy),
+        # so the run always says whether /ar and /en answer.
+        if: ${{ !cancelled() }}
         env:
           BASE: ${{ inputs.target == 'live' && 'https://listenai.studio' || 'https://phplaravel-1516130-6707450.cloudwaysapps.com' }}
         run: |

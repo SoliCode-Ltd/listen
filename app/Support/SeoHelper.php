@@ -2816,9 +2816,10 @@ HTML;
 
     /**
      * The version in an icon's or share picture's address: a number from the file's content, not its
-     * date. Every deploy uploads every file again, so a date changed the address each time although the
-     * picture had not, and Google, which wants a site icon's address to stay the same, kept its old copy.
-     * Now the address changes only when the picture does. Worked out once a file (by path, date and size).
+     * date. A deploy that writes every file again (as all of them did once, and as one still does when it
+     * falls back) changes every date, so a date changed the address although the picture had not, and
+     * Google, which wants a site icon's address to stay the same, kept its old copy. Now the address
+     * changes only when the picture does. Worked out once a file (by path, date and size).
      */
     private static function contentVersion(string $file): string
     {
