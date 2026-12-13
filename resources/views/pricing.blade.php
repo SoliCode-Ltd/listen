@@ -1098,6 +1098,11 @@
       body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
       body.has-plan-bar .wa-widget { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
     }
+    /* Phones: room under the footer for the two floating buttons above the bar, so at the page's
+       end they sit on empty space and not on its last line. */
+    @media (max-width: 640px) {
+      body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+    }
     /* The chat button steps aside while the plans and the calculator are on screen, wherever the
        cards reach the screen's edge: it would cover a card's price or button. */
     @media (max-width: 1360px) {
@@ -2001,17 +2006,21 @@
         }
         var busy = !!box && /(^|\s)is-(open|oncall|connecting|live|barlive|waiting|speaking)(\s|$)/.test(box.className);
         if (busy) agent.setAttribute('data-busy', ''); else agent.removeAttribute('data-busy');
+        // While the bar is at the bottom, the button rises above it, as the WhatsApp button does (the
+        // bar's plan and price were under it). Not while its card is open: the card sits above it.
+        if (box) box.style.bottom = document.body.classList.contains('has-plan-bar') && !busy ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : '';
       }
       document.addEventListener('listen-agent:ready', function () { agentBusy(); });
       function syncBar() {
         pending = 0;
         var near = seen.plans || seen.studio;
         document.body.classList.toggle('plans-in-view', near && cardsReachEdge.matches);
+        if (bar && studio) {
+          var show = !near && studio.getBoundingClientRect().bottom < 0;
+          bar.classList.toggle('is-shown', show);
+          document.body.classList.toggle('has-plan-bar', show && narrow.matches);
+        }
         agentBusy();
-        if (!bar || !studio) return;
-        var show = !near && studio.getBoundingClientRect().bottom < 0;
-        bar.classList.toggle('is-shown', show);
-        document.body.classList.toggle('has-plan-bar', show && narrow.matches);
       }
       if ('IntersectionObserver' in window) {
         var watch = new IntersectionObserver(function (entries) {
