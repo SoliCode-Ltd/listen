@@ -74,6 +74,20 @@ class RateLimitServiceProvider extends ServiceProvider
             Limit::perMinute(40)->by('pay-link-finish-ip:'.$request->ip())->response($this->formResponse()),
         ]);
 
+        // A member's own card payments and card checks (checkout, free trial, new card, packs, extra
+        // credits): a few a minute and an hour for each member, so nobody can test stolen cards through
+        // the site. The step after the bank's check (trial confirm, saving the new card) is counted on
+        // its own, so a card the bank has just approved is never stopped on its way in.
+        RateLimiter::for('billing-card', function (Request $request) {
+            $step = $request->routeIs('billing.trial.confirm', 'billing.payment-method') ? 'finish' : 'start';
+            $by = 'billing-card-'.$step.':'.($request->user()?->getAuthIdentifier() ?? $request->ip());
+
+            return [
+                Limit::perMinute(6)->by($by)->response($this->formResponse()),
+                Limit::perHour(20)->by($by.':hour')->response($this->formResponse()),
+            ];
+        });
+
         RateLimiter::for('contact', fn (Request $request) => [
             Limit::perMinutes(10, 5)->by('contact:'.$request->ip())->response($this->formResponse()),
             Limit::perDay(30)->by('contact-day:'.$request->ip())->response($this->formResponse()),
