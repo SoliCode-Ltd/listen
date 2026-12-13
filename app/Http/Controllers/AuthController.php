@@ -232,7 +232,9 @@ class AuthController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['bail', 'required', 'string', 'max:255', 'email', 'unique:users,email', new NotDisposableEmail],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            // The sign-up page asks for the password once, with a way to see it. A page that still
+            // sends a second copy (one opened before this, or kept by a browser) has it checked.
+            'password' => array_merge(['required', 'string', 'min:8'], $request->has('password_confirmation') ? ['confirmed'] : []),
         ]);
 
         $user = $this->memberSignUp->create([

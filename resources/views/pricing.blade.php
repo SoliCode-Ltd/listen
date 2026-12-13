@@ -1103,6 +1103,9 @@
     @media (max-width: 1360px) {
       .wa-widget { transition: opacity .25s ease, transform .25s ease, bottom .35s ease; }
       body.plans-in-view .wa-widget:not(.open) { opacity: 0; transform: translateY(14px) scale(.9); pointer-events: none; }
+      /* So does the call-and-chat button, unless it is open or on a call (data-busy, kept below). */
+      [data-listen-agent] { transition: opacity .25s ease, visibility 0s; }
+      body.plans-in-view [data-listen-agent]:not([data-busy]) { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s ease, visibility 0s linear .25s; }
     }
     @media (max-width: 640px) {
       .page-hero .billing-toggle { width: min(100%, 360px); }
@@ -1137,8 +1140,18 @@
     }
     @media (max-width: 600px) {
       .pricing-page { width: min(100% - 2rem, 1320px); }
-      .page-hero { padding: 1.75rem 0 .6rem; }
-      .page-hero .lead { font-size: .95rem; line-height: 1.6; }
+      /* Phones: tight above the first card, so its price and its button are on the first screen
+         (the heading on one line, less air around the switch and inside the card's top). */
+      .page-hero { padding: 1.1rem 0 .3rem; }
+      .page-hero h1 { font-size: clamp(1.45rem, 6.4vw, 1.75rem); margin-bottom: .5rem; }
+      .page-hero .lead { font-size: .9rem; line-height: 1.5; }
+      .page-hero .billing-toggle { margin-top: 1rem; }
+      .plan-grid { margin-top: .6rem; }
+      .plan-card { padding-top: 1.1rem; }
+      .plan-orb { --orb-size: 40px; }
+      .plan-badges { margin-bottom: .45rem; }
+      .plan-offer { padding-top: .6rem; }
+      .plan-pricing { padding: .5rem 0 .75rem; }
       /* The three things every plan has, as compact rows: the icon beside its title. */
       .features-grid { gap: .75rem; }
       .feature-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .9rem; padding: 1.1rem; }
@@ -1976,10 +1989,25 @@
       // Phones and tablets: the bar shows once the plans and the calculator are scrolled past, and
       // the chat button steps aside while the plans' rows and buttons are on screen.
       var seen = { plans: false, studio: false }, pending = 0;
+      // The call-and-chat button stays where it is while its card is open or a call is on.
+      var agentBox = null;
+      function agentBusy() {
+        var agent = document.querySelector('[data-listen-agent]');
+        if (!agent) return;
+        var box = agent.shadowRoot ? agent.shadowRoot.querySelector('.lva') : null;
+        if (box && box !== agentBox && 'MutationObserver' in window) {
+          agentBox = box;
+          new MutationObserver(agentBusy).observe(box, { attributes: true, attributeFilter: ['class'] });
+        }
+        var busy = !!box && /(^|\s)is-(open|oncall|connecting|live|barlive|waiting|speaking)(\s|$)/.test(box.className);
+        if (busy) agent.setAttribute('data-busy', ''); else agent.removeAttribute('data-busy');
+      }
+      document.addEventListener('listen-agent:ready', function () { agentBusy(); });
       function syncBar() {
         pending = 0;
         var near = seen.plans || seen.studio;
         document.body.classList.toggle('plans-in-view', near && cardsReachEdge.matches);
+        agentBusy();
         if (!bar || !studio) return;
         var show = !near && studio.getBoundingClientRect().bottom < 0;
         bar.classList.toggle('is-shown', show);

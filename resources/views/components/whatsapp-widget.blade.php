@@ -332,6 +332,13 @@ html[data-theme="light"] .wa-panel {
 
 /* ===== RESPONSIVE ===== */
 @media (max-width: 640px) {
+  /* While a field is being typed in (the card's own fields too, which sit in a frame), the
+     button steps aside: on a phone it would sit on the form, above the keyboard. */
+  .wa-widget { transition: opacity .2s ease; }
+  body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, textarea:focus, select:focus, iframe:focus) .wa-widget:not(.open) {
+    opacity: 0;
+    pointer-events: none;
+  }
   /* Smaller and tucked into the corner, so it covers less of the page. */
   .wa-widget {
     bottom: .85rem;
