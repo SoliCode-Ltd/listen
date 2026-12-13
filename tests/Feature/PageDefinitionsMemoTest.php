@@ -167,6 +167,30 @@ class PageDefinitionsMemoTest extends TestCase
         $this->assertFalse($this->homeLinksWhatsApp($this->home()));
     }
 
+    public function test_a_read_straight_after_a_request_builds_the_list_again(): void
+    {
+        // The list kept for a request goes once the request has been answered (RequestHandled).
+        // The changes below fire no events and leave the key as it was, so only that throws
+        // the list away before the next read.
+        $this->openWhatsApp();
+        $this->assertTrue($this->homeLinksWhatsApp($this->home()));
+        $this->assertTrue((bool) SeoHelper::pageDefinitions()['agents_landing']['indexable']);
+        $this->assertTrue($this->whatsAppIndexable());
+
+        // No plan with agents left, by a mass update (no model events).
+        $this->home();
+        Plan::query()->update(['agents_enabled' => false]);
+        Once::flush();
+        $this->assertFalse($this->whatsAppIndexable());
+
+        // A setting changed in the database and the cache directly (no model events, nothing forgotten).
+        $this->home();
+        DB::table('site_settings')->updateOrInsert(['key' => 'agents_audience'],
+            ['value' => AgentAccess::AUDIENCE_PREVIEW, 'group' => 'agents']);
+        Cache::put('site_setting.agents_audience', AgentAccess::AUDIENCE_PREVIEW, 60);
+        $this->assertFalse((bool) SeoHelper::pageDefinitions()['agents_landing']['indexable']);
+    }
+
     public function test_a_change_inside_a_request_shows_on_the_next_read_in_it(): void
     {
         $seen = [];
