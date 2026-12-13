@@ -52,6 +52,12 @@ class AdminAuthenticatorTest extends TestCase
         $this->admin = User::factory()->create(['is_admin' => true, 'email' => 'owner@example.test']);
     }
 
+    protected function tearDown(): void
+    {
+        AdminAuthenticator::openForServerChecks(false);
+        parent::tearDown();
+    }
+
     // ---- setting it up ----
 
     public function test_an_admin_signed_in_on_the_main_site_without_an_app_is_sent_to_set_it_up(): void
@@ -715,6 +721,50 @@ class AdminAuthenticatorTest extends TestCase
         // A right code gives back its own try and starts the count again.
         $this->assertSame(9, AdminAuthenticator::codeRight($this->admin, tookATry: true));
         $this->assertSame(0, AdminAuthenticator::failuresInARow($this->admin));
+    }
+
+    // ---- the server's own check scripts ----
+
+    public function test_the_server_check_scripts_open_admin_pages_with_their_own_switch_on_the_command_line_only(): void
+    {
+        // As scripts/support/staging_page_check.php and admin_lists_check.php open a page: the admin set on
+        // the guard, a fresh session, the request handed to the kernel (no browser, no code).
+        $kernel = $this->app->make(\Illuminate\Contracts\Http\Kernel::class);
+        $open = function () use ($kernel): \Symfony\Component\HttpFoundation\Response {
+            $this->app['auth']->guard('web')->setUser($this->admin->fresh());
+            $this->app['session']->driver()->flush();
+            $request = \Illuminate\Http\Request::create('/admin/users', 'GET', [], [], [], ['HTTP_ACCEPT' => 'text/html']);
+            $response = $kernel->handle($request);
+            $kernel->terminate($request, $response);
+
+            return $response;
+        };
+
+        foreach (['no app yet' => false, 'an app set up' => true] as $case => $withApp) {
+            if ($withApp) {
+                $this->withSecret();
+            }
+            AdminAuthenticator::openForServerChecks(false);
+            $this->assertSame(302, $open()->getStatusCode(), $case.': without the switch, the code is asked.');
+            AdminAuthenticator::openForServerChecks();
+            $this->assertSame(200, $open()->getStatusCode(), $case.': the scripts\' switch opens the page.');
+        }
+
+        // Never in a request a browser sends (not on the command line).
+        $console = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $console->setValue($this->app, false);
+        try {
+            $this->assertFalse(AdminAuthenticator::passes(\Illuminate\Http\Request::create('/admin'), $this->admin->fresh()));
+        } finally {
+            $console->setValue($this->app, null);
+        }
+
+        // Both scripts turn it on, and still run on a server whose code does not have it yet.
+        foreach (['scripts/support/staging_page_check.php', 'scripts/support/admin_lists_check.php'] as $script) {
+            $this->assertStringContainsString(
+                "if (method_exists(App\\Support\\Admin\\AdminAuthenticator::class, 'openForServerChecks')) {",
+                (string) file_get_contents(base_path($script)), $script);
+        }
     }
 
     // ---- helpers ----

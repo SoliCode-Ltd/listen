@@ -97,6 +97,19 @@ class AdminAuthenticator
     }
 
     /**
+     * The server's own check scripts (scripts/support/staging_page_check.php and
+     * admin_lists_check.php, run with php on the server's command line) open admin pages as
+     * the admin, with no browser to give a code in. They turn this on for their own run.
+     * Honoured on the command line only: never in a request a browser sends.
+     */
+    private static bool $openForServerChecks = false;
+
+    public static function openForServerChecks(bool $open = true): void
+    {
+        self::$openForServerChecks = $open;
+    }
+
+    /**
      * Filament's app authentication, as this site uses it: one time step (30 seconds) of
      * clock difference either way, and 8 recovery codes.
      */
@@ -207,6 +220,9 @@ class AdminAuthenticator
             return true;
         }
         if (self::$assumePassedInTests && app()->runningUnitTests()) {
+            return true;
+        }
+        if (self::$openForServerChecks && app()->runningInConsole()) {
             return true;
         }
         if (! self::ready($user)) {
