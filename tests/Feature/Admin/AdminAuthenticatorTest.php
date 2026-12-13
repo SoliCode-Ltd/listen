@@ -112,6 +112,27 @@ class AdminAuthenticatorTest extends TestCase
         $this->assertStringNotContainsString(trim($shown[1][0]), $this->get('/admin/sign-in-security')->assertOk()->getContent());
     }
 
+    public function test_reloading_set_up_shows_the_same_qr_code_until_a_new_set_up_code(): void
+    {
+        $this->actingAs($this->admin);
+        $scanned = decrypt($this->enrolledSetUpSnapshot()['data']['pending'])['secret'];
+
+        // A reload (or the phone's browser dropping the tab): the same secret, so the app scanned still matches.
+        $page = $this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk()->assertSee(trim(chunk_split($scanned, 4, ' ')));
+        $this->assertSame($scanned, decrypt($this->snapshotOf($page, 'set-up-authenticator')['data']['pending'])['secret']);
+
+        // A new set-up code from the server: a new secret, kept in turn across a reload.
+        $fresh = decrypt($this->enrolledSetUpSnapshot()['data']['pending'])['secret'];
+        $this->assertNotSame($scanned, $fresh);
+        $reloaded = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $this->assertSame($fresh, decrypt($reloaded['data']['pending'])['secret']);
+
+        // The code from the app scanned before the reload sets it up, and the session keeps nothing of it after.
+        $this->livewireCall($reloaded, 'confirm', ['code' => $this->codeFor($fresh)])->assertOk();
+        $this->assertSame($fresh, $this->admin->fresh()->getAppAuthenticationSecret());
+        $this->assertNull(session(AdminAuthenticator::ENROL_SESSION));
+    }
+
     public function test_a_wrong_code_on_set_up_saves_nothing(): void
     {
         $this->actingAs($this->admin);

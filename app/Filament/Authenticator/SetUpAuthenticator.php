@@ -57,9 +57,10 @@ class SetUpAuthenticator extends SimplePage
             return;
         }
 
-        // The set-up code was already given in this session (the page reloaded): straight to the QR code.
+        // The set-up code was already given in this session (the page reloaded): straight to the same
+        // QR code as before, so the app the admin may already have scanned still matches.
         if (AdminAuthenticator::enrolStillValid($user, AdminAuthenticator::enrolNoted(request(), $user))) {
-            $this->newPendingSecret($user);
+            $this->showPendingSecret($user);
         }
     }
 
@@ -94,12 +95,17 @@ class SetUpAuthenticator extends SimplePage
             return;
         }
 
-        request()->session()->put(AdminAuthenticator::ENROL_SESSION, ['user' => (int) $user->getKey(), 'code' => $matched]);
+        // The QR code already shown for this same set-up code (another tab) stays; a new set-up code gets a new one.
+        $noted = request()->session()->get(AdminAuthenticator::ENROL_SESSION);
+        $kept = AdminAuthenticator::enrolNoted(request(), $user) === $matched && is_string($noted['pending'] ?? null)
+            ? ['pending' => $noted['pending']]
+            : [];
+        request()->session()->put(AdminAuthenticator::ENROL_SESSION, ['user' => (int) $user->getKey(), 'code' => $matched] + $kept);
         // A new session id: a copy of the session taken before the code is worth nothing after it,
         // so it cannot reach the QR code and put its own app on while the admin scans theirs.
         request()->session()->migrate(true);
         AdminAuthenticator::log('set-up code given', $user, AdminAuthenticator::sessionTrace(request()));
-        $this->newPendingSecret($user);
+        $this->showPendingSecret($user);
     }
 
     public function confirm(): void
@@ -232,12 +238,23 @@ class SetUpAuthenticator extends SimplePage
         ];
     }
 
-    private function newPendingSecret(User $user): void
+    /**
+     * The secret to scan: the one this session was already shown for its set-up code (kept, sealed,
+     * beside the set-up code's note, so a reload shows the same QR code), else a new one.
+     */
+    private function showPendingSecret(User $user): void
     {
+        $kept = request()->session()->get(AdminAuthenticator::ENROL_SESSION.'.pending');
+        $this->pending = is_string($kept) ? $kept : null;
+        if ($this->pending !== null && $this->pendingSecret($user) !== null) {
+            return;
+        }
+
         $this->pending = encrypt([
             'secret' => AdminAuthenticator::provider()->generateSecret(),
             'user' => (int) $user->getKey(),
         ]);
+        request()->session()->put(AdminAuthenticator::ENROL_SESSION.'.pending', $this->pending);
     }
 
     private function pendingSecret(User $user): ?string
