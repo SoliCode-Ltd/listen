@@ -1,6 +1,4 @@
 <style id="listen-shared-styles">
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
-
 :root {
   --font-display: var(--site-font, sans-serif);
   --font-body: var(--site-font, sans-serif);
