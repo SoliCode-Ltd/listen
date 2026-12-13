@@ -254,7 +254,8 @@ class AdminAuthenticator
     public static function useRecoveryCode(User $user, #[SensitiveParameter] string $code): bool
     {
         $code = trim($code);
-        if ($code === '' || strlen($code) > 64 || $user->getAppAuthenticationRecoveryCodes() === null) {
+        // None left (all used, or none made): refused here, as older Filament versions would fail on it.
+        if ($code === '' || strlen($code) > 64 || ($user->getAppAuthenticationRecoveryCodes() ?? []) === []) {
             return false;
         }
 

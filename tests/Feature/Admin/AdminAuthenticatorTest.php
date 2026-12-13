@@ -260,6 +260,15 @@ class AdminAuthenticatorTest extends TestCase
         $this->get('/admin')->assertOk();
     }
 
+    public function test_with_every_recovery_code_used_a_recovery_code_is_refused_plainly(): void
+    {
+        $this->withSecret();
+        $this->admin->saveAppAuthenticationRecoveryCodes([]);
+
+        $this->assertFalse(AdminAuthenticator::useRecoveryCode($this->admin->fresh(), 'abcdefghij-klmnopqrst'));
+        $this->assertFalse(AdminAuthenticator::useRecoveryCode($this->admin->fresh(), ''));
+    }
+
     public function test_a_code_already_used_is_refused_and_the_next_one_works(): void
     {
         $this->withSecret();
