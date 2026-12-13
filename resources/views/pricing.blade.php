@@ -1098,9 +1098,16 @@
       body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
       body.has-plan-bar .wa-widget { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
     }
-    /* Phones: room under the footer for the two floating buttons above the bar, so at the page's
-       end they sit on empty space and not on its last line. */
+    /* Phones: no bar. The WhatsApp and the call-and-chat buttons keep the bottom corners all the
+       way down, the last thing on the page (the owner's choice); the room the bar had under the
+       footer stays, so at the page's end they sit on empty space. A plan's button is on its card
+       and in the calculator. */
     @media (max-width: 640px) {
+      .plan-bar { display: none; }
+    }
+    /* Tablets keep the bar, with the two floating buttons above it: room under the footer, so at the
+       page's end they sit on empty space and not on its last line. */
+    @media (min-width: 641px) and (max-width: 1000px) {
       body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
     }
     /* The chat button steps aside while the plans and the calculator are on screen, wherever the
@@ -1844,6 +1851,7 @@
       var rtl = document.documentElement.dir === 'rtl';
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var narrow = window.matchMedia('(max-width: 1000px)');
+      var phone = window.matchMedia('(max-width: 640px)');
       var cardsReachEdge = window.matchMedia('(max-width: 1360px)');
       var all = function (root, selector) { return root ? Array.prototype.slice.call(root.querySelectorAll(selector)) : []; };
       var cards = all(grid, '.plan-card');
@@ -2006,8 +2014,9 @@
         }
         var busy = !!box && /(^|\s)is-(open|oncall|connecting|live|barlive|waiting|speaking)(\s|$)/.test(box.className);
         if (busy) agent.setAttribute('data-busy', ''); else agent.removeAttribute('data-busy');
-        // While the bar is at the bottom, the button rises above it, as the WhatsApp button does (the
-        // bar's plan and price were under it). Not while its card is open: the card sits above it.
+        // Tablets: while the bar is at the bottom, the button rises above it, as the WhatsApp button
+        // does (the bar's plan and price were under it). Not while its card is open: the card sits
+        // above it.
         if (box) box.style.bottom = document.body.classList.contains('has-plan-bar') && !busy ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : '';
       }
       document.addEventListener('listen-agent:ready', function () { agentBusy(); });
@@ -2016,7 +2025,8 @@
         var near = seen.plans || seen.studio;
         document.body.classList.toggle('plans-in-view', near && cardsReachEdge.matches);
         if (bar && studio) {
-          var show = !near && studio.getBoundingClientRect().bottom < 0;
+          // Not on phones: there the two floating buttons keep the bottom of the screen.
+          var show = !near && !phone.matches && studio.getBoundingClientRect().bottom < 0;
           bar.classList.toggle('is-shown', show);
           document.body.classList.toggle('has-plan-bar', show && narrow.matches);
         }
