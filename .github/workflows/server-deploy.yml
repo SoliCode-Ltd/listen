@@ -373,12 +373,19 @@ name: Server deploy
 #            member, with the site's own figures, as text
 #            (scripts/support/newsletter_draft_apps.php). apps-draft-save saves it
 #            in Admin -> Newsletter as a draft. Neither sends anything.
+#   admin-mfa-enrol: for the owner only, the first time after the migration
+#            that adds the admin's authenticator step. Prints a one-time set-up
+#            code (input "member": the admin's email) that the admin types on
+#            /admin before setting up the app; it works for 30 minutes, once
+#            (php artisan admin:mfa-enrol). Refuses when an app is already set up.
 #   admin-mfa-reset: for the owner only, when the admin has lost both the phone
-#            with the authenticator app and the recovery codes. Clears that
-#            admin's authenticator app (input "member": the admin's email), so
-#            the next visit to /admin asks to set it up again
-#            (php artisan admin:mfa-reset). Refuses an account that is not an
-#            admin, and leaves a line in the logs.
+#            with the authenticator app and the recovery codes, or the app can
+#            no longer be checked. Clears that admin's authenticator app (input
+#            "member": the admin's email) and prints a new set-up code, so the
+#            next visit to /admin asks for it and to set the app up again
+#            (php artisan admin:mfa-reset). Both refuse an account that is not
+#            an admin, and leave a line in the logs. The code shows in the run's
+#            log: it ends after 30 minutes or once used.
 # New migrations and composer.lock changes are reported, not run (see migrate and composer).
 # The "Run over SSH" script must stay under GitHub's 21,000-character limit for one
 # step (tests/Feature/ServerDeployWorkflowTest.php): longer remote work goes in
@@ -393,7 +400,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -404,7 +411,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check and ratings-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300. admin-mfa-reset (owner only): the admin's email"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. readings-check and ratings-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300. admin-mfa-enrol and admin-mfa-reset (owner only): the admin's email"
         type: string
         default: ""
       dub:
@@ -867,11 +874,12 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
-          if [ "$MODE" = admin-mfa-reset ]; then
-            # Owner only: clears the admin's authenticator app (php artisan admin:mfa-reset).
+          if [ "$MODE" = admin-mfa-enrol ] || [ "$MODE" = admin-mfa-reset ]; then
+            # Owner only: a set-up code for the admin's authenticator app (php artisan admin:mfa-enrol),
+            # or clears the app and prints a new set-up code (php artisan admin:mfa-reset).
             printf '%s' "$MEMBER" | grep -qE '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$' || { echo "member must be the admin's email"; exit 1; }
             failed=0
-            $S "$FIND; php artisan admin:mfa-reset '$MEMBER'" || failed=1
+            $S "$FIND; php artisan admin:${MODE#admin-} '$MEMBER'" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi

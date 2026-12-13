@@ -126,6 +126,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         // The admin's authenticator app (App\Support\Admin\AdminAuthenticator): never in any output.
         'app_authentication_secret',
         'app_authentication_recovery_codes',
+        'app_authentication_failures',
+        'app_authentication_failures_total',
+        'app_authentication_failed_at',
+        'app_authentication_enrol_code',
+        'app_authentication_enrol_expires_at',
     ];
 
     /** The longest picture address kept, once the column takes long ones (its migration); 255 until then. */
@@ -277,6 +282,10 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             // The admin's authenticator app: its secret, and the recovery codes (as hashes).
             'app_authentication_secret' => 'encrypted',
             'app_authentication_recovery_codes' => 'encrypted:array',
+            'app_authentication_failures' => 'integer',
+            'app_authentication_failures_total' => 'integer',
+            'app_authentication_failed_at' => 'datetime',
+            'app_authentication_enrol_expires_at' => 'datetime',
         ];
     }
 

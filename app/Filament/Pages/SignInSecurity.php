@@ -10,8 +10,9 @@ use Livewire\Attributes\Locked;
 
 /**
  * The admin's authenticator app (App\Support\Admin\AdminAuthenticator): whether it is on,
- * how many recovery codes are left, and new recovery codes (the current code from the app
- * first). There is no way to turn it off here: losing the phone and the recovery codes
+ * how many recovery codes are left, the wrong codes typed (in a row, in all, and the last
+ * one's time, so the admin sees someone guessing), and new recovery codes (the current code
+ * from the app first). There is no way to turn it off here: losing the phone and the recovery codes
  * takes the reset command (admin:mfa-reset). Opened from the menu under the admin's name.
  */
 class SignInSecurity extends Page
@@ -44,7 +45,13 @@ class SignInSecurity extends Page
 
     public function codesLeft(): int
     {
-        return count($this->admin()->getAppAuthenticationRecoveryCodes() ?? []);
+        return count(AdminAuthenticator::recoveryCodes($this->admin()));
+    }
+
+    /** The wrong codes typed: in a row now, in all, and the last one's time. */
+    public function failures(): array
+    {
+        return AdminAuthenticator::failureSummary($this->admin());
     }
 
     public function passedAt(): ?string
@@ -75,13 +82,22 @@ class SignInSecurity extends Page
             return;
         }
 
+        if (! AdminAuthenticator::takeCodeTry($user)) {
+            $this->addError('code', 'Codes from the app are off after '.AdminAuthenticator::LOCK_AFTER_FAILURES.' wrong codes in a row. Sign out, then type one of your recovery codes to turn them on again.');
+            $this->code = '';
+
+            return;
+        }
+
         if (! AdminAuthenticator::checkCode($user, $this->code)) {
+            AdminAuthenticator::codeWrong($user, 'new recovery codes', true);
             $this->addError('code', 'That code is not right. Type the 6 digits the app shows now.');
             $this->code = '';
 
             return;
         }
 
+        AdminAuthenticator::codeRight($user, tookATry: true);
         $this->code = '';
         $this->newCodes = AdminAuthenticator::newRecoveryCodes($user);
         AdminAuthenticator::log('new recovery codes', $user);

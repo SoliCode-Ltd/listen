@@ -2,16 +2,18 @@
 
 namespace Tests\Feature\Admin;
 
-use App\Filament\Authenticator\SetUpAuthenticator;
 use App\Models\User;
 use App\Support\Admin\AdminAuthenticator;
 use Filament\Facades\Filament;
+use Filament\Notifications\NotificationMailbox;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
-use Livewire\Drawer\Utils;
+use Livewire\Livewire;
 use PragmaRX\Google2FAQRCode\Google2FA;
 use Tests\TestCase;
 
@@ -58,18 +60,26 @@ class AdminAuthenticatorTest extends TestCase
             ->assertRedirect(route(AdminAuthenticator::SET_UP_ROUTE));
         $this->assertSame('/admin/users?tableSearch=x', session(AdminAuthenticator::INTENDED));
 
+        // First the set-up code made on the server: no QR code, no secret, before it.
         $page = $this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk();
         $page->assertSee('Set up your authenticator app')
-            ->assertSee('data:image/svg+xml;base64,', false)
+            ->assertSee('Set-up code')
+            ->assertSee('admin-mfa-enrol')
+            ->assertDontSee('data:image/svg+xml;base64,', false)
             ->assertDontSee('Google')
             ->assertDontSee('Authy');
+        $this->assertNull($this->snapshotOf($page, 'set-up-authenticator')['data']['pending']);
+
+        // With it: the QR code.
+        $this->enrolledSetUpSnapshot();
+        $this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk()->assertSee('data:image/svg+xml;base64,', false);
     }
 
     public function test_setting_it_up_with_a_right_code_keeps_the_secret_and_shows_the_recovery_codes_once(): void
     {
         $this->actingAs($this->admin);
         $this->get('/admin/users')->assertRedirect(route(AdminAuthenticator::SET_UP_ROUTE));
-        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $snapshot = $this->enrolledSetUpSnapshot();
         $secret = decrypt($snapshot['data']['pending'])['secret'];
         $this->assertMatchesRegularExpression('/^[A-Z2-7]{16}$/', $secret);
 
@@ -85,6 +95,9 @@ class AdminAuthenticatorTest extends TestCase
         $this->assertTrue(Hash::check(trim($shown[1][0]), $hashes[0]));
         $this->assertStringNotContainsString(trim($shown[1][0]), json_encode($hashes));
         $this->assertStringContainsString('/admin/users', (string) $html, 'The way on leads to the page asked for.');
+        $row = \DB::table('users')->where('id', $this->admin->id)->first();
+        $this->assertNull($row->app_authentication_enrol_code, 'The set-up code is used up.');
+        $this->assertNull($row->app_authentication_enrol_expires_at);
 
         // In: the admin and its pages open, and the codes are never shown again.
         $this->get('/admin')->assertOk();
@@ -96,7 +109,7 @@ class AdminAuthenticatorTest extends TestCase
     public function test_a_wrong_code_on_set_up_saves_nothing(): void
     {
         $this->actingAs($this->admin);
-        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE)), 'set-up-authenticator');
+        $snapshot = $this->enrolledSetUpSnapshot();
         $secret = decrypt($snapshot['data']['pending'])['secret'];
 
         $response = $this->livewireCall($snapshot, 'confirm', ['code' => $this->wrongCodeFor($secret)])->assertOk();
@@ -390,8 +403,12 @@ class AdminAuthenticatorTest extends TestCase
         AdminAuthenticator::newRecoveryCodes($this->admin->fresh());
         $admin = $this->admin->fresh();
 
-        $this->assertArrayNotHasKey('app_authentication_secret', $admin->toArray());
-        $this->assertArrayNotHasKey('app_authentication_recovery_codes', $admin->toArray());
+        AdminAuthenticator::issueEnrolCode($admin->id);
+        AdminAuthenticator::codeWrong($admin, 'code page', true);
+        $admin = $admin->fresh();
+        foreach (AdminAuthenticator::COLUMNS as $column) {
+            $this->assertArrayNotHasKey($column, $admin->toArray());
+        }
         $this->assertStringNotContainsString('app_authentication', $admin->toJson());
         $this->assertStringNotContainsString(self::SECRET, json_encode($admin));
         $this->assertStringNotContainsString(self::SECRET, (string) \DB::table('users')->where('id', $admin->id)->value('app_authentication_secret'), 'Kept encrypted.');
@@ -402,7 +419,7 @@ class AdminAuthenticatorTest extends TestCase
     public function test_before_the_migration_the_admin_opens_as_before(): void
     {
         Schema::table('users', function ($table): void {
-            $table->dropColumn(['app_authentication_secret', 'app_authentication_recovery_codes']);
+            $table->dropColumn(AdminAuthenticator::COLUMNS);
         });
         $this->actingAs(User::query()->find($this->admin->id));
 
@@ -416,11 +433,14 @@ class AdminAuthenticatorTest extends TestCase
         AdminAuthenticator::newRecoveryCodes($this->admin->fresh());
         Log::spy();
 
-        $this->artisan('admin:mfa-reset', ['email' => 'OWNER@example.test'])->assertSuccessful();
+        $this->artisan('admin:mfa-reset', ['email' => 'OWNER@example.test'])
+            ->expectsOutputToContain('Set-up code')
+            ->assertSuccessful();
 
         $admin = $this->admin->fresh();
         $this->assertNull($admin->getAppAuthenticationSecret());
         $this->assertNull($admin->getAppAuthenticationRecoveryCodes());
+        $this->assertNotNull(\DB::table('users')->where('id', $admin->id)->value('app_authentication_enrol_code'), 'A new set-up code is waiting.');
         Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'reset from the command line'))->once();
         $this->actingAs($admin)->get('/admin')->assertRedirect(route(AdminAuthenticator::SET_UP_ROUTE));
     }
@@ -483,7 +503,231 @@ class AdminAuthenticatorTest extends TestCase
         }
     }
 
+    // ---- the set-up code made on the server ----
+
+    public function test_set_up_needs_the_set_up_code_made_on_the_server(): void
+    {
+        $this->actingAs($this->admin);
+        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+
+        // None made yet: the page says how to get one, and shows no QR code.
+        $none = $this->livewireCall($snapshot, 'enrol', ['enrolCode' => 'AAAA-BBBB-CCCC-DDDD'])->assertOk();
+        $this->assertStringContainsString('No set-up code is waiting', (string) $none->json('components.0.effects.html'));
+        $this->assertNull(json_decode($none->json('components.0.snapshot'), true)['data']['pending']);
+
+        // A confirm sent straight to the page, without the set-up code, saves nothing.
+        $this->livewireCall($snapshot, 'confirm', ['code' => '123456'])->assertOk();
+        $this->assertNull(\DB::table('users')->where('id', $this->admin->id)->value('app_authentication_secret'));
+
+        // Nor does a page past the set-up code in another session (the code noted in this one only).
+        $enrolled = $this->enrolledSetUpSnapshot();
+        $secret = decrypt($enrolled['data']['pending'])['secret'];
+        session()->forget(AdminAuthenticator::ENROL_SESSION);
+        $refused = $this->livewireCall($enrolled, 'confirm', ['code' => $this->codeFor($secret)])->assertOk();
+        $this->assertStringContainsString('No set-up code is waiting', (string) $refused->json('components.0.effects.html'));
+        $this->assertNull(\DB::table('users')->where('id', $this->admin->id)->value('app_authentication_secret'));
+
+        // A wrong one is refused and logged.
+        Log::spy();
+        AdminAuthenticator::issueEnrolCode($this->admin->id);
+        $wrong = $this->livewireCall($snapshot, 'enrol', ['enrolCode' => 'AAAA-BBBB-CCCC-DDDD'])->assertOk();
+        $this->assertStringContainsString('That set-up code is not right', (string) $wrong->json('components.0.effects.html'));
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => $message === 'Admin authenticator: wrong code' && ($context['where'] ?? null) === 'set-up code')->once();
+    }
+
+    public function test_a_set_up_code_ends_after_thirty_minutes_and_sets_up_one_app_once(): void
+    {
+        $this->actingAs($this->admin);
+        $code = AdminAuthenticator::issueEnrolCode($this->admin->id);
+        $this->travel(31)->minutes();
+        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $late = $this->livewireCall($snapshot, 'enrol', ['enrolCode' => $code])->assertOk();
+        $this->assertStringContainsString('No set-up code is waiting', (string) $late->json('components.0.effects.html'));
+
+        // Given in time, but ended before the app was confirmed: nothing saved.
+        $this->travelBack();
+        $snapshot = $this->enrolledSetUpSnapshot();
+        $secret = decrypt($snapshot['data']['pending'])['secret'];
+        $this->travel(31)->minutes();
+        $expired = $this->livewireCall($snapshot, 'confirm', ['code' => $this->codeFor($secret)])->assertOk();
+        $this->assertStringContainsString('No set-up code is waiting', (string) $expired->json('components.0.effects.html'));
+        $this->assertNull(\DB::table('users')->where('id', $this->admin->id)->value('app_authentication_secret'));
+        $this->travelBack();
+
+        // Set up once; the same set-up code cannot set up another app after a reset of the secret alone.
+        Log::spy();
+        $snapshot = $this->enrolledSetUpSnapshot();
+        $secret = decrypt($snapshot['data']['pending'])['secret'];
+        $this->livewireCall($snapshot, 'confirm', ['code' => $this->codeFor($secret)])->assertOk();
+        $this->assertNotNull(\DB::table('users')->where('id', $this->admin->id)->value('app_authentication_secret'));
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context = []) {
+            return $message === 'Admin authenticator: set up'
+                && isset($context['ip'], $context['session'])
+                && $context['session'] !== session()->getId()
+                && strlen((string) $context['session']) === 16;
+        })->once();
+
+        \DB::table('users')->where('id', $this->admin->id)->update(['app_authentication_secret' => null]);
+        $this->admin->refresh();
+        $this->assertFalse(AdminAuthenticator::enrolStillValid($this->admin->fresh(), AdminAuthenticator::enrolNoted(request(), $this->admin->fresh())));
+        $again = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $this->assertNull($again['data']['pending'], 'The used set-up code no longer opens the QR code.');
+    }
+
+    public function test_the_enrol_command_makes_a_set_up_code_only_while_no_app_is_set_up(): void
+    {
+        $this->artisan('admin:mfa-enrol', ['email' => 'owner@example.test'])
+            ->expectsOutputToContain('Set-up code')
+            ->assertSuccessful();
+        $row = \DB::table('users')->where('id', $this->admin->id)->first();
+        $this->assertNotNull($row->app_authentication_enrol_code);
+        $this->assertStringStartsWith('$2y$', $row->app_authentication_enrol_code, 'Only its hash is kept.');
+
+        $this->withSecret();
+        $this->artisan('admin:mfa-enrol', ['email' => 'owner@example.test'])->assertFailed();
+        $this->assertSame(self::SECRET, $this->admin->fresh()->getAppAuthenticationSecret(), 'Nothing changed.');
+
+        User::factory()->create(['is_admin' => false, 'email' => 'member@example.test']);
+        $this->artisan('admin:mfa-enrol', ['email' => 'member@example.test'])->assertFailed();
+        $this->artisan('admin:mfa-enrol', ['email' => 'nobody@example.test'])->assertFailed();
+        $this->assertNull(\DB::table('users')->where('email', 'member@example.test')->value('app_authentication_enrol_code'));
+    }
+
+    // ---- a secret that can no longer be read (the app key changed) ----
+
+    public function test_a_secret_that_can_no_longer_be_read_keeps_the_admin_closed_and_says_to_reset(): void
+    {
+        $this->storeSecretUnderAnotherKey();
+        $admin = User::query()->find($this->admin->id);
+        $this->actingAs($admin);
+
+        // Never "no app yet": set-up stays closed, every admin address goes to the code page.
+        $this->assertTrue(AdminAuthenticator::hasSecret($admin));
+        $this->assertTrue(AdminAuthenticator::unreadable($admin));
+        $this->get('/admin')->assertRedirect(route(AdminAuthenticator::CHALLENGE_ROUTE));
+        $this->get('/admin-audio/hidden/1')->assertRedirect(route(AdminAuthenticator::CHALLENGE_ROUTE));
+        $this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertRedirect(route(AdminAuthenticator::CHALLENGE_ROUTE));
+
+        // The code page says what to do, and takes no code.
+        $page = $this->get(route(AdminAuthenticator::CHALLENGE_ROUTE))->assertOk();
+        $page->assertSee('can no longer be checked')->assertSee('admin-mfa-reset')->assertDontSee('authenticator-code', false);
+        $snapshot = $this->snapshotOf($page, 'challenge-authenticator');
+        $this->livewireCall($snapshot, 'verify', ['code' => $this->codeFor(self::SECRET)])->assertOk();
+        $this->get('/admin')->assertRedirect(route(AdminAuthenticator::CHALLENGE_ROUTE));
+        $this->assertFalse(AdminAuthenticator::useRecoveryCode($admin, 'abcdefghij-klmnopqrst'));
+
+        // A click inside an admin page: refused plainly, not a server error.
+        $this->get('/admin/users', ['X-Livewire' => 'true'])->assertForbidden();
+
+        // The admin's own studio still opens.
+        $this->assertNotSame(500, $this->get('/dashboard')->status());
+    }
+
+    public function test_the_reset_command_clears_a_secret_that_can_no_longer_be_read(): void
+    {
+        $this->storeSecretUnderAnotherKey();
+        \DB::table('users')->where('id', $this->admin->id)->update(['app_authentication_failures' => 10]);
+        Log::spy();
+
+        $this->artisan('admin:mfa-reset', ['email' => 'owner@example.test'])->assertSuccessful();
+
+        $row = \DB::table('users')->where('id', $this->admin->id)->first();
+        $this->assertNull($row->app_authentication_secret);
+        $this->assertNull($row->app_authentication_recovery_codes);
+        $this->assertNull($row->app_authentication_failures);
+        $this->assertNotNull($row->app_authentication_enrol_code);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => str_contains($message, 'reset from the command line') && ($context['had_app'] ?? null) === true)->once();
+        $this->actingAs(User::query()->find($this->admin->id))->get('/admin')->assertRedirect(route(AdminAuthenticator::SET_UP_ROUTE));
+    }
+
+    // ---- limits that hold ----
+
+    public function test_tries_are_counted_before_they_are_compared_and_a_refused_minute_try_is_not_counted_in_the_hour(): void
+    {
+        $this->withSecret();
+        $admin = $this->admin->fresh();
+        for ($i = 0; $i < 5; $i++) {
+            $this->assertNull(AdminAuthenticator::tooManyTries($admin));
+        }
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertNotNull(AdminAuthenticator::tooManyTries($admin));
+        }
+        $this->assertSame(5, RateLimiter::attempts('admin-authenticator:hour:'.$admin->id));
+        $this->assertSame(15, RateLimiter::attempts('admin-authenticator:minute:'.$admin->id));
+    }
+
+    public function test_ten_wrong_codes_in_a_row_turn_codes_from_the_app_off_until_a_recovery_code(): void
+    {
+        $this->withSecret();
+        $codes = AdminAuthenticator::newRecoveryCodes($this->admin);
+        $this->actingAs($this->admin);
+        Log::spy();
+
+        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::CHALLENGE_ROUTE)), 'challenge-authenticator');
+        for ($i = 1; $i <= 10; $i++) {
+            if ($i > 1 && ($i - 1) % 5 === 0) {
+                $this->travel(61)->seconds();
+            }
+            $try = $this->livewireCall($snapshot, 'verify', ['code' => $this->wrongCodeFor(self::SECRET)])->assertOk();
+            $snapshot = json_decode($try->json('components.0.snapshot'), true);
+        }
+        $this->assertStringContainsString('Codes from the app are off', (string) $try->json('components.0.effects.html'));
+        $this->assertTrue($snapshot['data']['useRecoveryCode']);
+        $this->assertSame(10, AdminAuthenticator::failuresInARow($this->admin));
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => $message === 'Admin authenticator: wrong code' && isset($context['user_id'], $context['ip']) && ! array_key_exists('code', $context))->times(10);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'codes from the app turned off'))->once();
+
+        // Even the right code from the app is refused now, and not looked at.
+        $this->travel(61)->seconds();
+        $right = $this->codeFor(self::SECRET);
+        $locked = $this->livewireCall($snapshot, 'verify', ['useRecoveryCode' => false, 'code' => $right])->assertOk();
+        $this->assertStringContainsString('Codes from the app are off', (string) $locked->json('components.0.effects.html'));
+        $this->get('/admin')->assertRedirect(route(AdminAuthenticator::CHALLENGE_ROUTE));
+        $this->assertSame(10, AdminAuthenticator::failuresInARow($this->admin));
+
+        // The page opens on the recovery code; one turns codes from the app on again.
+        $page = $this->get(route(AdminAuthenticator::CHALLENGE_ROUTE))->assertOk()->assertSee('Codes from the app are off');
+        $snapshot = $this->snapshotOf($page, 'challenge-authenticator');
+        $this->assertTrue($snapshot['data']['useRecoveryCode']);
+        $passed = $this->livewireCall($snapshot, 'verify', ['recoveryCode' => $codes[0]])->assertOk();
+        // The admin is told, there and on Sign-in security.
+        $told = app(NotificationMailbox::class)->pull([$passed->json('filamentNotificationBatch')]);
+        $this->assertStringContainsString('10 wrong codes were typed before yours', json_encode($told));
+        $this->get('/admin')->assertOk();
+        $this->assertSame(0, AdminAuthenticator::failuresInARow($this->admin));
+        $this->assertTrue(AdminAuthenticator::checkCode($this->admin->fresh(), $right));
+
+        $security = $this->get('/admin/sign-in-security')->assertOk();
+        $security->assertSee('Wrong codes');
+        $this->assertMatchesRegularExpression('/data-wrong-codes-total>\s*10\s*</', $security->getContent());
+    }
+
+    public function test_the_lasting_limit_takes_one_try_at_a_time(): void
+    {
+        $this->withSecret();
+        \DB::table('users')->where('id', $this->admin->id)->update(['app_authentication_failures' => 8]);
+
+        $this->assertTrue(AdminAuthenticator::takeCodeTry($this->admin));
+        $this->assertTrue(AdminAuthenticator::takeCodeTry($this->admin));
+        $this->assertFalse(AdminAuthenticator::takeCodeTry($this->admin));
+        $this->assertSame(10, AdminAuthenticator::failuresInARow($this->admin));
+
+        // A right code gives back its own try and starts the count again.
+        $this->assertSame(9, AdminAuthenticator::codeRight($this->admin, tookATry: true));
+        $this->assertSame(0, AdminAuthenticator::failuresInARow($this->admin));
+    }
+
     // ---- helpers ----
+
+    /** The secret as another app key would have stored it (the key rotated, or the database copied to another server). */
+    private function storeSecretUnderAnotherKey(): void
+    {
+        $other = new Encrypter(random_bytes(32), 'AES-256-CBC');
+        \DB::table('users')->where('id', $this->admin->id)->update([
+            'app_authentication_secret' => $other->encryptString(self::SECRET),
+            'app_authentication_recovery_codes' => $other->encryptString(json_encode([Hash::make('abcdefghij-klmnopqrst')])),
+        ]);
+    }
 
     private function withSecret(): void
     {
@@ -545,7 +789,7 @@ class AdminAuthenticatorTest extends TestCase
     private function livewireCall(array $snapshot, string $method, array $updates = []): TestResponse
     {
         // Each click is its own request on the server: nothing Livewire noted for the last one carries over.
-        \Livewire\Livewire::flushState();
+        Livewire::flushState();
 
         return $this->postJson(app('livewire')->getUpdateUri(), [
             'components' => [[
@@ -556,11 +800,27 @@ class AdminAuthenticatorTest extends TestCase
         ], ['X-Livewire' => 'true']);
     }
 
+    /**
+     * The setup page past its first step: a set-up code made as the server does
+     * (admin:mfa-enrol), typed on the page; returns the snapshot that carries the new secret.
+     */
+    private function enrolledSetUpSnapshot(): array
+    {
+        $code = AdminAuthenticator::issueEnrolCode($this->admin->id);
+        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $this->assertNull($snapshot['data']['pending'], 'No secret before the set-up code.');
+        $response = $this->livewireCall($snapshot, 'enrol', ['enrolCode' => strtolower($code)])->assertOk();
+        $snapshot = json_decode($response->json('components.0.snapshot'), true);
+        $this->assertNotNull($snapshot['data']['pending'], 'The set-up code opens the QR code.');
+
+        return $snapshot;
+    }
+
     /** A setup page's snapshot carrying another secret, as if left open from before the app was set up. */
     private function staleSetUpSnapshot(): array
     {
         $this->admin->forceFill(['app_authentication_secret' => null])->save();
-        $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
+        $snapshot = $this->enrolledSetUpSnapshot();
         $this->admin->forceFill(['app_authentication_secret' => self::SECRET])->save();
         $this->admin->refresh();
         $this->assertNotNull($snapshot['data']['pending']);

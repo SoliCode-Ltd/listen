@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 
 /**
- * Setting up the admin's authenticator app, the first time /admin is opened: a QR code (and
+ * Setting up the admin's authenticator app, the first time /admin is opened: first the
+ * one-time set-up code made on the server (admin:mfa-enrol or admin:mfa-reset, 30 minutes),
+ * so holding the admin's session is not enough to put one's own app on; then a QR code (and
  * the same key to type in by hand), then a code from the app to show it works, then the 8
  * recovery codes, shown this once. Open only while the admin has no app set up: once there
  * is one, changing it takes the reset command (admin:mfa-reset), never this page.
@@ -21,11 +23,17 @@ class SetUpAuthenticator extends SimplePage
 {
     protected string $view = 'filament.authenticator.set-up';
 
+    /** When no set-up code is waiting, or it ended: how to get one. */
+    public const NO_ENROL_CODE = 'No set-up code is waiting, or it has ended. Make one on the server (mode admin-mfa-enrol of the Server deploy workflow, with your email): it works for '.AdminAuthenticator::ENROL_MINUTES.' minutes.';
+
     /** The new secret, sealed with the app key until a code from the app confirms it. */
     #[Locked]
     public ?string $pending = null;
 
     public string $code = '';
+
+    /** The one-time set-up code made on the server. */
+    public string $enrolCode = '';
 
     /** The recovery codes, in plain text, once the app is confirmed: shown this once. */
     #[Locked]
@@ -49,10 +57,46 @@ class SetUpAuthenticator extends SimplePage
             return;
         }
 
-        $this->pending = encrypt([
-            'secret' => AdminAuthenticator::provider()->generateSecret(),
-            'user' => (int) $user->getKey(),
-        ]);
+        // The set-up code was already given in this session (the page reloaded): straight to the QR code.
+        if (AdminAuthenticator::enrolStillValid($user, AdminAuthenticator::enrolNoted(request(), $user))) {
+            $this->newPendingSecret($user);
+        }
+    }
+
+    /** The set-up code made on the server: right, and within its 30 minutes, it opens the QR code. */
+    public function enrol(): void
+    {
+        $this->resetErrorBag();
+        $user = $this->admin();
+        if (! AdminAuthenticator::ready($user) || AdminAuthenticator::hasSecret($user)) {
+            $this->redirectRoute(AdminAuthenticator::CHALLENGE_ROUTE);
+
+            return;
+        }
+
+        if (($wait = AdminAuthenticator::tooManyTries($user)) !== null) {
+            $this->addError('enrolCode', AdminAuthenticator::waitMessage($wait));
+
+            return;
+        }
+
+        $matched = AdminAuthenticator::checkEnrolCode($user, $this->enrolCode);
+        $this->enrolCode = '';
+        if ($matched === 'none') {
+            $this->addError('enrolCode', self::NO_ENROL_CODE);
+
+            return;
+        }
+        if ($matched === null) {
+            AdminAuthenticator::codeWrong($user, 'set-up code', false);
+            $this->addError('enrolCode', 'That set-up code is not right. Type it as the server printed it.');
+
+            return;
+        }
+
+        request()->session()->put(AdminAuthenticator::ENROL_SESSION, ['user' => (int) $user->getKey(), 'code' => $matched]);
+        AdminAuthenticator::log('set-up code given', $user, AdminAuthenticator::sessionTrace(request()));
+        $this->newPendingSecret($user);
     }
 
     public function confirm(): void
@@ -62,8 +106,18 @@ class SetUpAuthenticator extends SimplePage
         $user = $this->admin();
 
         // Only while no app is set up: a call made straight to this action changes nothing then.
-        if (! AdminAuthenticator::ready($user) || AdminAuthenticator::hasSecret($user) || $this->pending === null) {
+        if (! AdminAuthenticator::ready($user) || AdminAuthenticator::hasSecret($user)) {
             $this->redirectRoute(AdminAuthenticator::CHALLENGE_ROUTE);
+
+            return;
+        }
+
+        // The set-up code first, still waiting and within its 30 minutes; else back to asking for it.
+        $enrol = AdminAuthenticator::enrolNoted(request(), $user);
+        if ($this->pending === null || ! AdminAuthenticator::enrolStillValid($user, $enrol)) {
+            $this->pending = null;
+            $this->code = '';
+            $this->addError('enrolCode', self::NO_ENROL_CODE);
 
             return;
         }
@@ -82,6 +136,7 @@ class SetUpAuthenticator extends SimplePage
         }
 
         if (! AdminAuthenticator::checkCode($user, $this->code, $pending)) {
+            AdminAuthenticator::log('wrong code', $user, ['where' => 'set up', 'ip' => request()->ip()]);
             $this->addError('code', 'That code is not right. Check the app shows Listen Admin, and type the 6 digits it shows now.');
             $this->code = '';
 
@@ -89,26 +144,43 @@ class SetUpAuthenticator extends SimplePage
         }
 
         $codes = [];
-        $saved = DB::transaction(function () use ($user, $pending, &$codes): bool {
+        $saved = DB::transaction(function () use ($user, $pending, $enrol, &$codes): string {
             $fresh = User::query()->whereKey($user->getKey())->lockForUpdate()->first();
             if (! $fresh instanceof User || AdminAuthenticator::hasSecret($fresh)) {
-                return false;
+                return 'already';
             }
+            // The set-up code is used up here, under the same lock: it sets up one app, once.
+            if (! AdminAuthenticator::enrolStillValid($fresh, $enrol)) {
+                return 'expired';
+            }
+            $fresh->forceFill([
+                'app_authentication_enrol_code' => null,
+                'app_authentication_enrol_expires_at' => null,
+                'app_authentication_failures' => 0,
+            ]);
             $fresh->saveAppAuthenticationSecret($pending);
             $codes = AdminAuthenticator::newRecoveryCodes($fresh);
 
-            return true;
+            return 'saved';
         });
 
-        if (! $saved) {
+        if ($saved === 'already') {
             $this->redirectRoute(AdminAuthenticator::CHALLENGE_ROUTE);
 
             return;
         }
+        if ($saved === 'expired') {
+            $this->pending = null;
+            $this->code = '';
+            $this->addError('enrolCode', self::NO_ENROL_CODE);
 
+            return;
+        }
+
+        request()->session()->forget(AdminAuthenticator::ENROL_SESSION);
         $user->refresh();
         AdminAuthenticator::markPassed(request(), $user);
-        AdminAuthenticator::log('set up', $user);
+        AdminAuthenticator::log('set up', $user, AdminAuthenticator::sessionTrace(request()));
 
         $this->pending = null;
         $this->code = '';
@@ -155,6 +227,14 @@ class SetUpAuthenticator extends SimplePage
             ...parent::getLayoutData(),
             'hasDatabaseNotifications' => false,
         ];
+    }
+
+    private function newPendingSecret(User $user): void
+    {
+        $this->pending = encrypt([
+            'secret' => AdminAuthenticator::provider()->generateSecret(),
+            'user' => (int) $user->getKey(),
+        ]);
     }
 
     private function pendingSecret(User $user): ?string

@@ -1,6 +1,44 @@
 {{-- Setting up the admin's authenticator app (App\Filament\Authenticator\SetUpAuthenticator). --}}
 <x-filament-panels::page.simple>
-    @if ($recoveryCodes === [])
+    @if ($recoveryCodes === [] && $pending === null)
+        {{-- First the one-time set-up code made on the server, so a stolen session cannot put its own app on. --}}
+        <form wire:submit="enrol" class="grid gap-y-6" data-enrol-step>
+            <div class="grid gap-y-2 text-sm text-gray-700 dark:text-gray-300">
+                <p>First, type the set-up code made on the server. To make one, run mode admin-mfa-enrol of the Server deploy workflow with your email. It prints a code that works for {{ \App\Support\Admin\AdminAuthenticator::ENROL_MINUTES }} minutes, once.</p>
+            </div>
+
+            <div class="grid gap-y-2">
+                <label for="authenticator-enrol-code" class="text-sm font-medium text-gray-950 dark:text-white">Set-up code</label>
+                <x-filament::input.wrapper :valid="! $errors->has('enrolCode')">
+                    <x-filament::input
+                        id="authenticator-enrol-code"
+                        type="text"
+                        wire:model="enrolCode"
+                        autocomplete="off"
+                        spellcheck="false"
+                        dir="ltr"
+                        placeholder="XXXX-XXXX-XXXX-XXXX"
+                        autofocus
+                        required
+                    />
+                </x-filament::input.wrapper>
+                @error('enrolCode')
+                    <p class="text-sm text-danger-600 dark:text-danger-400" role="alert">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <x-filament::button type="submit" class="w-full" wire:target="enrol">
+                Continue
+            </x-filament::button>
+        </form>
+
+        <form method="POST" action="{{ filament()->getLogoutUrl() }}" class="mt-6 text-center">
+            @csrf
+            <x-filament::link tag="button" type="submit" color="gray" size="sm">
+                Sign out
+            </x-filament::link>
+        </form>
+    @elseif ($recoveryCodes === [])
         <form wire:submit="confirm" class="grid gap-y-6">
             <ol class="grid gap-y-1 text-sm text-gray-700 dark:text-gray-300 list-decimal ps-5">
                 <li>Install an authenticator app on your phone, if you have none yet.</li>
