@@ -275,12 +275,13 @@ class EnvEditorSecretsTest extends TestCase
             'ANTHROPIC_API_KEY', 'APP_PREVIOUS_KEYS', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'APNS_KEY_ID',
             'GOOGLE_CLIENT_SECRET', 'MAIL_PASSWORD', 'SMTP_PASS', 'MAIL_PWD', 'WHATSAPP_TOKEN', 'SLACK_BOT_USER_OAUTH_TOKEN',
             'OPENAI_APIKEY', 'SPEECH_TTS_CREDENTIALS_JSON', 'SENTRY_LARAVEL_DSN', 'HASHIDS_SALT', 'BASIC_AUTH',
-            'APPLE_SIGNIN_PRIVATE_KEY', 'STRIPE_KEY',
+            'APPLE_SIGNIN_PRIVATE_KEY', 'STRIPE_KEY', 'APNS_KEY_PASSPHRASE', 'LOG_SLACK_WEBHOOK_URL', 'GITHUB_WEBHOOK',
         ];
         $shown = [
             'LISTEN_AGENT_CLAUDE_MAX_TOKENS', 'LISTEN_AGENT_HISTORY_TOKENS', 'ANALYTICS_GEMINI_CHARS_PER_TOKEN',
             'AUTH_PASSWORD_TIMEOUT', 'AUTH_GUARD', 'GOOGLE_OAUTH_VERIFY_SSL', 'DB_FOREIGN_KEYS', 'SPEECH_TTS_TOKEN_URI',
-            'APNS_PRIVATE_KEY_PATH', 'FCM_CREDENTIALS_PATH', 'LISTEN_BILLING_GRACE_DAYS',
+            'APNS_PRIVATE_KEY_PATH', 'FCM_CREDENTIALS_PATH', 'LISTEN_BILLING_GRACE_DAYS', 'LISTEN_BILLING_WEBHOOK_EMAILS',
+            'FTP_PASSIVE',
         ];
         $lines = [];
         foreach (array_merge($hidden, $shown) as $n => $key) {
@@ -296,6 +297,65 @@ class EnvEditorSecretsTest extends TestCase
         foreach ($shown as $key) {
             $this->assertNotSame('', $values[$key], $key.' is shown as today');
         }
+    }
+
+    public function test_a_secret_inside_a_web_address_is_hidden_and_plain_addresses_are_not(): void
+    {
+        $lines = [
+            'APP_NAME=Listen',
+            // A webhook's secret in its path (found by the name), and other names with no hint.
+            'LOG_SLACK_WEBHOOK_URL=https://hooks.example.com/services/T000/B000/LEAKslackwebhook',
+            'GEMINI_VOICE_PROXY=http://user:pa/LEAKproxyslash@proxy.example.com:3128',
+            'MCP_GITHUB_URL=https://LEAKuserinfotoken@api.example.com/mcp/',
+            'CACHE_URL=redis://LEAKonlypassword@cache:6379',
+            'GEMINI_TTS_ENDPOINT="https://api.example.com/v1/speak?alt=json&key=LEAKquerykey"',
+            'DOWNLOAD_LINK=https://files.example.com/a.zip?X-Amz-Signature=LEAKsignature&X-Amz-Expires=60',
+            'MAIL_URL=smtp://user:LEAKmailpass@mail.example.com:587',
+            'OTHER_PASSPHRASE=LEAKpassphrase',
+            '',
+            'APP_URL=https://listen.example.com',
+            'ANTHROPIC_API_URL=https://api.example.com:8443/v1',
+            'IOS_APP_STORE_URL="https://apps.example.com/app/listen/id123?l=ar&mt=8"',
+            'MAIL_FROM_ADDRESS=hello@listen.example.com',
+            'LISTEN_BILLING_WEBHOOK_EMAILS=a@listen.example.com,b@listen.example.com',
+            'FTP_PASSIVE=true',
+        ];
+        $this->writeEnv(implode("\n", $lines)."\n");
+        $before = $this->env();
+
+        $html = $this->get(EnvEditor::getUrl())->assertOk()->getContent();
+        $page = Livewire::test(EnvEditor::class);
+        foreach (['the page as served' => $html, 'the component HTML' => $page->html(), 'the Livewire snapshot' => json_encode($page->snapshot)] as $where => $text) {
+            $this->assertStringNotContainsString('LEAK', $text, "no secret in a web address reaches {$where}");
+        }
+
+        $shown = collect($page->get('data.entries'))->pluck('value', 'key');
+        $this->assertSame('https://listen.example.com', $shown['APP_URL']);
+        $this->assertSame('https://api.example.com:8443/v1', $shown['ANTHROPIC_API_URL'], 'a port is not a password');
+        $this->assertSame('https://apps.example.com/app/listen/id123?l=ar&mt=8', $shown['IOS_APP_STORE_URL'], 'a plain query is shown');
+        $this->assertSame('hello@listen.example.com', $shown['MAIL_FROM_ADDRESS']);
+        $this->assertSame('a@listen.example.com,b@listen.example.com', $shown['LISTEN_BILLING_WEBHOOK_EMAILS']);
+        $this->assertSame('true', $shown['FTP_PASSIVE']);
+
+        // Saving with no change writes nothing, the quoted address with a key in it included.
+        $page->call('save')->assertNotified('.env file updated successfully');
+        $this->assertSame($before, $this->env());
+        $this->assertSame([], glob($this->dir.'/storage/app/listen-deploy/env.backup-*') ?: [], 'nothing was written');
+
+        // Replacing one changes only its line, and the site reads the new value.
+        $new = 'https://api.example.com/v1/speak?key=fresh';
+        $page = Livewire::test(EnvEditor::class);
+        $page->set('data.entries', $this->withValue($page->get('data.entries'), 'GEMINI_TTS_ENDPOINT', $new))
+            ->call('save')
+            ->assertNotified('.env file updated successfully');
+        $after = $this->env();
+        $changed = array_values(array_diff_assoc(explode("\n", $after), explode("\n", $before)));
+        $this->assertCount(1, $changed, 'only one line changed');
+        $this->assertStringStartsWith('GEMINI_TTS_ENDPOINT=', $changed[0]);
+        $this->assertSame(substr_count($before, "\n"), substr_count($after, "\n"), 'no line added or removed');
+        $read = collect((new Parser)->parse($after))->mapWithKeys(fn ($entry) => [$entry->getName() => $entry->getValue()->get()->getChars()]);
+        $this->assertSame($new, $read['GEMINI_TTS_ENDPOINT']);
+        $this->assertSame('http://user:pa/LEAKproxyslash@proxy.example.com:3128', $read['GEMINI_VOICE_PROXY'], 'the others are kept');
     }
 
     private function assertNoSecretIn(string $text, string $where): void

@@ -62,7 +62,7 @@ class EnvEditor extends Page implements HasForms
     public array $hiddenKeys = [];
 
     /** A name with any of these anywhere in it is a secret. */
-    protected const SECRET_WORDS = ['SECRET', 'PASSWORD', 'PASSWD', 'CREDENTIAL', 'PRIVATE', 'SALT', 'HASH'];
+    protected const SECRET_WORDS = ['SECRET', 'PASSWORD', 'PASSWD', 'PASSPHRASE', 'CREDENTIAL', 'PRIVATE', 'SALT', 'HASH', 'WEBHOOK_URL'];
 
     /**
      * Names that would read as secrets but hold settings anyone may see: a file
@@ -372,14 +372,17 @@ class EnvEditor extends Page implements HasForms
 
     /**
      * A secret, never sent to the browser: by its name (an API key, token,
-     * password, private key, credentials, signing salt), or by its value
-     * whatever its name: a web address with a password in it, a private key,
-     * a service account's JSON or a payment key.
+     * password, private key, credentials, signing salt, webhook address), or
+     * by its value whatever its name: a web address with anything before its
+     * host (user:password@, token@) or a key, token or signature in its query,
+     * a private key, a service account's JSON or a payment key.
      */
     protected function isSecret(string $key, string $value): bool
     {
         $value = trim($value);
-        if (preg_match('~^[a-z][a-z0-9+.\-]*://[^/?#@\s]*:[^/?#@\s]+@~i', $value)
+        if (preg_match('~^[a-z][a-z0-9+.\-]*://[^\s/?#]*@~i', $value) // anything before the host: user:pass@, token@
+            || preg_match('~^[a-z][a-z0-9+.\-]*://[^\s/?#@:]+:[^\s?#]*@~i', $value) // a password with a / in it
+            || (str_contains($value, '://') && preg_match('~[?&][\w.\-]*(key|token|secret|sig|password|passwd|pass|pwd|credential)[\w.\-]*=~i', $value))
             || str_contains($value, '-----BEGIN')
             || str_contains($value, 'private_key')
             || preg_match('/^(sk|rk)_(live|test)_|^whsec_/', $value)) {
@@ -409,7 +412,7 @@ class EnvEditor extends Page implements HasForms
             }
         }
 
-        return end($parts) === 'AUTH';
+        return in_array(end($parts), ['AUTH', 'WEBHOOK'], true);
     }
 
     /** A row loaded from .env whose value is hidden. */
