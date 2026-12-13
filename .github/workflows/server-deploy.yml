@@ -10,8 +10,10 @@ name: Server deploy
 #   inspect: lists the files that differ from what would be deployed, and the
 #            files the server has in the code folders that the code does not
 #            (nothing changes).
-#   deploy:  copies main over the app, moves aside the files removed_files.txt
-#            lists, then clears and rebuilds caches (never
+#   deploy:  copies main over the app (only the files that differ, so the others
+#            keep their dates and ?v= numbers; every file once if one still
+#            differs, and the run fails at the end if one differs after that), moves aside
+#            the files removed_files.txt lists, then clears and rebuilds caches (never
 #            the app cache; routes only with route:trans:cache). Any failing
 #            step fails the run, and so does /en or /ar not answering 200.
 #   ffmpeg:  puts a static ffmpeg in storage/app/bin (for the sound
@@ -443,6 +445,8 @@ jobs:
             | grep -v -E '(^|/)\.git(ignore|attributes)$|^public/extensions/[^/]+/config\.js$' > files.txt
           tar -czf bundle.tgz -T files.txt
           xargs -d '\n' md5sum < files.txt > manifest.md5
+          # Each file's type and mode as the bundle holds it (stat %f, hex): the deploy also writes a file whose mode would change.
+          xargs -d '\n' stat -c '%f %n' -- < files.txt > modes.txt
           echo "${{ inputs.target == 'live' && 'main' || github.ref_name }}: $(git log -1 --format='%h %s')"; wc -l < files.txt
       - name: Node for the test calls
         if: inputs.mode == 'agent-redteam'
@@ -1139,6 +1143,7 @@ jobs:
             exit "$failed"
           fi
           if [ "$MODE" != deploy ]; then exit 0; fi
+          $S "$FIND; cat > storage/app/listen-deploy/modes.txt" < modes.txt
           $S "$FIND; cat > storage/app/listen-deploy/bundle.tgz" < bundle.tgz
           # In bash with pipefail, so anything that fails stops the deploy and fails the run.
           $S "$FIND; DEPLOY_REF='$DEPLOY_REF' bash -s" <<'REMOTE'
@@ -1153,7 +1158,49 @@ jobs:
             fi
             printf '%s\n' "$out" | tail -n "$lines"
           }
-          tar -xzf storage/app/listen-deploy/bundle.tgz --no-same-owner --no-overwrite-dir
+          D=storage/app/listen-deploy
+          # Only the files that differ are written, so every other file keeps its date, and with it the
+          # ?v= number in its address (App\Support\VersionedAsset): browsers and Cloudflare keep their copies.
+          # Written: a file whose content differs or is missing (the manifest's checksums), and a file that
+          # writing would change otherwise, as writing every file did: its mode (the bundle's, less the
+          # umask), owner (this user), group (this user's, or a setgid folder's) or type.
+          cut -c35- $D/manifest.md5 > $D/deployed-files.txt
+          { LC_ALL=C md5sum -c --quiet $D/manifest.md5 2>/dev/null || true; } | LC_ALL=C sed -n 's/: FAILED\( open or read\)\{0,1\}$//p' > $D/by-content.txt
+          um="$(umask)"; want=""
+          for m in $(cut -d' ' -f1 $D/modes.txt | LC_ALL=C sort -u); do
+            if [ $((16#$m & 16#f000)) = $((16#8000)) ]; then want="$want $m=$(printf '%x' $((16#8000 | (16#$m & 8#7777 & ~8#$um))))"; else want="$want $m=-"; fi
+          done
+          { sed 's#/[^/]*$##;t;s#.*#.#' $D/deployed-files.txt | LC_ALL=C sort -u | xargs -d '\n' stat -c '%a %g %n' -- 2>/dev/null || true; } > $D/folders.txt
+          { xargs -d '\n' stat -c '%f %u %g %n' -- < $D/deployed-files.txt 2>/dev/null || true; } > $D/server-modes.txt
+          awk -v want="$want" -v u="$(id -u)" -v g="$(id -g)" '
+            BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) { split(w[i], kv, "="); wm[kv[1]] = kv[2] } }
+            FILENAME == ARGV[1] { m = $1; gid = $2; sub(/^[^ ]+ [^ ]+ /, ""); if (length(m) == 4 && substr(m, 1, 1) ~ /[2367]/) sg[$0] = gid; next }
+            FILENAME == ARGV[2] { m = $1; sub(/^[^ ]+ /, ""); bm[$0] = wm[m]; next }
+            { m = $1; uid = $2; gid = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); d = $0; if (!sub(/\/[^\/]*$/, "", d)) d = "."
+              if (($0 in bm) && (bm[$0] == "-" || m != bm[$0] || uid != u || gid != ((d in sg) ? sg[d] : g))) print }
+          ' $D/folders.txt $D/modes.txt $D/server-modes.txt > $D/by-mode.txt
+          LC_ALL=C sort -u $D/by-content.txt $D/by-mode.txt | { LC_ALL=C grep -Fxf - $D/deployed-files.txt || true; } > $D/written-files.txt
+          all=$(wc -l < $D/deployed-files.txt); n=$(wc -l < $D/written-files.txt)
+          # The guard: an empty list writes nothing (tar would read an empty list as "every file").
+          ok=1
+          if [ -s $D/written-files.txt ]; then
+            tar -xzf $D/bundle.tgz --no-same-owner --no-overwrite-dir --no-unquote --verbatim-files-from -T $D/written-files.txt || { ok=0; echo "Writing only the files that differ failed."; }
+          fi
+          # Every file must now match. If one does not (or that tar failed), every file is written, as every
+          # deploy did before, once. One still different is listed, the caches are still rebuilt, and the
+          # check at the end fails the run.
+          matches() { LC_ALL=C md5sum -c --quiet $D/manifest.md5 >/dev/null 2>&1; }
+          if [ "$ok" = 0 ] || ! matches; then
+            echo "Writing every file instead."
+            tar -xzf $D/bundle.tgz --no-same-owner --no-overwrite-dir
+            n=$all
+            if ! matches; then
+              { LC_ALL=C md5sum -c --quiet $D/manifest.md5 2>/dev/null || true; } | head -20
+              echo "These files still differ from $DEPLOY_REF after writing every file: the run will fail."
+            fi
+          fi
+          echo "Files replaced: $n ($(wc -l < $D/by-content.txt) by content), kept as they were (same date and ?v=): $((all - n))"
+          rm -f $D/by-content.txt $D/by-mode.txt $D/folders.txt $D/server-modes.txt
           # Files taken out of the code stay behind (the upload never deletes). Those
           # scripts/support/removed_files.txt lists are moved to storage/app/listen-deploy/removed/
           # (kept), unless the code deployed has them again.
@@ -1185,7 +1232,7 @@ jobs:
           # Last: the server's copies of the public pages, so none is from before this deploy
           # (App\Support\PageCopies; only that store, never the app cache).
           php artisan pages:copies clear 2>&1 | tail -1 || true
-          md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || echo 'WARNING: some files still differ'
+          md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || { echo "DEPLOY FAILED: some files differ from $DEPLOY_REF"; exit 1; }
           REMOTE
           rm -f ~/.ssh/id_deploy
       - name: Keep the test dub with the run
@@ -1213,6 +1260,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Check the public footer
+        # Runs even when the step above failed (for example a file that still differs after a deploy),
+        # so the run always says whether /ar and /en answer.
+        if: ${{ !cancelled() }}
         env:
           BASE: ${{ inputs.target == 'live' && 'https://listenai.studio' || 'https://phplaravel-1516130-6707450.cloudwaysapps.com' }}
         run: |
