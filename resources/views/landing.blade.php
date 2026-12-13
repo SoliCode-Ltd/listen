@@ -1353,7 +1353,8 @@
   <main class="container">
     <section class="hero">
       <div class="hero-grid">
-        <div class="reveal">
+        {{-- Shown from the first paint (no fade-in), so the headline and buttons never wait for the scripts. --}}
+        <div>
           <h1>{{ __('ui.landing.hero_title_before') }} <span class="brand-text">{{ __('ui.landing.hero_title_highlight') }}</span> {{ __('ui.landing.hero_title_after') }}</h1>
           <p class="lead">{{ __('ui.landing.hero_subtitle') }}</p>
           <div class="hero-cta">
