@@ -227,6 +227,11 @@ class AgentCalls
         if (! $house && $agent->setting('suspended')) {
             return $this->refused($agent, $channel, 'suspended');
         }
+        // An agent whose owner is blocked (Agent::ownerBlocked), never noted as a missed caller:
+        // the owner's page would show it for days after an unblock.
+        if ($agent->ownerBlocked()) {
+            return ['ok' => false, 'error' => 'suspended'];
+        }
         $limits = $house ? AgentAccess::limits(null) : AgentAccess::limitsFor($userId);
         $max = max(30, min((int) $agent->max_call_seconds, $limits['call_seconds']));
 
