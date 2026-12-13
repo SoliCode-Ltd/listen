@@ -1948,9 +1948,11 @@
       -webkit-backdrop-filter: blur(12px);
       box-shadow: 0 18px 40px -18px rgba(15, 12, 40, .35);
     }
-    .output-dock-head { display: flex; align-items: baseline; gap: .35rem .9rem; min-width: 0; margin-bottom: .5rem; }
+    /* One line, its parts centred on it: the thumbs have no text to sit on a baseline with. */
+    .output-dock-head { display: flex; align-items: center; gap: .35rem .9rem; min-width: 0; margin-bottom: .5rem; }
     #generatedAudioWrap.output-dock .panel-title { flex: none; margin: 0; font-size: .8rem; color: var(--accent-text); }
-    #generatedAudioWrap.output-dock .audio-meta { min-width: 0; margin: 0; overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+    /* The line about the voice gives way first (cut with "…"), so the two thumbs after it always fit. */
+    #generatedAudioWrap.output-dock .audio-meta { flex: 0 1000 auto; min-width: 0; margin: 0; overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
     #generatedAudioWrap.output-dock .custom-audio-wrapper { margin: 0; padding: .45rem .8rem; }
     @media (max-width: 640px) {
       #generatedAudioWrap.output-dock { padding: .65rem .75rem .75rem; border-radius: 1rem; }
