@@ -2682,6 +2682,7 @@
                   $hxSeconds = (int) round((float) ($job->duration_seconds ?? 0));
                   $hxLength = $hxSeconds > 0 ? intdiv($hxSeconds, 60).':'.str_pad((string) ($hxSeconds % 60), 2, '0', STR_PAD_LEFT) : '';
                   $hxTime = $job->created_at?->format('H:i') ?? '';
+                  $hxCanReuse = $job->hasReusableSettings();
                 @endphp
                 <li class="hx-card" data-job-id="{{ $job->id }}" @unless($hxWhole) hidden @endunless data-job-data="{{ json_encode([
                   'id' => $job->id,
@@ -2701,8 +2702,8 @@
                   'error_message' => \App\Support\GenerationMessage::forDisplay($job->error_message),
                   'created_human' => $job->created_at?->diffForHumans(),
                   'created_at_ts' => $job->created_at?->getTimestamp(),
-                  'can_reuse_settings' => $job->hasReusableSettings(),
-                  'reuse_url' => $job->hasReusableSettings() ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection' : null,
+                  'can_reuse_settings' => $hxCanReuse,
+                  'reuse_url' => $hxCanReuse ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection' : null,
                   'is_demo_history' => false,
                   'rating' => $jobRatings[$job->id] ?? null,
                 ]) }}">
@@ -2751,7 +2752,7 @@
                     @else
                       @if($job->status === 'failed')
                   <div class="hx-rc">
-                        @if($job->hasReusableSettings())
+                        @if($hxCanReuse)
                     <a class="job-reuse-btn hx-retry" href="{{ route('dashboard', ['reuse' => $job->displayNumber()]) }}#generateVoiceSection" title="{{ __('ui.dashboard.history_try_again') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg><span>{{ __('ui.dashboard.history_try_again') }}</span></a>
                         @endif
                   </div>

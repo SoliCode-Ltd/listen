@@ -923,6 +923,7 @@ class DashboardController extends Controller
     private function buildJobPayload(AudioGeneration $job, array $voiceNameMap): array
     {
         $job->loadMissing('textItem:id,title');
+        $canReuse = $job->hasReusableSettings();
 
         return [
             'id' => (int) $job->id,
@@ -943,8 +944,8 @@ class DashboardController extends Controller
             'note' => $this->environmentNote($job),
             'created_human' => $job->created_at?->diffForHumans(),
             'created_at_ts' => $job->created_at?->getTimestamp(),
-            'can_reuse_settings' => $job->hasReusableSettings(),
-            'reuse_url' => $job->hasReusableSettings()
+            'can_reuse_settings' => $canReuse,
+            'reuse_url' => $canReuse
                 ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection'
                 : null,
             'is_demo_history' => false,
