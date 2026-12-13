@@ -29,9 +29,21 @@ class SeoHelper
     /**
      * Canonical page registry used by SEO settings, sitemap generation, and fallback metadata.
      *
+     * Built once for each web request and kept for the rest of it (PageDefinitionsMemo, which
+     * also says when it is built again): the layout, the meta tags, the footer and the links ask
+     * for it 15 to 21 times on one page.
+     *
      * @return array<string, array<string, mixed>>
      */
     public static function pageDefinitions(): array
+    {
+        return PageDefinitionsMemo::remember(fn (): array => self::buildPageDefinitions());
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function buildPageDefinitions(): array
     {
         return [
             'home' => [
