@@ -95,6 +95,9 @@ class SetUpAuthenticator extends SimplePage
         }
 
         request()->session()->put(AdminAuthenticator::ENROL_SESSION, ['user' => (int) $user->getKey(), 'code' => $matched]);
+        // A new session id: a copy of the session taken before the code is worth nothing after it,
+        // so it cannot reach the QR code and put its own app on while the admin scans theirs.
+        request()->session()->migrate(true);
         AdminAuthenticator::log('set-up code given', $user, AdminAuthenticator::sessionTrace(request()));
         $this->newPendingSecret($user);
     }

@@ -809,7 +809,9 @@ class AdminAuthenticatorTest extends TestCase
         $code = AdminAuthenticator::issueEnrolCode($this->admin->id);
         $snapshot = $this->snapshotOf($this->get(route(AdminAuthenticator::SET_UP_ROUTE))->assertOk(), 'set-up-authenticator');
         $this->assertNull($snapshot['data']['pending'], 'No secret before the set-up code.');
+        $before = session()->getId();
         $response = $this->livewireCall($snapshot, 'enrol', ['enrolCode' => strtolower($code)])->assertOk();
+        $this->assertNotSame($before, session()->getId(), 'The session gets a new id once the set-up code is given.');
         $snapshot = json_decode($response->json('components.0.snapshot'), true);
         $this->assertNotNull($snapshot['data']['pending'], 'The set-up code opens the QR code.');
 
