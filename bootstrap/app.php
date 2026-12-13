@@ -132,6 +132,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'localeViewPath' => LaravelLocalizationViewPath::class,
             'api.key' => AuthenticateApiKey::class,
             'api.scope' => RequireApiScope::class,
+            // The admin's authenticator code, for the admin-only addresses outside /admin (routes/web.php).
+            'admin.authenticator' => \App\Http\Middleware\RequireAdminAuthenticator::class,
         ]);
 
         // The developer API's rate limit is per key and per plan, so the key

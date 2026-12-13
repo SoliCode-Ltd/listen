@@ -182,39 +182,41 @@ Route::post('/s/{token}/played', [VoiceShareController::class, 'played'])
 Route::middleware('auth')->get('/audio-download', AudioDownloadController::class)
     ->name('audio.download');
 
-Route::middleware('auth')->get('/manual-payment-proof/{email}/{proof_token}', AdminManualPaymentProofController::class)
+// The admin-only addresses outside /admin: after the admin's authenticator code too, as the
+// admin's own pages (App\Http\Middleware\RequireAdminAuthenticator). Members get the 403 they got.
+Route::middleware(['auth', 'admin.authenticator'])->get('/manual-payment-proof/{email}/{proof_token}', AdminManualPaymentProofController::class)
     ->name('admin.manual-payments.proof');
 
-Route::middleware('auth')->get('/admin-audio/cloned-voices/{voice}/{kind}', AdminClonedVoiceAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/cloned-voices/{voice}/{kind}', AdminClonedVoiceAudioController::class)
     ->whereNumber('voice')
     ->whereIn('kind', ['sample', 'consent'])
     ->name('admin.cloned-voices.audio');
 
 // A voice agent's call recording (CallRecordings), for the admin's call page.
-Route::middleware('auth')->get('/admin-audio/agent-calls/{call}', AdminAgentRecordingController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/agent-calls/{call}', AdminAgentRecordingController::class)
     ->where('call', 'cnv_[a-z0-9]{24}')
     ->name('admin.agent-calls.recording');
 
 // A voice hidden from its member (Audio Generations → Hide from member), for admins only.
-Route::middleware('auth')->get('/admin-audio/hidden/{generation}', AdminHiddenAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/hidden/{generation}', AdminHiddenAudioController::class)
     ->whereNumber('generation')
     ->name('admin.hidden-audio');
 
 // A transcript's recording, for the admin's transcript page (Speech to text → Transcripts).
-Route::middleware('auth')->get('/admin-audio/transcripts/{code}', AdminTranscriptionAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/transcripts/{code}', AdminTranscriptionAudioController::class)
     ->where('code', 'tr_[a-z0-9]{24}')
     ->name('admin.transcripts.audio');
 
-Route::middleware('auth')->get('/admin-video/dubs/{dub}/{kind}', AdminVideoDubFileController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-video/dubs/{dub}/{kind}', AdminVideoDubFileController::class)
     ->whereNumber('dub')
     ->whereIn('kind', ['clean', 'preview'])
     ->name('admin.video-dubs.file');
 
 // Video Dubbing → Settings: connect the site's Google Drive, where the dubbed videos are kept.
 // The callback's address is the one added to the Google client's redirect addresses.
-Route::middleware('auth')->get('/admin-drive/google/connect', [AdminDriveController::class, 'connect'])
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-drive/google/connect', [AdminDriveController::class, 'connect'])
     ->name('admin.drive.connect');
-Route::middleware('auth')->get('/admin-drive/google/callback', [AdminDriveController::class, 'callback'])
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-drive/google/callback', [AdminDriveController::class, 'callback'])
     ->name('admin.drive.callback');
 
 // SEO: Sitemap. Building it reads every public page (about 170 addresses) and takes seconds,

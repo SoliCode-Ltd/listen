@@ -304,6 +304,11 @@ if ($admin === null) {
     exit($failed > 0 ? 1 : 0);
 }
 
+// The admin's authenticator code is asked of browsers: this check runs on the server's command line.
+if (method_exists(App\Support\Admin\AdminAuthenticator::class, 'openForServerChecks')) {
+    App\Support\Admin\AdminAuthenticator::openForServerChecks();
+}
+
 $slowest = ['ms' => 0, 'uri' => ''];
 /** One admin page, opened as the admin: its status, size, time and database work; FAIL with the reason. */
 $open = function (string $uri, array $expected = [200], ?string $mustHold = null) use ($app, $kernel, $admin, &$failed, &$slowest): string {

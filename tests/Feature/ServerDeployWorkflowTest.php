@@ -36,6 +36,38 @@ class ServerDeployWorkflowTest extends TestCase
         $this->assertSame("format('".str_repeat("echo ''a {{b}}''\n", 1000)."echo {0}', inputs.mode)", self::asExpression($script));
     }
 
+    public function test_the_admin_authenticator_modes_are_the_owners_and_check_the_whole_email(): void
+    {
+        $yaml = (string) file_get_contents(base_path('.github/workflows/server-deploy.yml'));
+        $start = strpos($yaml, 'if [ "$MODE" = admin-mfa-enrol ] || [ "$MODE" = admin-mfa-reset ]; then');
+        $this->assertNotFalse($start);
+        $block = substr($yaml, $start, (int) strpos($yaml, "\n          fi\n", $start) - $start);
+
+        // Only the owner's account may get a set-up code, before anything reaches the server: the one who
+        // started the run and the one who pressed re-run (a re-run keeps GITHUB_ACTOR as the first run's).
+        $guard = '[ "$GITHUB_ACTOR" = WalledMahmoud ] && [ "${GITHUB_TRIGGERING_ACTOR:-}" = WalledMahmoud ] || {';
+        $this->assertStringContainsString($guard, $block);
+        $this->assertLessThan(strpos($block, '$S "$FIND;'), strpos($block, 'GITHUB_ACTOR'));
+        foreach ([['WalledMahmoud', 'WalledMahmoud', 'accepted'], ['WalledMahmoud', 'someone-else', 'refused'],
+            ['someone-else', 'WalledMahmoud', 'refused'], ['WalledMahmoud', null, 'refused']] as [$actor, $triggering, $want]) {
+            $env = ['GITHUB_ACTOR' => $actor] + ($triggering !== null ? ['GITHUB_TRIGGERING_ACTOR' => $triggering] : []);
+            $script = ($triggering === null ? 'unset GITHUB_TRIGGERING_ACTOR; ' : '').substr($guard, 0, -1).'{ echo refused; exit 1; }; echo accepted';
+            $result = Process::env($env)->run(['bash', '-c', $script]);
+            $this->assertSame($want, trim($result->output()), 'actor '.$actor.', re-run by '.json_encode($triggering));
+        }
+        // The email is checked whole: grep -q would pass a value whose second line breaks out of the quotes.
+        $this->assertStringContainsString('[[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || {', $block);
+        $this->assertStringNotContainsString('grep', $block);
+
+        $check = <<<'SH'
+            [[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] && echo accepted || echo refused
+            SH;
+        foreach (["owner@example.com" => 'accepted', "a@b.c\nx'; id" => 'refused', "a@b.c'; id" => 'refused', '' => 'refused'] as $member => $want) {
+            $result = Process::env(['MEMBER' => $member])->run(['bash', '-c', $check]);
+            $this->assertSame($want, trim($result->output()), 'member: '.json_encode($member));
+        }
+    }
+
     /**
      * A script holding ${{ }} the way GitHub checks its length: one
      * format('…', …) expression, with every ' { } of the plain text doubled.
