@@ -88,7 +88,8 @@ final class FirstJoin
      * - a pay link that took money for this account (pay_links, PayLink::MONEY_TAKEN);
      * - an active plan with a price, or a pack, that no unpaid free trial gives (one the team
      *   granted, kept so that its keys keep working).
-     * A free trial that has not charged yet is not a payment: it needs only a card on file.
+     * A free trial that has not charged yet is not a payment, nor one cancelled before it charged: it
+     * needs only a card on file.
      */
     public static function hasPaid(User $user): bool
     {
@@ -112,10 +113,15 @@ final class FirstJoin
             || self::grantedPaidPlan($userId);
     }
 
-    /** An active plan with a price, or a pack, while no unpaid free trial is open (a trial's plan is not a payment). */
+    /**
+     * An active plan with a price, or a pack, while no unpaid free trial is open (a trial's plan is not
+     * a payment): one still trialing, or one cancelled before it charged whose plan runs to its end date
+     * (PlanAccessService::userHasUnpaidTrialWindow).
+     */
     private static function grantedPaidPlan(int $userId): bool
     {
-        if (BillingTrial::query()->where('user_id', $userId)->whereNull('paid_at')->where('status', BillingTrial::STATUS_TRIALING)->exists()) {
+        if (BillingTrial::query()->where('user_id', $userId)->whereNull('paid_at')->where('status', BillingTrial::STATUS_TRIALING)->exists()
+            || app(PlanAccessService::class)->userHasUnpaidTrialWindow($userId)) {
             return false;
         }
 

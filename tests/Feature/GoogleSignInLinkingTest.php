@@ -257,6 +257,31 @@ class GoogleSignInLinkingTest extends TestCase
             'stripe_id' => 'sub_i'.$u->id, 'stripe_status' => 'incomplete', 'stripe_price' => 'p', 'quantity' => 1])), 'a checkout whose payment failed');
         $this->assertTrue($paid(fn (User $u) => app(PlanAccessService::class)->assignPlan($u, Plan::factory()->paid()->create(), 'active',
             now()->addMonth(), now()->subDay())), 'a paid plan the team granted');
+        $this->assertFalse($paid(fn (User $u) => $this->cancelledUnpaidTrial($u, 'sub_ct'.$u->id)), 'a free trial cancelled before it charged');
+    }
+
+    public function test_a_free_trial_cancelled_before_it_charged_is_not_a_payment(): void
+    {
+        // The stranger started a free trial with their own card and cancelled it at once: its plan
+        // runs to the trial's end date, but nothing was ever charged.
+        $member = $this->strangersAccount();
+        $ways = $this->waysIn($member);
+        $plan = $this->cancelledUnpaidTrial($member, 'sub_trial_cancelled');
+        $this->assertFalse(FirstJoin::hasPaid($member));
+        $trialBefore = BillingTrial::query()->where('user_id', $member->id)->get()->toArray();
+        $planBefore = DB::table('subscriptions')->where('user_id', $member->id)->get()->toArray();
+
+        $this->fakeGoogleUser(['email_verified' => true]);
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect();
+
+        $this->assertAuthenticatedAs($member);
+        $this->assertNull(ApiKey::findActiveByPlain($ways['key']));
+        $this->assertTrue($ways['app']->fresh()->isRevoked());
+        $this->assertSame(0, AppDevice::query()->where('user_id', $member->id)->count());
+        // Its trial and plan stay as they were.
+        $this->assertEquals($trialBefore, BillingTrial::query()->where('user_id', $member->id)->get()->toArray());
+        $this->assertEquals($planBefore, DB::table('subscriptions')->where('user_id', $member->id)->get()->toArray());
+        $this->assertSame($plan->id, app(PlanAccessService::class)->resolveActivePlanForUserId($member->id)?->id);
     }
 
     public function test_a_confirmed_account_is_joined_exactly_as_before(): void
@@ -417,6 +442,23 @@ class GoogleSignInLinkingTest extends TestCase
         }
 
         return $user->fresh();
+    }
+
+    /**
+     * A free trial cancelled at period end before it charged (TrialOutcomeService: canceled, paid_at
+     * empty), its priced plan still on until the trial's end date, as Stripe still calls it trialing.
+     */
+    private function cancelledUnpaidTrial(User $user, string $stripeId): Plan
+    {
+        $plan = Plan::factory()->paid()->create();
+        app(PlanAccessService::class)->assignPlan($user, $plan, 'active', now()->addDays(7), now()->subDay());
+        BillingTrial::query()->create(['user_id' => $user->id, 'plan_id' => $plan->id, 'quota_plan_id' => $plan->id,
+            'billing_cycle' => 'monthly', 'status' => BillingTrial::STATUS_CANCELED, 'amount_cents' => 2900, 'canceled_at' => now(),
+            'stripe_subscription_id' => $stripeId, 'started_at' => now(), 'trial_ends_at' => now()->addDays(7)]);
+        BillingSubscription::query()->create(['user_id' => $user->id, 'type' => 'default', 'stripe_id' => $stripeId,
+            'stripe_status' => 'trialing', 'stripe_price' => 'price_x', 'quantity' => 1, 'trial_ends_at' => now()->addDays(7)]);
+
+        return $plan;
     }
 
     /**
