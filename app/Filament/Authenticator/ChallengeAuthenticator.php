@@ -101,10 +101,9 @@ class ChallengeAuthenticator extends SimplePage
         if ($this->useRecoveryCode) {
             $passed = AdminAuthenticator::useRecoveryCode($user, $this->recoveryCode);
         } elseif (! AdminAuthenticator::takeCodeTry($user)) {
-            // 10 wrong codes from the app in a row: only a recovery code now.
+            // 10 wrong codes from the app in a row: only a recovery code now (the page says why).
             $this->code = '';
             $this->useRecoveryCode = true;
-            $this->addError('recoveryCode', self::LOCKED);
 
             return;
         } else {
@@ -114,9 +113,9 @@ class ChallengeAuthenticator extends SimplePage
         if (! $passed) {
             AdminAuthenticator::codeWrong($user, $this->useRecoveryCode ? 'recovery code' : 'code page', ! $this->useRecoveryCode);
             if (! $this->useRecoveryCode && AdminAuthenticator::codesLocked($user)) {
+                // That was the 10th in a row: only a recovery code now (the page says why).
                 $this->code = '';
                 $this->useRecoveryCode = true;
-                $this->addError('recoveryCode', self::LOCKED);
 
                 return;
             }
