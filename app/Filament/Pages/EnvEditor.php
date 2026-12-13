@@ -61,8 +61,15 @@ class EnvEditor extends Page implements HasForms
     #[Locked]
     public array $hiddenKeys = [];
 
-    /** A name with any of these is a secret (API keys, passwords, private keys, signing salts). */
-    protected const SECRET_WORDS = ['KEY', 'SECRET', 'TOKEN', 'PASSWORD', 'PASS', 'CREDENTIAL', 'PRIVATE', 'DSN', 'JSON', 'AUTH', 'SALT', 'HASH'];
+    /** A name with any of these anywhere in it is a secret. */
+    protected const SECRET_WORDS = ['SECRET', 'PASSWORD', 'PASSWD', 'CREDENTIAL', 'PRIVATE', 'SALT', 'HASH'];
+
+    /**
+     * Names that would read as secrets but hold settings anyone may see: a file
+     * location, a public address, counts of tokens, and the framework's own names.
+     * Their value is still hidden when it is a secret itself (see isSecret).
+     */
+    protected const NOT_SECRET_NAMES = ['/_PATH$/', '/_TOKEN_URI$/', '/_PER_TOKEN$/', '/^DB_FOREIGN_KEYS$/', '/^AUTH_PASSWORD_(BROKER|TIMEOUT|RESET_TOKEN_TABLE)$/'];
 
     public function mount(): void
     {
@@ -89,7 +96,7 @@ class EnvEditor extends Page implements HasForms
                 $this->rawKeys[$key] = true;
             }
 
-            if ($this->isSecret($key, $value)) {
+            if ($entry['spans'] || $this->isSecret($key, $value)) {
                 // Never sent to the browser: the field starts empty and only takes a new value.
                 $this->hiddenKeys[$key] = trim($value) !== '';
                 $value = '';
@@ -130,6 +137,7 @@ class EnvEditor extends Page implements HasForms
                                     ->autocomplete('off')
                                     ->placeholder(fn (Get $get): ?string => $this->isHiddenRow($get('key'), $get('is_new'))
                                         ? ($this->hiddenKeys[$get('key')] ? 'Set (hidden). Type a new value to replace it' : 'Not set. Type a value to set it')
+                                            .(isset($this->rawKeys[$get('key')]) ? ', with \\n for each line break' : '')
                                         : null)
                                     ->extraInputAttributes(fn (Get $get): array => $this->isHiddenRow($get('key'), $get('is_new'))
                                         ? ['spellcheck' => 'false', 'data-1p-ignore' => 'true', 'data-lpignore' => 'true', 'data-bwignore' => 'true']
@@ -199,7 +207,7 @@ class EnvEditor extends Page implements HasForms
 
             $current = $onDisk[$key] ?? null;
             $secret = array_key_exists($key, $this->hiddenKeys)
-                || ($current !== null && $this->isSecret($key, $current['value']));
+                || ($current !== null && ($current['spans'] || $this->isSecret($key, $current['value'])));
             if ($secret && trim($value) === '') {
                 continue; // a hidden secret left empty is kept exactly as it is
             }
@@ -321,9 +329,10 @@ class EnvEditor extends Page implements HasForms
     protected function parseEnv(string $content): array
     {
         $entries = [];
+        $lines = explode("\n", $content);
 
-        foreach (explode("\n", $content) as $line) {
-            $line = trim($line);
+        for ($i = 0, $count = count($lines); $i < $count; $i++) {
+            $line = trim($lines[$i]);
             if ($line === '' || str_starts_with($line, '#')) {
                 continue;
             }
@@ -342,6 +351,18 @@ class EnvEditor extends Page implements HasForms
                     $raw = true;
                 }
 
+                if ($read === null) {
+                    // Its value goes on over the next lines (a private key, a JSON file):
+                    // those lines are part of it, never variables of their own.
+                    $text = rtrim($lines[$i], "\r");
+                    while ($i + 1 < $count) {
+                        $text .= "\n".rtrim($lines[++$i], "\r");
+                        if (EnvFile::read($text) !== null) {
+                            break;
+                        }
+                    }
+                }
+
                 $entries[] = ['key' => $key, 'value' => $value, 'raw' => $raw, 'spans' => $read === null];
             }
         }
@@ -350,28 +371,45 @@ class EnvEditor extends Page implements HasForms
     }
 
     /**
-     * A secret, never sent to the browser: a name with a secret word (a file
-     * location, *_PATH, is not one), or a value that is one whatever its name:
-     * a web address with a password in it, a private key, a service account's
-     * JSON, or a payment key.
+     * A secret, never sent to the browser: by its name (an API key, token,
+     * password, private key, credentials, signing salt), or by its value
+     * whatever its name: a web address with a password in it, a private key,
+     * a service account's JSON or a payment key.
      */
     protected function isSecret(string $key, string $value): bool
     {
+        $value = trim($value);
+        if (preg_match('~^[a-z][a-z0-9+.\-]*://[^/?#@\s]*:[^/?#@\s]+@~i', $value)
+            || str_contains($value, '-----BEGIN')
+            || str_contains($value, 'private_key')
+            || preg_match('/^(sk|rk)_(live|test)_|^whsec_/', $value)) {
+            return true;
+        }
+
         $name = strtoupper($key);
-        if (! str_ends_with($name, '_PATH')) {
-            foreach (self::SECRET_WORDS as $word) {
-                if (str_contains($name, $word)) {
-                    return true;
-                }
+        foreach (self::NOT_SECRET_NAMES as $pattern) {
+            if (preg_match($pattern, $name)) {
+                return false;
             }
         }
 
-        $value = trim($value);
+        foreach (self::SECRET_WORDS as $word) {
+            if (str_contains($name, $word)) {
+                return true;
+            }
+        }
 
-        return (bool) preg_match('~^[a-z][a-z0-9+.\-]*://[^/?#@\s]*:[^/?#@\s]+@~i', $value)
-            || str_contains($value, '-----BEGIN')
-            || str_contains($value, 'private_key')
-            || (bool) preg_match('/^(sk|rk)_(live|test)_|^whsec_/', $value);
+        // Shorter words count as a whole part of the name, so MAX_TOKENS or
+        // GOOGLE_OAUTH_VERIFY_SSL stay plain settings: KEY and TOKEN (also as
+        // in APIKEY), KEYS, PASS, PWD, DSN, JSON, and AUTH as the last part.
+        $parts = explode('_', $name);
+        foreach ($parts as $part) {
+            if (str_ends_with($part, 'KEY') || str_ends_with($part, 'TOKEN') || in_array($part, ['KEYS', 'PASS', 'PWD', 'DSN', 'JSON'], true)) {
+                return true;
+            }
+        }
+
+        return end($parts) === 'AUTH';
     }
 
     /** A row loaded from .env whose value is hidden. */

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\EnvEditor;
 use App\Models\User;
+use Dotenv\Parser\Parser;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -90,6 +91,7 @@ class EnvEditorSecretsTest extends TestCase
         $this->assertNoSecretIn($html, 'the page as served (with its wire:snapshot)');
         $this->assertStringContainsString('Set (hidden)', $html);
         $this->assertStringContainsString('Not set', $html, 'an empty secret says so');
+        $this->assertStringContainsString('with \\n for each line break', $html, 'a key over several lines says how to type one');
 
         $page = Livewire::test(EnvEditor::class);
         $this->assertNoSecretIn($page->html(), 'the component HTML');
@@ -221,11 +223,38 @@ class EnvEditorSecretsTest extends TestCase
 
     public function test_a_secret_written_over_several_lines_is_kept_and_cannot_be_half_replaced(): void
     {
-        $this->writeEnv("APP_NAME=Listen\nAPNS_PRIVATE_KEY=\"-----BEGIN KEY-----\nSENTINELmulti\n-----END KEY-----\"\nLISTEN_BILLING_GRACE_DAYS=7\n");
+        $this->writeEnv(implode("\n", [
+            'APP_NAME=Listen',
+            'APNS_PRIVATE_KEY="-----BEGIN KEY-----',
+            'MIIBSENTINELbody1==',
+            'FOO=SENTINELlookslikeavariable',
+            '# SENTINELcomment=inside',
+            '-----END KEY-----"',
+            // phpdotenv takes a value over several lines in double quotes only.
+            'GOOGLE_TTS_CREDENTIALS_JSON="{',
+            '  \\"type\\": \\"service_account\\",',
+            '  \\"private_key\\": \\"SENTINELjsonkey=\\"',
+            '}"',
+            'LISTEN_NOTE="first line',
+            'SENTINELnote=second line"',
+            'LISTEN_BILLING_GRACE_DAYS=7',
+            '',
+        ]));
         $before = $this->env();
+        $this->assertCount(5, (new Parser)->parse($before), 'a file the site really loads');
 
+        $html = $this->get(EnvEditor::getUrl())->assertOk()->getContent();
         $page = Livewire::test(EnvEditor::class);
-        $this->assertStringNotContainsString('SENTINELmulti', json_encode($page->snapshot).$page->html());
+        foreach ([$html, $page->html(), json_encode($page->snapshot)] as $text) {
+            $this->assertStringNotContainsString('SENTINEL', $text, 'no line of a value over several lines reaches the page');
+        }
+        $this->assertSame(
+            ['APP_NAME', 'APNS_PRIVATE_KEY', 'GOOGLE_TTS_CREDENTIALS_JSON', 'LISTEN_NOTE', 'LISTEN_BILLING_GRACE_DAYS'],
+            collect($page->get('data.entries'))->pluck('key')->all(),
+            'the lines inside a value are not variables of their own'
+        );
+        $this->assertSame('7', collect($page->get('data.entries'))->firstWhere('key', 'LISTEN_BILLING_GRACE_DAYS')['value']);
+
         $page->call('save');
         $this->assertSame($before, $this->env(), 'a save with no change leaves it alone');
 
@@ -234,6 +263,39 @@ class EnvEditorSecretsTest extends TestCase
             ->call('save')
             ->assertNotified('APNS_PRIVATE_KEY runs over several lines in .env');
         $this->assertSame($before, $this->env());
+
+        $page = Livewire::test(EnvEditor::class);
+        $page->set('data.entries', $this->withValue($page->get('data.entries'), 'LISTEN_BILLING_GRACE_DAYS', '9'))->call('save');
+        $this->assertOnlyLineChanged($before, $this->env(), 'LISTEN_BILLING_GRACE_DAYS', 'LISTEN_BILLING_GRACE_DAYS=9');
+    }
+
+    public function test_secret_names_are_hidden_and_plain_settings_with_look_alike_names_are_not(): void
+    {
+        $hidden = [
+            'ANTHROPIC_API_KEY', 'APP_PREVIOUS_KEYS', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'APNS_KEY_ID',
+            'GOOGLE_CLIENT_SECRET', 'MAIL_PASSWORD', 'SMTP_PASS', 'MAIL_PWD', 'WHATSAPP_TOKEN', 'SLACK_BOT_USER_OAUTH_TOKEN',
+            'OPENAI_APIKEY', 'SPEECH_TTS_CREDENTIALS_JSON', 'SENTRY_LARAVEL_DSN', 'HASHIDS_SALT', 'BASIC_AUTH',
+            'APPLE_SIGNIN_PRIVATE_KEY', 'STRIPE_KEY',
+        ];
+        $shown = [
+            'LISTEN_AGENT_CLAUDE_MAX_TOKENS', 'LISTEN_AGENT_HISTORY_TOKENS', 'ANALYTICS_GEMINI_CHARS_PER_TOKEN',
+            'AUTH_PASSWORD_TIMEOUT', 'AUTH_GUARD', 'GOOGLE_OAUTH_VERIFY_SSL', 'DB_FOREIGN_KEYS', 'SPEECH_TTS_TOKEN_URI',
+            'APNS_PRIVATE_KEY_PATH', 'FCM_CREDENTIALS_PATH', 'LISTEN_BILLING_GRACE_DAYS',
+        ];
+        $lines = [];
+        foreach (array_merge($hidden, $shown) as $n => $key) {
+            $lines[] = $key.'=value'.$n;
+        }
+        $this->writeEnv(implode("\n", $lines)."\n");
+
+        $page = Livewire::test(EnvEditor::class);
+        $values = collect($page->get('data.entries'))->pluck('value', 'key');
+        foreach ($hidden as $key) {
+            $this->assertSame('', $values[$key], $key.' is hidden');
+        }
+        foreach ($shown as $key) {
+            $this->assertNotSame('', $values[$key], $key.' is shown as today');
+        }
     }
 
     private function assertNoSecretIn(string $text, string $where): void
