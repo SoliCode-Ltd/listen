@@ -6,6 +6,7 @@ use App\Filament\Resources\ApiKeyResource\Pages;
 use App\Filament\Resources\ApiKeyResource\Pages\ListApiKeys;
 use App\Filament\Resources\ApiKeyResource\Pages\ViewApiKey;
 use App\Filament\Resources\ApiKeyResource\RelationManagers\RequestsRelationManager;
+use App\Mcp\ConnectedApps;
 use App\Models\ApiKey;
 use App\Models\ApiKeyUsage;
 use App\Models\ApiRequestLog;
@@ -157,7 +158,8 @@ class ApiKeyResource extends Resource
             ->requiresConfirmation()
             ->modalDescription('The key stops working at once. The member can make a new one if their plan includes the API.')
             ->action(function (ApiKey $record): void {
-                $record->revoke();
+                // A connected AI app loses its key and every token it holds, as when the member disconnects it.
+                $record->isConnectedApp() ? ConnectedApps::disconnect($record) : $record->revoke();
                 Notification::make()->title('Key revoked')->success()->send();
             });
     }
