@@ -230,6 +230,10 @@ if ($admin === null) {
         'usage-counters', 'subscriptions', 'video-dubs', 'contacts', 'generation-errors', 'text-items',
         'api-request-logs', 'cloned-voices', 'designed-voices', 'manual-payment-requests', 'referral-conversions',
         'social-share-logs', 'voices', 'voice-samples', 'demo-fraud-signals', 'transcriptions'];
+    // The admin's authenticator code is asked of browsers: this check runs on the server's command line.
+    if (method_exists(App\Support\Admin\AdminAuthenticator::class, 'openForServerChecks')) {
+        App\Support\Admin\AdminAuthenticator::openForServerChecks();
+    }
     foreach ($lists as $list) {
         $open($admin, '/admin/'.$list, [200], 'admin');
     }
