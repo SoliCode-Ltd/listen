@@ -50,13 +50,23 @@ $rows = DB::table('users as u')
 $made = DB::table('audio_generations')->where('status', 'done')->whereIn('user_id', $rows->pluck('id')->all() ?: [0])
     ->distinct()->pluck('user_id')->flip();
 
+// A free member's voices are the free demo's (demo_voice_generations), kept apart from the studio's.
+$demo = Schema::hasTable('demo_voice_generations') && Schema::hasColumn('demo_voice_generations', 'user_id')
+    ? DB::table('demo_voice_generations')->whereIn('user_id', $rows->pluck('id')->all() ?: [0])
+        ->groupBy('user_id')->selectRaw('user_id, count(*) as n')->get()->pluck('n', 'user_id')
+    : collect();
+
 $out = [];
 foreach ($rows as $r) {
     $campaign = trim((string) ($r->campaign ?? '')) ?: 'not recorded';
     $country = strtoupper((string) ($r->country_code ?? '')) ?: '??';
     $day = substr((string) $r->created_at, 0, 10);
     $period = $day >= '2026-12-12' ? 'since_12_dec' : 'before_12_dec';
-    $out[$campaign][$period][$country] ??= ['signups' => 0, 'made_a_voice' => 0];
+    $out[$campaign][$period][$country] ??= ['signups' => 0, 'made_a_voice' => 0, 'made_a_free_voice' => 0, 'free_voices' => 0];
+    if (isset($demo[$r->id])) {
+        $out[$campaign][$period][$country]['made_a_free_voice']++;
+        $out[$campaign][$period][$country]['free_voices'] += (int) $demo[$r->id];
+    }
     $out[$campaign][$period][$country]['signups']++;
     if (isset($made[$r->id])) {
         $out[$campaign][$period][$country]['made_a_voice']++;
