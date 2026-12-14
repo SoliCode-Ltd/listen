@@ -231,8 +231,12 @@
 
   // A moment after the member finishes listening to a voice, never while one is being made or
   // another sheet or dialog is open: the server says whether this is the time (and counts it).
+  // Only a sheet or dialog that is really on screen counts: the studio's pickers (voice, dialect,
+  // emotion) stay in the page after they close, folded inside a hidden box, and a member who had
+  // opened one was never asked.
+  function onScreen(el) { return el.getClientRects().length > 0; }
   function busy() {
-    return Boolean(document.querySelector('.ls-sheet, dialog[open], [aria-modal="true"]:not([hidden])')) || (document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName));
+    return Array.prototype.some.call(document.querySelectorAll('.ls-sheet, dialog[open], [aria-modal="true"]:not([hidden])'), onScreen) || Boolean(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName));
   }
   function maybe() {
     if (shown || asking || tries >= 2 || busy()) return;

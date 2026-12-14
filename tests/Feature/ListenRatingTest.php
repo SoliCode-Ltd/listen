@@ -182,6 +182,20 @@ class ListenRatingTest extends TestCase
 
     // ── What counts ──────────────────────────────────────────────────────────
 
+    /**
+     * The studio's pickers (voice, dialect, emotion) stay in the page after they close, folded
+     * inside a hidden box: a member who had opened one was never asked, because the page took the
+     * folded picker for an open dialog. Only a dialog that is on screen makes the question wait.
+     */
+    public function test_a_closed_picker_left_in_the_page_does_not_stop_the_question(): void
+    {
+        $page = $this->studio($this->member(voices: 3))->assertOk()->getContent();
+
+        $this->assertStringContainsString('function onScreen(el) { return el.getClientRects().length > 0; }', $page);
+        $this->assertStringContainsString("document.querySelectorAll('.ls-sheet, dialog[open], [aria-modal=\"true\"]:not([hidden])'), onScreen)", $page);
+        $this->assertStringNotContainsString("Boolean(document.querySelector('.ls-sheet, dialog[open]", $page);
+    }
+
     public function test_the_figures_leave_out_staff_and_what_the_owner_left_out(): void
     {
         $this->rated(5);
