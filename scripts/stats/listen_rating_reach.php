@@ -133,6 +133,44 @@ $out['members_who_made_a_voice_since'] = [
     'of_them_asked' => $couldAsked,
     'voices_they_made_since' => (int) $makers->sum('recent'),
 ];
+/*
+ * Each member who could be asked, without saying who: how many voices they made since, how many
+ * of those through a developer key (no studio page open), how long the voices were, whether they
+ * gave any voice a thumb since (a thumb shows only once a voice has been heard in the studio),
+ * and whether they were asked.
+ */
+$couldIds = [];
+foreach ($makers as $m) {
+    $old = Carbon::parse($m->joined)->lte(Carbon::parse($m->last_voice)->subHours(ListenRatings::ACCOUNT_HOURS));
+    if ($old && (int) ($totals[$m->user_id] ?? 0) >= ListenRatings::VOICES_FIRST) {
+        $couldIds[] = (int) $m->user_id;
+    }
+}
+$hasKey = Schema::hasColumn('audio_generations', 'api_key_id');
+$perMember = DB::table('audio_generations')->where('status', 'done')->where('created_at', '>=', $since)
+    ->whereIn('user_id', $couldIds ?: [0])->groupBy('user_id')
+    ->selectRaw('user_id, count(*) as n, '.($hasKey ? 'sum(case when api_key_id is null then 0 else 1 end)' : '0').' as by_key, round(avg(duration_seconds)) as avg_seconds, max(duration_seconds) as longest_seconds, min(created_at) as first_voice, max(created_at) as last_voice')
+    ->get();
+$thumbs = Schema::hasTable('voice_ratings')
+    ? DB::table('voice_ratings')->whereIn('user_id', $couldIds ?: [0])->where('rated_at', '>=', $since)->whereNotNull('rating')
+        ->groupBy('user_id')->selectRaw('user_id, count(*) as n')->get()->pluck('n', 'user_id')
+    : collect();
+$out['each_member_who_could_be_asked'] = $perMember->sortByDesc('n')->values()->map(fn ($r): array => [
+    'voices_since' => (int) $r->n,
+    'through_a_developer_key' => (int) $r->by_key,
+    'all_voices_ever' => (int) ($totals[$r->user_id] ?? 0),
+    'average_seconds' => (int) $r->avg_seconds,
+    'longest_seconds' => (int) $r->longest_seconds,
+    'first_voice' => $r->first_voice,
+    'last_voice' => $r->last_voice,
+    'thumbs_given_since' => (int) ($thumbs[$r->user_id] ?? 0),
+    'asked' => in_array((int) $r->user_id, $askedIds, true),
+])->all();
+$out['thumbs_on_voices_since'] = Schema::hasTable('voice_ratings')
+    ? ['by_members' => DB::table('voice_ratings')->where('rated_at', '>=', $since)->whereNotNull('rating')->whereNotIn('user_id', $staff)->count(),
+        'members' => DB::table('voice_ratings')->where('rated_at', '>=', $since)->whereNotNull('rating')->whereNotIn('user_id', $staff)->distinct()->count('user_id')]
+    : null;
+
 $out['note'] = 'could_be_asked counts every finished voice, also those made through the API, the apps or an AI app, where the studio page is not open; a member is asked only after listening to a voice to its end in the studio.';
 
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
