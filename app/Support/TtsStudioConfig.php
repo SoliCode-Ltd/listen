@@ -3,6 +3,9 @@
 namespace App\Support;
 
 use App\Models\SiteSetting;
+use App\Models\User;
+use App\Services\LocalizedPricingService;
+use Illuminate\Http\Request;
 
 class TtsStudioConfig
 {
@@ -278,12 +281,12 @@ class TtsStudioConfig
         $normalizedLanguage = self::normalizeLanguage($language);
         $setting = trim((string) SiteSetting::get(
             "tts_default_performance_style_{$normalizedLanguage}",
-            $normalizedLanguage === 'ar' ? 'promo' : 'neutral'
+            'neutral'
         ));
 
-        return in_array($setting, self::performanceStyleValues(), true)
-            ? $setting
-            : ($normalizedLanguage === 'ar' ? 'promo' : 'neutral');
+        // A plain, natural reading unless the admin chose another (it used to be a promo read
+        // for Arabic, which turned a story or a lesson into an advert).
+        return in_array($setting, self::performanceStyleValues(), true) ? $setting : 'neutral';
     }
 
     /**
@@ -350,6 +353,50 @@ class TtsStudioConfig
         return in_array($setting, self::emotionValues(), true)
             ? $setting
             : ($normalizedLanguage === 'ar' ? 'confident' : 'neutral');
+    }
+
+    /** The admin's switch (TTS settings): each member's studio opens on their own country's dialect. */
+    public const DIALECT_BY_COUNTRY_SETTING = 'tts_default_dialect_by_country';
+
+    public static function dialectByCountry(): bool
+    {
+        return filter_var(SiteSetting::get(self::DIALECT_BY_COUNTRY_SETTING, '1'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * The dialect a member's studio (and the demo, and the dub studio) opens on. For Arabic with
+     * the admin's switch on: the everyday dialect of the member's country (kept at their first
+     * sign-in, else where this request comes from), and Modern Standard Arabic for a member
+     * anywhere else; the member can still pick any dialect. Otherwise the admin's default.
+     *
+     * It used to be Egyptian for everyone: a member in Riyadh who did not change it had their
+     * text rewritten into Egyptian words and read in an Egyptian accent.
+     */
+    public static function startingDialect(string $language, ?User $user = null, ?Request $request = null): string
+    {
+        $normalizedLanguage = self::normalizeLanguage($language);
+        if ($normalizedLanguage !== 'ar' || ! self::dialectByCountry()) {
+            return self::defaultDialect($normalizedLanguage);
+        }
+
+        $available = self::dialectValues('ar');
+        $dialect = ArabicDialects::forCountry(self::memberCountry($user, $request));
+        if ($dialect !== null && in_array($dialect, $available, true)) {
+            return $dialect;
+        }
+
+        return in_array('ar-XA', $available, true) ? 'ar-XA' : self::defaultDialect('ar');
+    }
+
+    /** The member's country: the one kept at their first sign-in, else the request's own. */
+    private static function memberCountry(?User $user, ?Request $request): ?string
+    {
+        $saved = strtoupper(trim((string) ($user?->country_code ?? '')));
+        if (preg_match('/^[A-Z]{2}$/', $saved) === 1) {
+            return $saved;
+        }
+
+        return $request !== null ? rescue(fn () => app(LocalizedPricingService::class)->headerCountry($request), null, false) : null;
     }
 
     public static function defaultDialect(string $language): string

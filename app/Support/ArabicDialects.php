@@ -894,6 +894,43 @@ final class ArabicDialects
     ];
 
     /**
+     * The everyday dialect of each Arab country, for the dialect a member's studio opens on
+     * (App\Support\TtsStudioConfig::startingDialect). A country not here (outside the Arab
+     * world, or where no one dialect is the common one) opens on Modern Standard Arabic.
+     *
+     * @var array<string, string>
+     */
+    public const BY_COUNTRY = [
+        'SA' => 'ar-SA',
+        'AE' => 'ar-AE',
+        'KW' => 'ar-KW',
+        'QA' => 'ar-QA',
+        'BH' => 'ar-BH',
+        'OM' => 'ar-OM',
+        'IQ' => 'ar-IQ',
+        'YE' => 'ar-YE',
+        'LB' => 'ar-LB',
+        'SY' => 'ar-SY',
+        'JO' => 'ar-JO',
+        'PS' => 'ar-PS',
+        'EG' => 'ar-EG',
+        'SD' => 'ar-SD',
+        'SS' => 'ar-SS',
+        'TD' => 'ar-TD',
+        'LY' => 'ar-LY',
+        'TN' => 'ar-TN',
+        'DZ' => 'ar-DZ',
+        'MA' => 'ar-MA',
+        'MR' => 'ar-MR',
+    ];
+
+    /** The everyday dialect of a country (two letters), or null where there is none. */
+    public static function forCountry(?string $country): ?string
+    {
+        return self::BY_COUNTRY[strtoupper(trim((string) $country))] ?? null;
+    }
+
+    /**
      * True when the text has words from a spoken dialect in it (ignoring diacritics).
      * Used to skip a Fusha rewrite that would change nothing.
      */
