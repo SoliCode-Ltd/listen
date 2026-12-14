@@ -275,7 +275,7 @@ final class ApiDocs
             ],
             'styles' => [['value' => 'assistant', 'name' => 'Assistant', 'name_ar' => 'مساعد']],
             'emotions' => [['value' => 'warm', 'name' => 'Warm', 'name_ar' => 'دافئ']],
-            'defaults' => ['ar' => ['dialect' => 'ar-EG', 'style' => 'promo', 'emotion' => 'confident']],
+            'defaults' => ['ar' => ['dialect' => 'ar-EG', 'style' => 'neutral', 'emotion' => 'confident']],
             'voice_settings' => ['speed' => ['min' => 0.5, 'max' => 2.0, 'default' => 1.0], 'pitch' => ['min' => -10, 'max' => 10, 'default' => 0]],
             'audio_effects' => [
                 ['value' => 'hall', 'name' => 'Concert hall', 'name_ar' => 'قاعة كبيرة'],

@@ -160,15 +160,6 @@ class LocalizedPricingService
     ];
 
     /**
-     * @return array{
-     *   country_code:string,
-     *   currency:string,
-     *   source:string,
-     *   used_fallback:bool,
-     *   is_egypt:bool
-     * }
-     */
-    /**
      * The country a request comes from, read only from the headers the site's proxy sets
      * (Cloudflare's CF-IPCountry on the live site): no address lookup and no fallback, so
      * it costs nothing on a page load. Null when no header says.
@@ -186,6 +177,15 @@ class LocalizedPricingService
         return null;
     }
 
+    /**
+     * @return array{
+     *   country_code:string,
+     *   currency:string,
+     *   source:string,
+     *   used_fallback:bool,
+     *   is_egypt:bool
+     * }
+     */
     public function resolveCountryContext(?Request $request = null): array
     {
         $request ??= request();

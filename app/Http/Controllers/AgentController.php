@@ -23,6 +23,7 @@ use App\Services\Agents\SiteReader;
 use App\Services\Agents\WordPressPlugin;
 use App\Support\Agents\AgentVoices;
 use App\Support\ArabicDialects;
+use App\Support\TtsStudioConfig;
 use App\Support\CreditPeriod;
 use App\Support\WhatsApp\AgentWhatsApp;
 use Illuminate\Http\JsonResponse;
@@ -472,6 +473,8 @@ class AgentController extends Controller
         return [
             'agent' => $agent,
             'dialects' => $dialects,
+            // A new agent starts on its owner's own country's dialect, as the studio does.
+            'startingDialect' => TtsStudioConfig::startingDialect('ar', $request->user(), $request),
             'voicesAr' => AgentVoices::all('ar', $arabic),
             'voicesEn' => AgentVoices::all('en', $arabic),
             'widget' => $agent?->mainWidget(),

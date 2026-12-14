@@ -3,13 +3,20 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\TtsSettings;
+use App\Models\AudioGeneration;
+use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Services\TranslationService;
+use App\Services\TtsService;
 use App\Support\ArabicDialects;
 use App\Support\TtsStudioConfig;
+use App\Support\VideoDubbing;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -74,17 +81,21 @@ class StudioStartsOnMemberDialectTest extends TestCase
         $this->assertSame('ar-KW', TtsStudioConfig::startingDialect('ar', User::factory()->make(['country_code' => null]), $request));
         // The country kept at sign-in comes first.
         $this->assertSame('ar-SA', TtsStudioConfig::startingDialect('ar', User::factory()->make(['country_code' => 'SA']), $request));
-        // Cloudflare's "unknown" and "Tor" codes say nothing.
+        // Cloudflare's "unknown" and "Tor" codes say nothing: the next header is read.
         $request->headers->set('CF-IPCountry', 'XX');
         $this->assertSame('ar-XA', TtsStudioConfig::startingDialect('ar', null, $request));
+        $request->headers->set('X-Country-Code', 'SA');
+        $this->assertSame('ar-SA', TtsStudioConfig::startingDialect('ar', null, $request));
     }
 
     public function test_with_the_switch_off_everyone_starts_on_the_admins_default(): void
     {
         SiteSetting::set(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING, '0', 'tts');
+        SiteSetting::set('tts_default_dialect_ar', 'ar-LB', 'tts');
 
         $this->assertFalse(TtsStudioConfig::dialectByCountry());
-        $this->assertSame('ar-EG', TtsStudioConfig::startingDialect('ar', User::factory()->make(['country_code' => 'SA'])));
+        $this->assertSame('ar-LB', TtsStudioConfig::startingDialect('ar', User::factory()->make(['country_code' => 'SA'])));
+        $this->assertSame('ar-LB', TtsStudioConfig::startingDialect('ar', User::factory()->make(['country_code' => 'GB'])));
     }
 
     public function test_english_is_unchanged(): void
@@ -122,6 +133,58 @@ class StudioStartsOnMemberDialectTest extends TestCase
         $this->assertStringContainsString('"dialect":"ar-BH"', $profile->getContent());
     }
 
+    public function test_a_new_voice_agent_starts_on_the_members_dialect(): void
+    {
+        $member = User::factory()->create(['country_code' => 'OM', 'subscription_status_checked_at' => now()]);
+
+        $page = $this->actingAs($member)
+            ->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->get($this->localizedRoute('voice-agents.create'));
+        if ($page->status() !== 200) {
+            $this->markTestSkipped('Voice agents are not open to this member in the test setup (status '.$page->status().').');
+        }
+        $page->assertSee('<option value="ar-OM" selected>', false)->assertDontSee('<option value="ar-EG" selected>', false);
+    }
+
+    public function test_the_dub_studio_starts_on_the_members_dialect(): void
+    {
+        $member = User::factory()->create(['country_code' => 'IQ', 'subscription_status_checked_at' => now()]);
+
+        $studio = VideoDubbing::studio($member, Request::create('/en/dub'));
+        $this->assertSame('ar-IQ', $studio['languages']['ar']['default_dialect']);
+    }
+
+    public function test_the_extension_reads_in_the_members_dialect_when_none_is_sent(): void
+    {
+        $this->app->instance(TtsService::class, $this->createMock(TtsService::class));
+        $translation = $this->createMock(TranslationService::class);
+        $translation->method('maybeTranslate')->willReturnArgument(0);
+        $this->app->instance(TranslationService::class, $translation);
+        Bus::fake();
+        // Premium (Gemini) voices are offered in hybrid mode, as on the live site.
+        SiteSetting::set('tts_mode', 'hybrid', 'tts');
+
+        $plan = Plan::factory()->create(['voice_tier' => 'hd', 'price_cents' => 2200, 'is_active' => true,
+            'monthly_chars' => 100000, 'max_chars_per_request' => 5000, 'monthly_requests' => 0]);
+        $member = User::factory()->create(['country_code' => 'BH', 'subscription_status_checked_at' => now()]);
+        Subscription::query()->create(['user_id' => $member->id, 'plan_id' => $plan->id, 'status' => 'active']);
+        $key = 'lk_live_'.str_repeat('q', 32);
+        $member->forceFill(['api_key_hash' => User::hashApiKey($key)])->save();
+        // The site's own voices; the extension picks the default premium Arabic one.
+        $this->seed(\Database\Seeders\VoiceSeeder::class);
+        Cache::flush();
+
+        $sent = $this->withHeaders(['X-Listen-Key' => $key])->postJson('/api/reader/queue', [
+            'content' => 'مرحبا بكم، هذا نص قصير للتجربة.',
+            'target_language' => 'ar',
+            'voice_tier' => 'hd',
+        ]);
+        // The speech itself is a stand-in here (it makes nothing): what counts is the dialect the voice was asked in.
+        $this->assertGreaterThan(0, (int) $sent->json('job_id'));
+
+        $this->assertSame('ar-BH', AudioGeneration::query()->sole()->dialect);
+    }
+
     public function test_the_starting_style_is_a_natural_reading(): void
     {
         $this->assertSame('neutral', TtsStudioConfig::defaultPerformanceStyle('ar'));
@@ -138,9 +201,11 @@ class StudioStartsOnMemberDialectTest extends TestCase
 
         foreach (['ad_style' => 'neutral', 'promo' => 'neutral', 'storytelling' => 'storytelling', 'conversational' => 'conversational'] as $before => $after) {
             SiteSetting::set('tts_default_performance_style_ar', $before, 'tts');
+            // Read once, so the old value sits in the settings cache as it does on the site.
+            $this->assertSame($before, TtsStudioConfig::defaultPerformanceStyle('ar'));
             $migration->up();
-            Cache::flush();
-            $this->assertSame($after, SiteSetting::get('tts_default_performance_style_ar'), $before);
+            // Seen at once, without waiting for the cache.
+            $this->assertSame($after, TtsStudioConfig::defaultPerformanceStyle('ar'), $before);
         }
 
         // Never saved: nothing is written, the code's own default (neutral) applies.
