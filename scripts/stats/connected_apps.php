@@ -75,6 +75,15 @@ foreach ($groups as $key => $g) {
         'last_token' => substr((string) (clone $tokens)->max('created_at'), 0, 16) ?: null,
         'connected_app_keys' => Schema::hasColumn('api_keys', 'oauth_client_id') ? DB::table('api_keys')->whereIn('oauth_client_id', $g['ids'])->count() : null,
     ];
+    // What the app then did with the access: requests by tool and result (counts only).
+    if (Schema::hasColumn('api_keys', 'oauth_client_id') && Schema::hasTable('api_request_logs')) {
+        $keyIds = DB::table('api_keys')->whereIn('oauth_client_id', $g['ids'])->pluck('id');
+        $calls = [];
+        foreach (DB::table('api_request_logs')->whereIn('api_key_id', $keyIds)->selectRaw('endpoint, status, error_code, count(*) as n, max(created_at) as last')->groupBy('endpoint', 'status', 'error_code')->get() as $r) {
+            $calls[] = ['endpoint' => (string) $r->endpoint, 'status' => (int) $r->status, 'error' => $r->error_code, 'n' => (int) $r->n, 'last' => substr((string) $r->last, 0, 16)];
+        }
+        $rows[$key]['requests'] = $calls;
+    }
 }
 uasort($rows, fn ($a, $b) => [$b['tokens_issued'], $b['registrations']] <=> [$a['tokens_issued'], $a['registrations']]);
 $out['apps'] = $rows;
