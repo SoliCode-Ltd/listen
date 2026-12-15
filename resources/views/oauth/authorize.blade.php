@@ -23,7 +23,7 @@
   .connect-mark.is-listen { background: var(--brand-accent); }
   .connect-mark.is-listen svg { width: 34px; height: 34px; }
   .connect-mark.is-claude img { display: block; width: 34px; height: 34px; }
-  /* Its file carries its own clear space, so it fills the tile: the mark itself comes out the size of the two beside it. */
+  /* Its file carries its own clear space, so it fills the tile and none of that space is cut: the mark itself comes out about 27px, between the two beside it. */
   .connect-mark.is-chatgpt img { display: block; width: 100%; height: 100%; }
   html[data-theme="light"] .connect-mark.is-chatgpt .on-dark, html:not([data-theme="light"]) .connect-mark.is-chatgpt .on-light { display: none; }
   .connect-mark.is-app { border: 1px solid var(--line); background: color-mix(in oklab, var(--text) 4%, var(--surface)); color: var(--text); font-size: 1.45rem; font-weight: 700; }
