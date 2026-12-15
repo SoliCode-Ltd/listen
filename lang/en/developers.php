@@ -267,11 +267,11 @@ return [
                 'steps' => [
                     'In ChatGPT on the web, open **Plugins**. Click **+**, then **Add custom MCP server**.',
                     'Name it **Listen**. Under **Connection**, paste `:url` as the server URL.',
-                    'For authentication, choose **OAuth**. If there are fields for a client ID and secret, leave them empty: ChatGPT registers with Listen by itself. Tick **I understand and want to continue**, then click **Create as a plugin**.',
-                    'Listen opens: sign in, read what ChatGPT will be able to do, and click **Allow**.',
-                    'Install the plugin. In a new chat, type **@**, choose Listen, then ask for what you need.',
+                    'For authentication, choose **OAuth**. ChatGPT registers with Listen by itself: if it asks for a client ID or secret, leave them empty. Tick **I understand and want to continue**, then click **Create as a plugin**.',
+                    'Install the plugin ChatGPT has made. When Listen opens, on creating the plugin or on installing it, sign in, read what ChatGPT will be able to do, and click **Allow**.',
+                    'In a new chat, type **@**, choose Listen, then ask for what you need.',
                 ],
-                'team' => 'In a Business workspace, only an admin or owner can add Listen. In an Enterprise or Edu workspace, an admin adds it, or a member the admin has allowed. Each member then signs in with their own Listen account.',
+                'team' => 'In a ChatGPT Business workspace, only an admin or owner can add Listen and publish it for the workspace. In a ChatGPT Enterprise or Edu workspace, an admin or a member the admin has allowed adds it, and an admin or owner publishes it.',
                 'trouble_title' => 'If something does not work',
                 'trouble' => [
                     'You do not see **Add custom MCP server**: your ChatGPT plan or workspace does not allow adding one, or you are in the phone app. Use ChatGPT on the web; in a workspace, ask an admin.',
