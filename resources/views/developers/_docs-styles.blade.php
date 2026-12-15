@@ -34,8 +34,9 @@
 
     /* ── Contents ── */
     .docs-rail { position: sticky; top: calc(var(--docs-top) + 20px); }
-    .docs-rail > .docs-nav { max-height: calc(100vh - var(--docs-top) - 36px); overflow-y: auto; padding: .25rem .5rem 2.5rem 0; scrollbar-width: thin; }
-    html[dir="rtl"] .docs-rail > .docs-nav { padding: .25rem 0 2.5rem .5rem; }
+    /* Room at the end for the floating help buttons, so the last entries can scroll clear of them. */
+    .docs-rail > .docs-nav { max-height: calc(100vh - var(--docs-top) - 36px); overflow-y: auto; padding: .25rem .5rem 6rem 0; scrollbar-width: thin; }
+    html[dir="rtl"] .docs-rail > .docs-nav { padding: .25rem 0 6rem .5rem; }
     .docs-search { position: relative; margin-bottom: 1.5rem; }
     .docs-search input {
       width: 100%; height: 40px; padding: 0 .85rem 0 2.2rem; border-radius: 10px; border: 1px solid var(--line);

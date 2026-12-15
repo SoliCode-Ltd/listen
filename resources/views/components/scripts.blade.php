@@ -1341,7 +1341,7 @@
     // Listen's own agent answers visitors on its public pages (php artisan agents:house).
     $houseRoute = (string) (Route::currentRouteName() ?? '');
     // Not inside the Listen app: it answers questions about plans and prices, and nothing is sold there.
-    $houseAgent = (! \App\Support\InApp\InApp::active() && (in_array($houseRoute, ['home', 'pricing', 'samples', 'agents-landing', 'contact'], true) || str_starts_with($houseRoute, 'seo.')))
+    $houseAgent = (! \App\Support\InApp\InApp::active() && (in_array($houseRoute, ['home', 'pricing', 'samples', 'agents-landing', 'contact', 'developers'], true) || str_starts_with($houseRoute, 'seo.')))
       ? \App\Support\Agents\HouseAgent::for(app()->getLocale()) : null;
   @endphp
   @if($houseAgent)
