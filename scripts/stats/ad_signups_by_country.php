@@ -61,7 +61,8 @@ foreach ($rows as $r) {
     $campaign = trim((string) ($r->campaign ?? '')) ?: 'not recorded';
     $country = strtoupper((string) ($r->country_code ?? '')) ?: '??';
     $day = substr((string) $r->created_at, 0, 10);
-    $period = $day >= '2026-12-12' ? 'since_12_dec' : 'before_12_dec';
+    // Each day on its own from the re-split of the campaigns (14 Dec, late); the days before it together.
+    $period = $day >= '2026-12-15' ? $day : ($day >= '2026-12-12' ? '12_to_14_dec' : 'before_12_dec');
     $out[$campaign][$period][$country] ??= ['signups' => 0, 'made_a_voice' => 0, 'made_a_free_voice' => 0, 'free_voices' => 0];
     if (isset($demo[$r->id])) {
         $out[$campaign][$period][$country]['made_a_free_voice']++;
