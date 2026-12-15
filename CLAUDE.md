@@ -67,15 +67,17 @@ These are the owner's standing instructions. Follow them in every session.
   (`resources/views/oauth/authorize.blade.php`), the same size as Listen's own
   mark beside it, only when the app asking really is Claude
   (`App\Mcp\SignInWithListen::isClaude`). Nowhere else on the site.
-  Extended at the owner's request (15 December 2026) to ChatGPT, on that same
-  page only: its own mark, its maker's files unchanged
-  (`public/images/partners/chatgpt-mark-black.svg` on a light page,
-  `chatgpt-mark-white.svg` on a dark one), in the app's tile, the file filling
-  the tile so its own clear space is kept whole (the mark comes out about 27px,
-  between Listen's and Claude's), only when the access really goes back
-  to ChatGPT (`App\Mcp\SignInWithListen::isChatGpt`). The mark only: the page
-  names the app as the app names itself, the site's own text names neither it
-  nor its maker, and nowhere else on the site.
+  Extended at the owner's request (15 December 2026) to ChatGPT, in the same two
+  places. On the page where a member allows an AI app: its own mark, its
+  maker's files unchanged (`public/images/partners/chatgpt-mark-black.svg` on a
+  light page, `chatgpt-mark-white.svg` on a dark one), in the app's tile, the
+  file filling the tile so its own clear space is kept whole (the mark comes
+  out about 27px, between Listen's and Claude's), only when the access really
+  goes back to ChatGPT (`App\Mcp\SignInWithListen::isChatGpt`). And in the
+  developers page's AI apps (MCP) section: its name, with the steps to connect
+  Listen in it, in English and Arabic (`lang/*/developers.php` →
+  `docs.mcp.chatgpt`), in text only: no mark there and no link to it. Its
+  maker is not named, and nowhere else on the site.
   An eighth exception the owner approved (1 December 2026), once the iPhone app
   was on the App Store: the "Download on the App Store" badge in the footer,
   beside the Google Play badge and after it (the owner's choice, although

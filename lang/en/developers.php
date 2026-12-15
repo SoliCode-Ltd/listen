@@ -260,6 +260,28 @@ return [
                     'You were signed out: after a month without use Claude asks you to connect again. Click **Connect** and allow it once more.',
                 ],
             ],
+            // ChatGPT, named here at the owner's request (CLAUDE.md): the steps to connect Listen in it, in text only.
+            'chatgpt' => [
+                'title' => 'Connect in ChatGPT',
+                'body' => 'ChatGPT connects by signing in with Listen. A server is added in ChatGPT on the web, where your ChatGPT plan or workspace allows it.',
+                'steps' => [
+                    'In ChatGPT on the web, open **Plugins**. Click **+**, then **Add custom MCP server**.',
+                    'Name it **Listen**. Under **Connection**, paste `:url` as the server URL.',
+                    'For authentication, choose **OAuth**. ChatGPT registers with Listen by itself: if it asks for a client ID or secret, leave them empty. Tick **I understand and want to continue**, then click **Create as a plugin**.',
+                    'Install the plugin ChatGPT has made. When Listen opens, on creating the plugin or on installing it, sign in, read what ChatGPT will be able to do, and click **Allow**.',
+                    'In a new chat, type **@**, choose Listen, then ask for what you need.',
+                ],
+                'team' => 'In a ChatGPT Business workspace, only an admin or owner can add Listen and publish it for the workspace. In a ChatGPT Enterprise or Edu workspace, an admin or a member the admin has allowed adds it, and an admin or owner publishes it.',
+                'trouble_title' => 'If something does not work',
+                'trouble' => [
+                    'You do not see **Add custom MCP server**: your ChatGPT plan or workspace does not allow adding one, or you are in the phone app. Use ChatGPT on the web; in a workspace, ask an admin.',
+                    'ChatGPT cannot connect: check that the address is exactly `:url`, with nothing after `/mcp`, and that authentication is **OAuth**.',
+                    'Listen says your plan does not include AI apps: connecting needs a paid plan or credit pack with the premium voices, after its first payment.',
+                    'ChatGPT answers without using Listen: type **@** in your message and choose Listen. That holds for that message only.',
+                    'ChatGPT asks you to confirm before it makes speech: that is its own check before an action that uses your credits. Confirm to go on.',
+                    'ChatGPT says you are out of credits: add credits or upgrade in your dashboard, then ask again. Nothing was charged for the refused request.',
+                ],
+            ],
         ],
 
         'plans' => [
