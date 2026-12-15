@@ -75,6 +75,16 @@ foreach ($groups as $key => $g) {
         'last_token' => substr((string) (clone $tokens)->max('created_at'), 0, 16) ?: null,
         'connected_app_keys' => Schema::hasColumn('api_keys', 'oauth_client_id') ? DB::table('api_keys')->whereIn('oauth_client_id', $g['ids'])->count() : null,
     ];
+    // Whether the app stays signed in: a renewed access (refresh) revokes the access it replaces,
+    // a fresh sign-in does not. Counts only.
+    $tokenIds = (clone $tokens)->pluck('id');
+    $rows[$key]['access_revoked'] = (clone $tokens)->where('revoked', 1)->count();
+    $rows[$key]['access_days'] = (clone $tokens)->selectRaw('date(created_at) as d, count(*) as n')->groupBy('d')->orderBy('d')->pluck('n', 'd')->all();
+    if (Schema::hasTable('oauth_refresh_tokens')) {
+        $refresh = DB::table('oauth_refresh_tokens')->whereIn('access_token_id', $tokenIds);
+        $rows[$key]['refresh_tokens'] = (clone $refresh)->count();
+        $rows[$key]['refresh_revoked'] = (clone $refresh)->where('revoked', 1)->count();
+    }
     // What the app then did with the access: requests by tool and result (counts only).
     if (Schema::hasColumn('api_keys', 'oauth_client_id') && Schema::hasTable('api_request_logs')) {
         $keyIds = DB::table('api_keys')->whereIn('oauth_client_id', $g['ids'])->pluck('id');
