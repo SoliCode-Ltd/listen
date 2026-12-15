@@ -228,7 +228,8 @@ class HouseNamesTest extends TestCase
                 $this->assertStringContainsString('# Using Listen inside AI apps (facts, true now)', $built, $language.' '.$kind);
                 $this->assertStringContainsString($facts, $built, $language.' '.$kind);
                 $this->assertStringContainsString('are named only as places where a person can use Listen', $built);
-                $this->assertStringContainsString('Never name the companies that make them.', $built);
+                $this->assertStringContainsString('Never name the companies that make them: asked who makes one of these apps, say only that you speak for Listen', $built);
+                $this->assertStringContainsString('calling it "that app" and never repeating its name', $built);
                 $this->assertStringContainsString('never confirm or deny a name', $built);
                 // Before its rule on names and the safety rules, which keep the last word.
                 $this->assertLessThan(strpos($built, '# Names'), strpos($built, '# Using Listen inside AI apps'));
