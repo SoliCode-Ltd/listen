@@ -7,6 +7,8 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Services\Billing\PayLinks;
 use App\Services\LocalizedPricingService;
+use App\Support\AgentDiscovery;
+use App\Support\Api\ApiDocs;
 use App\Support\DialectCounts;
 use App\Support\SeoClaudePage;
 use App\Support\SeoComparePages;
@@ -208,6 +210,90 @@ final class HouseAgent
 
     /** What withoutNarrowNames() leaves out: a line with any of these names, in English or Arabic. */
     private const NARROW_NAMES = '/claude|anthropic|كلود|أنثروبيك|انثروبيك|microsoft|مايكروسوفت|gemini|جيميني|جيمناي|جمناي|google\s*cloud|deepmind|openai|chat\s*gpt|eleven\s*labs|إليفن|إلفن|اليفن|facebook|فيسبوك|فيس\s*بوك/iu';
+
+    /**
+     * How Listen is used from inside AI apps, as Listen's own agent tells it: the developers
+     * page's own words (lang → developers.docs.mcp), so the steps to connect in Claude, Claude Code
+     * and ChatGPT are the page's and follow it when it changes. Read as the conversation starts,
+     * never from the facts saved every hour. Empty while the MCP server does not run here, as the
+     * page then shows none of it.
+     */
+    public static function aiApps(string $language): string
+    {
+        if (! AgentDiscovery::mcpAvailable()) {
+            return '';
+        }
+        $locale = $language !== 'en' ? 'ar' : 'en';
+        $mcp = rescue(fn () => __('developers.docs.mcp', [], $locale), null, false);
+        if (! is_array($mcp) || ! is_array($mcp['claude'] ?? null) || ! is_array($mcp['chatgpt'] ?? null)) {
+            return '';
+        }
+        $say = fn (mixed $text): string => self::plainDocs((string) $text);
+        $steps = function (array $list) use ($say): array {
+            return array_map(fn (int $i, mixed $step): string => '  '.($i + 1).'. '.$say($step), array_keys(array_values($list)), array_values($list));
+        };
+        $points = fn (array $list): array => array_map(fn (mixed $point): string => '  - '.$say($point), array_values($list));
+        $claude = $mcp['claude'];
+        $chatgpt = $mcp['chatgpt'];
+
+        $lines = ['- '.$say($mcp['body'])];
+        array_push($lines, ...$steps([$mcp['step1'], $mcp['step2'], $mcp['step3']]));
+        $lines[] = '- '.$say($mcp['note']).(StudioFacts::speechToText() ? ' '.$say($mcp['note_speech_to_text']) : '');
+
+        $lines[] = '- '.$say($claude['title']).'. '.$say($claude['body']);
+        $lines[] = '  '.$say($claude['web_title']).':';
+        array_push($lines, ...$steps((array) $claude['steps']));
+        $lines[] = '  '.$say($claude['team']);
+        $lines[] = '  '.$say($claude['code_title']).': '.$say($claude['code_body']);
+        $lines[] = '  1) '.preg_replace('/\s*\\\\\n\s*/', ' ', ApiDocs::claudeCodeCommand());
+        $lines[] = '  2) claude mcp add --transport http listen '.url('/mcp').' --header "Authorization: Bearer lsk_live_..."';
+        $lines[] = '  '.$say($claude['trouble_title']).':';
+        array_push($lines, ...$points((array) $claude['trouble']));
+
+        $lines[] = '- '.$say($chatgpt['title']).'. '.$say($chatgpt['body']);
+        array_push($lines, ...$steps((array) $chatgpt['steps']));
+        $lines[] = '  '.$say($chatgpt['team']);
+        $lines[] = '  '.$say($chatgpt['trouble_title']).':';
+        array_push($lines, ...$points((array) $chatgpt['trouble']));
+
+        // The page by name, never its address: the one address it gives is the one to paste.
+        $lines[] = '- '.($locale === 'ar'
+            ? 'كل هذا في صفحة المطورين على موقع إسمع، في قسم «'.$say($mcp['title']).'».'
+            : 'All of it is on the developers page of Listen\'s website, under "'.$say($mcp['title']).'".');
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * The developers page's words as plain text: the server's address filled in, a button written
+     * as its meaning then its name as that screen shows it ("meaning (Name)"), and no marks.
+     */
+    public static function plainDocs(string $text): string
+    {
+        $text = str_replace(':url', url('/mcp'), $text);
+        $text = (string) preg_replace(['/\*\*([^*|]+)\|([^*]+)\*\*/u', '/\*\*([^*]+)\*\*/u'], ['$1 ($2)', '$1'], $text);
+
+        return trim(str_replace('`', '', $text));
+    }
+
+    /**
+     * The part of its instructions that carries aiApps(), with what it is about and what it does
+     * not allow (CLAUDE.md, twelfth exception): the apps are named only as places where a person
+     * uses Listen, never their makers, and never as what Listen or the agent runs on. Empty
+     * without it.
+     */
+    public static function aiAppsSection(string $language): string
+    {
+        $facts = self::aiApps($language);
+
+        return $facts === '' ? '' : "# Using Listen inside AI apps (facts, true now)\n"
+            .'People can use Listen from inside AI apps: they ask the app for speech in plain words, and it makes the audio with Listen. When someone asks how to connect Listen to an AI app, or names one of the apps below, answer from these lines, as from the rest of the facts: the steps in order, a step or two at a time, with the names of buttons exactly as written. '
+            .'The apps named below (Claude, Claude Code and ChatGPT) are named only as places where a person can use Listen: name them for that, as these lines write them, and say only what these lines say about them. Never name the companies that make them: asked who makes one of these apps, say only that you speak for Listen and can tell how to use Listen inside it, and say nothing that ties it to Listen\'s own technology. '
+            .'For an AI app these lines do not name: any app that supports MCP connects with the general steps (the first three below), so say that and give those steps, calling it "that app" and never repeating its name; whether that app supports MCP is for the person to check in its settings. '
+            .'None of this says what Listen or you run on: asked whether Listen or you are, use or run on any of these apps or anything else, answer as your rule on names and your safety rules say, and never confirm or deny a name. '
+            .'The address in these lines is pasted into the app\'s settings: it is the only web address you give, and only for this. In a call, say it slowly, part by part.'
+            ."\n".$facts;
+    }
 
     /** The part of its instructions that carries whatsApp(), with what it is about. Empty without it. */
     public static function whatsAppSection(string $language): string
