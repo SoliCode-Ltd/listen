@@ -125,6 +125,50 @@ class DeveloperDocsWordingTest extends TestCase
         }
     }
 
+    /** ChatGPT is named here at the owner's request (CLAUDE.md): the steps to connect Listen in it, in text only. Nowhere else. */
+    public function test_the_page_says_how_to_connect_in_chatgpt_in_both_languages(): void
+    {
+        $address = url('/mcp');
+        $en = $this->docs('en')
+            ->assertSee('Connect in ChatGPT')
+            ->assertSee('id="mcp-chatgpt"', false)
+            ->assertSee('id="mcp-chatgpt-help"', false)
+            ->assertSee('<strong class="docs-ui" dir="auto">Add custom MCP server</strong>', false)
+            ->assertSee('<strong class="docs-ui" dir="auto">Create as a plugin</strong>', false)
+            ->assertSee('paste <code dir="ltr">'.$address.'</code> as the server URL', false)
+            ->assertSee('type <strong class="docs-ui" dir="auto">@</strong>', false);
+        $ar = $this->docs('ar')
+            ->assertSee('الربط في ChatGPT')
+            // Arabic first, then the button's name as ChatGPT's screen shows it.
+            ->assertSee('<strong class="docs-ui" dir="auto">إضافة خادم MCP مخصص</strong> <span class="docs-ui-as" dir="ltr">(Add custom MCP server)</span>', false)
+            ->assertSee('<strong class="docs-ui" dir="auto">إنشاء كإضافة</strong> <span class="docs-ui-as" dir="ltr">(Create as a plugin)</span>', false)
+            ->assertSee('<code dir="ltr">'.$address.'</code>', false);
+
+        foreach ([$en, $ar] as $page) {
+            $html = (string) $page->getContent();
+            // Claude's steps come first, then ChatGPT's; each list keeps its own five steps and its own help.
+            $this->assertLessThan(strpos($html, 'id="mcp-chatgpt"'), strpos($html, 'id="mcp-claude-help"'));
+            // In text only: no mark, no link to it, and its maker is not named.
+            $section = substr($html, (int) strpos($html, 'id="mcp-chatgpt"'), 6000);
+            $this->assertStringContainsString('id="mcp-chatgpt-help"', $section);
+            $this->assertStringNotContainsString('<img', $section);
+            $this->assertStringNotContainsString('chatgpt.com', $section);
+            $this->assertStringNotContainsStringIgnoringCase('openai', $section);
+            $this->assertStringNotContainsString('chatgpt-mark', $html);
+            // No placeholder left unfilled.
+            $this->assertStringNotContainsString(':url', $section);
+        }
+        foreach (['en', 'ar'] as $locale) {
+            $this->assertCount(5, (array) __('developers.docs.mcp.chatgpt.steps', [], $locale), $locale);
+            $this->assertSameSize((array) __('developers.docs.mcp.chatgpt.trouble', [], 'en'), (array) __('developers.docs.mcp.chatgpt.trouble', [], $locale), $locale);
+        }
+
+        // Nowhere else: the home page and the pricing page never name it.
+        foreach (['home', 'pricing'] as $route) {
+            $this->assertStringNotContainsStringIgnoringCase('ChatGPT', (string) $this->getLocalizedRoute($route)->assertOk()->getContent());
+        }
+    }
+
     /** What the page says about waiting matches the answers: a failed generation's audio, and the refusals that pass. */
     public function test_the_answers_that_waiting_solves_say_how_long_and_a_failed_generation_says_so(): void
     {
