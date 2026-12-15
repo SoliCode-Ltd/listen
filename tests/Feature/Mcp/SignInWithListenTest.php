@@ -5,6 +5,7 @@ namespace Tests\Feature\Mcp;
 use App\Filament\Resources\ApiKeyResource\Pages\ListApiKeys;
 use App\Filament\Resources\ApiKeyResource\Pages\ViewApiKey;
 use App\Filament\Resources\AudioGenerationResource;
+use App\Mcp\SignInWithListen;
 use App\Models\ApiKey;
 use App\Models\ApiRequestLog;
 use App\Models\AudioGeneration;
@@ -244,6 +245,47 @@ class SignInWithListenTest extends TestCase
         $svg = (string) file_get_contents(public_path('images/partners/claude-mark.svg'));
         $this->assertStringContainsString('fill="#D97757"', $svg);
         $this->assertStringStartsWith('b150888bc7257af8', hash('sha256', $svg));
+    }
+
+    /** ChatGPT's own mark shows only when the access really goes back to ChatGPT; a name or a look-alike address gets the app's letter. */
+    public function test_only_the_real_chatgpt_gets_its_mark_on_the_allow_page(): void
+    {
+        $user = $this->member();
+        $page = function (string $name, string $redirect) use ($user): TestResponse {
+            $clientId = (string) $this->postJson('/oauth/register', ['client_name' => $name, 'redirect_uris' => [$redirect]])->assertCreated()->json('client_id');
+            $url = '/oauth/authorize?'.http_build_query(['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => $redirect,
+                'code_challenge' => $this->challenge('v'), 'code_challenge_method' => 'S256', 'state' => 's', 'scope' => 'mcp:use', 'resource' => url('/mcp')]);
+
+            return $this->actingAs($user)->get($url)->assertOk();
+        };
+
+        // Both addresses ChatGPT sends members back to, whatever the app calls itself; its two files, one for each theme, and never Claude's.
+        foreach (['ChatGPT' => 'https://chatgpt.com/connector/oauth/abc123', 'My connector' => 'https://chatgpt.com/connector_platform_oauth_redirect'] as $name => $redirect) {
+            $page($name, $redirect)
+                ->assertSee('images/partners/chatgpt-mark-black.svg', false)
+                ->assertSee('images/partners/chatgpt-mark-white.svg', false)
+                ->assertDontSee('claude-mark.svg', false);
+        }
+
+        // Another app calling itself ChatGPT, on an address that only looks like ChatGPT's: its first letter.
+        foreach (['https://chatgpt.com.example.com/connector/oauth/abc', 'https://app.chatgpt.com/connector/oauth/abc'] as $redirect) {
+            $page('ChatGPT', $redirect)->assertDontSee('chatgpt-mark', false);
+        }
+        foreach (['https://chatgpt.com@example.com/connector/oauth/abc', 'https://example.com/chatgpt.com/callback', 'http://chatgpt.com/connector/oauth/abc', 'http://localhost:3118/callback', 'chatgpt.com', ''] as $redirect) {
+            $this->assertFalse(SignInWithListen::isChatGpt($redirect), $redirect);
+        }
+        $this->assertTrue(SignInWithListen::isChatGpt('HTTPS://ChatGPT.com/connector/oauth/abc'));
+        // Claude keeps its own mark and gets none of ChatGPT's.
+        $page('Claude', 'https://claude.ai/api/mcp/auth_callback')->assertSee('claude-mark.svg', false)->assertDontSee('chatgpt-mark', false);
+
+        // The files as their maker publishes them: one path, black or white, nothing redrawn.
+        foreach (['black', 'white'] as $tone) {
+            $svg = (string) file_get_contents(public_path('images/partners/chatgpt-mark-'.$tone.'.svg'));
+            $this->assertSame(1, substr_count($svg, '<path'), $tone);
+            $this->assertStringContainsString('fill="'.$tone.'"', $svg);
+        }
+        $this->assertStringStartsWith('75c1e9fffa5e8c43', hash_file('sha256', public_path('images/partners/chatgpt-mark-black.svg')));
+        $this->assertStringStartsWith('01d158767c4eec0e', hash_file('sha256', public_path('images/partners/chatgpt-mark-white.svg')));
     }
 
     private function member(): User

@@ -73,6 +73,7 @@ final class SignInWithListen
             'switchUrl' => $request->fullUrlWithQuery(['hl' => $locale === 'ar' ? 'en' : 'ar']),
             'returnsTo' => self::returnsTo((string) $request->query('redirect_uri', '')),
             'isClaude' => self::isClaude((string) $parameters['client']->name, (string) $request->query('redirect_uri', '')),
+            'isChatGpt' => self::isChatGpt((string) $request->query('redirect_uri', '')),
             'status' => McpAccess::statusFor((int) $user->id, $plan),
             'planName' => $plan ? ($plan->getLocalizedName($locale) ?: (string) $plan->name) : __('ui.dashboard.free_plan'),
         ])->withHeaders(['Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex, nofollow']);
@@ -114,6 +115,17 @@ final class SignInWithListen
         }
 
         return $scheme === 'http' && in_array($host, ['localhost', '127.0.0.1'], true) && str_starts_with($name, 'Claude Code');
+    }
+
+    /**
+     * Whether the app asking is ChatGPT, so the page may show its own mark
+     * (the owner's choice, CLAUDE.md): only when the access goes back to
+     * ChatGPT's own site over https. A name alone never earns the mark.
+     */
+    public static function isChatGpt(string $redirectUri): bool
+    {
+        return strtolower((string) parse_url($redirectUri, PHP_URL_SCHEME)) === 'https'
+            && strtolower((string) parse_url($redirectUri, PHP_URL_HOST)) === 'chatgpt.com';
     }
 
     /**

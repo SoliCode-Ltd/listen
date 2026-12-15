@@ -23,6 +23,9 @@
   .connect-mark.is-listen { background: var(--brand-accent); }
   .connect-mark.is-listen svg { width: 34px; height: 34px; }
   .connect-mark.is-claude img { display: block; width: 34px; height: 34px; }
+  /* Its file carries its own clear space, so it fills the tile: the mark itself comes out the size of the two beside it. */
+  .connect-mark.is-chatgpt img { display: block; width: 100%; height: 100%; }
+  html[data-theme="light"] .connect-mark.is-chatgpt .on-dark, html:not([data-theme="light"]) .connect-mark.is-chatgpt .on-light { display: none; }
   .connect-mark.is-app { border: 1px solid var(--line); background: color-mix(in oklab, var(--text) 4%, var(--surface)); color: var(--text); font-size: 1.45rem; font-weight: 700; }
   .connect-link { display: flex; align-items: center; gap: .3rem; color: var(--muted); }
   .connect-link i { display: block; width: 18px; height: 0; border-top: 2px dotted color-mix(in oklab, var(--muted) 60%, transparent); }
@@ -94,6 +97,9 @@
         {{-- Claude's own mark, unchanged, only when the app really is Claude (SignInWithListen::isClaude); else the app's first letter. --}}
         @if($isClaude ?? false)
           <span class="connect-mark is-app is-claude"><img src="{{ \App\Support\VersionedAsset::url('images/partners/claude-mark.svg') }}" alt="" width="34" height="34"></span>
+        @elseif($isChatGpt ?? false)
+          {{-- ChatGPT's own mark, unchanged, only when the app really is ChatGPT (SignInWithListen::isChatGpt): its black file on a light page, its white file on a dark one. --}}
+          <span class="connect-mark is-app is-chatgpt"><img class="on-light" src="{{ \App\Support\VersionedAsset::url('images/partners/chatgpt-mark-black.svg') }}" alt="" width="54" height="54"><img class="on-dark" src="{{ \App\Support\VersionedAsset::url('images/partners/chatgpt-mark-white.svg') }}" alt="" width="54" height="54"></span>
         @else
           <span class="connect-mark is-app">{{ $initial }}</span>
         @endif
