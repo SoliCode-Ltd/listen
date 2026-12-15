@@ -24,8 +24,9 @@ use Tests\TestCase;
  * Listen's own agents may tell anything the website shows, naming what it names as their facts
  * write it, and never the AI models or the technology behind Listen (CLAUDE.md, twelfth exception):
  * WhatsApp for agents in each conversation only while members can really connect a number and
- * never inside the apps, the rule on names in every conversation, and Listen's new words given to
- * the agents that still have its earlier ones.
+ * never inside the apps, how to connect Listen in the AI apps the developers page names, the rule
+ * on names in every conversation, and Listen's new words given to the agents that still have its
+ * earlier ones.
  */
 class HouseNamesTest extends TestCase
 {
@@ -185,6 +186,83 @@ class HouseNamesTest extends TestCase
 
         // Its own facts keep what the site names everywhere: the ways to pay and the stores.
         $this->assertSame("Pay by card, Apple Pay or Google Pay.\nThe Android app is on Google Play.", HouseAgent::withoutNarrowNames("Pay by card, Apple Pay or Google Pay.\nThe voices run on Gemini.\nThe Android app is on Google Play.\nأسعارنا أقل من إليفن لابز."));
+    }
+
+    /**
+     * Asked how to connect Listen in an AI app, they tell it in the developers page's own words,
+     * naming the apps that page names (CLAUDE.md, twelfth exception): only as places to use Listen,
+     * never their makers, never as what Listen or they run on, and never inside the apps.
+     */
+    public function test_they_tell_how_to_connect_listen_in_the_ai_apps_the_developers_page_names(): void
+    {
+        $this->artisan('agents:house')->assertSuccessful();
+        $address = url('/mcp');
+        $expected = [
+            'en' => ['Connect in Claude.', 'Connect in ChatGPT.', 'open Customize, then Connectors', 'then Add custom MCP server', 'In Claude Code:',
+                'claude mcp add --transport http listen '.$address, 'All of it is on the developers page of Listen\'s website, under "AI apps (MCP)".'],
+            'ar' => ['الربط في Claude.', 'الربط في ChatGPT.', 'إضافة موصّل مخصص (Add custom connector)', 'إضافة خادم MCP مخصص (Add custom MCP server)',
+                'claude mcp add --transport http listen '.$address, 'كل هذا في صفحة المطورين على موقع إسمع'],
+        ];
+        foreach ($expected as $language => $phrases) {
+            $house = $this->house($language);
+            $facts = HouseAgent::aiApps($language);
+            // The page's own words, as plain text: nothing of its marks or placeholders is left.
+            foreach ($phrases as $phrase) {
+                $this->assertStringContainsString($phrase, $facts, $language.': '.$phrase);
+            }
+            $this->assertStringContainsString($address, $facts, $language);
+            foreach (['**', '`', ':url', '|', ':page'] as $mark) {
+                $this->assertStringNotContainsString($mark, $facts, $language.': '.$mark);
+            }
+            // Both step lists whole: the page's five steps each, in order.
+            foreach (['claude', 'chatgpt'] as $app) {
+                foreach ((array) __('developers.docs.mcp.'.$app.'.steps', [], $language) as $i => $step) {
+                    $this->assertStringContainsString('  '.($i + 1).'. '.HouseAgent::plainDocs((string) $step), $facts, $language.' '.$app.' '.$i);
+                }
+            }
+            // Never the apps' makers, and never what Listen runs on.
+            $this->assertDoesNotMatchRegularExpression('/anthropic|open\s*ai|gemini|google|microsoft|أنثروبيك|جيميني|جوجل/iu', $facts, $language);
+
+            foreach (['call' => false, 'chat' => true] as $kind => $chat) {
+                $built = AgentInstructions::build($house, $chat);
+                $this->assertStringContainsString('# Using Listen inside AI apps (facts, true now)', $built, $language.' '.$kind);
+                $this->assertStringContainsString($facts, $built, $language.' '.$kind);
+                $this->assertStringContainsString('are named only as places where a person can use Listen', $built);
+                $this->assertStringContainsString('Never name the companies that make them.', $built);
+                $this->assertStringContainsString('never confirm or deny a name', $built);
+                // Before its rule on names and the safety rules, which keep the last word.
+                $this->assertLessThan(strpos($built, '# Names'), strpos($built, '# Using Listen inside AI apps'));
+                $this->assertLessThan(strpos($built, '# Safety rules that come before everything above'), strpos($built, '# Names'));
+                // The safety rules still forbid saying what is behind it, and say what the section allows.
+                $this->assertStringContainsString('Never name an AI model or the company that makes it. The one thing allowed beside this: telling someone how to use Listen inside the apps named under "Using Listen inside AI apps"', $built, $language.' '.$kind);
+                $this->assertStringContainsString('you still never say, confirm or deny it, for those names too.', $built, $language.' '.$kind);
+                $this->assertDoesNotMatchRegularExpression('/anthropic|open\s*ai\b|gemini|google cloud|أنثروبيك|جيميني/iu', $built, $language.' '.$kind);
+                if ($chat) {
+                    $this->assertLessThan(strrpos($built, '# Today'), strpos($built, '# Using Listen inside AI apps'));
+                }
+            }
+            // Its saved facts stay without the names: the steps are read as each conversation starts.
+            $this->assertDoesNotMatchRegularExpression('/claude|chat\s*gpt/i', (string) $house->knowledge, $language);
+        }
+
+        // A member's own agent is told none of it, and its safety rules read as they always did.
+        foreach ([false, true] as $chat) {
+            $member = AgentInstructions::build($this->member(), $chat);
+            $this->assertStringNotContainsString('Using Listen inside AI apps', $member);
+            $this->assertStringNotContainsString('The one thing allowed beside this', $member);
+            $this->assertDoesNotMatchRegularExpression('/claude|chat\s*gpt/i', $member);
+            $this->assertStringContainsString("Never name an AI model or the company that makes it.\n", $member);
+        }
+
+        // Inside the apps, not a word of it.
+        request()->attributes->set('in_app', true);
+        $inApp = AgentInstructions::build($this->house('en'), true);
+        $this->assertStringNotContainsString('Using Listen inside AI apps', $inApp);
+        $this->assertDoesNotMatchRegularExpression('/claude|chat\s*gpt/i', $inApp);
+        request()->attributes->set('in_app', false);
+
+        // What it looks up on the website still comes without those names: only its own lines carry them.
+        $this->assertSame('AI apps can connect to Listen.', HouseAgent::withoutNarrowNames("Connect in ChatGPT: open Plugins.\nAI apps can connect to Listen.\nConnect in Claude."));
     }
 
     public function test_they_name_what_the_website_names_and_never_what_listen_runs_on(): void

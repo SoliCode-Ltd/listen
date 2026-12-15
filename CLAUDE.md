@@ -182,6 +182,17 @@ These are the owner's standing instructions. Follow them in every session.
   say WhatsApp for agents is not available at the moment, and inside the apps
   they say nothing of it. Their rule is `HouseAgent::NEVER_NAME`. Members' own
   agents are not part of this.
+  Extended at the owner's request (15 December 2026: "they should know how to
+  answer that it's important, if the people ask how to connect listen then
+  they should answer"): asked how to connect Listen in an AI app, they tell it
+  in the developers page's own words (`HouseAgent::aiApps`, given in each
+  conversation, never in their saved facts), naming the apps that page names:
+  Claude, Claude Code and ChatGPT. Only as places where a person uses Listen:
+  never their makers, never another AI app, never as what Listen or the agents
+  themselves run on (asked that, they still say nothing and confirm no name),
+  and not inside the apps. The one address they give is the server's, to paste
+  into the app. What they look up on the website still comes without those
+  names.
   A thirteenth exception the owner approved (12 December 2026): the page where a
   visitor pays the plan Raed or Sara sent them a "Pay now" link for
   (`/{ar|en}/pay/{token}`, `resources/views/pay-link/show.blade.php`). The Apple Pay
