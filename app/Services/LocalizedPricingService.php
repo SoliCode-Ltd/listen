@@ -160,6 +160,24 @@ class LocalizedPricingService
     ];
 
     /**
+     * The country a request comes from, read only from the headers the site's proxy sets
+     * (Cloudflare's CF-IPCountry on the live site): no address lookup and no fallback, so
+     * it costs nothing on a page load. Null when no header says.
+     */
+    public function headerCountry(?Request $request = null): ?string
+    {
+        $request ??= request();
+        foreach ($this->detectionHeaders() as $header) {
+            $country = $this->normalizeCountryCode((string) $request?->header($header, ''));
+            if ($country !== null) {
+                return $country;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return array{
      *   country_code:string,
      *   currency:string,

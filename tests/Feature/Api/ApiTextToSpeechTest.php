@@ -177,14 +177,16 @@ class ApiTextToSpeechTest extends TestCase
      */
     public function test_an_arabic_voice_reads_arabic_text_with_the_sites_defaults(): void
     {
-        $user = $this->apiMember();
+        // A member in Saudi Arabia: the studio would open on Saudi, the API keeps the admin's dialect.
+        $user = $this->apiMember(null, ['country_code' => 'SA']);
         $plain = $this->issueKey($user)['plain'];
         $voice = $this->arabicVoice();
 
         $this->speak($plain, $voice, ['text' => 'مرحبا بكم في هذا الاختبار'])->assertOk()->assertHeader('X-Credits-Used', '60');
 
         $generation = AudioGeneration::query()->sole();
-        $this->assertSame(['ar', 'ar', 'ar-EG', 'promo', 'confident'], [
+        // The admin's dialect (the API does not follow the member's country) and the natural starting style.
+        $this->assertSame(['ar', 'ar', 'ar-EG', 'neutral', 'confident'], [
             $generation->source_language, $generation->target_language, $generation->dialect,
             $generation->performance_style, $generation->emotion,
         ]);

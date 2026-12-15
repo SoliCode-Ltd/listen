@@ -833,7 +833,8 @@ class HomeController extends Controller
                 'ar' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                     'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
+                    'dialect' => TtsStudioConfig::startingDialect('ar', $member, $request),
                 ],
                 'en' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),

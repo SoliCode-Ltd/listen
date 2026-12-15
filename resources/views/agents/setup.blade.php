@@ -11,7 +11,7 @@
   @php
     $arabicUi = app()->getLocale() === 'ar';
     $lang = $agent->language ?? ($arabicUi ? 'ar' : 'en');
-    $dialect = $agent->dialect ?? 'ar-EG';
+    $dialect = $agent->dialect ?? ($startingDialect ?? 'ar-EG');
     $voiceAvatar = null;
     $voiceGender = null;
     if ($agent?->speaker_id) {

@@ -431,7 +431,7 @@ final class VideoDubbing
                 'voices' => self::voices($language),
                 'default_voice' => self::defaultVoiceKey($language),
                 'dialects' => self::dialects($arabic, $language),
-                'default_dialect' => TtsStudioConfig::defaultDialect($language) ?: ($language === 'en' ? 'en-US' : 'ar-SA'),
+                'default_dialect' => TtsStudioConfig::startingDialect($language, $user, $request) ?: ($language === 'en' ? 'en-US' : 'ar-SA'),
             ];
         }
 

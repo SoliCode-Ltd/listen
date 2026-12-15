@@ -198,7 +198,8 @@ class ApiReadEndpointsTest extends TestCase
         }
         $this->assertContains('ar-EG', array_column($options['dialects']['ar'], 'value'));
         $this->assertContains('en-GB', array_column($options['dialects']['en'], 'value'));
-        $this->assertSame(['dialect' => 'ar-EG', 'style' => 'promo', 'emotion' => 'confident'], $options['defaults']['ar']);
+        // The API keeps the admin's dialect; the starting style is a natural reading (it was a promo read).
+        $this->assertSame(['dialect' => 'ar-EG', 'style' => 'neutral', 'emotion' => 'confident'], $options['defaults']['ar']);
         $this->assertSame(['dialect' => null, 'style' => 'neutral', 'emotion' => 'neutral'], $options['defaults']['en']);
         $this->assertEquals(['speed' => ['min' => 0.5, 'max' => 2.0, 'default' => 1.0], 'pitch' => ['min' => -10, 'max' => 10, 'default' => 0]], $options['voice_settings']);
         $this->assertSame(['mp3'], $options['output_formats']);

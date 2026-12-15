@@ -76,6 +76,7 @@ class TtsSettings extends Page implements HasForms
             'tts_default_emotion_ar' => TtsStudioConfig::defaultEmotion('ar'),
             'tts_default_emotion_en' => TtsStudioConfig::defaultEmotion('en'),
             'tts_default_dialect_ar' => TtsStudioConfig::defaultDialect('ar'),
+            TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING => TtsStudioConfig::dialectByCountry(),
             'tts_default_dialect_en' => TtsStudioConfig::defaultDialect('en'),
 
             // Admin-extensible catalogs
@@ -230,8 +231,14 @@ class TtsSettings extends Page implements HasForms
                                             ->options($emotionOptions)
                                             ->searchable()
                                             ->required(),
+                                        Toggle::make(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING)
+                                            ->label("Start each member on their own country's dialect")
+                                            ->helperText('A member in Saudi Arabia starts on Saudi, in Kuwait on Kuwaiti, in Egypt on Egyptian, and so on; a member anywhere else starts on Modern Standard Arabic. They can still pick any dialect. Off: everyone starts on the Default Arabic Dialect below.')
+                                            ->live()
+                                            ->columnSpanFull(),
                                         Select::make('tts_default_dialect_ar')
                                             ->label('Default Arabic Dialect')
+                                            ->helperText(fn (Get $get): ?string => $get(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING) ? "While the switch above is on, the studio, the demo, the dub studio and the browser extension start on the member's country's dialect instead; the developer API still uses this one." : null)
                                             ->options(['' => 'Auto-detect'] + $arabicDialectOptions)
                                             ->searchable(),
                                         Select::make('tts_default_dialect_en')
@@ -326,6 +333,7 @@ class TtsSettings extends Page implements HasForms
             'tts_default_emotion_en',
             'tts_default_dialect_ar',
             'tts_default_dialect_en',
+            TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING,
         ];
 
         foreach ($scalarKeys as $key) {

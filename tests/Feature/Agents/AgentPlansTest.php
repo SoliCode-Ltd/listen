@@ -186,6 +186,9 @@ class AgentPlansTest extends TestCase
 
     public function test_the_owners_daily_limit_and_the_sites_ceilings_hold(): void
     {
+        // Midday, so moving the clock on a minute below never crosses into the next day
+        // (the daily limit counts from midnight; run at 23:59 the second call fell on a new day).
+        $this->travelTo(now()->setTime(12, 0));
         $owner = $this->owner();
         $agent = $this->agent($owner, ['settings' => ['daily_minutes' => 1]]);
         $start = $this->callAgent($agent)->assertOk();
