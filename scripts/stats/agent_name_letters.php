@@ -70,8 +70,12 @@ DB::table('agent_conversations')->where('updated_at', '>=', $since)->whereNotNul
                 $arabic = preg_match_all('/\p{Arabic}/u', $text);
                 $english = $latin > 3 * max(1, $arabic);
                 $key = ($house ? 'listen_own' : 'members').' | '.((string) $t['model'] ?: 'unknown').' | '.(string) ($c->channel ?: '?');
-                $rows[$key] ??= ['replies' => 0, 'english_replies' => 0, 'english_with_arabic_letters' => 0, 'english_with_name_in_arabic' => 0];
+                $rows[$key] ??= ['replies' => 0, 'english_replies' => 0, 'english_with_arabic_letters' => 0, 'english_with_name_in_arabic' => 0, 'thinking_aloud' => 0];
                 $rows[$key]['replies']++;
+                // The model's own deliberation written into the reply ("The customer wrote in English, so I reply...").
+                if (preg_match('/\\b(the customer (wrote|writes|is writing) in|so I (will )?(reply|answer|respond) in|I should (reply|answer|respond)|no prior (assistant )?message)\\b/i', $text)) {
+                    $rows[$key]['thinking_aloud']++;
+                }
                 if (! $english) {
                     continue;
                 }
