@@ -28,7 +28,6 @@ class AgentNameLettersTest extends TestCase
     {
         $this->assertSame('Raed', VoiceCatalog::latinName('رائد'));
         $this->assertSame('Sara', VoiceCatalog::latinName('سارة'));
-        $this->assertSame('رائد', VoiceCatalog::knownArabicName('Raed'));
         $this->assertNull(VoiceCatalog::latinName('اسم غير موجود'));
 
         foreach ([true, false] as $whatsapp) {
@@ -43,12 +42,13 @@ class AgentNameLettersTest extends TestCase
             AgentInstructions::build($this->agent('نوران', 'ar'), true));
     }
 
-    public function test_a_known_english_name_is_written_in_arabic_letters_in_an_arabic_reply(): void
+    public function test_a_name_in_english_letters_stays_as_the_business_wrote_it(): void
     {
-        $this->assertStringContainsString('Your name is written Sara in English and سارة in Arabic: when you write in Arabic, write سارة.',
-            AgentInstructions::build($this->agent('Sara', 'en'), true));
-        // A name in English letters that the list does not know (a brand) stays as the business wrote it.
-        $this->assertStringNotContainsString('Your name is', AgentInstructions::build($this->agent('DentaBot', 'en'), true));
+        foreach (['Sara', 'DentaBot'] as $name) {
+            $this->assertStringNotContainsString('Your name is', AgentInstructions::build($this->agent($name, 'en'), true), $name);
+            $this->assertStringNotContainsString('Your name is', AgentInstructions::build($this->agent($name, 'ar'), true), $name);
+        }
+        $this->assertSame('Rayan', VoiceCatalog::latinName('ريان'));
     }
 
     /** Listen's own Arabic agent also writes Listen's name in English letters in English; a member's business keeps the name it wrote. */

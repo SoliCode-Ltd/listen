@@ -366,10 +366,10 @@ final class AgentInstructions
     }
 
     /**
-     * The agent's name in the letters of the language it writes in: an Arabic name in English
-     * letters in an English reply, and a known speaker's name in Arabic letters in an Arabic one
-     * (VoiceCatalog's list of names). A name in English letters that the list does not know (a
-     * brand, say) is left as the business wrote it. Empty when there is nothing to say.
+     * The agent's name in English letters when it writes in English: an Arabic name is given its
+     * English spelling (VoiceCatalog's list of names), or told to be spelt as it usually is in
+     * English. A name already in English letters is left as the business wrote it. Empty when
+     * there is nothing to say.
      */
     public static function nameLetters(Agent $agent): string
     {
@@ -390,11 +390,8 @@ final class AgentInstructions
                 ? "Your name is written {$name} in Arabic and {$latin} in English: when you write in English, write {$latin}, never {$name}."
                 : "Your name is {$name}: when you write in English, write it in English letters, as it is usually spelt in English, never in Arabic letters.").$listen;
         }
-        $arabicName = VoiceCatalog::knownArabicName($name);
-
-        return $arabicName !== null
-            ? "Your name is written {$name} in English and {$arabicName} in Arabic: when you write in Arabic, write {$arabicName}.".$listen
-            : ltrim($listen);
+        // A name in English letters stays as the business wrote it, also in an Arabic reply.
+        return ltrim($listen);
     }
 
     /**

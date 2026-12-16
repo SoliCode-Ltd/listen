@@ -550,10 +550,15 @@ class VoiceCatalog
     /**
      * A speaker's name in English letters from its Arabic spelling ("رائد" => "Raed"), or null
      * when the list does not have it. Where two English spellings share one Arabic name, the
-     * first in the list.
+     * Arabic name's own spelling ("ريان" => "Rayan").
      */
     public static function latinName(string $arabicName): ?string
     {
+        // Where two spellings share one Arabic name, the Arabic name's own spelling.
+        $preferred = ['ريان' => 'Rayan'];
+        if (isset($preferred[trim($arabicName)])) {
+            return $preferred[trim($arabicName)];
+        }
         $found = array_search(trim($arabicName), self::AR_NAME_MAP, true);
 
         return is_string($found) ? $found : null;
