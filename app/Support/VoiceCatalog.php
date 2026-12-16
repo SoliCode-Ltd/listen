@@ -548,6 +548,24 @@ class VoiceCatalog
     }
 
     /**
+     * A speaker's name in English letters from its Arabic spelling ("رائد" => "Raed"), or null
+     * when the list does not have it. Where two English spellings share one Arabic name, the
+     * first in the list.
+     */
+    public static function latinName(string $arabicName): ?string
+    {
+        $found = array_search(trim($arabicName), self::AR_NAME_MAP, true);
+
+        return is_string($found) ? $found : null;
+    }
+
+    /** A speaker's name in Arabic letters, or null when the list does not have it. */
+    public static function knownArabicName(string $latinName): ?string
+    {
+        return self::AR_NAME_MAP[trim($latinName)] ?? null;
+    }
+
+    /**
      * A speaker's display name in Arabic ("Abdulaziz" => "عبدالعزيز"), or the name as it is.
      */
     public static function arabicName(string $displayName): string
