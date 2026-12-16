@@ -305,7 +305,8 @@ name: Server deploy
 #            (scripts/support/chat_cache_check.php). Text only, no audio; about
 #            30 short chat replies. Writes nothing.
 #   test-chats: read-only. The chats Listen's own agents had with the session
-#            checks (visitor "claude-session-check"), listed by id, date and
+#            checks of 15-16 Dec 2026 (each visitor message one the checks
+#            sent word for word), listed by id, date and
 #            agent, never anyone's words (scripts/support/test_chats.php).
 #   test-chats-delete: deletes exactly those chats (website only, never one
 #            tied to WhatsApp). Run test-chats first.
