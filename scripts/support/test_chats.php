@@ -52,9 +52,19 @@ foreach ($found as $c) {
     $visitorTurns = count(array_filter($turns, fn ($t) => ($t['role'] ?? '') === 'caller'));
     echo sprintf("  #%d  %s  %s  channel=%s  turns=%d (visitor's %d)\n", $c->id, (string) $c->started_at, (string) ($house[$c->agent_id]->name ?? '?'), (string) ($c->channel ?? '-'), count($turns), $visitorTurns);
 }
+// The same visitor, which carries the checks' own label ("claude-session-check") and is sent by
+// no one else: earlier checks with other questions, Listen's own agents only.
 $hashes = $found->pluck('visitor_hash')->filter()->unique()->values()->all();
-$other = $hashes === [] ? 0 : AgentConversation::query()->whereIn('visitor_hash', $hashes)->whereNotIn('id', $found->pluck('id')->all())->count();
-echo "Other chats from the same visitors (left alone): {$other}\n";
+$more = $hashes === [] ? collect() : AgentConversation::query()->whereIn('visitor_hash', $hashes)->whereIn('agent_id', $house->keys()->all() ?: [0])
+    ->where('channel', 'chat')->whereNotIn('id', $found->pluck('id')->all())->orderBy('id')->get();
+echo "Earlier chats from the same check visitor: {$more->count()}\n";
+foreach ($more as $c) {
+    $turns = is_array($c->transcript) ? $c->transcript : [];
+    echo sprintf("  #%d  %s  %s  channel=%s  turns=%d\n", $c->id, (string) $c->started_at, (string) ($house[$c->agent_id]->name ?? '?'), (string) ($c->channel ?? '-'), count($turns));
+}
+$found = $found->concat($more)->values();
+$elsewhere = $hashes === [] ? 0 : AgentConversation::query()->whereIn('visitor_hash', $hashes)->whereNotIn('id', $found->pluck('id')->all())->count();
+echo "Same visitor anywhere else (left alone): {$elsewhere}\n";
 $whatsApp = Schema::hasTable('whatsapp_messages') ? DB::table('whatsapp_messages')->whereIn('agent_conversation_id', $found->pluck('id')->all() ?: [0])->count() : 0;
 echo "WhatsApp messages tied to them (left alone, must be 0): {$whatsApp}\n";
 
@@ -71,4 +81,4 @@ DB::transaction(function () use ($found) {
     }
 });
 $left = AgentConversation::query()->whereIn('id', $found->pluck('id')->all())->count();
-echo "Deleted. Left of them now: {$left}\n";
+echo "Deleted {$found->count()}. Left of them now: {$left}\n";
