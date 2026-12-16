@@ -10,6 +10,7 @@ use App\Support\ArabicDialects;
 use App\Support\EnglishAccents;
 use App\Support\InApp\InApp;
 use App\Support\SeoWhatsAppPage;
+use App\Support\VoiceCatalog;
 use App\Support\VoiceFlag;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -71,6 +72,11 @@ final class AgentInstructions
         // The voice model picks its language by itself: on live it answered Arabic callers in
         // Spanish, Chinese and Korean now and then. Its makers' advice is this line, word for word.
         $lines[] = $chat ? self::writeIn($agent) : self::respondIn($agent);
+        // A name kept in one alphabet was copied as it is into replies in the other language
+        // ("Hello! I'm رائد" on live, 16 Dec 2026): in writing, the spelling of the language it writes in.
+        if ($chat && ($letters = self::nameLetters($agent)) !== '') {
+            $lines[] = $letters;
+        }
         // Arabic marks the speaker's own gender: the agent speaks of itself as its voice is.
         if ($arabic && ($gender = AgentPersona::voiceGender($agent))) {
             $lines[] = $gender === 'female'
@@ -357,6 +363,35 @@ final class AgentInstructions
         return $agent->language === 'en'
             ? 'WRITE IN ENGLISH. Reply in Arabic only when the customer writes to you in Arabic.'
             : 'WRITE IN ARABIC. Reply in English only when the customer writes to you in English.';
+    }
+
+    /**
+     * The agent's name in English letters when it writes in English: an Arabic name is given its
+     * English spelling (VoiceCatalog's list of names), or told to be spelt as it usually is in
+     * English. A name already in English letters is left as the business wrote it. Empty when
+     * there is nothing to say.
+     */
+    public static function nameLetters(Agent $agent): string
+    {
+        $name = trim((string) $agent->name);
+        // Listen's own Arabic agent works for إسمع, which is Listen in English (its replies said
+        // "the AI assistant of إسمع"). A member's business keeps the name it wrote.
+        $business = trim((string) $agent->business_name);
+        $listen = $agent->setting('house') && preg_match('/\p{Arabic}/u', $business)
+            ? " In English, write Listen's name as Listen, never {$business}."
+            : '';
+        if ($name === '') {
+            return ltrim($listen);
+        }
+        if (preg_match('/\p{Arabic}/u', $name)) {
+            $latin = VoiceCatalog::latinName($name);
+
+            return ($latin !== null
+                ? "Your name is written {$name} in Arabic and {$latin} in English: when you write in English, write {$latin}, never {$name}."
+                : "Your name is {$name}: when you write in English, write it in English letters, as it is usually spelt in English, never in Arabic letters.").$listen;
+        }
+        // A name in English letters stays as the business wrote it, also in an Arabic reply.
+        return ltrim($listen);
     }
 
     /**
