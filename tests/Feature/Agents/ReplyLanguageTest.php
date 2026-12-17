@@ -198,6 +198,8 @@ class ReplyLanguageTest extends TestCase
         $rule = AgentInstructions::writeIn($this->agent());
         $this->assertStringContainsString('write every word in English, with no Arabic letters at all', $rule);
         $this->assertStringContainsString('only when the customer asks to see something in Arabic', $rule);
-        $this->assertSame('WRITE IN ENGLISH. Reply in Arabic only when the customer writes to you in Arabic.', AgentInstructions::writeIn($this->agent(['language' => 'en'])));
+        // In Arabic, English only for what must be found or typed as written: the one mix the owner wants.
+        $this->assertStringStartsWith("WRITE IN ARABIC, with English words only for what the customer must find or type exactly as it is written (an app's or a button's name, given in brackets as your facts write it, a web address, an email or a code).", $rule);
+        $this->assertSame("WRITE IN ENGLISH. Reply in Arabic only when the customer writes to you in Arabic, and then write in Arabic, with English words only for what the customer must find or type exactly as it is written (an app's or a button's name, given in brackets as your facts write it, a web address, an email or a code).", AgentInstructions::writeIn($this->agent(['language' => 'en'])));
     }
 }
