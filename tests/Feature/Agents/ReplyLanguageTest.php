@@ -185,6 +185,29 @@ class ReplyLanguageTest extends TestCase
             [['Hi, I want to make a voiceover for my ad', 'Do you have Saudi voices?', 'How much is the Pro plan?', 'Can I pay with Apple Pay?'], 'ممكن نكمل بالعربي؟ انا افهم عربي اكثر']] as [$before, $words]) {
             $this->assertSame('ar', ReplyLanguage::tongue($words, $before), $words);
         }
+        // An Arabic customer pasting an English error or text is still Arabic; Arabic opening an English
+        // line is the customer's own words, not a name.
+        foreach ([[['عايز أوصل إسمع بـ Claude'], 'جربت وطلعلي There was an error connecting to the MCP server. Please check your server URL and make sure your server handles auth correctly.'],
+            [[], 'عايز اعمل فويس اوفر للنص ده: Discover the new collection at our store this weekend, with offers you will not want to miss.'],
+            [['السلام عليكم'], 'ممكن تبعتلي the link to connect with ChatGPT']] as [$before, $words]) {
+            $this->assertNotSame('en', ReplyLanguage::tongue($words, $before), $words);
+            $this->assertSame('leave', ReplyLanguage::decide($words, $before, self::STEPS), $words);
+        }
+        // A flat, a phone or a code is not Arabic in Latin letters; a full name in Arabic tells nothing.
+        foreach ([[['Hi, I want to book a home cleaning for tomorrow morning please', 'What is the price for a two bedroom flat?'], 'Flat 3B'],
+            [['Hi, the app keeps crashing when I open it on my phone, can you help me please?'], 'Samsung S23 Ultra'],
+            [['I want to subscribe to the yearly plan, do you have any discount for me?'], 'code SAVE25'],
+            [['Hello, I would like to book a teeth cleaning for next week', 'Tuesday at 4pm please'], 'محمد عبدالله الشهري'],
+            [['Hello, I would like to book a teeth cleaning for next week', 'Tuesday at 4pm please'], 'محمد بن عبدالله الشهري']] as [$before, $words]) {
+            $this->assertSame('en', ReplyLanguage::tongue($words, $before), $words);
+        }
+        foreach (['3ayez Pro', '7aga tanya', 'ana 3ayez a3raf el as3ar', 'ezay a3mel connect?'] as $words) {
+            $this->assertSame('arabizi', ReplyLanguage::tongueOf($words), $words);
+        }
+        // Short Arabic sentences stay Arabic even after an English chat.
+        foreach (['عملت الخطوات كلها', 'جربت ومشتغلش معايا', 'حابب اشترك بباقة مبدع', 'نبي نجرب الخدمة', 'طيب ارسل الرابط'] as $words) {
+            $this->assertSame('ar', ReplyLanguage::tongue($words, ['Hello, I would like to book a teeth cleaning for next week']), $words);
+        }
         // An English question opening in English, naming the plans as the agent wrote them.
         foreach (['Does مبدع include commercial rights?', 'Compare مبتدئ vs مبدع please', 'Difference مبتدئ vs مبدع vs احترافي?'] as $words) {
             $this->assertSame('en', ReplyLanguage::tongue($words), $words);

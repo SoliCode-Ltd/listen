@@ -78,7 +78,7 @@ final class ReplyLanguage
         'له', 'لها', 'كده', 'كدا', 'كذلك', 'ايضا', 'جدا', 'هنا', 'هناك', 'الان', 'دلوقتي', 'تقدر', 'تحب', 'اضغط', 'افتح',
         'اترك', 'اختر', 'اكتب', 'الصق', 'سجل', 'علم', 'ادخل', 'شغل', 'انسخ', 'روح', 'دوس', 'اطلب', 'تاكد', 'عايز', 'عاوز', 'عايزه',
         'ابغى', 'ابغي', 'ابي', 'اريد', 'بدي', 'فين', 'وين', 'ليش', 'ايش', 'شو', 'وش', 'مش', 'مو', 'مب', 'مافي', 'ماكو', 'كم', 'بكام',
-        'كام', 'بكم', 'محتاج', 'عندكم', 'ممكن'];
+        'كام', 'بكم', 'محتاج', 'عندكم', 'ممكن', 'نبي', 'نبغى', 'نبغي'];
 
     /** Thanks and "ok" in Arabic written in Latin letters. */
     private const ARABIZI_THANKS = ['tamam', 'tmam', 'shukran', 'shokran', 'shokrn', 'habibi', 'habibti', 'yalla', 'yallah', 'inshallah',
@@ -213,9 +213,32 @@ final class ReplyLanguage
     /** Arabic as a sentence: three Arabic words or more, or one of its small words. */
     private static function arabicSentence(string $customerWords): bool
     {
-        $words = self::arabicWords(self::plain(self::customerOwn($customerWords)));
+        $own = self::plain(self::customerOwn($customerWords));
+        $words = self::arabicWords($own);
 
-        return count($words) >= 3 || self::smallArabic($words) > 0;
+        return self::smallArabic($words) > 0 || (count($words) >= 3 && ! self::fullName($own, $words));
+    }
+
+    /**
+     * A full name as a customer gives it when asked («محمد عبدالله الشهري», «فهد بن ناصر الحربي»):
+     * Arabic words only, asking nothing, a family name of ال…ي last and no other word with ال (a
+     * sentence has them: «الاشتراك الشهري», «الصوت السعودي»), but for «عبد الله».
+     *
+     * @param  array<int, string>  $words
+     */
+    private static function fullName(string $own, array $words): bool
+    {
+        if (count($words) > 5 || self::latinTokens($own) !== [] || preg_match('/[?\x{061F}]/u', $own)) {
+            return false;
+        }
+        $keys = array_map(fn (string $w): string => self::key($w, 'alef'), $words);
+        foreach (array_slice($keys, 0, -1) as $i => $word) {
+            if (str_starts_with($word, 'ال') && ($keys[$i - 1] ?? '') !== 'عبد') {
+                return false;
+            }
+        }
+
+        return (bool) preg_match('/^ال.{2,}ي$/u', (string) end($keys));
     }
 
     /**
@@ -247,7 +270,8 @@ final class ReplyLanguage
         $english = count(array_intersect($tokens, self::ENGLISH));
         $arabic = self::arabicWords($own);
 
-        return ($arabic === [] || (self::smallArabic($arabic) === 0 && count($arabic) < $english)) && $english >= 4
+        // Arabic before the English is the customer's own («جربت وطلعلي There was an error…»), not a name.
+        return ($arabic === [] || (self::smallArabic($arabic) === 0 && count($arabic) < $english && preg_match('/^[^\p{L}]*[A-Za-z]/u', $own))) && $english >= 4
             && array_intersect($tokens, array_merge(self::ARABIZI, self::ARABIZI_WEAK)) === []
             && array_filter($tokens, fn (string $t): bool => self::arabiziDigits($t)) === [];
     }
@@ -269,7 +293,8 @@ final class ReplyLanguage
             // Arabic names quoted one at a time in a line that opens in English ("Does مبدع include
             // commercial rights?"), not Arabic words in a row ("Hi Listen team, محتاج تعليق صوتي").
             $names = (bool) preg_match('/^[^\p{L}]*[A-Za-z]/u', $own) && ! preg_match('/['.self::LETTERS.self::MARKS.']+\s+['.self::LETTERS.self::MARKS.']+/u', $own);
-            if (($english >= 2 && $english > $arabic) || (! $small && count($tokens) >= 3 && (($english >= 2 && $english >= $arabic) || ($names && $english >= 1)))) {
+            $opensArabic = ! preg_match('/^[^\p{L}]*[A-Za-z]/u', $own);
+            if (($english >= 2 && $english > $arabic && ! ($small && $opensArabic)) || (! $small && count($tokens) >= 3 && (($english >= 2 && $english >= $arabic) || ($names && $english >= 1)))) {
                 return 'en';
             }
             // A word or two of Arabic beside Latin ones, with no Arabic small word («عندكم iPhone
@@ -794,7 +819,10 @@ final class ReplyLanguage
     private static function arabiziDigits(string $token): bool
     {
         return (bool) preg_match('/[a-z][235679]|[235679][a-z]/', $token)
-            && ! preg_match('/^(?:mp[34]|m4a|h26[45]|\d+(?:st|nd|rd|th|h|k|p|g|s|x|am|pm|min|mins|sec|gb|mb|kb|d)|[a-z]\d)$/', $token);
+            && ! preg_match('/^(?:mp[34]|m4a|h26[45]|\d+(?:st|nd|rd|th|h|k|p|g|s|x|am|pm|min|mins|sec|gb|mb|kb|d|ish)|[a-z]\d)$/', $token)
+            // A flat, a phone or a code ("3B", "S23", "SAVE25", "K7M2P", "Pixel7"): too few letters,
+            // more than one digit, or a long word ending in its digit.
+            && preg_match_all('/[a-z]/', $token) >= 3 && preg_match_all('/\d/', $token) === 1 && ! preg_match('/^.{4,}\d$/', $token);
     }
 
     /**
