@@ -109,7 +109,7 @@ Each is a section of `TESTFLIGHT-CHECKLIST.md`. A "no" on any of them is fixed b
 
 | Rule | Why it remains | If it happens |
 |---|---|---|
-| 3.1.1 | **The largest risk, and larger than it was.** Listen has paid plans on the web. The app sells nothing and points nowhere, which is what Apple's exception for a free companion app to a paid web service (3.1.3(f)) asks; but that exception names only a few kinds of service, and voice tools are not on its list. And since the free plan stopped giving monthly credits, a new member in the iPhone app gets one short free try and is then told, truthfully, that it is used, with nothing more to do there. A reviewer who makes their own account sees an app that is of little use without a plan bought elsewhere, which is the case 3.1.1 is written for. | **Your choice, before submitting:** (A) submit as it is, with the honest notes: no cost, the risk as described. (B) Give free members a small monthly allowance, at least inside the iPhone app, so the app is useful by itself: a site setting and a small change, costs you some speech quota, and lowers this risk the most for the least work. (C) Sell the plans through Apple's in-app purchase: weeks of work, Apple keeps 15%, and it removes the risk. If you choose A and Apple objects, B or C is still open then; a rejection does not harm the account. |
+| 3.1.1 | **The largest risk, and larger than it was.** Listen has paid plans on the web. The app sells nothing and points nowhere, which is what Apple's exception for a free companion app to a paid web service (3.1.3(f)) asks; but that exception names only a few kinds of service, and voice tools are not on its list. And since the free plan stopped giving monthly credits, a new member in the iPhone app gets one short free try and is then told, truthfully, that it is used, with nothing more to do there. A reviewer who makes their own account sees an app that is of little use without a plan bought elsewhere, which is the case 3.1.1 is written for. | **Decided on 29 November 2026: A.** The choices were: (A) submit as it is, with the honest notes: no cost, the risk as described. (B) Give free members a small monthly allowance, at least inside the iPhone app, so the app is useful by itself: a site setting and a small change, costs you some speech quota, and lowers this risk the most for the least work. (C) Sell the plans through Apple's in-app purchase: weeks of work, Apple keeps 15%, and it removes the risk. If you choose A and Apple objects, B or C is still open then; a rejection does not harm the account. |
 | 4.2 | The app shows the site. It adds real phone features, but "enough" is the reviewer's judgement. | Answer with the list in the review notes and a short video from the tester's phone. |
 | 5.1.2(i) | The page names the provider and asks for a yes; a reviewer may want different wording or timing. | A wording change is a site change: no new build. |
 | 2.1 | A fault on the day (the site slow, a reviewer on a poor network). | Fix, answer, resubmit. A rejection does not harm the account. |
@@ -120,9 +120,10 @@ Each is a section of `TESTFLIGHT-CHECKLIST.md`. A "no" on any of them is fixed b
 
 - [x] Every site pull request of the first round is merged, deployed to live, and the two
       migrations are run (18 November).
-- [ ] The third reading's fixes are merged and deployed to live (the account page's renewal
-      line, the privacy policy's deletion sentence), and the app is built again from them.
-- [ ] The choice of table 4 (A, B or C) is made.
+- [ ] The third reading's fixes (merged on 29 November, #421) are deployed to live (the
+      account page's renewal line, the privacy policy's deletion sentence), and the app
+      is built from them: the first TestFlight build will be.
+- [x] The choice of table 4 is made: A, submit as it is (29 November).
 - [ ] On live, as the app and not signed in, the voices page shows no offer bar (I check
       this, and every member page with the test member, again on the day).
 - [ ] `https://listenai.studio/.well-known/apple-app-site-association` shows the Team ID.
