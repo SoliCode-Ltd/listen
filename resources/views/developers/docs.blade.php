@@ -281,6 +281,26 @@
           </ul>
         </div>
 
+        {{-- ChatGPT, step by step (named here at the owner's request, CLAUDE.md), in text only. Its buttons keep their own English names. --}}
+        <div class="docs-text docs-subrow" id="mcp-chatgpt">
+          <h4>{{ $plain('mcp.chatgpt.title') }}{!! $anchor('mcp-chatgpt') !!}</h4>
+          <p>{!! $ui($plain('mcp.chatgpt.body')) !!}</p>
+          <ol class="docs-steps">
+            @foreach(__('developers.docs.mcp.chatgpt.steps') as $step)
+              <li>{!! $ui($step) !!}</li>
+            @endforeach
+          </ol>
+          <p class="docs-note">{!! $ui($plain('mcp.chatgpt.team')) !!}</p>
+        </div>
+        <div class="docs-text" id="mcp-chatgpt-help">
+          <h5 class="docs-sub">{{ $plain('mcp.chatgpt.trouble_title') }}{!! $anchor('mcp-chatgpt-help') !!}</h5>
+          <ul>
+            @foreach(__('developers.docs.mcp.chatgpt.trouble') as $point)
+              <li>{!! $ui($point) !!}</li>
+            @endforeach
+          </ul>
+        </div>
+
         <div class="docs-text docs-subrow">
           <h4>{{ $plain('mcp.tools_title') }}</h4>
           <p>{{ $plain('mcp.tools_body') }}</p>

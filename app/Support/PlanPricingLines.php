@@ -540,6 +540,8 @@ final class PlanPricingLines
             'concurrent' => number_format($limits['concurrent']),
             'longest' => trans_choice('ui.pricing.compare_agents_longest_value', $longest, ['count' => number_format($longest)], $locale),
             'rate' => __('ui.pricing.compare_agents_rate_value', ['credits' => number_format($rate)], $locale),
+            // WhatsApp replies: the page shows the row only while members can connect a number.
+            'whatsapp' => __('ui.pricing.compare_agents_whatsapp_value', ['credits' => number_format(AgentAccess::chatCreditsPerReply())], $locale),
         ];
     }
 

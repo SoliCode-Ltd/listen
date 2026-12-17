@@ -12,6 +12,7 @@ use App\Support\GeminiTtsModel;
 use App\Support\SpeakerVoices;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
+use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\Pronunciations;
@@ -479,9 +480,11 @@ class GeminiTtsProvider implements TtsProviderInterface
         // Sound tags are written <laugh>. Delivery tags ([excited]) split a single
         // voice's script into parts, each read with its own direction; in a
         // dialogue each directs its own turn.
+        // "Keep my words exactly" (App\Support\KeepWords): no rewrite, the dialect stays in the direction.
+        $keepWords = ($voiceConfig[KeepWords::KEY] ?? false) === true;
         if ($isDialogue) {
             // Each line is rewritten into its speaker's dialect, as a single voice's script is.
-            if ($this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = $this->dialogueInDialects($text, $speakers, trim((string) ($voiceConfig['dialect'] ?? '')), $keep);
             }
             // Moods stay where they are written: structuredDialogueParts() gives each to its turn.
@@ -490,7 +493,7 @@ class GeminiTtsProvider implements TtsProviderInterface
             // A dialect lives in its words as much as its accent: the script is
             // rewritten into the chosen Arabic variety first, as for cloned voices.
             $dialect = trim((string) ($voiceConfig['dialect'] ?? ''));
-            if ($dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = app(VoiceCloningService::class)->speakableText($text, $dialect, $keep);
             }
             // The automatic pronunciation step (App\Support\Tashkeel\AutoReadings), where the caller
@@ -592,6 +595,8 @@ class GeminiTtsProvider implements TtsProviderInterface
         $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
         // What the automatic step tells the voice about the words it marked (a one-piece text only).
         $pronounce = trim($pronounce.' '.trim((string) ($voiceConfig['readings_direction'] ?? '')));
+        // "Keep my words exactly": every piece is told the words stay as written.
+        $pronounce = trim($pronounce.' '.KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true));
         foreach ($pieces as [$partIndex, $chunk, $partStyle]) {
             // The pieces one stretch of the script (one direction) is cut into are told they
             // are one reading; a mood tag's own part changes the delivery on purpose.
@@ -946,6 +951,13 @@ class GeminiTtsProvider implements TtsProviderInterface
         $pauses = [];
         // Every piece is told the same pronunciations (those in the whole dialogue), so the tone holds.
         $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
+        // "Keep my words exactly": every piece is told the words stay as written, and so is a
+        // speaker with a dialect of their own, who has their own direction.
+        $keepWordsLine = KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true);
+        if ($keepWordsLine !== '') {
+            $pronounce = trim($pronounce.' '.$keepWordsLine);
+            $speakerStyles = array_map(fn (string $style): string => trim($style.' '.$keepWordsLine), $speakerStyles);
+        }
         foreach ($this->dialoguePieces($text, $speakers) as $piece) {
             $cast = array_map(fn (array $speaker): string => trim((string) ($speaker['name'] ?? $speaker['id'] ?? '')), $piece['speakers']);
             $payloads[] = $this->buildDialoguePayload($piece['text'], trim($stylePrompt.' '.$pronounce), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));

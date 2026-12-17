@@ -3,9 +3,15 @@
 namespace App\Support;
 
 use App\Models\SiteSetting;
+use App\Models\User;
+use App\Services\LocalizedPricingService;
+use Illuminate\Http\Request;
 
 class TtsStudioConfig
 {
+    // Where the style and emotion lists built in this request are kept (catalogFromSetting).
+    private const CATALOG_MEMO = 'tts-studio-config.catalogs';
+
     /**
      * @var array<int, array{value:string,label:string,translation_key:?string}>
      */
@@ -185,9 +191,7 @@ class TtsStudioConfig
      */
     public static function performanceStyleCatalog(): array
     {
-        $custom = self::normalizeCatalogRows(self::decodeJsonArraySetting('tts_performance_styles_catalog'));
-
-        return self::mergeCatalogRows(self::DEFAULT_PERFORMANCE_STYLES, $custom);
+        return self::catalogFromSetting('tts_performance_styles_catalog', self::DEFAULT_PERFORMANCE_STYLES);
     }
 
     /**
@@ -195,9 +199,53 @@ class TtsStudioConfig
      */
     public static function emotionCatalog(): array
     {
-        $custom = self::normalizeCatalogRows(self::decodeJsonArraySetting('tts_emotions_catalog'));
+        return self::catalogFromSetting('tts_emotions_catalog', self::DEFAULT_EMOTIONS);
+    }
 
-        return self::mergeCatalogRows(self::DEFAULT_EMOTIONS, $custom);
+    /**
+     * The style or emotion list: the built-in rows with the admin's own (TTS Settings) on top.
+     *
+     * The studio asks for it many times on one page, and building it (reading the saved
+     * list, then each label in both languages) is slow, so it is built once and kept for the
+     * rest of the request or queued job. What it is built from is part of what it is kept
+     * under: the saved list exactly as it reads now, and the page's language. So a saved
+     * change, another language (GenerationChoiceLabels switches to English for a moment)
+     * or the next request builds it again, and the answer is always what building it would
+     * give. Nothing is kept across requests: the queue worker forgets it after each job,
+     * and a new request starts with nothing.
+     *
+     * @param  array<int, array{value:string,label:string,translation_key:?string}>  $defaults
+     * @return array<int, array{value:string,label:string,label_ar:string,instruction_en:string,instruction_ar:string}>
+     */
+    private static function catalogFromSetting(string $key, array $defaults): array
+    {
+        $raw = SiteSetting::get($key, '');
+        $translator = app('translator');
+        $memoKey = implode("\0", [$key, $translator->getLocale(), $translator->getFallback(), is_string($raw) ? 's'.$raw : 'none']);
+
+        $memo = self::catalogMemo();
+        if (! $memo->offsetExists($memoKey)) {
+            $memo[$memoKey] = self::mergeCatalogRows($defaults, self::normalizeCatalogRows(self::decodeJsonArray($raw)));
+        }
+
+        return $memo[$memoKey];
+    }
+
+    /** The lists built so far in this request (catalogFromSetting). */
+    private static function catalogMemo(): \ArrayObject
+    {
+        if (! app()->bound(self::CATALOG_MEMO)) {
+            app()->scoped(self::CATALOG_MEMO, fn () => new \ArrayObject);
+        }
+        $memo = app(self::CATALOG_MEMO);
+
+        // The tests send several requests through one app: each starts with nothing kept.
+        $request = app('request');
+        if (($memo['request'] ?? null) !== $request) {
+            $memo->exchangeArray(['request' => $request]);
+        }
+
+        return $memo;
     }
 
     /**
@@ -233,12 +281,12 @@ class TtsStudioConfig
         $normalizedLanguage = self::normalizeLanguage($language);
         $setting = trim((string) SiteSetting::get(
             "tts_default_performance_style_{$normalizedLanguage}",
-            $normalizedLanguage === 'ar' ? 'promo' : 'neutral'
+            'neutral'
         ));
 
-        return in_array($setting, self::performanceStyleValues(), true)
-            ? $setting
-            : ($normalizedLanguage === 'ar' ? 'promo' : 'neutral');
+        // A plain, natural reading unless the admin chose another (it used to be a promo read
+        // for Arabic, which turned a story or a lesson into an advert).
+        return in_array($setting, self::performanceStyleValues(), true) ? $setting : 'neutral';
     }
 
     /**
@@ -305,6 +353,50 @@ class TtsStudioConfig
         return in_array($setting, self::emotionValues(), true)
             ? $setting
             : ($normalizedLanguage === 'ar' ? 'confident' : 'neutral');
+    }
+
+    /** The admin's switch (TTS settings): each member's studio opens on their own country's dialect. */
+    public const DIALECT_BY_COUNTRY_SETTING = 'tts_default_dialect_by_country';
+
+    public static function dialectByCountry(): bool
+    {
+        return filter_var(SiteSetting::get(self::DIALECT_BY_COUNTRY_SETTING, '1'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * The dialect a member's studio (and the demo, and the dub studio) opens on. For Arabic with
+     * the admin's switch on: the everyday dialect of the member's country (kept at their first
+     * sign-in, else where this request comes from), and Modern Standard Arabic for a member
+     * anywhere else; the member can still pick any dialect. Otherwise the admin's default.
+     *
+     * It used to be Egyptian for everyone: a member in Riyadh who did not change it had their
+     * text rewritten into Egyptian words and read in an Egyptian accent.
+     */
+    public static function startingDialect(string $language, ?User $user = null, ?Request $request = null): string
+    {
+        $normalizedLanguage = self::normalizeLanguage($language);
+        if ($normalizedLanguage !== 'ar' || ! self::dialectByCountry()) {
+            return self::defaultDialect($normalizedLanguage);
+        }
+
+        $available = self::dialectValues('ar');
+        $dialect = ArabicDialects::forCountry(self::memberCountry($user, $request));
+        if ($dialect !== null && in_array($dialect, $available, true)) {
+            return $dialect;
+        }
+
+        return in_array('ar-XA', $available, true) ? 'ar-XA' : self::defaultDialect('ar');
+    }
+
+    /** The member's country: the one kept at their first sign-in, else the request's own. */
+    private static function memberCountry(?User $user, ?Request $request): ?string
+    {
+        $saved = strtoupper(trim((string) ($user?->country_code ?? '')));
+        if (preg_match('/^[A-Z]{2}$/', $saved) === 1) {
+            return $saved;
+        }
+
+        return $request !== null ? rescue(fn () => app(LocalizedPricingService::class)->headerCountry($request), null, false) : null;
     }
 
     public static function defaultDialect(string $language): string
@@ -492,7 +584,14 @@ class TtsStudioConfig
      */
     private static function decodeJsonArraySetting(string $key): array
     {
-        $raw = SiteSetting::get($key, '');
+        return self::decodeJsonArray(SiteSetting::get($key, ''));
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private static function decodeJsonArray(mixed $raw): array
+    {
         if (! is_string($raw) || trim($raw) === '') {
             return [];
         }

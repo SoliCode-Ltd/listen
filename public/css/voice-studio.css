@@ -1687,6 +1687,45 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
   line-height: 1.3;
 }
 
+/* "Keep my words exactly": a strip between the settings and the text, shown only while the
+   chosen dialect would change the wording. Quiet when off, tinted when on. */
+.vs-keepwords {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .7rem 1.3rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 70%, transparent);
+  background: color-mix(in oklab, var(--text) 2.5%, var(--surface));
+  cursor: pointer;
+  transition: background-color .18s ease;
+}
+.vs-keepwords[hidden] { display: none; }
+.vs-keepwords.is-on { background: color-mix(in oklab, var(--brand-accent) 8%, var(--surface)); }
+.vs-keepwords-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  color: var(--muted);
+  transition: background-color .18s ease, color .18s ease;
+}
+.vs-keepwords.is-on .vs-keepwords-ico { background: color-mix(in oklab, var(--brand-accent) 18%, transparent); color: var(--brand-accent); }
+.vs-keepwords-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vs-keepwords-txt { flex: 1; min-width: 0; display: grid; gap: .15rem; }
+.vs-keepwords-title { font-size: .9rem; font-weight: 700; color: var(--text); }
+.vs-keepwords-desc { font-size: .8rem; line-height: 1.45; color: var(--muted); }
+.vs-keepwords .toggle-switch { flex: none; }
+@media (max-width: 640px) {
+  .vs-keepwords { gap: .65rem; padding: .65rem .9rem; }
+  .vs-keepwords-ico { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-keepwords, .vs-keepwords-ico { transition: none; }
+}
+
 /* One column: the chosen voice above the text, a tap away from the library. */
 .vs-voice-jump { display: none; }
 .vs-panel { scroll-margin-top: 5.5rem; }

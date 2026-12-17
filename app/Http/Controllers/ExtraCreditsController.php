@@ -6,6 +6,7 @@ use App\Models\CharPackPurchase;
 use App\Models\ManualPaymentRequest;
 use App\Services\Billing\CharPackCardPayment;
 use App\Services\Billing\ExtraCredits;
+use App\Services\Billing\PayLinks;
 use App\Services\Billing\StripePackGateway;
 use App\Services\LocalizedPricingService;
 use App\Services\ManualPaymentService;
@@ -344,6 +345,12 @@ class ExtraCreditsController extends Controller
         });
 
         if (is_array($card)) {
+            // An account a pay link made types its card again while the saved one may not be its own
+            // (App\Services\Billing\PayLinks::needsCardAgain): the dialog asks for a card.
+            if (PayLinks::needsCardAgain($user, ($card['id'] ?? '') !== '' ? (string) $card['id'] : null)) {
+                return null;
+            }
+
             return [
                 'brand' => (string) $card['brand'],
                 'last4' => (string) $card['last4'],
@@ -353,8 +360,9 @@ class ExtraCreditsController extends Controller
             ];
         }
 
-        // Stripe could not be asked: the card Billing knows, without its date.
-        return $card === null && $user->pm_last_four
+        // Stripe could not be asked: the card Billing knows, without its date (never for an account
+        // a pay link made: which card it is cannot be told).
+        return $card === null && $user->pm_last_four && ! PayLinks::needsCardAgain($user, null)
             ? ['brand' => (string) ($user->pm_type ?: 'card'), 'last4' => (string) $user->pm_last_four, 'expires' => null]
             : null;
     }

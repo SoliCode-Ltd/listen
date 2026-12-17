@@ -30,12 +30,12 @@ class ListAgentConversations extends ListRecords
                 ->badgeColor('success'),
             'chats' => Tab::make('Written chats')
                 ->icon('heroicon-m-chat-bubble-left-ellipsis')
-                ->modifyQueryUsing(fn (Builder $query): Builder => AgentVisits::withAny($query, fn (Builder $part) => $part->whereIn('channel', ['chat', 'chat_link'])))
+                ->modifyQueryUsing(fn (Builder $query): Builder => AgentVisits::withAny($query, fn (Builder $part) => $part->whereIn('channel', AgentChats::CHANNELS)))
                 ->badge(fn (): ?int => ($count = AgentConversation::query()->where('status', AgentChats::OPEN)->count()) > 0 ? $count : null)
                 ->badgeColor('success'),
             'voice' => Tab::make('Voice calls')
                 ->icon('heroicon-m-phone')
-                ->modifyQueryUsing(fn (Builder $query): Builder => AgentVisits::withAny($query, fn (Builder $part) => $part->whereNotIn('channel', ['chat', 'chat_link']))),
+                ->modifyQueryUsing(fn (Builder $query): Builder => AgentVisits::withAny($query, fn (Builder $part) => $part->whereNotIn('channel', AgentChats::CHANNELS))),
             'members' => Tab::make('Members\' agents')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereHas('agent', fn (Builder $agent): Builder => AgentResource::whereHouse($agent, false))),
             'house' => Tab::make('Listen\'s own agents')

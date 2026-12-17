@@ -36,6 +36,38 @@ class ServerDeployWorkflowTest extends TestCase
         $this->assertSame("format('".str_repeat("echo ''a {{b}}''\n", 1000)."echo {0}', inputs.mode)", self::asExpression($script));
     }
 
+    public function test_the_admin_authenticator_modes_are_the_owners_and_check_the_whole_email(): void
+    {
+        $yaml = (string) file_get_contents(base_path('.github/workflows/server-deploy.yml'));
+        $start = strpos($yaml, 'if [ "$MODE" = admin-mfa-enrol ] || [ "$MODE" = admin-mfa-reset ]; then');
+        $this->assertNotFalse($start);
+        $block = substr($yaml, $start, (int) strpos($yaml, "\n          fi\n", $start) - $start);
+
+        // Only the owner's account may get a set-up code, before anything reaches the server: the one who
+        // started the run and the one who pressed re-run (a re-run keeps GITHUB_ACTOR as the first run's).
+        $guard = '[ "$GITHUB_ACTOR" = WalledMahmoud ] && [ "${GITHUB_TRIGGERING_ACTOR:-}" = WalledMahmoud ] || {';
+        $this->assertStringContainsString($guard, $block);
+        $this->assertLessThan(strpos($block, '$S "$FIND;'), strpos($block, 'GITHUB_ACTOR'));
+        foreach ([['WalledMahmoud', 'WalledMahmoud', 'accepted'], ['WalledMahmoud', 'someone-else', 'refused'],
+            ['someone-else', 'WalledMahmoud', 'refused'], ['WalledMahmoud', null, 'refused']] as [$actor, $triggering, $want]) {
+            $env = ['GITHUB_ACTOR' => $actor] + ($triggering !== null ? ['GITHUB_TRIGGERING_ACTOR' => $triggering] : []);
+            $script = ($triggering === null ? 'unset GITHUB_TRIGGERING_ACTOR; ' : '').substr($guard, 0, -1).'{ echo refused; exit 1; }; echo accepted';
+            $result = Process::env($env)->run(['bash', '-c', $script]);
+            $this->assertSame($want, trim($result->output()), 'actor '.$actor.', re-run by '.json_encode($triggering));
+        }
+        // The email is checked whole: grep -q would pass a value whose second line breaks out of the quotes.
+        $this->assertStringContainsString('[[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || {', $block);
+        $this->assertStringNotContainsString('grep', $block);
+
+        $check = <<<'SH'
+            [[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] && echo accepted || echo refused
+            SH;
+        foreach (["owner@example.com" => 'accepted', "a@b.c\nx'; id" => 'refused', "a@b.c'; id" => 'refused', '' => 'refused'] as $member => $want) {
+            $result = Process::env(['MEMBER' => $member])->run(['bash', '-c', $check]);
+            $this->assertSame($want, trim($result->output()), 'member: '.json_encode($member));
+        }
+    }
+
     /**
      * A script holding ${{ }} the way GitHub checks its length: one
      * format('…', …) expression, with every ' { } of the plain text doubled.
@@ -140,6 +172,107 @@ class ServerDeployWorkflowTest extends TestCase
             $this->assertTrue($second->successful(), $second->errorOutput());
             $this->assertSame('', $second->output());
             $this->assertSame('old resource', file_get_contents($app.'/storage/app/listen-deploy/removed/app/Filament/Resources/OldResource.php'));
+        } finally {
+            Process::run(['rm', '-rf', $root]);
+        }
+    }
+
+    /**
+     * The deploy writes only the files that differ, so the others keep their dates (and the ?v=
+     * numbers made from them); an empty list writes nothing; a file still different afterwards (or a
+     * tar that cannot write the list) means every file is written, once, and one different after that
+     * is listed, the caches are still rebuilt, and the check at the end fails the run.
+     */
+    public function test_the_deploy_writes_only_the_files_that_differ_and_falls_back_to_every_file(): void
+    {
+        $yaml = (string) file_get_contents(base_path('.github/workflows/server-deploy.yml'));
+        $deploy = collect(self::runScripts($yaml))->first(fn (string $s): bool => str_contains($s, 'removed_files.txt ]; then'));
+        $this->assertNotNull($deploy);
+        $this->assertSame(1, preg_match('/^D=storage\/app\/listen-deploy\n.*?^rm -f \$D\/by-content\.txt[^\n]*\n/ms', $deploy, $block));
+        $this->assertStringContainsString('if [ -s $D/written-files.txt ]; then', $block[0]);
+        $this->assertStringContainsString('--verbatim-files-from -T $D/written-files.txt', $block[0]);
+        // Written before the caches are built from them, and the last check fails the run.
+        $this->assertLessThan(strpos($deploy, 'step 6 optimize:clear'), strpos($deploy, $block[0]));
+        $this->assertStringContainsString('|| { echo "DEPLOY FAILED: some files differ from $DEPLOY_REF"; exit 1; }', $deploy);
+        $this->assertStringContainsString("stat -c '%f %n' -- < files.txt > modes.txt", $yaml);
+        $this->assertStringContainsString('cat > storage/app/listen-deploy/modes.txt" < modes.txt', $yaml);
+
+        $root = sys_get_temp_dir().'/listen-written-'.bin2hex(random_bytes(4));
+        $release = $root.'/release';
+        $app = $root.'/app-folder';
+        $put = function (string $base, string $path, string $text, int $mode = 0644): void {
+            @mkdir(dirname($base.'/'.$path), 0777, true);
+            file_put_contents($base.'/'.$path, $text);
+            chmod($base.'/'.$path, $mode);
+        };
+        $sh = fn (string $dir, string $script) => Process::path($dir)->env(['DEPLOY_REF' => 'main'])->run(['bash', '-c', "umask 022\nset -euo pipefail\n".$script]);
+        $old = 1577934245;
+
+        foreach (['public/css/same.css' => 'same', 'public/audio/with space.mp3' => 'spaced', 'public/css/changed.css' => 'new', 'app/Added.php' => 'added'] as $path => $text) {
+            $put($release, $path, $text);
+        }
+        $put($release, 'scripts/run.sh', 'script', 0755);
+        foreach (['public/css/same.css' => 'same', 'public/audio/with space.mp3' => 'spaced', 'public/css/changed.css' => 'old', 'app/Gone.php' => 'gone'] as $path => $text) {
+            $put($app, $path, $text);
+        }
+        $put($app, 'scripts/run.sh', 'script');
+        @mkdir($app.'/storage/app/listen-deploy', 0777, true);
+
+        try {
+            $built = $sh($release, "find . -type f | sed 's#^\\./##' | LC_ALL=C sort > ../files.txt\ntar -czf ../bundle.tgz -T ../files.txt\n"
+                ."xargs -d '\\n' md5sum < ../files.txt > ../manifest.md5\nxargs -d '\\n' stat -c '%f %n' -- < ../files.txt > ../modes.txt\n"
+                ."cp ../bundle.tgz ../manifest.md5 ../modes.txt '{$app}/storage/app/listen-deploy/'");
+            $this->assertTrue($built->successful(), $built->errorOutput());
+            Process::run(['bash', '-c', "find '{$app}' -type f ! -path '*/storage/*' -exec touch -d @{$old} {} +"]);
+            $fresh = $root.'/fresh';
+            Process::run(['cp', '-a', $app, $fresh]);
+
+            $first = $sh($app, $block[0]);
+            $this->assertTrue($first->successful(), $first->errorOutput().$first->output());
+            $this->assertStringContainsString('Files replaced: 3 (2 by content), kept as they were (same date and ?v=): 2', $first->output());
+            clearstatcache();
+            $this->assertSame($old, filemtime($app.'/public/css/same.css'));
+            $this->assertSame($old, filemtime($app.'/public/audio/with space.mp3'));
+            $this->assertSame('new', file_get_contents($app.'/public/css/changed.css'));
+            $this->assertNotSame($old, filemtime($app.'/public/css/changed.css'));
+            $this->assertSame('added', file_get_contents($app.'/app/Added.php'));
+            $this->assertSame('0755', substr(sprintf('%o', fileperms($app.'/scripts/run.sh')), -4), 'same content, new mode: written');
+            $this->assertSame('gone', file_get_contents($app.'/app/Gone.php'), 'a file out of the code is left to removed_files.txt, as before');
+
+            $second = $sh($app, $block[0]);
+            $this->assertTrue($second->successful(), $second->errorOutput());
+            $this->assertStringContainsString('Files replaced: 0 (0 by content), kept as they were (same date and ?v=): 5', $second->output());
+            $this->assertSame('', (string) file_get_contents($app.'/storage/app/listen-deploy/written-files.txt'));
+
+            // A tar that refuses --verbatim-files-from: every file is written, as before.
+            $put($root, 'bin/tar', "#!/bin/bash\nfor a in \"\$@\"; do [ \"\$a\" = --verbatim-files-from ] && exit 64; done\nexec ".trim(Process::run(['bash', '-c', 'command -v tar'])->output())." \"\$@\"\n", 0755);
+            $oldTar = $sh($fresh, 'PATH='.escapeshellarg($root.'/bin').":\$PATH\n".$block[0]);
+            $this->assertTrue($oldTar->successful(), $oldTar->errorOutput());
+            $this->assertStringContainsString('Writing every file instead.', $oldTar->output());
+            $this->assertStringContainsString('Files replaced: 5 (2 by content), kept as they were (same date and ?v=): 0', $oldTar->output());
+            $this->assertSame('new', file_get_contents($fresh.'/public/css/changed.css'));
+
+            // The same tar when only a mode differs: the checksums all match, and every file is still written.
+            $modeOnly = $root.'/mode-only';
+            Process::run(['cp', '-a', $app, $modeOnly]);
+            chmod($modeOnly.'/scripts/run.sh', 0644);
+            $refused = $sh($modeOnly, 'PATH='.escapeshellarg($root.'/bin').":\$PATH\n".$block[0]);
+            $this->assertTrue($refused->successful(), $refused->errorOutput());
+            $this->assertStringContainsString('Writing every file instead.', $refused->output());
+            clearstatcache();
+            $this->assertSame('0755', substr(sprintf('%o', fileperms($modeOnly.'/scripts/run.sh')), -4));
+
+            // A file that writing every file does not put right is listed; the deploy goes on to rebuild
+            // the caches, and its last check fails the run.
+            $manifest = $app.'/storage/app/listen-deploy/manifest.md5';
+            file_put_contents($manifest, preg_replace('/^[0-9a-f]{32}(  public\/css\/same\.css)$/m', str_repeat('0', 32).'$1', (string) file_get_contents($manifest)));
+            $last = 'md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || { echo "DEPLOY FAILED: some files differ from $DEPLOY_REF"; exit 1; }';
+            $this->assertStringContainsString($last, $deploy);
+            $broken = $sh($app, $block[0]."echo 'caches rebuilt'\n".$last);
+            $this->assertFalse($broken->successful());
+            $this->assertStringContainsString('public/css/same.css: FAILED', $broken->output());
+            $this->assertStringContainsString('These files still differ from main after writing every file: the run will fail.', $broken->output());
+            $this->assertStringContainsString("caches rebuilt\nDEPLOY FAILED: some files differ from main", $broken->output());
         } finally {
             Process::run(['rm', '-rf', $root]);
         }

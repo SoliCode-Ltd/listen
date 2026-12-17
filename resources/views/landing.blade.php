@@ -134,48 +134,121 @@
       text-wrap: pretty;
     }
 
-    /* ─── Explore: plain links to the dialect and feature pages ─── */
-    .explore-groups {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1.5rem 2.5rem;
-      max-width: 980px;
-      margin: 0 auto;
-    }
-    .explore-group h3 {
-      margin: 0 0 .8rem;
-      font-size: 1rem;
+    /* ─── Explore: the dialect and feature pages, each a card with its flag or icon ─── */
+    .explore .ex-block { max-width: 1080px; margin: 0 auto; }
+    .explore .ex-block + .ex-block { margin-top: 2.25rem; }
+    .explore .ex-heading {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin: 0 0 .9rem;
+      font-size: .8rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
       color: var(--muted);
-      font-weight: 600;
     }
-    .explore-group ul {
+    html[dir="rtl"] .explore .ex-heading { letter-spacing: 0; font-size: .95rem; text-transform: none; }
+    .explore .ex-heading::before, .explore .ex-heading::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    /* Rows that centre their last cards, so an odd count never leaves a hole at the side. */
+    .explore .ex-grid {
+      --ex-cols: 4;
+      --ex-gap: .75rem;
       display: flex;
       flex-wrap: wrap;
-      gap: .5rem;
+      justify-content: center;
+      gap: var(--ex-gap);
       margin: 0;
       padding: 0;
       list-style: none;
     }
-    .explore-group a {
-      display: inline-flex;
+    .explore .ex-grid-uses { --ex-cols: 3; }
+    .explore .ex-grid > li {
+      display: flex;
+      min-width: 0;
+      flex: 0 0 calc((100% - (var(--ex-cols) - 1) * var(--ex-gap)) / var(--ex-cols));
+    }
+    .explore .ex-card {
+      display: flex;
       align-items: center;
-      min-height: 40px;
-      padding: .35rem 1rem;
-      border: 1px solid var(--line-strong);
-      border-radius: 999px;
+      gap: .85rem;
+      width: 100%;
+      padding: 1rem 1.05rem;
+      border: 1px solid var(--line);
+      border-radius: 16px;
       background: var(--surface);
       color: var(--text);
-      font-size: .95rem;
-      font-weight: 600;
       text-decoration: none;
-      transition: border-color .15s ease, color .15s ease;
+      transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
     }
+    .explore .ex-voice { flex-direction: column; align-items: flex-start; gap: .7rem; position: relative; }
+    .explore .ex-voice .ex-arrow { position: absolute; top: 1.05rem; inset-inline-end: 1rem; }
+    .explore .ex-flags { display: inline-flex; flex: 0 0 auto; align-items: center; }
+    .explore .ex-flags .vs-flag { width: 34px; height: 34px; box-shadow: 0 0 0 2px var(--surface); }
+    .explore .ex-flags .vs-flag + .vs-flag { margin-inline-start: -11px; }
+    .explore .ex-flags .vs-flag-ar { font-size: 1rem; }
+    .explore .ex-icon {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      color: var(--accent-text);
+      background: color-mix(in oklab, var(--a) 11%, var(--surface));
+    }
+    .explore .ex-icon svg, .explore .ex-arrow {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .explore .ex-icon svg { width: 20px; height: 20px; }
+    .explore .ex-text { display: flex; flex: 1; flex-direction: column; gap: .2rem; min-width: 0; width: 100%; }
+    .explore .ex-name { font-weight: 700; font-size: .98rem; line-height: 1.35; }
+    .explore .ex-line { color: var(--muted); font-size: .86rem; line-height: 1.5; }
+    /* The dialect's own line reads from its own side, whatever the page's language. */
+    html[dir="ltr"] .explore .ex-line[dir="rtl"] { text-align: left; }
+    .explore .ex-arrow {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      color: var(--muted);
+      opacity: .55;
+      transition: transform .2s ease, opacity .2s ease, color .2s ease;
+    }
+    html[dir="rtl"] .explore .ex-arrow { transform: scaleX(-1); }
     @media (hover: hover) {
-      .explore-group a:hover { border-color: color-mix(in oklab, var(--text) 45%, var(--line-strong)); }
+      .explore .ex-card:hover {
+        border-color: color-mix(in oklab, var(--a) 45%, var(--line));
+        box-shadow: var(--card-shadow);
+        transform: translateY(-2px);
+      }
+      .explore .ex-card:hover .ex-arrow { color: var(--accent-text); opacity: 1; transform: translateX(3px); }
+      html[dir="rtl"] .explore .ex-card:hover .ex-arrow { transform: scaleX(-1) translateX(3px); }
     }
-    .explore-group a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-    @media (max-width: 720px) {
-      .explore-groups { grid-template-columns: 1fr; }
+    .explore .ex-card:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .explore .ex-card, .explore .ex-arrow { transition: none; }
+      .explore .ex-card:hover { transform: none; }
+    }
+    @media (max-width: 980px) {
+      .explore .ex-grid { --ex-cols: 3; }
+      .explore .ex-grid-uses { --ex-cols: 2; }
+    }
+    @media (max-width: 640px) {
+      .explore .ex-grid { --ex-cols: 2; --ex-gap: .6rem; }
+      .explore .ex-grid-uses { --ex-cols: 1; }
+      .explore .ex-voice { padding: .9rem .85rem; }
+      .explore .ex-voice .ex-arrow { top: .95rem; inset-inline-end: .8rem; width: 16px; height: 16px; }
+      .explore .ex-flags .vs-flag { width: 30px; height: 30px; }
+      .explore .ex-name { font-size: .93rem; }
+      .explore .ex-line { font-size: .82rem; }
+      /* An odd last dialect takes the whole row, flag beside its words. */
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) { flex-basis: 100%; }
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) .ex-voice { flex-direction: row; align-items: center; gap: .85rem; }
+      .explore .ex-grid-voices > li:last-child:nth-child(odd) .ex-arrow { position: static; }
     }
 
     /* ─── Listen Anywhere Section ─── */
@@ -1267,8 +1340,25 @@
         transform: translate(-50%, 0);
       }
     }
+
+    /* The agents section's buttons: the .ag-btn rules it uses, copied as they are from css/agents.css
+       (the studio's stylesheet, no longer loaded on this page). */
+    .ag-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+      min-height: 44px; padding: .62rem 1.15rem; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      font: inherit; font-weight: 600; font-size: .95rem; line-height: 1.2; cursor: pointer; text-decoration: none;
+      transition: transform .18s var(--ag-ease), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease;
+    }
+    .ag-btn:hover { border-color: var(--line-strong); }
+    .ag-btn:active { transform: scale(.97); }
+    .ag-btn:focus-visible { outline: 3px solid var(--ag-soft-2); outline-offset: 2px; }
+    .ag-btn[disabled] { opacity: .5; cursor: not-allowed; transform: none; }
+    .ag-btn svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ag-btn-primary { background: var(--a); border-color: var(--a); color: #fff; box-shadow: var(--lift); }
+    .ag-btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .ag-btn-lg { min-height: 54px; padding: .8rem 1.6rem; font-size: 1.02rem; }
   </style>
-  <link rel="stylesheet" href="{{ asset('css/agents.css') }}?v={{ filemtime(public_path('css/agents.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/agents-landing.css') }}?v={{ filemtime(public_path('css/agents-landing.css')) }}">
 </head>
 <body>
@@ -1280,7 +1370,8 @@
   <main class="container">
     <section class="hero">
       <div class="hero-grid">
-        <div class="reveal">
+        {{-- Shown from the first paint (no fade-in), so the headline and buttons never wait for the scripts. --}}
+        <div>
           <h1>{{ __('ui.landing.hero_title_before') }} <span class="brand-text">{{ __('ui.landing.hero_title_highlight') }}</span> {{ __('ui.landing.hero_title_after') }}</h1>
           <p class="lead">{{ __('ui.landing.hero_subtitle') }}</p>
           <div class="hero-cta">
@@ -1402,86 +1493,9 @@
     @include('components.home.dialogues')
     @include('components.home.environments')
 
-    {{-- Plain links to the dialect and feature pages. --}}
+    {{-- The dialect and feature pages, as cards: for visitors and for search engines. --}}
     @include('components.home.explore')
 
-    <section class="section reveal">
-      <div class="apps-shell">
-        <div class="apps-intro">
-          <div class="apps-copy">
-            <!-- <span class="apps-kicker">{{ __('ui.landing.section1_eyebrow') }}</span> -->
-            <h2>{{ __('ui.landing.section1_title') }}</h2>
-            <p class="section-lead">{{ __('ui.landing.section1_subtitle') }}</p>
-          </div>
-          <!-- <div class="apps-points" aria-hidden="true">
-            <span class="apps-point">{{ __('ui.landing.section1_point1') }}</span>
-            <span class="apps-point">{{ __('ui.landing.section1_point2') }}</span>
-            <span class="apps-point">{{ __('ui.landing.section1_point3') }}</span>
-          </div> -->
-        </div>
-        <div class="apps-grid">
-          <article class="app-card reveal">
-            <div class="app-card-head">
-              <div class="app-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7.5 12.5v-3M10.5 13.5v-5M13.5 13.5v-5M16.5 12.5v-3"/></svg>
-              </div>
-              <h3>{{ __('ui.landing.section1_card1_title') }}</h3>
-            </div>
-            <p>{{ __('ui.landing.section1_card1_body') }}</p>
-            <div class="app-card-footer">
-              @auth
-                <a class="app-link" href="{{ route('dashboard') }}">{{ __('ui.landing.section1_card1_cta') }}</a>
-              @else
-                <a class="app-link" href="{{ route('register') }}">{{ __('ui.landing.section1_card1_cta') }}</a>
-              @endauth
-            </div>
-          </article>
-          <article class="app-card reveal">
-            <div class="app-card-head">
-              <div class="app-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M10 3.5a2 2 0 0 1 4 0V5h3.5A1.5 1.5 0 0 1 19 6.5V10h-1.5a2 2 0 0 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 0 0-4 0V19H6.5A1.5 1.5 0 0 1 5 17.5V14h1.5a2 2 0 0 0 0-4H5V6.5A1.5 1.5 0 0 1 6.5 5H10z"/></svg>
-              </div>
-              <h3>{{ __('ui.landing.section1_card2_title') }}</h3>
-            </div>
-            <p>{{ __('ui.landing.section1_card2_body') }}</p>
-            <div class="app-card-footer">
-              <a class="app-link" href="{{ route('browsers-extension.page') }}">{{ __('ui.landing.section1_card2_cta') }}</a>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section reveal">
-      <h2>{{ __('ui.landing.section2_title') }}</h2>
-      <p class="section-lead">{{ __('ui.landing.section2_subtitle') }}</p>
-      <div class="premium-grid">
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card1_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card1_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card1_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12z"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card2_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card2_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card2_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card3_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card3_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card3_metric') }}</span>
-        </article>
-        <article class="premium-card reveal">
-          <span class="premium-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M7 6h.01M10 6h.01"/></svg></span>
-          <h3>{{ __('ui.landing.section2_card4_title') }}</h3>
-          <p>{{ __('ui.landing.section2_card4_body') }}</p>
-          <span class="premium-metric">{{ __('ui.landing.section2_card4_metric') }}</span>
-        </article>
-      </div>
-    </section>
 
     @auth
       <x-closing-panel :title="__('ui.landing.cta_title')" :body="__('ui.landing.cta_subtitle')"
@@ -1492,6 +1506,9 @@
         :secondary="['href' => route('pricing'), 'label' => __('ui.nav.pricing')]" />
     @endauth
   </main>
+
+  {{-- Members' ratings of Listen: the last section, only once the owner switches it on. --}}
+  @include('components.home.ratings')
 
   @include('components.footer')
   @include('components.scripts')

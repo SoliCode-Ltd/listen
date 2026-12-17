@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PayLink;
 use App\Services\Billing\CharPackCardPayment;
+use App\Services\Billing\PayLinkCheckout;
 use App\Services\Billing\TrialOutcomeService;
 use App\Services\Billing\UnpaidRenewalOffers;
 use App\Services\BillingLifecycleService;
@@ -73,6 +75,23 @@ class StripeWebhookController extends Controller
         }
 
         $customerId = trim((string) ($event->data->object->customer ?? ''));
+
+        // A pay link's payment (App\Services\Billing\PayLinkCheckout): its account is made first, so
+        // the handlers below find the member by the Stripe customer, as for any other purchase.
+        // Whatever happens there, the event is handled below as it always was: a failure is
+        // logged by ids only (an error's own words can hold an email) and never stops the rest.
+        // Nothing at all before the pay_links table exists (files uploaded ahead of the migration).
+        if (in_array($type, PayLinkCheckout::WEBHOOK_EVENTS, true) && PayLink::ready()) {
+            try {
+                app(PayLinkCheckout::class)->fromWebhook($event);
+            } catch (\Throwable $exception) {
+                Log::error('Stripe webhook: the pay link step failed.', [
+                    'event_id' => $eventId,
+                    'type' => $type,
+                    'error' => class_basename($exception),
+                ]);
+            }
+        }
 
         try {
             match ($type) {

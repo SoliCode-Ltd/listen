@@ -19,7 +19,11 @@ class LegalPagesTest extends TestCase
     public function test_the_privacy_policy_says_what_is_kept_and_where_it_goes(): void
     {
         $this->page('en', 'legal.privacy')
-            ->assertSee('Effective date: November 29, 2026')
+            ->assertSee('Effective date: December 11, 2026')
+            // A customer's WhatsApp photos and voice messages: read once, the words kept, never the file.
+            ->assertSee('and never keep the photo or the recording itself. Videos, files and other audio files stay on WhatsApp.')
+            ->assertSee('is read once by one of our AI processing providers')
+            ->assertSee('goes to our AI processing providers, only so that the agent can answer.', false)
             // The phone app: its notification address and its use of the microphone.
             ->assertSee('In the Listen phone app: if you allow notifications')
             ->assertSee('It is removed when you sign out of the app or turn its notifications off.')
@@ -41,7 +45,10 @@ class LegalPagesTest extends TestCase
             ->assertDontSee('through your dashboard');
 
         $this->page('ar', 'legal.privacy')
-            ->assertSee('تاريخ السريان: 29 نوفمبر 2026')
+            ->assertSee('تاريخ السريان: 11 ديسمبر 2026')
+            ->assertSee('ولا نحفظ الصورة أو التسجيل نفسه أبدًا. أما الفيديو والملفات والملفات الصوتية الأخرى فتبقى على واتساب.')
+            ->assertSee('أحدُ مزوّدي المعالجة بالذكاء الاصطناعي لدينا مرة واحدة')
+            ->assertSee('يُرسَل إلى مزودي المعالجة بالذكاء الاصطناعي لدينا، ليردّ الوكيل فقط.')
             ->assertSee('في تطبيق إسمع على الهاتف: إذا سمحت بالإشعارات')
             ->assertSee('إن اتصلت بمساعدنا على موقعنا وأنت مسجّل الدخول، ليعرف فريقنا من اتصل')
             ->assertSee('يُحفظ النص الذي تحوّله مع صوته في سجلك إلى أن تحذفه.')

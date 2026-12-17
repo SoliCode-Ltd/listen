@@ -124,6 +124,20 @@ class Agent extends Model
         return $this->status === self::LIVE;
     }
 
+    /**
+     * Whether the agent's owner is blocked (BlockedUserService): their agents then answer no new
+     * call or chat anywhere, as if paused, until the block is lifted (nothing is changed on the
+     * agent, so unblocking brings it all back). Listen's own agents (HouseAgent) always answer.
+     */
+    public function ownerBlocked(): bool
+    {
+        if ($this->setting('house')) {
+            return false;
+        }
+
+        return (bool) $this->user?->isBlocked();
+    }
+
     /** The widget every agent has: its call button and its link page. */
     public function mainWidget(): AgentWidget
     {

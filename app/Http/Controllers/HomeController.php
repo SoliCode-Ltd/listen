@@ -40,6 +40,8 @@ use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
+use App\Support\InApp\InApp;
+use App\Support\KeepWords;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
 use App\Support\SeoClaudePage;
@@ -49,6 +51,7 @@ use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
 use App\Support\SeoGuides;
 use App\Support\SeoHelper;
+use App\Support\SeoWhatsAppPage;
 use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
 use App\Support\SpeechLanguages;
@@ -708,6 +711,28 @@ class HomeController extends Controller
         ]);
     }
 
+    /**
+     * An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): shown only while any member can
+     * connect a number of their own; otherwise it is not there.
+     */
+    public function whatsappPage(Request $request)
+    {
+        abort_unless(SeoWhatsAppPage::available(), 404);
+        // Never inside the apps (CLAUDE.md), also where the app shows the site's other pages.
+        if (InApp::active($request)) {
+            return redirect()->to(InApp::homeUrl());
+        }
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoWhatsAppPage::content($locale);
+
+        return view('seo.whatsapp', [
+            'page' => SeoWhatsAppPage::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('voice-agents.index') : route('register', ['next' => 'agents']),
+        ]);
+    }
+
     /** The list of guides (/guides). */
     public function guidesPage(Request $request)
     {
@@ -808,7 +833,8 @@ class HomeController extends Controller
                 'ar' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                     'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
+                    'dialect' => TtsStudioConfig::startingDialect('ar', $member, $request),
                 ],
                 'en' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -1005,6 +1031,7 @@ class HomeController extends Controller
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -1062,6 +1089,9 @@ class HomeController extends Controller
                 'pitch' => $validated['pitch'] ?? 0.0,
             ], $demoPlan);
             $studioOptions['on_default'] = $onDefault;
+            // "Keep my words exactly", as in the studio (App\Support\KeepWords): not with a translation.
+            $keepWords = KeepWords::asked($validated['keep_words'] ?? null, $tier) && ! ($validated['translate'] ?? false);
+            $studioOptions[KeepWords::KEY] = $keepWords;
             $voiceMeta = VoiceCatalog::voiceMeta($voiceName);
 
             $voiceOptions = [
@@ -1076,7 +1106,7 @@ class HomeController extends Controller
                 'emotion' => $studioOptions['emotion'],
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
-            ];
+            ] + ($keepWords ? [KeepWords::KEY => true] : []);
             if ($isDialogue) {
                 $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
                     $validated['dialogue_speakers'] ?? [],
@@ -2148,6 +2178,8 @@ class HomeController extends Controller
                     // The website, the Android app or the iPhone app (GenerationSource).
                     'made_in' => \App\Support\GenerationSource::studio($request),
                     'on_default' => is_array($studioOptions['on_default'] ?? null) ? $studioOptions['on_default'] : null,
+                    // "Keep my words exactly": saved only when it was on, as on a studio voice.
+                    ...(($studioOptions[KeepWords::KEY] ?? false) === true ? [KeepWords::KEY => true] : []),
                     'voice_meta' => is_array($voiceMeta) ? [
                         'gender' => $voiceMeta['gender'] ?? null,
                         'language' => $voiceMeta['language'] ?? null,

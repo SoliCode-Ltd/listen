@@ -54,6 +54,15 @@ return [
         'enabled' => (bool) env('LISTEN_CONTENT_CHECK', true),
     ],
 
+    'pay_links' => [
+        // Listen's own agents send "Pay now" links (App\Services\Billing\PayLinks). Off: the tool is
+        // not offered and open links show "unavailable"; a link already paid still finishes. Off until
+        // it is switched on by hand on live, so running the migrations never switches it on before its
+        // checks (pay-links:check-prices); never on a server that may not act on customers (staging
+        // runs live's Stripe keys on a copy of live's rows).
+        'enabled' => (bool) env('LISTEN_PAY_LINKS', false),
+    ],
+
     'billing' => [
         // A plan's daily generation limit resets at midnight in this time zone (most members are in Egypt).
         'daily_limit_timezone' => (string) env('LISTEN_DAILY_LIMIT_TIMEZONE', 'Africa/Cairo'),
@@ -301,8 +310,39 @@ return [
         'chat_price_changes' => env('LISTEN_AGENT_CHAT_PRICE_IN') !== null || env('LISTEN_AGENT_CHAT_PRICE_OUT') !== null ? [] : [
             ['from' => '2027-01-01', 'in' => 1.5, 'out' => 7.5, 'cached' => 0.15],
         ],
+        // Audio the text model listens to (a WhatsApp voice message), as a multiple of its input
+        // price: the price list names no audio price for this model (read 11 December 2026), and
+        // charged twice the text price for audio on the earlier ones (AgentCost::mediaCost).
+        'chat_audio_factor' => (float) env('LISTEN_AGENT_CHAT_AUDIO_FACTOR', 2.0),
         // How much the text model thinks before a chat reply (minimal, low, medium, high; empty: its own).
         'chat_thinking' => (string) env('LISTEN_AGENT_CHAT_THINKING', 'low'),
+        // Claude for the written chat (App\Services\Agents\ClaudeChat), in front of the text model
+        // above, once Agents → Settings turns it on and the server has services.anthropic's key.
+        // seconds: the most Claude may take on one reply, its rounds together, so the text model
+        // still has time to answer when it does not. pause_minutes: how long the text model
+        // answers alone after Claude refused the key, the billing or the model, or a spending
+        // limit was reached; busy_minutes: after Claude was busy, slow or refused a request
+        // three times in two minutes. A model not in prices is never asked.
+        // Prices per million tokens as Anthropic publishes them (read 3 November 2026): a cache
+        // read costs cache_read times a read (a model's own where it has one), a 5-minute cache
+        // write cache_write times; Claude Haiku 5.5 reads a prompt of more than 100,000 tokens at
+        // its "long" prices.
+        'claude_chat' => [
+            'model' => (string) env('LISTEN_AGENT_CLAUDE_MODEL', 'claude-haiku-5-5'),
+            'max_tokens' => (int) env('LISTEN_AGENT_CLAUDE_MAX_TOKENS', 2000),
+            'effort' => (string) env('LISTEN_AGENT_CLAUDE_EFFORT', 'low'),
+            'seconds' => (int) env('LISTEN_AGENT_CLAUDE_SECONDS', 12),
+            'pause_minutes' => (int) env('LISTEN_AGENT_CLAUDE_PAUSE_MINUTES', 60),
+            'busy_minutes' => (int) env('LISTEN_AGENT_CLAUDE_BUSY_MINUTES', 5),
+            'prices' => [
+                'claude-haiku-5-5' => ['in' => 0.10, 'out' => 0.50, 'long_above' => 100000, 'long_in' => 0.50, 'long_out' => 2.50],
+                // These two read from their cache at 0.05 of their input price, the others at 0.1.
+                'claude-sonnet-5-5' => ['in' => 2.00, 'out' => 10.00, 'cache_read' => 0.05],
+                'claude-opus-5-5' => ['in' => 4.00, 'out' => 20.00, 'cache_read' => 0.05],
+            ],
+            'cache_read' => 0.1,
+            'cache_write' => 1.25,
+        ],
         'chat_replies_per_conversation' => (int) env('LISTEN_AGENT_CHAT_REPLIES', 40),
         'chat_message_chars' => (int) env('LISTEN_AGENT_CHAT_MESSAGE_CHARS', 1000),
         'chats_per_visitor_hour' => (int) env('LISTEN_AGENT_CHATS_PER_VISITOR_HOUR', 6),

@@ -226,4 +226,32 @@ return [
         'test_members' => env('VOICE_RATINGS_TEST_MEMBERS', '8215'),
     ],
 
+    // Agents on WhatsApp (App\Services\WhatsApp): Meta's webhook at /api/whatsapp/webhook signs
+    // every delivery with the app's secret and is set up with the verify token; the token sends
+    // the replies (a system user's, that does not expire). Set in the admin's System → Environment Editor.
+    'whatsapp' => [
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'graph_url' => env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v27.0'),
+        // Meta's sign-up, where a member connects their own number from their agent's page
+        // (App\Services\WhatsApp\WhatsAppConnect): the Meta app's id, and the id of the sign-up's
+        // configuration made in that app (Facebook Login for Business → Configurations).
+        'app_id' => env('WHATSAPP_APP_ID'),
+        'signup_config_id' => env('WHATSAPP_SIGNUP_CONFIG_ID'),
+        // Seconds the agent waits for the rest of a burst of messages before it answers them together.
+        'gather_seconds' => (int) env('WHATSAPP_GATHER_SECONDS', 3),
+    ],
+
+    // A second text model for the agents' written chat (App\Services\Agents\ClaudeChat, switched
+    // on in Agents → Settings; its model and prices: listen.agents.claude_chat), also measured by
+    // scripts/support/chat_cache_check.php. One key per server, each with its own spending
+    // limit, set in the admin's System → Environment Editor. Empty: nothing is sent to it.
+    'anthropic' => [
+        'api_key' => env('ANTHROPIC_API_KEY'),
+        'url' => env('ANTHROPIC_API_URL', 'https://api.anthropic.com/v1/messages'),
+        'version' => env('ANTHROPIC_VERSION', '2026-10-21'),
+    ],
+
 ];

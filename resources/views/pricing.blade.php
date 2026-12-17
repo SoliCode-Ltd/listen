@@ -1,7 +1,14 @@
 @php
   $faqNumbers = [1, 2, 5, 6, 3, 4];
+  // Whether an agent answers WhatsApp: asked and shown only while members can connect a number
+  // (App\Support\SeoWhatsAppPage), and never inside the apps.
+  $whatsappShown = \App\Support\SeoWhatsAppPage::mentioned();
+  $faqList = array_map(fn ($n) => ['question' => __('ui.pricing.faq'.$n.'_q'), 'answer' => __('ui.pricing.faq'.$n.'_a')], $faqNumbers);
+  if ($whatsappShown) {
+    $faqList[] = ['question' => __('ui.pricing.faq_whatsapp_q'), 'answer' => __('ui.pricing.faq_whatsapp_a', ['credits' => number_format(\App\Support\Agents\AgentAccess::chatCreditsPerReply())])];
+  }
 @endphp
-@include('components.page-head', ['pageTitle' => __('ui.seo.pricing_title'), 'page' => 'pricing', 'faqItems' => array_map(fn ($n) => ['question' => __('ui.pricing.faq'.$n.'_q'), 'answer' => __('ui.pricing.faq'.$n.'_a')], $faqNumbers)])
+@include('components.page-head', ['pageTitle' => __('ui.seo.pricing_title'), 'page' => 'pricing', 'faqItems' => $faqList])
   <style>
     /* ── Pricing page ───────────────────────────────────────────────
        Every plan as a card, its parts lined up with its neighbours' (CSS subgrid),
@@ -1091,11 +1098,26 @@
       body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
       body.has-plan-bar .wa-widget { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
     }
+    /* Phones: no bar. The WhatsApp and the call-and-chat buttons keep the bottom corners all the
+       way down, the last thing on the page (the owner's choice); the room the bar had under the
+       footer stays, so at the page's end they sit on empty space. A plan's button is on its card
+       and in the calculator. */
+    @media (max-width: 640px) {
+      .plan-bar { display: none; }
+    }
+    /* Tablets keep the bar, with the two floating buttons above it: room under the footer, so at the
+       page's end they sit on empty space and not on its last line. */
+    @media (min-width: 641px) and (max-width: 1000px) {
+      body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+    }
     /* The chat button steps aside while the plans and the calculator are on screen, wherever the
        cards reach the screen's edge: it would cover a card's price or button. */
     @media (max-width: 1360px) {
       .wa-widget { transition: opacity .25s ease, transform .25s ease, bottom .35s ease; }
       body.plans-in-view .wa-widget:not(.open) { opacity: 0; transform: translateY(14px) scale(.9); pointer-events: none; }
+      /* So does the call-and-chat button, unless it is open or on a call (data-busy, kept below). */
+      [data-listen-agent] { transition: opacity .25s ease, visibility 0s; }
+      body.plans-in-view [data-listen-agent]:not([data-busy]) { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s ease, visibility 0s linear .25s; }
     }
     @media (max-width: 640px) {
       .page-hero .billing-toggle { width: min(100%, 360px); }
@@ -1130,8 +1152,18 @@
     }
     @media (max-width: 600px) {
       .pricing-page { width: min(100% - 2rem, 1320px); }
-      .page-hero { padding: 1.75rem 0 .6rem; }
-      .page-hero .lead { font-size: .95rem; line-height: 1.6; }
+      /* Phones: tight above the first card, so its price and its button are on the first screen
+         (the heading on one line, less air around the switch and inside the card's top). */
+      .page-hero { padding: 1.1rem 0 .3rem; }
+      .page-hero h1 { font-size: clamp(1.45rem, 6.4vw, 1.75rem); margin-bottom: .5rem; }
+      .page-hero .lead { font-size: .9rem; line-height: 1.5; }
+      .page-hero .billing-toggle { margin-top: 1rem; }
+      .plan-grid { margin-top: .6rem; }
+      .plan-card { padding-top: 1.1rem; }
+      .plan-orb { --orb-size: 40px; }
+      .plan-badges { margin-bottom: .45rem; }
+      .plan-offer { padding-top: .6rem; }
+      .plan-pricing { padding: .5rem 0 .75rem; }
       /* The three things every plan has, as compact rows: the icon beside its title. */
       .features-grid { gap: .75rem; }
       .feature-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .9rem; padding: 1.1rem; }
@@ -1277,7 +1309,11 @@
       // call rate (Plans → Voice agents), in place of the single line the cards carry.
       $agentRows = [];
       if (collect($comparePlans)->contains(fn ($p) => ! empty($p['agent_compare']))) {
-        foreach (['agents' => 'compare_agents_count', 'minutes' => 'compare_agents_minutes', 'concurrent' => 'compare_agents_concurrent', 'longest' => 'compare_agents_longest', 'rate' => 'compare_agents_rate'] as $agentKey => $agentLabel) {
+        $agentRowKeys = ['agents' => 'compare_agents_count', 'minutes' => 'compare_agents_minutes', 'concurrent' => 'compare_agents_concurrent', 'longest' => 'compare_agents_longest', 'rate' => 'compare_agents_rate'];
+        if ($whatsappShown) {
+          $agentRowKeys['whatsapp'] = 'compare_agents_whatsapp';
+        }
+        foreach ($agentRowKeys as $agentKey => $agentLabel) {
           foreach ($comparePlans as $comparePlan) {
             $agentRows[__('ui.pricing.'.$agentLabel)][$comparePlan['slug']] = $comparePlan['agent_compare'][$agentKey] ?? null;
           }
@@ -1599,13 +1635,13 @@
         <a class="faq-contact" href="{{ route('contact') }}">{{ __('ui.pricing.faq_contact') }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </div>
       <div class="faq-list">
-        @foreach($faqNumbers as $faq)
+        @foreach($faqList as $faq)
           <details class="faq-item" @if($loop->first) open @endif>
             <summary>
-              <span>{{ __('ui.pricing.faq'.$faq.'_q') }}</span>
+              <span>{{ $faq['question'] }}</span>
               <svg class="faq-toggle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </summary>
-            <p>{{ __('ui.pricing.faq'.$faq.'_a') }}</p>
+            <p>{{ $faq['answer'] }}</p>
           </details>
         @endforeach
       </div>
@@ -1815,6 +1851,7 @@
       var rtl = document.documentElement.dir === 'rtl';
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var narrow = window.matchMedia('(max-width: 1000px)');
+      var phone = window.matchMedia('(max-width: 640px)');
       var cardsReachEdge = window.matchMedia('(max-width: 1360px)');
       var all = function (root, selector) { return root ? Array.prototype.slice.call(root.querySelectorAll(selector)) : []; };
       var cards = all(grid, '.plan-card');
@@ -1965,14 +2002,35 @@
       // Phones and tablets: the bar shows once the plans and the calculator are scrolled past, and
       // the chat button steps aside while the plans' rows and buttons are on screen.
       var seen = { plans: false, studio: false }, pending = 0;
+      // The call-and-chat button stays where it is while its card is open or a call is on.
+      var agentBox = null;
+      function agentBusy() {
+        var agent = document.querySelector('[data-listen-agent]');
+        if (!agent) return;
+        var box = agent.shadowRoot ? agent.shadowRoot.querySelector('.lva') : null;
+        if (box && box !== agentBox && 'MutationObserver' in window) {
+          agentBox = box;
+          new MutationObserver(agentBusy).observe(box, { attributes: true, attributeFilter: ['class'] });
+        }
+        var busy = !!box && /(^|\s)is-(open|oncall|connecting|live|barlive|waiting|speaking)(\s|$)/.test(box.className);
+        if (busy) agent.setAttribute('data-busy', ''); else agent.removeAttribute('data-busy');
+        // Tablets: while the bar is at the bottom, the button rises above it, as the WhatsApp button
+        // does (the bar's plan and price were under it). Not while its card is open: the card sits
+        // above it.
+        if (box) box.style.bottom = document.body.classList.contains('has-plan-bar') && !busy ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : '';
+      }
+      document.addEventListener('listen-agent:ready', function () { agentBusy(); });
       function syncBar() {
         pending = 0;
         var near = seen.plans || seen.studio;
         document.body.classList.toggle('plans-in-view', near && cardsReachEdge.matches);
-        if (!bar || !studio) return;
-        var show = !near && studio.getBoundingClientRect().bottom < 0;
-        bar.classList.toggle('is-shown', show);
-        document.body.classList.toggle('has-plan-bar', show && narrow.matches);
+        if (bar && studio) {
+          // Not on phones: there the two floating buttons keep the bottom of the screen.
+          var show = !near && !phone.matches && studio.getBoundingClientRect().bottom < 0;
+          bar.classList.toggle('is-shown', show);
+          document.body.classList.toggle('has-plan-bar', show && narrow.matches);
+        }
+        agentBusy();
       }
       if ('IntersectionObserver' in window) {
         var watch = new IntersectionObserver(function (entries) {

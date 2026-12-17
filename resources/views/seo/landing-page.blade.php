@@ -19,6 +19,10 @@
     if (\App\Support\SeoComparePages::available()) {
       $relatedLinks[] = ['label' => $isArabic ? 'مقارنة الأسعار' : 'Compare prices', 'url' => route('seo.compare'), 'page' => \App\Support\SeoComparePages::PAGE];
     }
+    // The agent on WhatsApp, only while members can connect a number (App\Support\SeoWhatsAppPage).
+    if (\App\Support\SeoWhatsAppPage::mentioned()) {
+      $relatedLinks[] = ['label' => \App\Support\SeoWhatsAppPage::linkLabel($isArabic ? 'ar' : 'en'), 'url' => route('seo.whatsapp'), 'page' => \App\Support\SeoWhatsAppPage::PAGE];
+    }
     $relatedLinks = array_values(array_filter($relatedLinks, fn ($link) => $link['page'] !== $page));
     $breadcrumbs = \App\Support\SeoHelper::breadcrumbs($page);
     $voiceLocale = $isArabic ? 'ar' : 'en';

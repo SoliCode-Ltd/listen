@@ -83,6 +83,15 @@ class SeoPageWordingTest extends TestCase
             $this->assertStringContainsString('href="'.route('seo.dialect-region', ['region' => 'gulf']).'"', $section);
             $this->assertStringContainsString('href="'.route('seo.text-to-speech-arabic').'"', $section);
             $this->assertStringContainsString('href="'.route('seo.guides').'"', $section);
+            // Each card says what it is: the dialect's own line, and what each feature does.
+            $this->assertStringContainsString('إزيك؟ عامل إيه النهارده؟', $section);
+            $this->assertStringContainsString(__('ui.landing.explore_guides_note', [], $locale), $section);
+
+            // The owner had the "Use Listen wherever you work" and "Everything you need" cards taken off.
+            $this->assertStringNotContainsString('class="apps-shell"', $html, $locale);
+            $this->assertStringNotContainsString(__('ui.landing.section1_title', [], $locale), $html, $locale);
+            $this->assertStringNotContainsString('class="premium-grid"', $html, $locale);
+            $this->assertStringNotContainsString(__('ui.landing.section2_title', [], $locale), $html, $locale);
         }
     }
 

@@ -1948,9 +1948,11 @@
       -webkit-backdrop-filter: blur(12px);
       box-shadow: 0 18px 40px -18px rgba(15, 12, 40, .35);
     }
-    .output-dock-head { display: flex; align-items: baseline; gap: .35rem .9rem; min-width: 0; margin-bottom: .5rem; }
+    /* One line, its parts centred on it: the thumbs have no text to sit on a baseline with. */
+    .output-dock-head { display: flex; align-items: center; gap: .35rem .9rem; min-width: 0; margin-bottom: .5rem; }
     #generatedAudioWrap.output-dock .panel-title { flex: none; margin: 0; font-size: .8rem; color: var(--accent-text); }
-    #generatedAudioWrap.output-dock .audio-meta { min-width: 0; margin: 0; overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+    /* The line about the voice gives way first (cut with "…"), so the two thumbs after it always fit. */
+    #generatedAudioWrap.output-dock .audio-meta { flex: 0 1000 auto; min-width: 0; margin: 0; overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
     #generatedAudioWrap.output-dock .custom-audio-wrapper { margin: 0; padding: .45rem .8rem; }
     @media (max-width: 640px) {
       #generatedAudioWrap.output-dock { padding: .65rem .75rem .75rem; border-radius: 1rem; }
@@ -2419,6 +2421,8 @@
           $prefillValue = fn (string $key, mixed $default = null) => old($key, data_get($reusePreset ?? [], $key, $default));
           $prefillTranslate = (string) old('translate', data_get($reusePreset ?? [], 'translate') ? '1' : '0');
           $prefillDialogue = (string) old('is_dialogue', data_get($reusePreset ?? [], 'is_dialogue') ? '1' : '0');
+          // "Keep my words exactly": from the voice being reused; otherwise the page remembers the member's last choice.
+          $prefillKeepWords = filter_var(old(\App\Support\KeepWords::KEY, data_get($reusePreset ?? [], \App\Support\KeepWords::KEY, false)), FILTER_VALIDATE_BOOLEAN);
           // The studio starts in the page's language (English on the English site),
           // unless a reused voice or a form sent back says otherwise.
           $startLanguage = (string) $prefillValue('target_language', app()->getLocale() === 'ar' ? 'ar' : 'en');
@@ -2450,6 +2454,10 @@
                   </select>
                 </div>
               </x-voice-studio.setbar>
+              {{-- "Keep my words exactly" (components/voice-studio/keep-words): under the dialect. --}}
+              @unless($featureLocks['studio'] ?? null)
+                <x-voice-studio.keep-words :checked="$prefillKeepWords" />
+              @endunless
               <div class="tag-editor" id="tagEditor" data-vs-editor>
                 <div class="tag-editor-backdrop" id="tagEditorBackdrop" data-vs-backdrop aria-hidden="true" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}"></div>
                 <textarea name="content" id="contentTextarea" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" rows="8" required placeholder="{{ __('ui.dashboard.paste_text') }}" aria-label="{{ __('ui.dashboard.text_box_label') }}">{{ $prefillValue('content') }}</textarea>
@@ -2676,6 +2684,7 @@
                   $hxSeconds = (int) round((float) ($job->duration_seconds ?? 0));
                   $hxLength = $hxSeconds > 0 ? intdiv($hxSeconds, 60).':'.str_pad((string) ($hxSeconds % 60), 2, '0', STR_PAD_LEFT) : '';
                   $hxTime = $job->created_at?->format('H:i') ?? '';
+                  $hxCanReuse = $job->hasReusableSettings();
                 @endphp
                 <li class="hx-card" data-job-id="{{ $job->id }}" @unless($hxWhole) hidden @endunless data-job-data="{{ json_encode([
                   'id' => $job->id,
@@ -2695,8 +2704,8 @@
                   'error_message' => \App\Support\GenerationMessage::forDisplay($job->error_message),
                   'created_human' => $job->created_at?->diffForHumans(),
                   'created_at_ts' => $job->created_at?->getTimestamp(),
-                  'can_reuse_settings' => $job->hasReusableSettings(),
-                  'reuse_url' => $job->hasReusableSettings() ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection' : null,
+                  'can_reuse_settings' => $hxCanReuse,
+                  'reuse_url' => $hxCanReuse ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection' : null,
                   'is_demo_history' => false,
                   'rating' => $jobRatings[$job->id] ?? null,
                 ]) }}">
@@ -2745,7 +2754,7 @@
                     @else
                       @if($job->status === 'failed')
                   <div class="hx-rc">
-                        @if($job->hasReusableSettings())
+                        @if($hxCanReuse)
                     <a class="job-reuse-btn hx-retry" href="{{ route('dashboard', ['reuse' => $job->displayNumber()]) }}#generateVoiceSection" title="{{ __('ui.dashboard.history_try_again') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.7 5.7L4 15.500M4 20v-4.500h4.500"/></svg><span>{{ __('ui.dashboard.history_try_again') }}</span></a>
                         @endif
                   </div>
@@ -3241,6 +3250,7 @@
   @endphp
   <x-voice-rating />
   <x-voice-share />
+  @include('components.listen-rating')
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>
@@ -3299,6 +3309,13 @@
     const maxCharsPerRequest = {{ $maxCharsPerRequest }};
     const translateSelect = document.getElementById('translateSelect');
     const translateToggle = document.getElementById('translateToggle');
+    // "Keep my words exactly" (App\Support\KeepWords), under the settings on the text box.
+    const keepWordsRow = document.getElementById('keepWordsRow');
+    const keepWordsToggle = document.getElementById('keepWordsToggle');
+    const keepWordsInput = document.getElementById('keepWordsInput');
+    const keepWordsHint = document.getElementById('keepWordsHint');
+    const keepWordsText = @json(__('ui.dashboard.keep_words'));
+    const keepWordsStoreKey = 'listen.studio.keepWords';
     const translateHint = document.getElementById('translateHint');
     const jobsTableBody = document.getElementById('jobsTableBody');
     const usageCharsText = document.getElementById('usageCharsText');
@@ -3441,6 +3458,40 @@
       if (dialectSelect && !keepAutoDialect && !String(dialectSelect.value || '').trim()) {
         setSelectValueIfAvailable(dialectSelect, defaults.dialect || '');
       }
+      syncKeepWords();
+    }
+
+    // Whether the chosen dialect would change the wording of this voice: an Arabic dialect always
+    // can; an English accent only with the member's own or designed voice; in a dialogue each
+    // speaker may have a dialect of their own. On "Auto" the words are never changed, and a
+    // text translated before speaking is not the member's own words.
+    function keepWordsApplies() {
+      if (isTranslateEnabled()) return false;
+      const lang = normalizeLanguage(targetLanguage?.value);
+      const dialect = String(dialectSelect?.value || '').trim();
+      if (document.getElementById('dialogueToggle')?.checked) {
+        const speakerDialect = Array.from(document.querySelectorAll('[data-dialogue-dialect]'))
+          .some((select) => !select.disabled && String(select.value || '').trim() !== '');
+        return lang === 'ar' && (dialect !== '' || speakerDialect);
+      }
+      if (dialect === '') return false;
+      const voice = String(voiceSelect?.value || '');
+      const ownVoice = (designedVoices || []).some((v) => v.key === voice) || (clonedVoices || []).some((v) => v.key === voice);
+      return lang === 'ar' || ownVoice;
+    }
+
+    // The switch shows only where it does something, and is sent only while it shows.
+    function syncKeepWords() {
+      if (!keepWordsRow || !keepWordsToggle || !keepWordsInput) return;
+      const applies = keepWordsApplies();
+      keepWordsRow.hidden = !applies;
+      keepWordsRow.classList.toggle('is-on', keepWordsToggle.checked);
+      keepWordsInput.value = applies && keepWordsToggle.checked ? '1' : '0';
+      // A designed voice keeps its own accent, whatever the dialect.
+      const designed = !document.getElementById('dialogueToggle')?.checked
+        && (designedVoices || []).some((v) => v.key === String(voiceSelect?.value || ''));
+      const hint = !keepWordsToggle.checked ? keepWordsText.off : (designed ? keepWordsText.on_designed : keepWordsText.on);
+      if (keepWordsHint && keepWordsHint.textContent !== hint) keepWordsHint.textContent = hint;
     }
     let jobsCurrentPage = 1;
     const jobsPerPage = 10;
@@ -5305,6 +5356,7 @@
       if (!isTranslateEnabled()) {
         syncLanguageToCurrentTextWhenTranslationOff();
       }
+      syncKeepWords();
       const submittedText = String(contentInput?.value || '').trim();
       // Its last reply was lost and the page is still finding out whether it was made:
       // the same text is not sent (and charged) again meanwhile.
@@ -5416,6 +5468,7 @@
     document.getElementById('dialogueToggle')?.addEventListener('change', function () { setTimeout(refreshCreditLive, 0); });
     translateToggle?.addEventListener('change', function() {
       if (translateSelect) translateSelect.value = translateToggle.checked ? '1' : '0';
+      syncKeepWords();
       if (translateToggle.checked) {
         restorePreferredTranslationLanguage();
       } else {
@@ -5424,6 +5477,18 @@
       }
       updateTranslateHint();
     });
+    // "Keep my words exactly": remembered on this browser; a reused voice keeps what it was made with.
+    if (keepWordsToggle) {
+      if (!@json((bool) ($reusePreset ?? null))) {
+        try { keepWordsToggle.checked = window.localStorage.getItem(keepWordsStoreKey) === '1'; } catch (e) { /* no storage */ }
+      }
+      keepWordsToggle.addEventListener('change', function () {
+        try { window.localStorage.setItem(keepWordsStoreKey, keepWordsToggle.checked ? '1' : '0'); } catch (e) { /* no storage */ }
+      });
+      // Any change of language, voice, dialect or dialogue decides again whether it shows.
+      voiceForm?.addEventListener('change', function () { setTimeout(syncKeepWords, 0); });
+      syncKeepWords();
+    }
     voiceForm?.addEventListener('submit', submitVoiceForm);
     // Extra credits bought in their dialog: the balance shows them at once.
     window.addEventListener('listen:usage', (event) => updateUsagePanel(event.detail?.usage));

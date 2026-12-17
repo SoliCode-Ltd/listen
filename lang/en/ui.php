@@ -96,6 +96,7 @@ return [
         'app_store_badge' => 'Download on the App Store',
         'product' => 'Product',
         'solutions' => 'Solutions',
+        'whatsapp' => 'AI agent for WhatsApp',
         'demo' => 'Try Demo',
         'legal' => 'Legal',
         'privacy' => 'Privacy Policy',
@@ -249,6 +250,14 @@ return [
         'explore_dialogue' => 'Two-voice dialogue',
         'explore_stt' => 'Speech to text',
         'explore_guides' => 'Voice-over guides',
+        'explore_whatsapp' => 'AI agent for WhatsApp',
+        'explore_arabic_tts_note' => 'Natural speech from any Arabic text',
+        'explore_tts_note' => 'Type or paste, and listen in seconds',
+        'explore_cloning_note' => 'Your own voice, for any text',
+        'explore_dialogue_note' => 'Two speakers in one recording',
+        'explore_stt_note' => 'Transcripts that show who said what',
+        'explore_whatsapp_note' => 'Your agent replies on WhatsApp',
+        'explore_guides_note' => 'Tips and steps for better voice-overs',
     ],
 
     // ===== PRICING PAGE =====
@@ -336,6 +345,8 @@ return [
         'compare_agents_longest_value' => '{1} 1 minute|[2,*] :count minutes',
         'compare_agents_rate' => 'A call minute',
         'compare_agents_rate_value' => ':credits credits',
+        'compare_agents_whatsapp' => 'WhatsApp replies',
+        'compare_agents_whatsapp_value' => 'From :credits credits a reply',
         'billed_yearly_total' => ':total billed yearly',
         'or_yearly' => 'or :price/mo billed yearly',
         // Prices shown in another currency: cards are charged in US dollars.
@@ -367,6 +378,8 @@ return [
         'faq5_a' => 'Each plan gives you credits every month. 900 credits make one minute of audio, and you only use credits for the audio you get.',
         'faq6_q' => 'Can I cancel anytime?',
         'faq6_a' => 'Yes. Cancel from Manage Subscription and your plan stays active until the end of the period you paid for.',
+        'faq_whatsapp_q' => 'Can my agent answer WhatsApp?',
+        'faq_whatsapp_a' => 'Yes, on every plan with agents. Connect your WhatsApp Business number from the agent\'s page in three steps, and each reply uses from :credits credits of your plan, the same credits as everything else.',
         'cta_title' => 'Not sure which plan fits?',
         'cta_subtitle' => 'Hear the voices first, then pick the plan that fits.',
         'go_to_dashboard' => 'Go to dashboard',
@@ -716,6 +729,30 @@ return [
     ],
 
     // ===== MANAGE SUBSCRIPTION PAGE =====
+    // "How is Listen so far?": a member's stars for Listen itself, asked once in the studio
+    // (components/listen-rating), and the home page's last section (components/home/ratings).
+    'listen_rating' => [
+        'question' => 'How is Listen so far?',
+        'sub' => 'Rate your experience. It takes a second.',
+        'later' => 'Not now',
+        'close' => 'Close',
+        'star' => ':n out of 5',
+        'words' => [1 => 'Poor', 2 => 'Fair', 3 => 'Good', 4 => 'Very good', 5 => 'Excellent'],
+        'more_good' => 'What do you like most? (optional)',
+        'more_bad' => 'What should we improve? (optional)',
+        'placeholder' => 'Tell us in a few words…',
+        'may_show' => 'Your comment may be shown on our site with your first name.',
+        'send' => 'Send',
+        'thanks' => 'Thank you!',
+        'saved' => 'Your rating was saved.',
+        'failed' => 'We could not save your rating. Please try again.',
+        'home_title' => 'What members say',
+        'home_sub' => 'Ratings from people who make voices with Listen.',
+        'home_from' => '{1} from :count rating|[2,*] from :count ratings',
+        'home_plan' => ':plan plan',
+        'home_score' => ':average out of 5, from :count ratings',
+    ],
+
     // "Did this sound right?" on a voice a member made (public/js/voice-rating.js).
     'rating' => [
         'question' => 'Did this sound right?',
@@ -987,6 +1024,7 @@ return [
             's1_15' => 'In the Listen phone app: if you allow notifications, an address for your phone\'s notifications, so we can tell you when a voice is ready. It is removed when you sign out of the app or turn its notifications off. The app uses the microphone only while you record your voice or talk to a voice agent, and it shows no ads',
             's1_16' => 'How you found Listen, kept with your account when you sign up: the website you came from (its name only, not the page), the first page you opened here, the campaign named in the link, and whether you came from an ad and on which network. It shows us which pages and ads bring new members. We do not keep it for visitors from the United Kingdom, the European Economic Area or Switzerland',
             's1_17' => 'How you use our public pages and the free demo: where you click or tap, how far you scroll and a recording of the visit, with what you type hidden. It shows us what is unclear, so we can improve the site. It is not used in the studio, for paying members or inside the Listen app, nor for visitors from the United Kingdom, the European Economic Area or Switzerland (see Third-Party Services below)',
+            's1_18' => 'If you connect your WhatsApp Business number to a voice agent: the number, the name it shows, a key to send its messages and its two-step verification PIN (both kept encrypted), and the messages your customers send to it (with a short description of the photos they send, for the agent, and the words of their voice messages) with the replies sent from it (through Listen, or from the WhatsApp Business app on your phone if you keep it there), so the agent can answer them and you can read them on your agent\'s page. If you write to a business whose agent answers its WhatsApp with Listen, your messages, the name you show on WhatsApp and your phone number are kept for that business',
             's2_title' => '2. How We Use Your Information',
             's2_1' => 'To provide and maintain our service',
             's2_2' => 'To process your payments and manage your subscription',
@@ -998,7 +1036,8 @@ return [
             's4_title' => '4. Data Retention',
             's4_body' => 'We retain your account data while your account is active. Your generated audio stays in your history until you delete it. The recordings of a cloned voice are deleted when you delete the voice, and developer API request logs are kept for 90 days.',
             's5_title' => '5. Third-Party Services',
-            's5_body' => 'We may use third-party services for analytics, advertising, sign-in and payment processing. The text you convert goes to our speech and translation processing providers, and the recordings you make for voice cloning (your voice sample and your consent recording) go to our speech provider, only to make your audio. These services have their own privacy policies.',
+            's5_body' => 'We may use third-party services for analytics, advertising, sign-in and payment processing. The text you convert goes to our speech and translation processing providers, and the recordings you make for voice cloning (your voice sample and your consent recording) go to our speech provider, only to make your audio. What visitors and customers write or say to a business\'s voice agent goes to our AI processing providers, only so that the agent can answer. These services have their own privacy policies.',
+            's5_whatsapp' => 'When a business connects its WhatsApp Business number to its voice agent, the messages its customers send to that number, and the agent\'s and the business\'s replies, pass through WhatsApp\'s business service, which has its own privacy policy. To answer a message, the agent is given its words. A photo, or a voice message recorded in WhatsApp, is fetched from WhatsApp; the photo, or a voice message of up to 2 minutes, is read once by one of our AI processing providers, and the agent is given a short description of the photo or the words said in the voice message. We keep that description or those words with the conversation, with any card number in them hidden, and never keep the photo or the recording itself. Videos, files and other audio files stay on WhatsApp.',
             's5_clarity' => 'We use Microsoft Clarity to see how visitors use our public pages and the free demo: where they click, how far they scroll, and recordings of their visits, with what they type hidden. Microsoft, which runs it, may collect personal data from visitors through first- and third-party cookies and similar technologies, and Microsoft collects and receives this data to provide Microsoft Clarity and Microsoft Advertising. It is never used in the studio, for paying members, inside the Listen app, or for visitors from the United Kingdom, the European Economic Area or Switzerland, and it stays off when your browser asks sites not to track you.',
             's5_clarity_microsoft' => 'How Microsoft uses this data: the Microsoft Privacy Statement',
             's5_clarity_off' => 'Turn recordings off for this browser',
@@ -1288,6 +1327,14 @@ return [
         'translate_before_speaking' => 'Translate before speaking',
         'translate_enabled_hint' => 'Text will be auto-translated to the selected voice language.',
         'translate_disabled_hint' => 'Text will be spoken as-is in the selected voice language.',
+        // The studio's switch under the dialect (App\Support\KeepWords): what it does, off and on.
+        'keep_words' => [
+            'title' => 'Keep my words exactly',
+            'off' => 'Off: a few words may be changed so your text sounds natural in the chosen dialect.',
+            'on' => 'On: your text is read word for word. The dialect changes the accent only.',
+            // A designed voice keeps the accent it was designed with.
+            'on_designed' => 'On: your text is read word for word, in this voice\'s own accent.',
+        ],
         'generate_voice_now' => 'Generate Voice Now',
         'ready_in_seconds' => 'Ready in :seconds...',
         'preparing_next' => 'Preparing...',
@@ -1726,6 +1773,8 @@ return [
         'or_email_signup' => 'Or sign up with email',
         'name' => 'Full Name',
         'confirm_password' => 'Confirm Password',
+        'show_password' => 'Show password',
+        'hide_password' => 'Hide password',
         'create_account' => 'Create Account',
         'already_account' => 'Already have an account?',
         'send_code' => 'Send Code',

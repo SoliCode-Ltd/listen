@@ -11,6 +11,7 @@ use App\Http\Controllers\AdminVideoDubFileController;
 use App\Http\Controllers\AgentCallController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AgentFileController;
+use App\Http\Controllers\AgentWhatsAppController;
 use App\Http\Controllers\AppShellController;
 use App\Http\Controllers\AudioDownloadController;
 use App\Http\Controllers\AuthController;
@@ -26,10 +27,12 @@ use App\Http\Controllers\ExtraCreditsController;
 use App\Http\Controllers\FavoriteVoicesController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LandedController;
+use App\Http\Controllers\ListenRatingController;
 use App\Http\Controllers\ManualPaymentController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NewsletterUnsubscribeController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\PayLinkController;
 use App\Http\Controllers\PronunciationController;
 use App\Http\Controllers\PurchaseFollowUpLinkController;
 use App\Http\Controllers\ReferralController;
@@ -56,6 +59,7 @@ use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
 use App\Support\SeoGuides;
 use App\Support\SeoHelper;
+use App\Support\SeoWhatsAppPage;
 use App\Support\VoiceCloningAccess;
 use Carbon\Carbon;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -178,39 +182,41 @@ Route::post('/s/{token}/played', [VoiceShareController::class, 'played'])
 Route::middleware('auth')->get('/audio-download', AudioDownloadController::class)
     ->name('audio.download');
 
-Route::middleware('auth')->get('/manual-payment-proof/{email}/{proof_token}', AdminManualPaymentProofController::class)
+// The admin-only addresses outside /admin: after the admin's authenticator code too, as the
+// admin's own pages (App\Http\Middleware\RequireAdminAuthenticator). Members get the 403 they got.
+Route::middleware(['auth', 'admin.authenticator'])->get('/manual-payment-proof/{email}/{proof_token}', AdminManualPaymentProofController::class)
     ->name('admin.manual-payments.proof');
 
-Route::middleware('auth')->get('/admin-audio/cloned-voices/{voice}/{kind}', AdminClonedVoiceAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/cloned-voices/{voice}/{kind}', AdminClonedVoiceAudioController::class)
     ->whereNumber('voice')
     ->whereIn('kind', ['sample', 'consent'])
     ->name('admin.cloned-voices.audio');
 
 // A voice agent's call recording (CallRecordings), for the admin's call page.
-Route::middleware('auth')->get('/admin-audio/agent-calls/{call}', AdminAgentRecordingController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/agent-calls/{call}', AdminAgentRecordingController::class)
     ->where('call', 'cnv_[a-z0-9]{24}')
     ->name('admin.agent-calls.recording');
 
 // A voice hidden from its member (Audio Generations → Hide from member), for admins only.
-Route::middleware('auth')->get('/admin-audio/hidden/{generation}', AdminHiddenAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/hidden/{generation}', AdminHiddenAudioController::class)
     ->whereNumber('generation')
     ->name('admin.hidden-audio');
 
 // A transcript's recording, for the admin's transcript page (Speech to text → Transcripts).
-Route::middleware('auth')->get('/admin-audio/transcripts/{code}', AdminTranscriptionAudioController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-audio/transcripts/{code}', AdminTranscriptionAudioController::class)
     ->where('code', 'tr_[a-z0-9]{24}')
     ->name('admin.transcripts.audio');
 
-Route::middleware('auth')->get('/admin-video/dubs/{dub}/{kind}', AdminVideoDubFileController::class)
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-video/dubs/{dub}/{kind}', AdminVideoDubFileController::class)
     ->whereNumber('dub')
     ->whereIn('kind', ['clean', 'preview'])
     ->name('admin.video-dubs.file');
 
 // Video Dubbing → Settings: connect the site's Google Drive, where the dubbed videos are kept.
 // The callback's address is the one added to the Google client's redirect addresses.
-Route::middleware('auth')->get('/admin-drive/google/connect', [AdminDriveController::class, 'connect'])
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-drive/google/connect', [AdminDriveController::class, 'connect'])
     ->name('admin.drive.connect');
-Route::middleware('auth')->get('/admin-drive/google/callback', [AdminDriveController::class, 'callback'])
+Route::middleware(['auth', 'admin.authenticator'])->get('/admin-drive/google/callback', [AdminDriveController::class, 'callback'])
     ->name('admin.drive.callback');
 
 // SEO: Sitemap. Building it reads every public page (about 170 addresses) and takes seconds,
@@ -463,6 +469,8 @@ Route::group([
     Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
     // Text to speech in Claude (App\Support\SeoClaudePage).
     Route::get('/'.SeoClaudePage::SLUG, [HomeController::class, 'claudePage'])->name('seo.claude');
+    // An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): there only while members can connect a number.
+    Route::get('/'.SeoWhatsAppPage::SLUG, [HomeController::class, 'whatsappPage'])->name('seo.whatsapp');
     Route::get('/{feature}', [HomeController::class, 'featurePage'])
         ->whereIn('feature', SeoFeaturePages::slugs())
         ->name('seo.feature');
@@ -481,6 +489,18 @@ Route::group([
 
     // A shared voice's page: anyone holding the link (VoiceShareController).
     Route::get('/s/{token}', [VoiceShareController::class, 'show'])->where('token', '[A-Za-z0-9]{1,40}')->name('share.show');
+
+    // A pay link from Listen's own agent (App\Services\Billing\PayLinks): a plan paid for before there
+    // is an account. Named billing.* so the apps never serve it (InApp::sellsRoute). Neither guest nor
+    // auth: a signed-in member who opens one is sent to the checkout, and a visitor pays here.
+    Route::prefix('pay/{token}')->where(['token' => '[A-Za-z0-9]{48}'])->name('billing.pay-link.')->group(function (): void {
+        Route::get('/', [PayLinkController::class, 'show'])->middleware('throttle:30,1,pay-link-view')->name('show');
+        Route::post('/email', [PayLinkController::class, 'email'])->middleware('throttle:pay-link-email')->name('email');
+        Route::post('/sign-in', [PayLinkController::class, 'signIn'])->middleware('throttle:pay-link-email')->name('sign-in');
+        Route::post('/pay', [PayLinkController::class, 'pay'])->middleware('throttle:pay-link-pay')->name('pay');
+        Route::post('/finish', [PayLinkController::class, 'finish'])->middleware('throttle:pay-link-finish')->name('finish');
+        Route::post('/email/change', [PayLinkController::class, 'changeEmail'])->middleware('throttle:pay-link-email')->name('change-email');
+    });
 
     Route::get('/contact-us', [ContactController::class, 'show'])->name('contact');
     Route::post('/contact-us', [ContactController::class, 'submit'])->middleware('throttle:contact')->name('contact.submit');
@@ -666,6 +686,9 @@ Route::group([
         Route::post('/voice-shares/stop', [VoiceShareController::class, 'stop'])->middleware('throttle:30,1,voice-shares-stop')->name('voice-shares.stop');
         Route::post('/voice-shares/sent', [VoiceShareController::class, 'sent'])->middleware('throttle:60,1,voice-shares-sent')->name('voice-shares.sent');
         Route::post('/voice-ratings', [VoiceRatingController::class, 'store'])->middleware('throttle:60,1,voice-ratings')->name('voice-ratings.store');
+        // "How is Listen so far?": a member's stars for Listen itself, from the studio's sheet.
+        Route::post('/listen-rating/ask', [ListenRatingController::class, 'ask'])->middleware('throttle:30,1,listen-rating-ask')->name('listen-rating.ask');
+        Route::post('/listen-rating', [ListenRatingController::class, 'store'])->middleware('throttle:20,1,listen-rating')->name('listen-rating.store');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');
@@ -674,22 +697,22 @@ Route::group([
 
         Route::get('/billing', [BillingController::class, 'index'])->name('billing.page');
         Route::get('/billing/pack', [CharPackController::class, 'show'])->name('billing.pack');
-        Route::post('/billing/pack/card', [CharPackController::class, 'payByCard'])->middleware('throttle:10,1')->name('billing.pack.card');
+        Route::post('/billing/pack/card', [CharPackController::class, 'payByCard'])->middleware('throttle:billing-card')->name('billing.pack.card');
         Route::post('/billing/pack/card/confirm', [CharPackController::class, 'confirmCard'])->middleware('throttle:20,1')->name('billing.pack.card.confirm');
         // Extra credits for paid plans, from the studio's dialog (App\Services\Billing\ExtraCredits).
         Route::get('/billing/extra-credits', [ExtraCreditsController::class, 'offer'])->middleware('throttle:60,1')->name('billing.extra-credits');
-        Route::post('/billing/extra-credits/card', [ExtraCreditsController::class, 'payByCard'])->middleware('throttle:10,1')->name('billing.extra-credits.card');
+        Route::post('/billing/extra-credits/card', [ExtraCreditsController::class, 'payByCard'])->middleware('throttle:billing-card')->name('billing.extra-credits.card');
         Route::post('/billing/extra-credits/card/confirm', [ExtraCreditsController::class, 'confirmCard'])->middleware('throttle:20,1')->name('billing.extra-credits.card.confirm');
         Route::post('/billing/extra-credits/transfer', [ExtraCreditsController::class, 'transfer'])->middleware('throttle:6,1')->name('billing.extra-credits.transfer');
         Route::get('/billing/manual', [ManualPaymentController::class, 'instructions'])->name('billing.manual.instructions');
         Route::post('/billing/manual/confirm', [ManualPaymentController::class, 'confirm'])->name('billing.manual.confirm');
         Route::get('/manage-subscription', [BillingController::class, 'manage'])->name('manage-subscription.page');
-        Route::post('/billing/subscribe', [BillingController::class, 'subscribe'])->name('billing.subscribe');
+        Route::post('/billing/subscribe', [BillingController::class, 'subscribe'])->middleware('throttle:billing-card')->name('billing.subscribe');
         Route::post('/billing/plan-change/preview', [BillingController::class, 'planChangePreview'])->middleware('throttle:30,1')->name('billing.plan-change.preview');
-        Route::post('/billing/trial/setup', [TrialBillingController::class, 'setup'])->name('billing.trial.setup');
-        Route::post('/billing/trial/confirm', [TrialBillingController::class, 'confirm'])->name('billing.trial.confirm');
-        Route::post('/billing/payment-method/intent', [BillingController::class, 'paymentMethodIntent'])->name('billing.payment-method.intent');
-        Route::post('/billing/payment-method', [BillingController::class, 'updatePaymentMethod'])->name('billing.payment-method');
+        Route::post('/billing/trial/setup', [TrialBillingController::class, 'setup'])->middleware('throttle:billing-card')->name('billing.trial.setup');
+        Route::post('/billing/trial/confirm', [TrialBillingController::class, 'confirm'])->middleware('throttle:billing-card')->name('billing.trial.confirm');
+        Route::post('/billing/payment-method/intent', [BillingController::class, 'paymentMethodIntent'])->middleware('throttle:billing-card')->name('billing.payment-method.intent');
+        Route::post('/billing/payment-method', [BillingController::class, 'updatePaymentMethod'])->middleware('throttle:billing-card')->name('billing.payment-method');
         Route::post('/billing/cancel', [BillingController::class, 'cancel'])->name('billing.cancel');
         // The offer shown before the reason, when a member presses "Cancel subscription" (CancelOffers).
         Route::post('/billing/cancel-offer/shown', [BillingController::class, 'cancelOfferShown'])->middleware('throttle:20,1')->name('billing.cancel-offer.shown');
@@ -765,7 +788,21 @@ Route::group([
             Route::delete('/{agent}/files/{source}', [AgentFileController::class, 'destroy'])->where(['agent' => 'agt_[a-z0-9]{24}', 'source' => '[0-9]+'])->name('voice-agents.files.destroy');
             Route::get('/{agent}/install-status', [AgentController::class, 'installStatus'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:30,1')->name('voice-agents.install-status');
             Route::get('/{agent}/plugin/{platform}', [AgentController::class, 'plugin'])->where(['agent' => 'agt_[a-z0-9]{24}', 'platform' => 'wordpress'])->middleware('throttle:20,1')->name('voice-agents.plugin');
+            // WhatsApp: the owner's own number (App\Http\Controllers\AgentWhatsAppController), for
+            // those WhatsAppAccess::shownTo() lets in.
+            Route::post('/{agent}/whatsapp/connect', [AgentWhatsAppController::class, 'connect'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:10,1,agent-whatsapp-connect')->name('voice-agents.whatsapp.connect');
+            Route::get('/{agent}/whatsapp/connect', [AgentWhatsAppController::class, 'openInBrowser'])->where('agent', 'agt_[a-z0-9]{24}')->middleware('throttle:20,1')->name('voice-agents.whatsapp.browser');
+            Route::patch('/{agent}/whatsapp/numbers/{number}', [AgentWhatsAppController::class, 'update'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:30,1')->name('voice-agents.whatsapp.update');
+            // Five tries a minute, as Meta allows few registrations for a number (and a PIN is six digits).
+            Route::post('/{agent}/whatsapp/numbers/{number}/pin', [AgentWhatsAppController::class, 'pin'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:5,1,agent-whatsapp-pin')->name('voice-agents.whatsapp.pin');
+            Route::delete('/{agent}/whatsapp/numbers/{number}', [AgentWhatsAppController::class, 'disconnect'])->where(['agent' => 'agt_[a-z0-9]{24}', 'number' => '[0-9]+'])->middleware('throttle:10,1')->name('voice-agents.whatsapp.disconnect');
+            Route::post('/{agent}/whatsapp/chats/{thread}/write', [AgentWhatsAppController::class, 'write'])->where(['agent' => 'agt_[a-z0-9]{24}', 'thread' => '[0-9]+'])->middleware('throttle:20,1,agent-whatsapp-write')->name('voice-agents.whatsapp.write');
+            Route::post('/{agent}/whatsapp/chats/{thread}/resume', [AgentWhatsAppController::class, 'resume'])->where(['agent' => 'agt_[a-z0-9]{24}', 'thread' => '[0-9]+'])->middleware('throttle:30,1')->name('voice-agents.whatsapp.resume');
         });
+
+        // Connecting a WhatsApp number in the phone's browser, for the app's members: outside
+        // /agents, which the phone hands back to the app (AgentWhatsAppController::openInBrowser).
+        Route::get('/connect-whatsapp/{agent}', [AgentWhatsAppController::class, 'page'])->where('agent', 'agt_[a-z0-9]{24}')->middleware(EnsureAgentsOpen::class)->name('voice-agents.whatsapp.page');
 
         // Legacy user URL kept as redirect to dashboard voice-cloning section.
         Route::get('/voice-cloning', function () {

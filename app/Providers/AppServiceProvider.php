@@ -43,6 +43,8 @@ class AppServiceProvider extends ServiceProvider
         Cashier::ignoreRoutes();
         // One per request: it remembers the ratings it has read, so a page of voices reads them once.
         $this->app->scoped(\App\Services\Ratings\VoiceRatings::class);
+        // One per request (and per queue job): the site's page list, built once (App\Support\PageDefinitionsMemo).
+        $this->app->scoped(\App\Support\PageDefinitionsMemo::class);
         \App\Mcp\SignInWithListen::register();
         $this->app->bind(StripeTrialGateway::class, CashierStripeTrialGateway::class);
         $this->app->bind(\App\Services\Billing\StripePackGateway::class, \App\Services\Billing\CashierStripePackGateway::class);
@@ -96,6 +98,24 @@ class AppServiceProvider extends ServiceProvider
 
         // The server's copies of the public pages go when what they show changes.
         \App\Support\PageCopies::watchChanges();
+
+        // The page list kept for one request (App\Support\PageDefinitionsMemo) is built again when
+        // what it is made of changes: a plan, voice, voice sample or site setting saved or deleted,
+        // a setting let go from the cache (also where one is deleted without a model, as
+        // SeoSettingDefaults::forget does), or the whole cache emptied. And it is thrown away once
+        // the request has been answered.
+        foreach ([\App\Models\Plan::class, \App\Models\Voice::class, \App\Models\VoiceSample::class, SiteSetting::class] as $model) {
+            $model::saved(fn () => \App\Support\PageDefinitionsMemo::forget());
+            $model::deleted(fn () => \App\Support\PageDefinitionsMemo::forget());
+        }
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Cache\Events\ForgettingKey::class, function ($event): void {
+            if (str_starts_with((string) $event->key, 'site_setting')) {
+                \App\Support\PageDefinitionsMemo::forget();
+            }
+        });
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Cache\Events\CacheFlushed::class, fn () => \App\Support\PageDefinitionsMemo::forget());
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Foundation\Http\Events\RequestHandled::class,
+            fn ($event) => \App\Support\PageDefinitionsMemo::answered($event->request));
 
         // The Listen app (App\Support\InApp\InApp): @inapp ... @else ... @endinapp in the pages,
         // and signing out on a phone stops that phone's notifications.

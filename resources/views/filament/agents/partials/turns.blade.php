@@ -5,7 +5,7 @@
     $turns = is_array($only ?? null) ? $only : array_values(array_filter((array) ($record->transcript ?? []), 'is_array'));
     $agentName = trim((string) ($record->agent?->name ?? '')) ?: 'Agent';
     $isChat = \App\Services\Agents\AgentChats::isChat($record);
-    $toolNames = ['save_contact' => 'saved the customer\'s details', 'show_links' => 'showed the links', 'look_up' => 'looked it up on the website'];
+    $toolNames = ['save_contact' => 'saved the customer\'s details', 'show_links' => 'showed the links', 'look_up' => 'looked it up on the website', 'pay_link' => 'sent a Pay now button'];
 @endphp
 
 @if ($turns === [])
@@ -16,6 +16,8 @@
             @php
                 $isAgent = ($turn['role'] ?? '') === 'agent';
                 $isLinks = ($turn['kind'] ?? '') === 'links';
+                // Listen's own "Pay now" went with this reply (PayLinks): its text names the plan, never the address.
+                $isPay = $isLinks && collect((array) ($turn['links'] ?? []))->contains(fn ($l): bool => is_array($l) && ($l['network'] ?? '') === 'pay');
                 $tokens = (array) ($turn['tokens'] ?? []);
                 $tools = array_values(array_unique(array_filter((array) ($turn['tools'] ?? []), 'is_string')));
                 // What a chat's reply used, as short phrases.
@@ -44,18 +46,34 @@
             @endphp
             <li class="lsa-turn {{ $isAgent ? 'is-agent' : 'is-caller' }}">
                 <div class="lsa-who">
-                    @if ($isAgent)
+                    @if ($isAgent && ($turn['by'] ?? '') === \App\Services\WhatsApp\WhatsAppReplies::LISTEN)
+                        {{-- On WhatsApp: Listen's own line once a pay link was paid for (PayLinks::afterClaim). --}}
+                        <span class="lsa-who-name">Listen</span>
+                        <span class="lsa-tag">after a payment</span>
+                    @elseif ($isAgent && isset($turn['by']))
+                        {{-- On WhatsApp: the business wrote to the customer itself (AgentChats::note). --}}
+                        <span class="lsa-who-name">The business</span>
+                        <span class="lsa-tag">{{ ($turn['by'] ?? '') === 'phone' ? 'from its own phone' : 'from the admin' }}</span>
+                    @elseif ($isAgent)
                         <bdi class="lsa-who-name">{{ $agentName }}</bdi>
-                        <span class="lsa-tag">{{ $isLinks ? 'links shown' : 'agent' }}</span>
+                        <span class="lsa-tag">{{ $isPay ? 'pay button sent' : ($isLinks ? 'links shown' : 'agent') }}</span>
+                        @if (! empty($turn['unsent']))
+                            {{-- Never reached the customer: its credits were given back (AgentChats::unsent). --}}
+                            <span class="lsa-tag">not sent, not charged</span>
+                        @endif
                     @else
                         <span class="lsa-who-name">{{ $isChat ? 'Customer' : 'Caller' }}</span>
+                        @if (! empty($turn['noted']))
+                            <span class="lsa-tag">not answered by the agent</span>
+                        @endif
                     @endif
                     @if (isset($turn['at']) && is_numeric($turn['at']))
                         <span class="lsa-time">{{ \App\Filament\Resources\AgentResource::clock((int) $turn['at']) }}</span>
                     @endif
                 </div>
                 <div class="lsa-bubble">
-                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['text'] ?? '') }}</div>
+                    {{-- shown: on WhatsApp, the message as the admin reads it ("[Photo] …"), where the model was given a note instead. --}}
+                    <div class="lsa-bubble-text" dir="auto">{{ (string) ($turn['shown'] ?? $turn['text'] ?? '') }}</div>
                 </div>
                 @if ($used !== [])
                     <div class="lsa-used">

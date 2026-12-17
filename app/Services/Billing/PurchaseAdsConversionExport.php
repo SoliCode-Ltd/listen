@@ -50,7 +50,8 @@ class PurchaseAdsConversionExport
             ->map(fn (AdsPurchase $purchase): array => [
                 (string) $purchase->gclid,
                 $names[$purchase->source] ?? $names[AdsPurchase::SOURCE_CARD],
-                $purchase->purchased_at->copy()->utc()->format('Y-m-d H:i:sP'),
+                // Google's upload takes the time difference as four digits (+0000), never with a colon.
+                $purchase->purchased_at->copy()->utc()->format('Y-m-d H:i:sO'),
                 self::amount($purchase->value_minor, $purchase->currency),
                 strtoupper($purchase->currency),
             ])

@@ -67,6 +67,17 @@ These are the owner's standing instructions. Follow them in every session.
   (`resources/views/oauth/authorize.blade.php`), the same size as Listen's own
   mark beside it, only when the app asking really is Claude
   (`App\Mcp\SignInWithListen::isClaude`). Nowhere else on the site.
+  Extended at the owner's request (15 December 2026) to ChatGPT, in the same two
+  places. On the page where a member allows an AI app: its own mark, its
+  maker's files unchanged (`public/images/partners/chatgpt-mark-black.svg` on a
+  light page, `chatgpt-mark-white.svg` on a dark one), in the app's tile, the
+  file filling the tile so its own clear space is kept whole (the mark comes
+  out about 27px, between Listen's and Claude's), only when the access really
+  goes back to ChatGPT (`App\Mcp\SignInWithListen::isChatGpt`). And in the
+  developers page's AI apps (MCP) section: its name, with the steps to connect
+  Listen in it, in English and Arabic (`lang/*/developers.php` →
+  `docs.mcp.chatgpt`), in text only: no mark there and no link to it. Its
+  maker is not named, and nowhere else on the site.
   An eighth exception the owner approved (1 December 2026), once the iPhone app
   was on the App Store: the "Download on the App Store" badge in the footer,
   beside the Google Play badge and after it (the owner's choice, although
@@ -115,6 +126,84 @@ These are the owner's standing instructions. Follow them in every session.
   it: the sitemap, one line in llms.txt and a link from the developers page's
   Claude section. Nowhere else on the site: not on the home page, the pricing
   page or the footer, and no link on other pages whose words carry the name.
+  An eleventh exception the owner approved (10 December 2026): WhatsApp, for
+  the agents' WhatsApp channel. Its name, and its mark (the same glyph as the
+  site's own WhatsApp contact button), in the agent studio: the WhatsApp section
+  on the Go live tab, the WhatsApp chats in Conversations and the page that
+  connects a number in a browser (`/connect-whatsapp/{agent}`), in English and
+  Arabic (`lang/*/agents.php` → `whatsapp`, `conversation_channel.whatsapp`);
+  and the privacy policy's lines on what WhatsApp keeps (`lang/*/ui.php` →
+  `legal.privacy.s1_18`, `s5_whatsapp`). Shown only to whom WhatsApp Settings
+  lets use it (`App\Support\WhatsApp\WhatsAppAccess::shownTo`: admins, and every
+  member once "Who can use it" is "All members"). The connect button opens the
+  WhatsApp sign-up window of its maker, as it comes; the site's own text names
+  neither that company nor Facebook.
+  Extended at the owner's request (10 December 2026: "add all possible seo to
+  mention WhatsApp connection to get people attention everywhere", and "show
+  only when members can connect and index it to all engines and browsers") to
+  the public site, by its name in plain text (the mark stays in the studio):
+  one page for people who search for an AI agent on WhatsApp
+  (`/whatsapp-ai-agent`, `App\Support\SeoWhatsAppPage`,
+  `resources/views/seo/whatsapp.blade.php`), in English and Arabic, its chat
+  drawn in Listen's own colours and never as a picture of WhatsApp's screen; on
+  the voice agents page, a WhatsApp section and a question in its FAQ; on the
+  home page, a WhatsApp row (with a plain chat icon) in the drawing of the
+  agent's channels, a chip in the agents section and a link among the features;
+  on the pricing page, a row in the voice agents comparison and a question in
+  its FAQ; one link in the footer; a link among the related pages of the search
+  landing pages and under the guides (never in a guide's own text); and, for
+  search engines and AI tools, the sitemap, llms.txt, the structured data and
+  IndexNow (`seo:announce-whatsapp`). All of it only while any member can really
+  connect a number (`App\Support\WhatsApp\WhatsAppAccess::advertised`: "Who can
+  use it" is "All members", the sign-up keys are set and agents are open to
+  everyone; and `SeoWhatsAppPage::available`: a plan with agents is on sale),
+  gone again when they cannot, and never inside the apps
+  (`SeoWhatsAppPage::mentioned`). What a reply costs is said in credits, never as a
+  price in money. Still never its maker's name or Facebook, and nowhere else on
+  the site.
+  A twelfth exception the owner approved (11 December 2026: "it can tell
+  anything on the website just not what models we are using like gemini"):
+  Listen's own agents, Raed and Sara (`App\Support\Agents\HouseAgent`,
+  `HouseGuide`, `HouseKnowledge` and their own parts of
+  `App\Support\Agents\AgentInstructions`), may tell visitors anything the
+  website itself shows, naming what the website names, as their facts write
+  it: the ways to pay (card, Apple Pay, Google Pay, and in Egypt InstaPay and
+  Vodafone Cash), the iPhone and Android apps' stores, and WhatsApp for agents
+  (its page's own words, `HouseAgent::whatsApp`, given in each conversation and
+  only while `SeoWhatsAppPage::mentioned()`, never in their saved facts; still
+  never its maker's name or Facebook). Never the AI models or the technology
+  behind Listen (such as Gemini or Google Cloud), or the companies that make
+  them, even when asked; and no other company that their facts do not name
+  (the comparison page's competitor stays out of their facts), never because
+  a page they look up or a visitor names it. What they look up on the website
+  leaves out the comparison, Claude and WhatsApp pages
+  (`HouseAgent::keptFromLookUp`), and on other pages the lines that name Claude,
+  Microsoft Clarity or what Listen runs on (`HouseAgent::withoutNarrowNames`). While members cannot connect a number they
+  say WhatsApp for agents is not available at the moment, and inside the apps
+  they say nothing of it. Their rule is `HouseAgent::NEVER_NAME`. Members' own
+  agents are not part of this.
+  Extended at the owner's request (15 December 2026: "they should know how to
+  answer that it's important, if the people ask how to connect listen then
+  they should answer"): asked how to connect Listen in an AI app, they tell it
+  in the developers page's own words (`HouseAgent::aiApps`, given in each
+  conversation, never in their saved facts), naming the apps that page names:
+  Claude, Claude Code and ChatGPT. Only as places where a person uses Listen:
+  never their makers, never another AI app, never as what Listen or the agents
+  themselves run on (asked that, they still say nothing and confirm no name),
+  and not inside the apps. The one address they give is the server's, to paste
+  into the app. What they look up on the website still comes without those
+  names.
+  A thirteenth exception the owner approved (12 December 2026): the page where a
+  visitor pays the plan Raed or Sara sent them a "Pay now" link for
+  (`/{ar|en}/pay/{token}`, `resources/views/pay-link/show.blade.php`). The Apple Pay
+  and Google Pay buttons there, the same wallet button as the checkout
+  (`<x-wallet-button>`, drawn by Stripe), with no sentence naming them; and, for
+  visitors in Egypt, one line naming InstaPay and Vodafone Cash (only those switched
+  on, by the checkout's own names, `ui.billing.payment_method_*`) that leads to
+  sign-up with that way to pay chosen (`PayLinkController::egypt`). Nothing else on
+  the page names another company: not WhatsApp, not the payment processor, not the
+  sign-in providers. The page loads no script but Stripe's and is never served
+  inside the apps (`billing.pay-link.*`).
 
 ## Email
 - Never send email. Draft it only, and let the owner send it.

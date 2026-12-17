@@ -25,14 +25,18 @@
   /* The players: the thumbs at the end of the top line, once the voice has been heard. */
   .output-dock-head .rt-slot { display: flex; flex: 0 1 auto; min-width: 0; margin-inline-start: auto; opacity: 0; visibility: hidden; transform: translateY(2px); transition: opacity .25s ease, transform .25s ease, visibility 0s linear .25s; }
   .output-dock-head .rt-slot.is-shown { opacity: 1; visibility: visible; transform: none; transition: opacity .25s ease, transform .25s ease, visibility 0s; }
+  /* Never narrower than its two thumbs: squeezed below that, the second one fell outside the card. */
+  .output-dock-head .rt-slot:not(:empty) { min-width: calc(2 * 34px + .4rem); }
   .output-dock-head .rt-slot .rt-msg { font-size: .8rem; }
   .output-dock-head .rt-slot .rt-row { gap: .6rem; }
   .demo-rating-head { display: flex; align-items: center; gap: .35rem .9rem; min-width: 0; margin-bottom: .6rem; }
-  .demo-rating-head .panel-title { margin-bottom: 0 !important; min-width: 0; flex: none; }
+  /* The title gives way on the narrowest phones (it goes onto two lines), so the thumbs and Share stay whole. */
+  .demo-rating-head .panel-title { margin-bottom: 0 !important; min-width: 0; flex: 0 1 auto; }
   @media (max-width: 640px) {
     /* One size for a finger, in the studio, History and the demo alike. */
     .rt-b { width: 40px; height: 40px; }
     .rt-b svg { width: 18px; height: 18px; }
+    .output-dock-head .rt-slot:not(:empty) { min-width: calc(2 * 40px + .4rem); }
     /* No room for the question beside the player's title: the thumbs alone, the thank-you in their place for a moment. */
     .output-dock-head .rt-slot .rt-msg { display: none; }
     .output-dock-head .rt-slot.has-msg .rt-msg { display: block; }

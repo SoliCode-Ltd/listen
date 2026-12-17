@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ExpenseResource\Pages;
 
 use App\Filament\Pages\Profit;
 use App\Filament\Resources\ExpenseResource;
+use App\Support\Billing\AdsConversionsLink;
 use App\Support\Billing\AdSpendFeed;
 use App\Support\Billing\GoogleCloudBilling;
 use Filament\Actions\Action;
@@ -81,6 +82,55 @@ class ListExpenses extends ListRecords
                         })
                         ->cancelParentActions(),
                 ]),
+            Action::make('adsConversionsLinks')
+                ->label('Google Ads sales links')
+                ->icon('heroicon-o-link')
+                ->color('gray')
+                ->modalHeading('Google Ads sales links')
+                ->modalDescription('Google Ads can fetch the paid sales that came from an ad click by itself, every day, from the two secret addresses below. They give the same two files as the "Export purchases for Google Ads" and "Export paid trials for Google Ads" buttons, so nobody has to upload them by hand.')
+                ->modalWidth('4xl')
+                ->fillForm(fn (): array => [
+                    'purchases' => AdsConversionsLink::url(AdsConversionsLink::PURCHASES),
+                    'trials' => AdsConversionsLink::url(AdsConversionsLink::TRIALS),
+                ])
+                ->schema([
+                    Placeholder::make('steps')
+                        ->label('In Google Ads')
+                        ->content(new HtmlString(
+                            '1. Open Goals, Conversions, Uploads, then Schedules.<br>'
+                            .'2. Add a schedule: choose HTTPS as the source and paste the first address below. If it asks for a user name and a password, type any word in each: the address itself is the key.<br>'
+                            .'3. Set it to run every day and save. Then add a second schedule the same way for the second address.'
+                        )),
+                    TextInput::make('purchases')
+                        ->label('Purchases: card plans and approved payments by hand')
+                        ->readOnly()
+                        ->copyable()
+                        ->extraInputAttributes(['class' => 'font-mono text-xs', 'dir' => 'ltr', 'onclick' => 'this.select()'])
+                        ->helperText(fn (): string => self::lastFetched(AdsConversionsLink::PURCHASES)),
+                    TextInput::make('trials')
+                        ->label('Paid trials')
+                        ->readOnly()
+                        ->copyable()
+                        ->extraInputAttributes(['class' => 'font-mono text-xs', 'dir' => 'ltr', 'onclick' => 'this.select()'])
+                        ->helperText(fn (): string => self::lastFetched(AdsConversionsLink::TRIALS)),
+                    Placeholder::make('holds')
+                        ->label('What the files hold')
+                        ->content('No names or emails: only the click id, the conversion name, the time, the amount and the currency, for the last 90 days. The same sales are sent again each day: Google does not count a sale twice, and lists the ones it already has as duplicates in the results of the upload, which is expected. Each address holds this site\'s secret: keep it to the Google Ads account.'),
+                ])
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Close')
+                ->extraModalFooterActions([
+                    Action::make('renewAdsConversionsLinks')
+                        ->label('Make new links')
+                        ->color('danger')
+                        ->requiresConfirmation()
+                        ->modalDescription('The two addresses now in Google Ads stop working until the new ones are put in its schedules.')
+                        ->action(function (): void {
+                            AdsConversionsLink::renewToken();
+                            Notification::make()->title('New links were made. Open this again and put the new addresses in the Google Ads schedules.')->success()->send();
+                        })
+                        ->cancelParentActions(),
+                ]),
             Action::make('googleCloudBill')
                 ->label('Google Cloud bill')
                 ->icon('heroicon-o-cloud')
@@ -150,6 +200,16 @@ class ListExpenses extends ListRecords
                         ->cancelParentActions(),
                 ]),
         ];
+    }
+
+    /** When Google Ads last fetched one of the two sales files. */
+    private static function lastFetched(string $file): string
+    {
+        $at = AdsConversionsLink::lastFetched()[$file] ?? null;
+
+        return $at === null
+            ? 'Not fetched yet.'
+            : 'Last fetched '.Carbon::parse($at)->diffForHumans().' ('.Carbon::parse($at)->utc()->format('j F Y, H:i').' UTC).';
     }
 
     /** The last look at Google Cloud's table, a line for each invoice month. */

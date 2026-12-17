@@ -160,6 +160,24 @@ class LocalizedPricingService
     ];
 
     /**
+     * The country a request comes from, read only from the headers the site's proxy sets
+     * (Cloudflare's CF-IPCountry on the live site): no address lookup and no fallback, so
+     * it costs nothing on a page load. Null when no header says.
+     */
+    public function headerCountry(?Request $request = null): ?string
+    {
+        $request ??= request();
+        foreach ($this->detectionHeaders() as $header) {
+            $country = $this->normalizeCountryCode((string) $request?->header($header, ''));
+            if ($country !== null) {
+                return $country;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return array{
      *   country_code:string,
      *   currency:string,
@@ -214,6 +232,35 @@ class LocalizedPricingService
         $fallbackCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_fallback_country_code', 'US')) ?? 'US';
 
         return $this->buildContext($fallbackCountry, 'fallback', true);
+    }
+
+    /**
+     * The pricing for a country known without a visitor's request (an agent's conversation
+     * keeps the country it was started from): the same context resolveCountryContext gives,
+     * with the admin's forced country first, and the fallback country when none is known.
+     *
+     * @return array{
+     *   country_code:string,
+     *   currency:string,
+     *   source:string,
+     *   used_fallback:bool,
+     *   is_egypt:bool
+     * }
+     */
+    public function contextForCountry(?string $countryCode): array
+    {
+        $forcedCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_forced_country_code', ''));
+        if ($forcedCountry !== null) {
+            return $this->buildContext($forcedCountry, 'forced_setting', false);
+        }
+
+        $fallbackCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_fallback_country_code', 'US')) ?? 'US';
+
+        return $this->buildContext(
+            $this->normalizeCountryCode((string) $countryCode) ?? $fallbackCountry,
+            'conversation',
+            $countryCode === null,
+        );
     }
 
     /**
