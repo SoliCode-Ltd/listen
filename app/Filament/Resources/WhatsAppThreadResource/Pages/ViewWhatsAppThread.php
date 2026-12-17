@@ -80,7 +80,7 @@ class ViewWhatsAppThread extends ViewRecord
                 ->icon('heroicon-o-pause-circle')
                 ->color('gray')
                 ->modalHeading('Keep the agent quiet for this customer')
-                ->modalDescription('The agent does not answer this customer for this long; what they write is kept here. It answers again after that, or once it is let back in.')
+                ->modalDescription('The agent does not answer this customer for this long; what they write is kept here. It answers again after that, or once it is let back in, from their next message: what they wrote meanwhile is not answered by it.')
                 ->schema([
                     Select::make('hours')
                         ->label('For')
@@ -93,7 +93,7 @@ class ViewWhatsAppThread extends ViewRecord
                     if (! array_key_exists($hours, self::pauseOptions())) {
                         return;
                     }
-                    app(WhatsAppReplies::class)->pause($this->thread(), WhatsAppReplies::OWNER, $hours, true);
+                    app(WhatsAppReplies::class)->pause($this->thread(), WhatsAppReplies::QUIET, $hours, true);
                     Notification::make()
                         ->title('The agent stays quiet for this customer until '.$this->thread()->paused_until?->format('j M, H:i').'.')
                         ->success()

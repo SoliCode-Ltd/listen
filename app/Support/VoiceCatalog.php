@@ -564,6 +564,21 @@ class VoiceCatalog
         return is_string($found) ? $found : null;
     }
 
+    /**
+     * Every speaker name the list knows, Arabic spelling => English spelling (latinName() for each).
+     *
+     * @return array<string, string>
+     */
+    public static function latinNames(): array
+    {
+        $names = [];
+        foreach (array_unique(self::AR_NAME_MAP) as $arabic) {
+            $names[$arabic] = (string) self::latinName($arabic);
+        }
+
+        return $names;
+    }
+
     /** A speaker's name in Arabic letters, or null when the list does not have it. */
     public static function knownArabicName(string $latinName): ?string
     {

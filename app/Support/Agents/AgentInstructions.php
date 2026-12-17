@@ -360,9 +360,16 @@ final class AgentInstructions
      */
     public static function writeIn(Agent $agent): string
     {
+        // One language a reply. The one mix the owner wants (17 Dec 2026): in Arabic, English for what
+        // the customer must find or type as it is written, as the steps to connect an AI app write it
+        // («افتح التخصيص (Customize)», the address to paste).
+        $exact = 'an app\'s or a button\'s name, given in brackets as your facts write it, a web address, an email or a code';
+
         return $agent->language === 'en'
-            ? 'WRITE IN ENGLISH. Reply in Arabic only when the customer writes to you in Arabic.'
-            : 'WRITE IN ARABIC. Reply in English only when the customer writes to you in English.';
+            ? 'WRITE IN ENGLISH. Reply in Arabic only when the customer writes to you in Arabic, and then write in Arabic, with English words only for what the customer must find or type exactly as it is written ('.$exact.').'
+            // An Arabic agent's facts are in Arabic: in English it wrote their names as they are
+            // there ("Which plan would you like: الأساسية, مبتدئ…", 17 Dec 2026).
+            : 'WRITE IN ARABIC, with English words only for what the customer must find or type exactly as it is written ('.$exact.'). Reply in English only when the customer writes to you in English, and then write every word in English, with no Arabic letters at all: each name your facts give in Arabic (a plan, a dialect, a voice, a page, a button, the business) in its English form, or in English letters as it is usually spelt in English. Write Arabic in an English reply only when the customer asks to see something in Arabic.';
     }
 
     /**
