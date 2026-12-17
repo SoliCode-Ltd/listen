@@ -158,8 +158,19 @@ class ReplyLanguageTest extends TestCase
         $this->assertSame('en', ReplyLanguage::tongue('could you please help me to do this ?', ['عايز أوصل إسمع بالذكاء الاصطناعي']));
         $this->assertSame('en', ReplyLanguage::tongue('Pro w/ yearly billing?', ['I want to subscribe']));
         $this->assertSame('en', ReplyLanguage::tongue('send me the link', []));
-        // An Arabic name alone is no Arabic chat.
+        // An Arabic name alone is no Arabic chat, before an English line or as the message itself.
         $this->assertSame('en', ReplyLanguage::tongue('send me the link', ['Hi, I want to book a cleaning please', 'أحمد محمد']));
+        $this->assertSame('en', ReplyLanguage::tongue('أحمد محمد', ['Hi, I want to book a cleaning please']));
+        // A chat opened with a few Arabic words stays Arabic after a short English line.
+        foreach ([[['السلام عليكم'], 'I use Claude desktop'], [['مرحبا'], 'send me the link'], [['هلا', 'الباقات'], 'and the Pro?'],
+            [['عندكم iPhone 15 Pro Max؟'], 'send me the link']] as [$before, $words]) {
+            $this->assertSame('ar', ReplyLanguage::tongue($words, $before), $words);
+        }
+        // A first message of Arabic with names in Latin letters is not English.
+        foreach (['سعر Studio Max plan', 'اشتراك Listen Pro plan', 'ربط Listen with ChatGPT'] as $words) {
+            $this->assertSame('ar', ReplyLanguage::tongue($words), $words);
+            $this->assertSame('leave', ReplyLanguage::decide($words, [], self::STEPS), $words);
+        }
     }
 
     public function test_what_is_done_with_a_reply(): void
@@ -220,6 +231,7 @@ class ReplyLanguageTest extends TestCase
         // No "the" after a word that already says which, and a capital where a list line starts;
         // the rest of the reply keeps every word.
         $this->assertSame('This Creator plan includes 100 minutes.', ReplyLanguage::swapNames($house, 'This باقة مبدع includes 100 minutes.'));
+        $this->assertSame('Which Creator plan?', ReplyLanguage::swapNames($house, 'Which باقة مبدع?'));
         $this->assertSame('The Creator plan is a good fit. Please note that the price is per month, so tell her the time that suits you.',
             ReplyLanguage::swapNames($house, 'باقة مبدع is a good fit. Please note that the price is per month, so tell her the time that suits you.'));
         $this->assertSame('Your Pro plan renews monthly.', ReplyLanguage::swapNames($house, 'Your باقة احترافي renews monthly.'));
@@ -237,7 +249,8 @@ class ReplyLanguageTest extends TestCase
 
     public function test_what_is_only_politeness_and_what_a_record_says(): void
     {
-        foreach (['thanks', 'ok great, thank you!', '👍', 'Thanks a lot!!', 'شكرا', 'تمام شكرا جزيلا', 'الله يعطيك العافية', 'ok 👌'] as $words) {
+        foreach (['thanks', 'ok great, thank you!', '👍', 'Thanks a lot!!', 'شكرا', 'تمام شكرا جزيلا', 'الله يعطيك العافية', 'ok 👌', 'Thanks again',
+            'ok and thanks', 'thanks for all', 'طيب', 'thank u', 'شكرا لك'] as $words) {
             $this->assertTrue(ReplyLanguage::onlyCourtesy($words), $words);
         }
         // An answer is never only politeness: yes or no, a number, a question, a link, another script.

@@ -53,7 +53,7 @@ final class ReplyLanguage
     /** The same in Arabic (as key() looks them up, loosely). */
     private const ARABIC_COURTESY = ['شكرا', 'شكر', 'مشكور', 'مشكوره', 'تسلم', 'تسلمي', 'تسلمين', 'تمام', 'ممتاز', 'حلو', 'جميل', 'رائع',
         'اوك', 'اوكي', 'اوكيه', 'ماشي', 'ميرسي', 'متشكر', 'متشكره', 'متشكرين', 'يعطيك', 'العافيه', 'الله', 'جزاك', 'خير', 'جزيلا',
-        'كتير', 'كثير', 'حبيبي', 'يا', 'عسل', 'زين', 'الف', 'بارك', 'فيك'];
+        'كتير', 'كثير', 'حبيبي', 'يا', 'عسل', 'زين', 'الف', 'بارك', 'فيك', 'طيب', 'لك', 'ليك'];
 
     /**
      * Arabic written in Latin letters (Egyptian, Gulf, Levantine), the words no English shares. The
@@ -82,7 +82,7 @@ final class ReplyLanguage
     /** Only thanks or acknowledgement (onlyCourtesy()): never yes, no, please, done, a number. */
     private const THANKS = ['thanks', 'thank', 'you', 'thx', 'ty', 'tnx', 'thnx', 'thanx', 'thankyou', 'ok', 'okay', 'k', 'kk', 'great',
         'perfect', 'awesome', 'amazing', 'excellent', 'super', 'cool', 'nice', 'good', 'noted', 'got', 'it', 'so', 'much', 'very', 'a',
-        'lot', 'appreciate', 'appreciated', 'cheers', 'wow', 'welcome', 'alright', 'fine', 'bye', 'many'];
+        'lot', 'appreciate', 'appreciated', 'cheers', 'wow', 'welcome', 'alright', 'fine', 'bye', 'many', 'again', 'and', 'for', 'all', 'u'];
 
     /**
      * What to do with a reply before it is sent: 'leave' it; 'swap' its names, and have the model
@@ -122,28 +122,23 @@ final class ReplyLanguage
      */
     public static function tongue(string $customerWords, array $earlier = []): string
     {
-        $latest = null;
+        // The latest message that plainly tells: an Arabic sentence, Arabic in Latin letters, or a
+        // plainly English message. A short line ("send me the link", «السلام عليكم», an Arabic name
+        // «أحمد محمد», «عندكم iPhone 15 Pro Max؟») does not turn the chat on its own.
+        $weakEnglish = false;
+        $weakArabic = false;
         foreach (array_merge([$customerWords], array_reverse(array_values($earlier))) as $words) {
-            $tongue = self::tongueOf((string) $words);
-            if ($tongue === 'unclear') {
-                continue;
+            $words = (string) $words;
+            $tongue = self::tongueOf($words);
+            if ($tongue === 'arabizi' || ($tongue === 'ar' && self::arabicSentence($words)) || ($tongue === 'en' && self::plainlyEnglish($words))) {
+                return $tongue;
             }
-            // A short English line in an Arabic chat ("send me the link", "I use Claude desktop")
-            // keeps the chat Arabic: only a plainly English message turns it. An Arabic name alone
-            // («أحمد محمد») is no Arabic chat.
-            if ($latest === null && $tongue === 'en' && ! self::plainlyEnglish((string) $words)) {
-                $latest = 'en';
-
-                continue;
-            }
-            if ($latest !== null && $tongue === 'ar' && ! self::arabicSentence((string) $words)) {
-                continue;
-            }
-
-            return $latest !== null && $tongue === 'en' ? 'en' : $tongue;
+            $weakEnglish = $weakEnglish || $tongue === 'en';
+            $weakArabic = $weakArabic || $tongue === 'ar' || ($tongue === 'unclear' && self::arabicWords(self::plain(self::customerOwn($words))) !== []);
         }
 
-        return $latest ?? 'unclear';
+        // Nothing told it plainly: a chat with any Arabic in it is Arabic.
+        return $weakArabic ? 'ar' : ($weakEnglish ? 'en' : 'unclear');
     }
 
     /** Arabic as a sentence: three Arabic words or more, or one of its small words. */
@@ -196,7 +191,7 @@ final class ReplyLanguage
             $small = self::smallArabic($arabicWords) > 0;
             // An English message quoting a little Arabic, or naming plans in it ("What's the
             // difference between مبتدئ and مُبدع?").
-            if (($english >= 2 && $english > $arabic) || (! $small && count($tokens) >= 3 && $english >= 1)) {
+            if (($english >= 2 && $english > $arabic) || (! $small && count($tokens) >= 3 && $english >= 2 && $english >= $arabic)) {
                 return 'en';
             }
             // A word or two of Arabic beside Latin ones, with no Arabic small word («عندكم iPhone
@@ -424,7 +419,7 @@ final class ReplyLanguage
             }
             // "the X plan" where the reply already says which ("This باقة مبدع", "the باقة مبتدئ
             // plan"): no word twice, here and nowhere else in the reply.
-            if (str_starts_with($english, 'the ') && preg_match('/\b(?:the|a|an|this|these|those|your|our|my|each|every|its|their|his|any|no)\s+$/i', substr($reply, 0, $at))) {
+            if (str_starts_with($english, 'the ') && preg_match('/\b(?:the|a|an|this|these|those|your|our|my|each|every|its|their|his|any|no|which|what|whichever)\s+$/i', substr($reply, 0, $at))) {
                 $english = substr($english, 4);
             }
             if (str_ends_with($english, ' plan') && $after === '' && preg_match('/^\s+plans?\b/i', $following)) {
