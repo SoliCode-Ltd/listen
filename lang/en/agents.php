@@ -778,8 +778,8 @@ BLADE],
         'points' => [
             'knowledge' => ':name uses the same knowledge as on your website.',
             'first' => ':name only answers people who write to you, and never writes first.',
-            'step_in' => 'Write to a customer yourself from Conversations, within 24 hours of their last message. :name then stays quiet with them for :hours, and knows what you wrote.',
-            'step_in_phone' => 'Reply yourself any time from the WhatsApp Business app on your phone, or from Conversations within 24 hours of the customer\'s last message. :name then stays quiet with that customer for :hours, and knows what you wrote.',
+            'step_in' => 'Write to a customer yourself from Conversations, within 24 hours of their last message. :name then stays quiet with them for :hours, and knows what you wrote. After that, it answers what they wrote after you, if you have not.',
+            'step_in_phone' => 'Reply yourself any time from the WhatsApp Business app on your phone, or from Conversations within 24 hours of the customer\'s last message. :name then stays quiet with that customer for :hours, and knows what you wrote. After that, it answers what they wrote after you, if you have not.',
             // The longest voice message it listens to: App\Services\WhatsApp\WhatsAppMedia::MAX_SECONDS.
             'media' => ':name looks at the photos customers send and listens to their voice messages (up to 2 minutes), then answers in writing. Videos and files it can\'t open yet, and it says so politely.',
             'media_female' => ':name looks at the photos customers send and listens to their voice messages (up to 2 minutes), then answers in writing. Videos and files she can\'t open yet, and she says so politely.',

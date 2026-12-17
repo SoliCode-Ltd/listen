@@ -116,7 +116,7 @@ class WhatsAppSettings extends Page implements HasForms
                             ->numeric()->integer()->minValue(1)->maxValue(168)
                             ->suffix('hours')
                             ->required()
-                            ->helperText('When the business writes to a customer (from Conversations, from a chat\'s page here, or from the WhatsApp Business app on its phone), the agent leaves that customer to them for this long.'),
+                            ->helperText('When the business writes to a customer (from Conversations, from a chat\'s page here, or from the WhatsApp Business app on its phone), the agent leaves that customer to them for this long, counted from their latest message. Then it answers what the customer wrote after the business, if no one has and WhatsApp still allows a reply.'),
                     ]),
                 Section::make('Connection with Meta')
                     ->description('What Meta\'s app needs to send customers\' messages here. Set in the Meta app: WhatsApp → Configuration.')

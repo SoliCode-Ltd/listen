@@ -1177,6 +1177,50 @@ class AgentChats
     }
 
     /**
+     * Takes back the notes of what a customer wrote while the business answered them itself
+     * (note()), latest first, when those messages are answered after all (WhatsAppReplies::
+     * pickUp()): the agent then reads them once, as the message it answers. Only the notes at
+     * the end of the conversation, each with one of these words; how many were taken back.
+     *
+     * @param  array<int, string>  $texts
+     */
+    public function unnote(AgentConversation $conversation, array $texts): int
+    {
+        $left = array_values(array_filter(array_map(fn ($t): string => self::clean((string) $t, 4000), $texts), 'strlen'));
+        if ($left === []) {
+            return 0;
+        }
+
+        return (int) rescue(fn (): int => DB::transaction(function () use ($conversation, $left): int {
+            $c = AgentConversation::query()->lockForUpdate()->find($conversation->id);
+            if (! $c || $c->status !== self::OPEN || $c->settled_at !== null || ! self::isChat($c)) {
+                return 0;
+            }
+            $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
+            $taken = 0;
+            while ($transcript !== []) {
+                $last = $transcript[array_key_last($transcript)];
+                $at = ($last['role'] ?? '') === 'caller' && ! empty($last['noted']) ? array_search((string) ($last['text'] ?? ''), $left, true) : false;
+                if ($at === false) {
+                    break;
+                }
+                array_pop($transcript);
+                unset($left[$at]);
+                $taken++;
+            }
+            if ($taken > 0) {
+                $c->forceFill(['transcript' => $transcript])->save();
+            }
+
+            return $taken;
+        }, 3), function (\Throwable $e) use ($conversation): int {
+            Log::error('Agent chat notes were not taken back.', ['conversation' => $conversation->id, 'error' => class_basename($e)]);
+
+            return 0;
+        }, false);
+    }
+
+    /**
      * A reply that never reached the customer (App\Services\WhatsApp\WhatsAppReplies: the
      * business took over while it was written, WhatsApp's 24 hours ran out, Meta refused it):
      * its credits go back to the owner, once, and the agent is never told it said it (history()).
