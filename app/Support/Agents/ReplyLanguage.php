@@ -46,28 +46,44 @@ final class ReplyLanguage
     /** Words of politeness alone ("ok thank you", "yes please") never tell the language. */
     private const COURTESY = ['ok', 'okay', 'k', 'thanks', 'thank', 'you', 'thx', 'ty', 'so', 'much', 'very', 'yes', 'yeah',
         'no', 'please', 'pls', 'plz', 'sure', 'great', 'good', 'nice', 'cool', 'perfect', 'alright', 'fine', 'hi', 'hello',
-        'hey', 'bye', 'welcome', 'done', 'got', 'it', 'noted', 'right'];
+        'hey', 'bye', 'welcome', 'done', 'got', 'it', 'noted', 'right', 'awesome', 'amazing', 'excellent', 'super', 'tnx', 'thnx',
+        'many', 'appreciate', 'appreciated', 'thankyou', 'thanx', 'wow', 'lol', 'haha', 'kk', 'ah', 'oh', 'cheers', 'and', 'a', 'lot', 'all', 'for', 'again'];
 
-    /** Arabic written in Latin letters (Egyptian, Gulf, Levantine), the words no English shares. */
-    private const ARABIZI = ['ana', 'enta', 'enti', 'inta', 'inti', 'ente', 'enty', 'ehna', 'howa', 'heya', 'ezay', 'ezzay',
+    /** The same in Arabic (as key() looks them up, loosely). */
+    private const ARABIC_COURTESY = ['شكرا', 'شكر', 'مشكور', 'مشكوره', 'تسلم', 'تسلمي', 'تسلمين', 'تمام', 'ممتاز', 'حلو', 'جميل', 'رائع',
+        'اوك', 'اوكي', 'طيب', 'ماشي', 'ميرسي', 'متشكر', 'متشكره', 'متشكرين', 'خلاص', 'يعطيك', 'العافيه', 'الله', 'جزاك', 'خير', 'جزيلا',
+        'كتير', 'كثير', 'حبيبي', 'يا', 'عسل', 'تمم', 'زين', 'اوكيه', 'الف', 'وصل', 'تم', 'نعم', 'اه', 'ايوه', 'اكيد', 'بارك', 'فيك'];
+
+    /**
+     * Arabic written in Latin letters (Egyptian, Gulf, Levantine), the words no English shares. The
+     * short ones English shorthand shares too (w/, ya, eh, salam) are WEAK: they count only beside
+     * a strong one.
+     */
+    private const ARABIZI_WEAK = ['w', 'ya', 'eh', 'el', 'fi', 'fe', 'abi', 'bas', 'kam', 'ana', 'salam', 'shu', 'kol', 'fen'];
+
+    private const ARABIZI = ['samaht', 'enta', 'enti', 'inta', 'inti', 'ente', 'enty', 'ehna', 'howa', 'heya', 'ezay', 'ezzay',
         'izzay', 'izay', 'ezayak', 'ezayek', 'keda', 'kda', 'kedda', 'tayeb', 'tayb', 'taib', 'tamam', 'tmam', 'mesh', 'msh',
-        'mish', 'mush', 'yaani', 'yani', 'leh', 'leih', 'eh', 'eih', 'ahlan', 'salam', 'shukran', 'shokran', 'mashi', 'mashy',
+        'mish', 'mush', 'yaani', 'yani', 'leh', 'leih', 'eih', 'ahlan', 'shukran', 'shokran', 'mashi', 'mashy',
         'yalla', 'yallah', 'wallah', 'wallahi', 'inshallah', 'habibi', 'habibti', 'aiz', 'ayez', 'ayza', 'awz', 'bta3', 'momken',
-        'mumkin', 'mmkn', 'kam', 'bkam', 'bekam', 'el', 'fi', 'fe', 'fih', 'feeh', 'aywa', 'aiwa', 'bas', 'fen', 'feen', 'fein',
-        'wein', 'imta', 'emta', 'meen', 'kol', 'kolo', 'haga', 'helw', 'gamed', 'mafi', 'mafish', 'mafeesh', 'shu', 'shou',
-        'eish', 'shlon', 'shlonak', 'abi', 'abgha', 'ba3d', 'gowa', 'barra', 'delwa2ty', 'dlw2ty', 'delwaty', 'w', 'ya', 'akhi'];
+        'mumkin', 'mmkn', 'bkam', 'bekam', 'fih', 'feeh', 'aywa', 'aiwa', 'feen', 'fein',
+        'wein', 'imta', 'emta', 'meen', 'kolo', 'haga', 'helw', 'gamed', 'mafi', 'mafish', 'mafeesh', 'shou',
+        'eish', 'shlon', 'shlonak', 'abgha', 'ba3d', 'gowa', 'barra', 'delwa2ty', 'dlw2ty', 'delwaty', 'akhi', 'lw'];
 
     /** Small Arabic words: an Arabic sentence has them, a name in an English sentence does not. */
     private const ARABIC_SMALL = ['في', 'ثم', 'على', 'من', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك', 'ده', 'دي', 'دا',
         'اللي', 'التي', 'الذي', 'الذين', 'ان', 'لو', 'اذا', 'لكن', 'بس', 'او', 'و', 'هل', 'ما', 'ماذا', 'كيف', 'ازاي', 'ايه',
         'يا', 'انا', 'انت', 'انتي', 'نحن', 'احنا', 'هو', 'هي', 'لك', 'لكم', 'عندنا', 'عندك', 'ممكن', 'لا', 'نعم', 'ايوه', 'كل',
         'كمان', 'عشان', 'علشان', 'لان', 'بعدين', 'بعد', 'قبل', 'حتى', 'لما', 'عند', 'فيه', 'فيها', 'منه', 'منها', 'به', 'بها',
-        'له', 'لها', 'كده', 'كدا', 'كذلك', 'ايضا', 'جدا', 'هنا', 'هناك', 'الان', 'دلوقتي', 'تقدر', 'تحب', 'اضغط', 'افتح'];
+        'له', 'لها', 'كده', 'كدا', 'كذلك', 'ايضا', 'جدا', 'هنا', 'هناك', 'الان', 'دلوقتي', 'تقدر', 'تحب', 'اضغط', 'افتح',
+        'اترك', 'اختر', 'اكتب', 'الصق', 'سجل', 'علم', 'ادخل', 'شغل', 'انسخ', 'روح', 'دوس', 'اطلب', 'تاكد'];
 
     /**
-     * What to do with a reply before it is sent: 'leave' it, 'swap' its names (and write it again
-     * if Arabic is still left), or have the model write it again ('model': the customer asked to
-     * see something in Arabic, lately, so only the model can tell what to keep).
+     * What to do with a reply before it is sent: 'leave' it; 'swap' its names, and have the model
+     * write it again if Arabic is still left; 'names': its names only, when that leaves no Arabic
+     * (a chat whose language never showed, and a reply that is not an English sentence); or
+     * 'model': have the model write it again with no swap first, when the customer lately asked
+     * about Arabic itself (what a name is in Arabic, how a word is written), which only the model
+     * can tell apart.
      *
      * @param  array<int, string>  $earlier  the customer's earlier messages in the conversation, oldest first
      */
@@ -77,17 +93,18 @@ final class ReplyLanguage
             return 'leave';
         }
         $tongue = self::tongue($customerWords, $earlier);
-        if ($tongue === 'ar' || $tongue === 'arabizi' || ($tongue === 'unclear' && ! self::englishSentence($reply))) {
+        if ($tongue === 'ar' || $tongue === 'arabizi') {
             return 'leave';
         }
-        $recent = array_merge(array_slice(array_values($earlier), -2), [$customerWords]);
-        foreach ($recent as $words) {
-            if (self::asksForArabic((string) $words)) {
-                return 'model';
-            }
+        $asks = false;
+        foreach (array_merge(array_slice(array_values($earlier), -2), [$customerWords]) as $words) {
+            $asks = $asks || self::asksForArabic((string) $words);
+        }
+        if ($tongue === 'unclear' && ! self::englishSentence($reply)) {
+            return $asks ? 'leave' : 'names';
         }
 
-        return 'swap';
+        return $asks ? 'model' : 'swap';
     }
 
     /**
@@ -98,37 +115,59 @@ final class ReplyLanguage
      */
     public static function tongue(string $customerWords, array $earlier = []): string
     {
+        $latest = null;
         foreach (array_merge([$customerWords], array_reverse(array_values($earlier))) as $words) {
             $tongue = self::tongueOf((string) $words);
-            if ($tongue !== 'unclear') {
-                return $tongue;
+            if ($tongue === 'unclear') {
+                continue;
             }
+            // A short English line in an Arabic chat ("send me the link", "I use Claude desktop")
+            // keeps the chat Arabic: only a plainly English message turns it.
+            if ($latest === null && $tongue === 'en' && ! self::plainlyEnglish((string) $words)) {
+                $latest = 'en';
+
+                continue;
+            }
+
+            return $latest !== null && $tongue === 'en' ? 'en' : $tongue;
         }
 
-        return 'unclear';
+        return $latest ?? 'unclear';
+    }
+
+    /** An English message no one could take for Arabic: four small English words or more, and no Arabic in any letters. */
+    private static function plainlyEnglish(string $customerWords): bool
+    {
+        $own = self::plain(self::customerOwn($customerWords));
+        $tokens = self::latinTokens($own);
+
+        return self::arabicWords($own) === [] && count(array_intersect($tokens, self::ENGLISH)) >= 4
+            && array_intersect($tokens, array_merge(self::ARABIZI, self::ARABIZI_WEAK)) === []
+            && array_filter($tokens, fn (string $t): bool => self::arabiziDigits($t)) === [];
     }
 
     /** The language of one message (tongue()): only when it says enough to tell. */
     public static function tongueOf(string $customerWords): string
     {
         $own = self::plain(self::customerOwn($customerWords));
-        $arabic = self::count('/['.self::LETTERS.']/u', $own);
-        $latin = self::count('/[A-Za-z]/', $own);
+        $tokens = self::latinTokens($own);
+        $english = count(array_intersect($tokens, self::ENGLISH));
+        // Words, not letters: an Arabic sentence naming an app or a product in Latin letters
+        // («ازاي اربط Listen مع ChatGPT؟», «عندكم iPhone 15 Pro Max؟») is Arabic.
+        $arabic = count(self::arabicWords($own));
         if ($arabic > 0) {
             // Arabic, or an English message quoting a little of it (asksForArabic()).
-            return $arabic >= $latin ? 'ar' : 'en';
+            return $english >= 2 && $english > $arabic ? 'en' : 'ar';
         }
-        $tokens = preg_split("/[^a-z0-9']+/", strtolower($own), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $tokens = array_values(array_filter($tokens, fn (string $t): bool => (bool) preg_match('/[a-z]/', $t)));
         if ($tokens === [] || array_diff($tokens, self::COURTESY) === []) {
             return 'unclear';
         }
-        $english = count(array_intersect($tokens, self::ENGLISH));
-        $arabizi = count(array_filter($tokens, fn (string $t): bool => in_array($t, self::ARABIZI, true) || self::arabiziDigits($t)));
-        if ($english >= 2 && $english > 2 * $arabizi) {
+        $strong = count(array_filter($tokens, fn (string $t): bool => in_array($t, self::ARABIZI, true) || self::arabiziDigits($t)));
+        $weak = count(array_intersect($tokens, self::ARABIZI_WEAK));
+        if ($english >= 2 && $english > 2 * $strong) {
             return 'en';
         }
-        if ($arabizi >= 2 || ($arabizi >= 1 && $english === 0 && count($tokens) >= 2)) {
+        if ($strong >= 2 || ($strong >= 1 && ($strong + $weak >= 2 || ($english === 0 && count($tokens) >= 2)))) {
             return 'arabizi';
         }
 
@@ -140,51 +179,76 @@ final class ReplyLanguage
      * reply in English, with Listen's plans by their English names for Listen's own agents (on
      * trial the model made up its own: "Professional", "Beginner").
      */
-    public static function englishNote(Agent $agent): string
+    public static function englishNote(Agent $agent, string $customerWords = ''): string
     {
         $plans = [];
+        $labels = [];
         if ($agent->setting('house')) {
-            foreach (rescue(fn () => Plan::query()->get(), collect(), false) as $plan) {
+            foreach (rescue(fn () => Plan::query()->where('is_active', true)->get(), collect(), false) as $plan) {
                 $key = 'ui.pricing.plan_name_'.$plan->slug;
                 if (trans($key, [], 'ar') !== $key && trans($key, [], 'en') !== $key) {
                     $plans[] = trans($key, [], 'ar').' = '.trans($key, [], 'en');
                 }
             }
+            // On trial the model wrote dialects its own way ("Saudi (Sharqawi)" for the site's
+            // "Saudi (Eastern)"): when the customer asks about them, the site's names.
+            if (preg_match(self::ABOUT_DIALECTS, self::customerOwn($customerWords))) {
+                foreach ([ArabicDialects::ALL, EnglishAccents::ALL] as $rows) {
+                    foreach ($rows as $row) {
+                        if (isset($row['ar'], $row['en'])) {
+                            $labels[] = $row['ar'].' = '.$row['en'];
+                        }
+                    }
+                }
+            }
         }
 
         return '(Note, not the customer\'s words: the customer writes in English, so write your whole reply in English, with no Arabic letters: each name your facts give in Arabic in its English form. Write Arabic only where they ask to see something in Arabic.'
-            .($plans !== [] ? ' Listen\'s plans in English: '.implode('; ', array_unique($plans)).'.' : '').')';
+            .($plans !== [] ? ' Listen\'s plans in English: '.implode('; ', array_unique($plans)).'.' : '')
+            .($labels !== [] ? ' Listen\'s dialects and accents in English, as the site writes them: '.implode('; ', array_unique($labels)).'.' : '').')';
     }
+
+    /** A customer's words about dialects or accents, or a country or region whose dialects Listen has. */
+    private const ABOUT_DIALECTS = '/\b(?:dialects?|accents?|saudi|ksa|emirat\w*|uae|dubai|abu\s+dhabi|kuwait\w*|qatar\w*|bahrain\w*|oman\w*|gulf|khaleeji|najdi|hijazi|hejazi|iraq\w*|syria\w*|leban\w*|jordan\w*|palestin\w*|levant\w*|shami|egypt\w*|masri|sudan\w*|liby\w*|tunis\w*|alger\w*|morocc\w*|darija|maghreb\w*|yemen\w*|fusha|msa|british|american|australian|irish|scottish|indian|bedouin)\b/i';
 
     /** Whether the reply is an English sentence: English small words, and hardly any Arabic ones. */
     public static function englishSentence(string $reply): bool
     {
         $plain = self::plain($reply);
-        $tokens = preg_split("/[^a-z']+/", strtolower($plain), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $english = count(array_intersect($tokens, self::ENGLISH));
-        $arabicWords = preg_split('/[^'.self::LETTERS.self::MARKS.']+/u', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $small = count(array_intersect(array_map(fn (string $w): string => self::key($w, 'alef'), $arabicWords), self::ARABIC_SMALL));
+        // A button's name in brackets or words to type in quotes are English in any reply.
+        $outside = (string) preg_replace('/\([^)]*\)|"[^"]*"|«[^»]*»|\x{201C}[^\x{201D}]*\x{201D}/u', ' ', $plain);
+        $english = count(array_intersect(self::latinTokens($outside), self::ENGLISH));
+        $small = 0;
+        foreach (self::arabicWords($plain) as $word) {
+            $word = self::key($word, 'alef');
+            // «واضغط», «فاترك», «وبعدين»: a small word with "and" or "so" before it.
+            $bare = mb_strlen($word) > 3 && preg_match('/^[وف]/u', $word) ? mb_substr($word, 1) : $word;
+            $small += in_array($word, self::ARABIC_SMALL, true) || in_array($bare, self::ARABIC_SMALL, true) ? 1 : 0;
+        }
 
         return $english >= 2 && $small <= 1;
     }
 
     /**
-     * Whether the customer asks to see something in Arabic: a translation, how a word is written or
-     * said, a sample in Arabic, or Arabic they quote themselves.
+     * Whether the customer asks about Arabic itself: what something is called or how it is written
+     * or said in Arabic, a translation, Arabic they quote, or something written in Arabic for
+     * them. An Arabic voiceover, Arabic voices or a script read in Arabic are not: those are what
+     * Listen makes, not Arabic to show.
      */
     public static function asksForArabic(string $customerWords): bool
     {
         $own = self::plain(self::customerOwn($customerWords));
-        $arabic = self::count('/['.self::LETTERS.']/u', $own);
-        if ($arabic > 0 && $arabic < self::count('/[A-Za-z]/', $own)) {
+        if (self::arabicWords($own) !== [] && self::tongueOf($customerWords) === 'en') {
             return true;
         }
 
-        return (bool) preg_match('/\b(?:in|into|to)\s+arabic\b|\barabic\s+(?:letters?|script|text|writing|spelling|words?|names?|version|translation|samples?|examples?|please|pls|plz)\b'
-            .'|\b(?:translate|translated|translation|transliterat\w*|spell|spelled|spelt|spelling|pronounce|pronounced|pronunciation)\b'
-            .'|\bhow\s+(?:do|would|should|can|could|to)\s+(?:you\s+|i\s+|we\s+)?(?:write|say|spell|type|read)\b'
-            .'|\bhow\s+(?:is|are)\s+.{1,40}?\s+(?:written|spelled|spelt|said|pronounced)\b|\bwhat\s+does\s+.{1,40}?\s+mean\b'
-            .'|\b(?:sample|example)\s+(?:text|script|lines?|sentences?|greeting|ad|message)s?\b/i', $own);
+        return (bool) preg_match('/\b(?:translate|translated|translation|transliterat\w*|spell|spelled|spelt|spelling|pronounce|pronounced|pronunciation)\b'
+            .'|\bhow\s+(?:do|would|should|can|could|to)\s+(?:you\s+|i\s+|we\s+)?(?:write|say|spell|type)\b'
+            .'|\bhow\s+(?:is|are)\s+.{1,40}?\s+(?:written|spelled|spelt|said|pronounced|called)\b|\bwhat\s+does\s+.{1,40}?\s+mean\b'
+            .'|\bthe\s+arabic\s+(?:for|of|word|words|name|names|spelling|version|page|site|website|text)\b'
+            .'|\barabic\s+(?:\w+\s+)?(?:letters?|spelling|words?|names?|translation|writing|version)\b'
+            .'|\b(?:in|on)\s+the\s+arabic\s+(?:page|site|website|version|app)\b|\bshow\s+me\s+(?:the\s+|it\s+in\s+)?arabic\b'
+            .'|\b(?:what(?:\'s|\s+is|\s+are)|write|show|say|give\s+me|send\s+me)\b[^.?!\n]{0,50}\bin\s+arabic\b/i', $own);
     }
 
     /** Whether the text has an Arabic letter. */
@@ -195,22 +259,44 @@ final class ReplyLanguage
 
     /**
      * The customer's own words: without the notes Listen adds to what they sent (a photo, a voice
-     * message), and without what a photo shows (all of its lines), which Listen describes.
+     * message), and without what a photo shows, which Listen describes to the end of its line
+     * (WhatsAppReplies::wordsOf); a message sent after the photo, on the next line, is theirs.
      */
     public static function customerOwn(string $words): string
     {
         $kept = [];
-        $photo = false;
         foreach (preg_split('/\R/u', $words) ?: [] as $line) {
-            if (str_starts_with(ltrim($line), '(Note:')) {
-                $photo = str_starts_with(ltrim($line), '(Note: what the photo shows:)');
-            }
-            if (! $photo) {
-                $kept[] = (string) preg_replace('/\(Note:[^)]*\)/u', '', $line);
-            }
+            $line = (string) preg_replace('/\(Note: what the photo shows:\).*$/u', '', $line);
+            $kept[] = (string) preg_replace('/\(Note:[^)]*\)/u', '', $line);
         }
 
         return trim(implode("\n", $kept));
+    }
+
+    /**
+     * The customer's lines in a record of earlier WhatsApp messages (AgentChats::record: one
+     * «Customer: "…"» line each), oldest first.
+     *
+     * @return array<int, string>
+     */
+    public static function recordCustomers(string $record): array
+    {
+        preg_match_all('/^Customer: "(.*)"\s*$/mu', $record, $m);
+
+        return array_values($m[1]);
+    }
+
+    /**
+     * Whether a message is only politeness or an emoji ("thanks", "ok great, thank you!", 👍,
+     * «شكرا»): nothing for the agent to answer an hour later (WhatsAppReplies::pickUp).
+     */
+    public static function onlyCourtesy(string $words): bool
+    {
+        $own = self::plain(self::customerOwn($words));
+        $arabic = array_map(fn (string $w): string => self::key($w, 'loose'), self::arabicWords($own));
+        $latin = self::latinTokens($own);
+
+        return array_diff($latin, self::COURTESY) === [] && array_diff($arabic, self::ARABIC_COURTESY) === [];
     }
 
     /**
@@ -239,8 +325,20 @@ final class ReplyLanguage
             if ($english === null) {
                 return $run.$after;
             }
-            // "the X plan" opens a sentence with a capital.
-            if (str_starts_with($english, 'the ') && preg_match('/(?:^|[.!?\n])\s*$/u', substr($reply, 0, $at))) {
+            // A sentence about the Arabic itself ("The Arabic for Starter is مبتدئ", "In Arabic the
+            // plans are called …"): the Arabic is what it shows.
+            $sentence = (string) preg_replace('/^.*[.!?\n]/su', '', substr($reply, 0, $at));
+            if (preg_match('/\b(?:in\s+arabic|the\s+arabic|arabic\s+(?:name|names|word|words|spelling|letters)|called|named|written|spelled|spelt|says?|reads?|means?)\b/i', $sentence)) {
+                return $run.$after;
+            }
+            foreach (preg_split('/,\s*/', $english) ?: [] as $one) {
+                $core = trim((string) preg_replace('/^the\s+|\s+plan$|\s*\(.*\)$/i', '', $one));
+                if (mb_strlen($core) >= 3 && preg_match('/\b'.preg_quote($core, '/').'\b/i', $sentence)) {
+                    return $run.$after;
+                }
+            }
+            // "the X plan" opens a sentence, or a line of a list, with a capital.
+            if (str_starts_with($english, 'the ') && preg_match('/(?:^|[.!?\n])\s*(?:(?:[-\x{2022}*]|\d+[.)])\s*)?$/u', substr($reply, 0, $at))) {
                 $english = 'The '.substr($english, 4);
             }
             $changed = true;
@@ -298,7 +396,10 @@ final class ReplyLanguage
                 }
             }
         }
-        // A dialect or accent as the facts write it («سعودي (نجدي)»), and its two parts on their own.
+        // A dialect or accent as the facts write it («سعودي (نجدي)»), and its two parts on their own
+        // where each means one thing in every label («شرقاوي» is Sharqawi in one, Eastern in another:
+        // left for the model).
+        $parts = [];
         foreach ([ArabicDialects::ALL, EnglishAccents::ALL] as $rows) {
             foreach ($rows as $row) {
                 if (! isset($row['ar'], $row['en'])) {
@@ -306,8 +407,16 @@ final class ReplyLanguage
                 }
                 $add((string) $row['ar'], (string) $row['en']);
                 if (preg_match('/^(.+?)\s*\((.+)\)$/u', (string) $row['ar'], $a) && preg_match('/^(.+?)\s*\((.+)\)$/u', (string) $row['en'], $e)) {
-                    $add($a[1], $e[1]);
-                    $add($a[2], $e[2]);
+                    $parts[self::key($a[1], 'loose')][trim($a[1])][] = trim($e[1]);
+                    $parts[self::key($a[2], 'loose')][trim($a[2])][] = trim($e[2]);
+                }
+            }
+        }
+        foreach ($parts as $forms) {
+            $english = array_unique(array_merge(...array_values($forms)));
+            if (count($english) === 1) {
+                foreach (array_keys($forms) as $arabic) {
+                    $add((string) $arabic, $english[0]);
                 }
             }
         }
@@ -328,10 +437,10 @@ final class ReplyLanguage
      */
     public static function glossary(Agent $agent, string $reply): array
     {
-        $text = ' '.self::key($reply, 'loose').' ';
+        $text = ' '.self::key($reply, 'alef').' ';
         $found = [];
         foreach (self::terms($agent) as $arabic => $english) {
-            $key = self::key($arabic, 'loose');
+            $key = self::key($arabic, 'alef');
             if (preg_match('/(?<!['.self::LETTERS.'])'.preg_quote($key, '/').'(?!['.self::LETTERS.'])/u', $text)) {
                 $found[$arabic] = $english;
             }
@@ -361,7 +470,7 @@ final class ReplyLanguage
         $list = array_map(fn (string $ar, string $en): string => '- '.$ar.': '.$en, array_keys($names), array_values($names));
 
         return [
-            'system' => 'You correct one reply that a business\'s assistant wrote in a chat. The customer writes in English, so the reply must be in English, but it has Arabic in it. Write the same reply again with every word in English: each name given in Arabic (a plan, a dialect, a voice, a page, a button, the business, a person) as the list of names gives it, or else in English letters as it is usually spelt in English; any other Arabic word or phrase translated. Keep everything else exactly: its meaning, facts, prices, numbers, links, emails, codes, line breaks and length. Add nothing, leave nothing out. Keep Arabic only where the customer asked to see something in Arabic (a sample text, a translation, how something is written or said), and keep that Arabic exactly as it is. Write only the corrected reply, with nothing before or after it.',
+            'system' => 'You correct one reply that a business\'s assistant wrote in a chat. The customer writes in English, so the reply must be in English, but it has Arabic in it. Write the same reply again with every word in English: each name given in Arabic (a plan, a dialect, a voice, a page, a button, the business, a person) as the list of names gives it, or else in English letters as it is usually spelt in English; any other Arabic word or phrase translated. Keep everything else exactly: its meaning, facts, prices, numbers, links, emails, codes, line breaks and length. Add nothing, leave nothing out. Where Arabic in brackets only repeats the words before it, leave the brackets out. Keep Arabic only where the customer asked to see something in Arabic (a sample text, a translation, how something is written or said), and keep that Arabic exactly as it is. Write only the corrected reply, with nothing before or after it.',
             'user' => "The conversation so far (the latest last):\n".implode("\n", $lines)
                 .($list !== [] ? "\n\nNames in the reply, as the business writes them in English:\n".implode("\n", $list) : '')
                 ."\n\nThe reply to correct:\n".$reply,
@@ -370,13 +479,23 @@ final class ReplyLanguage
 
     /**
      * Whether a reply written again may take the place of the first: words, about as long, no more
-     * Arabic, and every link, email and number of the first one kept.
+     * Arabic, no words about the correction itself, every link, email and number of the first one
+     * kept, and each name of the list (glossary()) in its English form, unless its Arabic stayed.
+     *
+     * @param  array<string, string>  $names
      */
-    public static function acceptable(string $before, string $after): bool
+    public static function acceptable(string $before, string $after, array $names = []): bool
     {
         $after = trim($after);
-        if ($after === '') {
+        if ($after === '' || preg_match('/^(?:here(?:\'s|\s+is)\s+(?:the\s+|your\s+)?(?:corrected|rewritten|revised|english)|(?:the\s+)?corrected\s+(?:reply|version|text))\b/i', $after)) {
             return false;
+        }
+        $kept = self::key($after, 'loose');
+        foreach ($names as $arabic => $english) {
+            $words = preg_split('/[^\p{L}\p{N}]+/u', (string) preg_replace('/^the\s+|\s+plan$/i', '', $english), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if (! str_contains($kept, self::key($arabic, 'loose')) && array_filter($words, fn (string $w): bool => ! preg_match('/\b'.preg_quote($w, '/').'\b/iu', $after)) !== []) {
+                return false;
+            }
         }
         $length = mb_strlen($before);
         if (mb_strlen($after) < 0.5 * $length || mb_strlen($after) > 1.8 * $length + 40) {
@@ -391,8 +510,10 @@ final class ReplyLanguage
                 return false;
             }
         }
-        preg_match_all('/\d+/', self::englishMarks($before), $numbers);
-        $kept = self::englishMarks($after);
+        // 2,500 and 2500 are one number.
+        $digits = fn (string $text): string => (string) preg_replace('/(?<=\d)[,\x{066C}\x{2009}\x{202F} ](?=\d{3}(?!\d))/u', '', self::englishMarks($text));
+        preg_match_all('/\d+/', $digits($before), $numbers);
+        $kept = $digits($after);
         foreach (array_unique($numbers[0]) as $number) {
             if (! preg_match('/(?<!\d)'.$number.'(?!\d)/', $kept)) {
                 return false;
@@ -486,10 +607,32 @@ final class ReplyLanguage
     /** "the the Starter plan plan", as a prefixed plan name can leave it, as "the Starter plan". */
     private static function tidyArticles(string $text): string
     {
-        $text = (string) preg_replace('/\b(the|The|a|A) (?:the|The) /', '$1 ', $text);
-        $text = (string) preg_replace('/\b(?:a|A) (the) /', '$1 ', $text);
+        // "This the Creator plan", "your the Pro plan", "the the Starter plan".
+        $text = (string) preg_replace('/\b(the|a|an|this|that|these|those|your|our|my|each|every|which|its|their|his|her|any|no)\s+the\s+(?=\S)/i', '$1 ', $text);
 
         return (string) preg_replace('/\bplan plan\b/', 'plan', $text);
+    }
+
+    /**
+     * The words of the text written in Latin letters, in lower case, each with a letter in it.
+     *
+     * @return array<int, string>
+     */
+    private static function latinTokens(string $text): array
+    {
+        $tokens = preg_split("/[^a-z0-9']+/", strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_values(array_filter($tokens, fn (string $t): bool => (bool) preg_match('/[a-z]/', $t)));
+    }
+
+    /**
+     * The words of the text written in Arabic letters.
+     *
+     * @return array<int, string>
+     */
+    private static function arabicWords(string $text): array
+    {
+        return array_values(array_filter(preg_split('/[^'.self::LETTERS.self::MARKS.']+/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [], fn (string $w): bool => self::hasArabic($w)));
     }
 
     /** Text without its links and emails, which are written in Latin letters whatever the language. */

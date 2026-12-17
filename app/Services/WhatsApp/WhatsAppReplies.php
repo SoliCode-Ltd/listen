@@ -12,6 +12,7 @@ use App\Services\Agents\AgentChats;
 use App\Services\Billing\PayLinks;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentVisits;
+use App\Support\Agents\ReplyLanguage;
 use App\Support\WhatsApp\WhatsAppAccess;
 use App\Support\WhatsApp\WhatsAppLog;
 use Illuminate\Database\Eloquent\Builder;
@@ -61,6 +62,9 @@ class WhatsAppReplies
      * customer wrote meanwhile is not answered by it (pickUp() follows only a reply).
      */
     public const QUIET = 'quiet';
+
+    /** How soon after a quiet time ends what was written during it is picked up (pickUp()); never later. */
+    private const PICK_UP_MINUTES = 15;
 
     /** Seconds one run holds a customer: longer than a run can take (its rounds stop at ROUND_BUDGET). */
     private const LOCK_SECONDS = 150;
@@ -782,7 +786,8 @@ class WhatsAppReplies
         $said = $share !== null ? self::fit(WhatsAppMedia::text($message), max(200, $share)) : WhatsAppMedia::text($message);
         if ($message->type === 'image' && $read !== null) {
             return match ($read) {
-                WhatsAppMedia::OK => '(Note: the customer sent a photo'.$words."\n(Note: what the photo shows:) ".$said,
+                // What the photo shows on one line, so the customer's next message stays theirs (ReplyLanguage::customerOwn).
+                WhatsAppMedia::OK => '(Note: the customer sent a photo'.$words."\n(Note: what the photo shows:) ".trim((string) preg_replace('/\s*\R\s*/u', ' ', $said)),
                 WhatsAppMedia::MANY => '(Note: the customer sent another photo, not looked at: only '.WhatsAppMedia::PER_REPLY.' photos and voice messages are looked at at once'.$words,
                 WhatsAppMedia::LATE => '(Note: the customer sent a photo, which could not be looked at in time'.$words,
                 default => '(Note: the customer sent a photo, which could not be opened'.$words,
@@ -1294,16 +1299,18 @@ class WhatsAppReplies
      * sweep's loop answers it as any other. Its note in the agent's open conversation (leave())
      * is taken back first, so the agent reads it once: as the message it answers.
      *
-     * Only a quiet time that followed the business's own reply (from its phone, or from Listen): a
-     * quiet time the business chose (QUIET), and one it ended itself (resume(), whose button says
-     * it answers only what comes next), are never picked up. A newer pause, set while this one was
-     * being looked at, is left as it is.
+     * Only a quiet time that followed the business's own reply (from its phone, or from Listen),
+     * and only as it ends (within PICK_UP_MINUTES): one that ended longer ago (before this was
+     * deployed, or while the scheduler was down) is left, so no customer is answered hours late.
+     * A quiet time the business chose (QUIET), and one it ended itself (resume(), whose button
+     * says it answers only what comes next), are never picked up. A newer pause, set while this
+     * one was being looked at, is left as it is.
      */
     private function pickUp(float $until): int
     {
         $picked = 0;
         $ended = WhatsAppThread::query()->whereIn('paused_by', [self::PHONE, self::OWNER])->whereNotNull('paused_until')->where('paused_until', '<=', now())
-            ->where('paused_until', '>', now()->subHours(WhatsAppThread::WINDOW_HOURS))->orderBy('paused_until')->limit(50)->get();
+            ->where('paused_until', '>', now()->subMinutes(self::PICK_UP_MINUTES))->orderBy('paused_until')->limit(50)->get();
         foreach ($ended as $thread) {
             if (microtime(true) > $until) {
                 break;
@@ -1337,16 +1344,27 @@ class WhatsAppReplies
             ->update(['paused_until' => null, 'paused_by' => null]) !== 1) {
             return 0;
         }
-        // The business's (or the agent's) last message that went out; Listen's own line after a
-        // payment answers nothing.
-        $lastOut = WhatsAppMessage::query()->where('whatsapp_thread_id', $thread->id)->where('direction', WhatsAppMessage::OUT)
-            ->where('status', '!=', WhatsAppMessage::FAILED)->where('sent_by', '!=', self::LISTEN)->max('id');
+        // The last message that went out (Listen's own line after a payment answers nothing): it
+        // must be the business's own, so a quiet time with no reply behind it (one chosen in the
+        // admin before it was marked QUIET) is never picked up.
+        $last = WhatsAppMessage::query()->where('whatsapp_thread_id', $thread->id)->where('direction', WhatsAppMessage::OUT)
+            ->where('status', '!=', WhatsAppMessage::FAILED)->where('sent_by', '!=', self::LISTEN)->orderByDesc('id')->first(['id', 'sent_by']);
+        if ($last === null || ! in_array($last->sent_by, [self::PHONE, self::OWNER], true)) {
+            return 0;
+        }
         $waiting = WhatsAppMessage::query()->where('whatsapp_thread_id', $thread->id)->where('direction', WhatsAppMessage::IN)
-            ->where('status', WhatsAppMessage::SKIPPED)->where('reason', 'paused')
-            ->when($lastOut !== null, fn ($q) => $q->where('id', '>', $lastOut))
+            ->where('status', WhatsAppMessage::SKIPPED)->where('reason', 'paused')->where('id', '>', $last->id)
             ->where('sent_at', '>=', now()->subHours(WhatsAppThread::WINDOW_HOURS - 1))
             ->orderBy('id')->get();
-        if ($waiting->isEmpty()) {
+        // Only thanks or an emoji ("thanks", 👍, «شكرا»): nothing to answer an hour later.
+        if ($waiting->isEmpty() || $waiting->every(fn (WhatsAppMessage $m): bool => $m->type === 'text' && ReplyLanguage::onlyCourtesy((string) $m->body))) {
+            return 0;
+        }
+        // When the agent may not answer now (Listen's stop, the number off, a limit reached), the
+        // messages and their notes are left as they are: the agent still knows what was written.
+        $thread->refresh();
+        $number = $thread->number;
+        if ($number === null || $this->blocked($thread, $number, $number->agent) !== null) {
             return 0;
         }
         $conversation = $this->openConversation($thread);

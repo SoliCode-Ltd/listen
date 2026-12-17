@@ -434,7 +434,7 @@ class AgentChats
             }
             // An English reply carries no Arabic (ReplyLanguage): its names in English, and what is
             // still Arabic written again once. A fault leaves the reply as the model wrote it.
-            $answer = rescue(fn (): array => $this->englishOnly($agent, $text, $read, $answer, $inApp, $started), $answer, true);
+            $answer = rescue(fn (): array => $this->englishOnly($agent, $text, $read, $answer, $inApp, $started, (string) ($context['earlier'] ?? '')), $answer, true);
 
             $shown = self::clean((string) ($context['shown'] ?? ''), $limit);
             $shown = $shown !== '' && $shown !== $text ? ['shown' => $shown] : [];
@@ -743,8 +743,8 @@ class AgentChats
         // A customer who writes in English, to an agent whose facts are in Arabic, is told on this
         // very turn, where the model reads it last: on trial, Listen's Arabic agent answered English
         // questions its facts answer (dialects, connecting an app) wholly in Arabic (ReplyLanguage).
-        if ($agent->language !== 'en' && ReplyLanguage::tongue($text, self::customerTurns($transcript)) === 'en') {
-            $contents[array_key_last($contents)]['parts'][] = ['text' => ReplyLanguage::englishNote($agent)];
+        if ($agent->language !== 'en' && ReplyLanguage::tongue($text, self::customerTurns($transcript, $whatsapp ? $earlier : '')) === 'en') {
+            $contents[array_key_last($contents)]['parts'][] = ['text' => ReplyLanguage::englishNote($agent, $text)];
         }
         // The call's tools without the hang-up: a chat is never ended by the agent.
         $tools = array_values(array_filter(LiveSession::tools($agent), fn (array $tool): bool => $tool['name'] !== 'end_call'));
@@ -842,7 +842,7 @@ class AgentChats
      * @param  array<string, mixed>  $answer
      * @return array<string, mixed>
      */
-    private function englishOnly(Agent $agent, string $text, array $read, array $answer, bool $inApp, float $started): array
+    private function englishOnly(Agent $agent, string $text, array $read, array $answer, bool $inApp, float $started, string $earlier = ''): array
     {
         $said = (string) $answer['text'];
         $conversation = [];
@@ -855,13 +855,17 @@ class AgentChats
                 $conversation[] = [isset($turn['by']) ? 'Business' : 'Assistant', $words];
             }
         }
-        $how = ReplyLanguage::decide($text, self::customerTurns($read), $said);
+        $how = ReplyLanguage::decide($text, self::customerTurns($read, $earlier), $said);
         if ($how === 'leave') {
             return $answer;
         }
-        $swapped = $how === 'swap' ? ReplyLanguage::swapNames($agent, $said) : $said;
+        $swapped = $how === 'model' ? $said : ReplyLanguage::swapNames($agent, $said);
         if (! ReplyLanguage::hasArabic($swapped)) {
             return ['text' => ReplyLanguage::englishMarks($swapped), 'language' => 'names'] + $answer;
+        }
+        // A chat whose language never showed: its names only, never a model round.
+        if ($how === 'names') {
+            return $answer;
         }
         // The widget waits 55 seconds for a reply: the round ends well before.
         $left = (int) floor($started + 48 - microtime(true));
@@ -869,7 +873,8 @@ class AgentChats
             return ['text' => $swapped, 'language' => 'unfixed'] + $answer;
         }
         $conversation[] = ['Customer', $text];
-        $prompt = ReplyLanguage::prompt($conversation, $said, ReplyLanguage::glossary($agent, $said));
+        $names = ReplyLanguage::glossary($agent, $said);
+        $prompt = ReplyLanguage::prompt($conversation, $said, $names);
         $again = null;
         if ($answer['fallback'] === null && str_starts_with((string) $answer['model'], 'claude') && ClaudeChat::answers($agent, $inApp)) {
             $result = $this->claude->converse($prompt['system'], [['role' => 'user', 'content' => $prompt['user']]], [], min(10, $left), true);
@@ -901,7 +906,7 @@ class AgentChats
                 }
             }
         }
-        if ($again !== null && ReplyLanguage::acceptable($said, $again = self::tidy($again))) {
+        if ($again !== null && ReplyLanguage::acceptable($said, $again = self::tidy($again), $names)) {
             return ['text' => ReplyLanguage::hasArabic($again) ? $again : ReplyLanguage::englishMarks($again), 'language' => 'rewritten'] + $answer;
         }
 
@@ -909,16 +914,18 @@ class AgentChats
     }
 
     /**
-     * What the customer wrote earlier in the conversation, oldest first: their own turns only (the
-     * business's own messages are the agent's side, with who wrote them).
+     * What the customer wrote earlier, oldest first: their own turns only (the business's own
+     * messages are the agent's side, with who wrote them), after their lines in the record of
+     * earlier WhatsApp messages, so a chat that starts again (after 15 quiet minutes) keeps the
+     * customer's language.
      *
      * @param  array<int, array<string, mixed>>  $transcript
      * @return array<int, string>
      */
-    private static function customerTurns(array $transcript): array
+    private static function customerTurns(array $transcript, string $earlier = ''): array
     {
-        return array_values(array_map(fn (array $turn): string => (string) ($turn['text'] ?? ''),
-            array_filter($transcript, fn (mixed $turn): bool => is_array($turn) && ($turn['role'] ?? '') === 'caller')));
+        return array_merge(ReplyLanguage::recordCustomers($earlier), array_values(array_map(fn (array $turn): string => (string) ($turn['text'] ?? ''),
+            array_filter($transcript, fn (mixed $turn): bool => is_array($turn) && ($turn['role'] ?? '') === 'caller'))));
     }
 
     /**
@@ -1074,7 +1081,7 @@ class AgentChats
             // it is told, as a note, what the team wrote.
             if (($turn['role'] ?? '') === 'agent' && isset($turn['by'])) {
                 $said = self::record([['Team', (string) ($turn['text'] ?? '')]], 600, 600);
-                $turn = $said === '' ? null : ['role' => 'caller', 'text' => '(Note, not the customer\'s words: someone from the team wrote to the customer themselves. '.$said.')'];
+                $turn = $said === '' ? null : ['role' => 'caller', 'text' => '(Note, not the customer\'s words: someone from the team wrote to the customer themselves. '.$said.' What the team answered is answered: never answer it again.)'];
             }
             if ($turn !== null) {
                 $turns[] = $turn;
@@ -1244,13 +1251,18 @@ class AgentChats
             }
             $transcript = array_values(array_filter((array) ($c->transcript ?? []), 'is_array'));
             $taken = 0;
-            while ($transcript !== []) {
-                $last = $transcript[array_key_last($transcript)];
-                $at = ($last['role'] ?? '') === 'caller' && ! empty($last['noted']) ? array_search((string) ($last['text'] ?? ''), $left, true) : false;
+            // From the end back: the notes with these words, over Listen's own line after a
+            // payment (a business note that answers nothing), up to the first other turn.
+            for ($i = count($transcript) - 1; $i >= 0; $i--) {
+                $turn = $transcript[$i];
+                if (($turn['role'] ?? '') === 'agent' && ($turn['by'] ?? '') === 'listen') {
+                    continue;
+                }
+                $at = ($turn['role'] ?? '') === 'caller' && ! empty($turn['noted']) ? array_search((string) ($turn['text'] ?? ''), $left, true) : false;
                 if ($at === false) {
                     break;
                 }
-                array_pop($transcript);
+                array_splice($transcript, $i, 1);
                 unset($left[$at]);
                 $taken++;
             }

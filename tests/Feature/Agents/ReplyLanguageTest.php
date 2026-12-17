@@ -126,12 +126,32 @@ class ReplyLanguageTest extends TestCase
             $this->assertSame('arabizi', ReplyLanguage::tongueOf($words), $words);
         }
         $this->assertSame('ar', ReplyLanguage::tongueOf('السلام عليكم'));
-        // A photo described in Arabic, over several lines: the description is not the customer's.
-        $this->assertSame('en', ReplyLanguage::tongueOf("(Note: the customer sent a photo, with these words:) which plan is this?\n(Note: what the photo shows:) لقطة شاشة لصفحة الأسعار.\nتظهر فيها باقة مبدع."));
+        // Arabic with names in Latin letters is Arabic: words count, not letters.
+        foreach (['ازاي اربط Listen مع ChatGPT؟', 'عندكم iPhone 15 Pro Max؟', 'اسمي Ahmed Hassan', 'مش لاقي Add custom connector', 'عايز Studio Max'] as $words) {
+            $this->assertSame('ar', ReplyLanguage::tongueOf($words), $words);
+        }
+        $this->assertSame('en', ReplyLanguage::tongueOf('What does مرحبا mean?'));
+        // English shorthand Arabizi shares is not Arabizi on its own.
+        foreach (['Pro w/ yearly billing?', 'ok ya', 'Salam bro', 'Eh, ok'] as $words) {
+            $this->assertSame('unclear', ReplyLanguage::tongueOf($words), $words);
+        }
+        // A photo described in Arabic (on one line, as WhatsAppReplies writes it) is not the customer's;
+        // what they wrote after it is.
+        $this->assertSame('en', ReplyLanguage::tongueOf("(Note: the customer sent a photo, with these words:) which plan is this?\n(Note: what the photo shows:) لقطة شاشة لصفحة الأسعار. تظهر فيها باقة مبدع."));
+        $batch = "(Note: the customer sent a photo.)\n(Note: what the photo shows:) A coffee shop menu.\nCan you write a short ad for it in Arabic?";
+        $this->assertSame('Can you write a short ad for it in Arabic?', ReplyLanguage::customerOwn($batch));
+        $this->assertTrue(ReplyLanguage::asksForArabic($batch));
         // Too short to tell: the latest message that told.
         $this->assertSame('ar', ReplyLanguage::tongue('ok', ['hello there, how are you', 'عايز أوصل إسمع بالذكاء الاصطناعي']));
         $this->assertSame('en', ReplyLanguage::tongue('ChatGPT', ['عايز أوصل إسمع', 'I want to connect it to my AI app']));
         $this->assertSame('unclear', ReplyLanguage::tongue('hi', ['ok']));
+        // A short English line in an Arabic chat keeps it Arabic; a plainly English message turns it.
+        foreach (['send me the link', 'law samaht send me the link', 'tayeb how do I connect it', 'I use Claude desktop', "it's not working"] as $words) {
+            $this->assertSame('ar', ReplyLanguage::tongue($words, ['عايز أوصل إسمع بالذكاء الاصطناعي']), $words);
+        }
+        $this->assertSame('en', ReplyLanguage::tongue('could you please help me to do this ?', ['عايز أوصل إسمع بالذكاء الاصطناعي']));
+        $this->assertSame('en', ReplyLanguage::tongue('Pro w/ yearly billing?', ['I want to subscribe']));
+        $this->assertSame('en', ReplyLanguage::tongue('send me the link', []));
     }
 
     public function test_what_is_done_with_a_reply(): void
@@ -141,15 +161,24 @@ class ReplyLanguageTest extends TestCase
         foreach (['ChatGPT', 'ok', 'thanks', 'done', 'https://chatgpt.com', 'ezay a3mel connect?', 'tayeb w ba3d keda?'] as $last) {
             $this->assertSame('leave', ReplyLanguage::decide($last, $arabicChat, self::STEPS), $last);
         }
-        // And with no earlier words at all: an Arabic sentence is not an English reply.
-        $this->assertSame('leave', ReplyLanguage::decide('ChatGPT', [], self::STEPS));
+        foreach (['ازاي اربط Listen مع ChatGPT؟', 'مش لاقي Add custom connector', 'send me the link'] as $last) {
+            $this->assertSame('leave', ReplyLanguage::decide($last, $arabicChat, self::STEPS), $last);
+        }
+        // With no earlier words at all, an Arabic sentence is not an English reply: its names at most.
+        $this->assertSame('names', ReplyLanguage::decide('ChatGPT', [], self::STEPS));
+        $this->assertSame('names', ReplyLanguage::decide('Saudi dialect?', [], 'Sure: سعودي (نجدي).'));
         // English words: the live sentence is put in English, even with "Arabic" in them.
         $this->assertSame('swap', ReplyLanguage::decide('I want to subscribe', [], self::SIX));
         $this->assertSame('swap', ReplyLanguage::decide('I need an Arabic voiceover for an ad, which plans do you have?', [], self::SIX));
         $this->assertSame('swap', ReplyLanguage::decide('ok', ['I want to subscribe'], self::SIX));
         // A first "hi" tells nothing; an English sentence with a name in Arabic still is English.
         $this->assertSame('swap', ReplyLanguage::decide('hi', [], "Hi! I'm رائد from إسمع. How can I help you?"));
-        // The customer asks to see Arabic, now or lately: only the model can tell what to keep.
+        $this->assertSame('swap', ReplyLanguage::decide('I need a voiceover in Arabic for my ad, which plans do you have?', [], self::SIX));
+        $this->assertSame('swap', ReplyLanguage::decide('Can it read my script in Arabic? Which plans?', [], self::SIX));
+        // The customer asks about Arabic itself, now or lately: only the model can tell what to keep.
+        foreach (['What is the Arabic for Starter and Pro?', 'Arabic plan names?', 'What are the plans called on the Arabic page?', 'Show me the Arabic'] as $asked) {
+            $this->assertSame('model', ReplyLanguage::decide($asked, [], 'The Arabic for Starter is مبتدئ.'), $asked);
+        }
         $this->assertSame('model', ReplyLanguage::decide('How is Listen written in Arabic?', [], 'Listen is written إسمع in Arabic.'));
         $this->assertSame('model', ReplyLanguage::decide('for a coffee shop', ['Can you write me a sample ad in Arabic?'], 'Here it is: قهوتك الصبح عندنا.'));
         $this->assertSame('model', ReplyLanguage::decide('What does مرحبا mean?', [], 'مرحبا means hello.'));
@@ -180,8 +209,42 @@ class ReplyLanguageTest extends TestCase
             'Example: عمر 30 سنة', 'Try this sample text: اسمع، الموضوع بسيط جدًا.', 'Say: أهلًا بيك في إسمع، معاك رائد'] as $kept) {
             $this->assertSame($kept, ReplyLanguage::swapNames($house, $kept), $kept);
         }
+        // No "the" after a word that already says which, and a capital where a list line starts.
+        $this->assertSame('This Creator plan includes 100 minutes.', ReplyLanguage::swapNames($house, 'This باقة مبدع includes 100 minutes.'));
+        $this->assertSame('Your Pro plan renews monthly.', ReplyLanguage::swapNames($house, 'Your باقة احترافي renews monthly.'));
+        $this->assertSame("Plans:\n- The Creator plan: 15 dollars", ReplyLanguage::swapNames($house, "Plans:\n- باقة مبدع: 15 dollars"));
+        // A sentence about the Arabic itself keeps it.
+        foreach (['The Arabic for Starter is مبتدئ, and for Pro it is احترافي.', 'In Arabic the plans are called الأساسية, مبتدئ and مُبدع.',
+            'The Arabic name of Listen is إسمع.', 'Starter is مبتدئ on the Arabic page.'] as $kept) {
+            $this->assertSame($kept, ReplyLanguage::swapNames($house, $kept), $kept);
+        }
+        // A part of a dialect's label that means one thing in one label and another elsewhere is left for the model.
+        $this->assertSame('Egyptian (شرقاوي)', ReplyLanguage::swapNames($house, 'Egyptian (شرقاوي)'));
         // A member's agent: only its own name, never Listen's words.
         $this->assertSame('Hi, Raed here from إسمع.', ReplyLanguage::swapNames($this->agent(), 'Hi, رائد here from إسمع.'));
+    }
+
+    public function test_what_is_only_politeness_and_what_a_record_says(): void
+    {
+        foreach (['thanks', 'ok great, thank you!', '👍', 'Thanks a lot!!', 'شكرا', 'تمام شكرا جزيلا', 'الله يعطيك العافية', 'ok 👌'] as $words) {
+            $this->assertTrue(ReplyLanguage::onlyCourtesy($words), $words);
+        }
+        foreach (['one more question: can I cancel anytime?', 'thanks, how much is the pro plan?', 'ممكن سؤال؟', 'ok send the link'] as $words) {
+            $this->assertFalse(ReplyLanguage::onlyCourtesy($words), $words);
+        }
+        $record = "Customer: \"how much is whitening?\"\nYou: \"Whitening is 900 SAR.\"\nTeam: \"Hi, Ahmed here.\"\nCustomer: \"(Note: the customer sent a photo.) (Note: what the photo shows:) صورة ابتسامة.\"";
+        $this->assertSame(['how much is whitening?', '(Note: the customer sent a photo.) (Note: what the photo shows:) صورة ابتسامة.'], ReplyLanguage::recordCustomers($record));
+        // The photo's description, to the end of its line, is not the customer's.
+        $this->assertSame('', ReplyLanguage::customerOwn('(Note: the customer sent a photo.) (Note: what the photo shows:) صورة ابتسامة.'));
+        $this->assertSame('en', ReplyLanguage::tongue('ok', ReplyLanguage::recordCustomers($record)));
+    }
+
+    public function test_the_list_of_names_for_the_model_does_not_take_a_word_for_a_name(): void
+    {
+        $this->plans();
+        $names = ReplyLanguage::glossary($this->house(), 'Click على Settings, then choose باقة مُبدع.');
+        $this->assertArrayNotHasKey('علي', $names);
+        $this->assertContains('Creator', $names);
     }
 
     public function test_a_reply_written_again_must_keep_every_link_and_number(): void
@@ -195,6 +258,13 @@ class ReplyLanguageTest extends TestCase
         // Arabic digits are the same numbers; Arabic the customer asked for may stay.
         $this->assertTrue(ReplyLanguage::acceptable('٣ أشهر for ٤٥ dollars', '3 months for 45 dollars'));
         $this->assertTrue(ReplyLanguage::acceptable('Sure: مرحبًا، كيف حالك؟', 'Sure: مرحبًا، كيف حالك؟'));
+        // 2,500 and 2500 are one number; words about the correction are not the reply.
+        $this->assertTrue(ReplyLanguage::acceptable('باقة مبدع فيها 2,500 دقيقة', 'The Creator plan has 2500 minutes'));
+        $this->assertFalse(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'Here is the corrected reply: The Pro plan is 45 dollars a month.'));
+        $this->assertTrue(ReplyLanguage::acceptable('تفضل الرابط: https://listenai.studio/pricing', 'Here is the link: https://listenai.studio/pricing'));
+        // Each name in its English form, as the list gives it.
+        $this->assertFalse(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'The Basic plan is 45 dollars a month.', ['احترافي' => 'Pro']));
+        $this->assertTrue(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'The Pro plan is 45 dollars a month.', ['احترافي' => 'Pro']));
     }
 
     public function test_an_english_reply_with_names_only_goes_out_in_english_with_one_model_round(): void
@@ -357,6 +427,30 @@ class ReplyLanguageTest extends TestCase
         $this->assertSame(600, $turn['tokens']['in']);
     }
 
+    public function test_an_arabic_question_naming_an_app_in_latin_letters_gets_no_note_and_keeps_its_arabic_reply(): void
+    {
+        Http::fake(['*:generateContent' => Http::sequence()
+            ->push(self::geminiSays('أكيد! تحب توصله بأنهي تطبيق؟'))
+            ->push(self::geminiSays(self::STEPS))]);
+        [$reply, $turn] = $this->talk($this->house(), ['عايز أوصل إسمع بالذكاء الاصطناعي', 'ازاي اربط Listen مع ChatGPT؟']);
+        $this->assertSame(self::STEPS, $reply);
+        $this->assertArrayNotHasKey('language', $turn);
+        Http::assertSentCount(2);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringNotContainsString("not the customer's words: the customer writes in English", json_encode($request->data(), JSON_UNESCAPED_UNICODE));
+        }
+    }
+
+    public function test_a_chat_whose_language_never_showed_gets_its_names_in_english_with_no_second_round(): void
+    {
+        $this->plans();
+        Http::fake(['*:generateContent' => Http::response(self::geminiSays('Sure: سعودي (نجدي) or باقة مبدع.'))]);
+        [$reply, $turn] = $this->chat($this->house(), 'Saudi dialect?');
+        $this->assertSame('Sure: Saudi (Najdi) or the Creator plan.', $reply);
+        $this->assertSame('names', $turn['language']);
+        Http::assertSentCount(1);
+    }
+
     public function test_an_arabic_chat_keeps_its_arabic_replies(): void
     {
         Http::fake(['*:generateContent' => Http::response(self::geminiSays('أهلًا بيك، تحب تعرف إيه؟'))]);
@@ -395,6 +489,10 @@ class ReplyLanguageTest extends TestCase
         $this->assertStringStartsWith("(Note, not the customer's words: the customer writes in English, so write your whole reply in English", $last(1)[1]);
         $this->assertStringContainsString("Listen's plans in English: ", $last(1)[1]);
         $this->assertStringContainsString('مُبدع = Creator', $last(1)[1]);
+        // Asked about dialects: the site's English names for them.
+        $this->assertStringContainsString("Listen's dialects and accents in English, as the site writes them: ", $last(1)[1]);
+        $this->assertStringContainsString('سعودي (نجدي) = Saudi (Najdi)', $last(1)[1]);
+        $this->assertStringNotContainsString('dialects and accents', ReplyLanguage::englishNote($this->house(), 'how much is the pro plan?'));
         // The note is the model's to read, never kept as the customer's words.
         $this->assertSame('Which Saudi dialects do you have?', collect(AgentConversation::query()->sole()->transcript)->where('role', 'caller')->last()['text']);
     }

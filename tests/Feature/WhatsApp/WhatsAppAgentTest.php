@@ -701,6 +701,107 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame(WhatsAppMessage::ANSWERED, WhatsAppMessage::query()->where('wamid', 'wamid.IN3')->value('status'));
     }
 
+    public function test_thanks_or_an_emoji_in_the_quiet_hour_is_not_answered_an_hour_later(): void
+    {
+        SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->fake([self::says('Hello!'), self::says('Never.')]);
+        $this->number();
+        $this->deliver($this->text('is my plan on?', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->echoFromPhone('wamid.E1', 'Hi, Ahmed here: your plan is now active, enjoy!'), 'smb_message_echoes')->assertOk();
+        $this->deliver($this->text('ok great, thank you!', 'wamid.IN2'))->assertOk();
+        $this->deliver($this->text('👍', 'wamid.IN3'))->assertOk();
+        $this->travel(61)->minutes();
+        $this->assertSame(0, app(WhatsAppReplies::class)->sweep()['picked_up']);
+        $this->assertSame(1, $this->modelCalls());
+    }
+
+    public function test_a_chat_that_starts_again_keeps_the_customers_language_from_the_earlier_messages(): void
+    {
+        $this->fake([self::says('Whitening is 900 SAR.'), self::says('You are welcome!')]);
+        $this->number();
+        $this->deliver($this->text('how much is whitening please?', 'wamid.IN1'))->assertOk();
+        $this->travel(AgentChats::idleMinutes() + 1)->minutes();
+        app(AgentChats::class)->closeQuiet();
+        $this->deliver($this->text('ok', 'wamid.IN2'))->assertOk();
+        $this->assertSame(2, AgentConversation::query()->count());
+        // "ok" tells nothing; the earlier messages do: the Arabic agent is told the customer writes in English.
+        $last = Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data();
+        $parts = array_column((array) end($last['contents'])['parts'], 'text');
+        $this->assertStringStartsWith("(Note, not the customer's words: the customer writes in English", (string) end($parts));
+    }
+
+    public function test_a_quiet_hour_that_ended_long_before_is_not_picked_up(): void
+    {
+        SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->fake([self::says('Hello!'), self::says('Never.')]);
+        $this->number();
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->echoFromPhone('wamid.E1', 'Dr. Hany here.'), 'smb_message_echoes')->assertOk();
+        $this->deliver($this->text('thanks, bye', 'wamid.IN2'))->assertOk();
+        // As on the first run after a deploy, or after the scheduler was down: the hour ended 20 minutes ago.
+        $this->travel(80)->minutes();
+        $this->assertSame(0, app(WhatsAppReplies::class)->sweep()['picked_up']);
+        $this->assertSame('paused', WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->value('reason'));
+        $this->assertSame(1, $this->modelCalls());
+    }
+
+    public function test_a_quiet_time_with_no_reply_of_the_business_behind_it_is_not_picked_up(): void
+    {
+        // As the admin's "Keep the agent quiet" was stored before it was marked QUIET.
+        $this->fake([self::says('Hello!'), self::says('Never.')]);
+        $this->number();
+        $replies = app(WhatsAppReplies::class);
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $replies->pause(WhatsAppThread::query()->sole(), WhatsAppReplies::OWNER, 1, true);
+        $this->deliver($this->text('are you there?', 'wamid.IN2'))->assertOk();
+        $this->travel(61)->minutes();
+        $this->assertSame(0, $replies->sweep()['picked_up']);
+        $this->assertSame('paused', WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->value('reason'));
+    }
+
+    public function test_when_the_agent_may_not_answer_at_pick_up_the_messages_and_their_notes_stay(): void
+    {
+        SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->fake([self::says('Hello!'), self::says('Your order 4471 arrives tomorrow.')]);
+        $this->number();
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->echoFromPhone('wamid.E1', 'What is your order number?'), 'smb_message_echoes')->assertOk();
+        $this->travel(55)->minutes();
+        $this->deliver($this->text('my order number is 4471, when does it arrive?', 'wamid.IN2'))->assertOk();
+        // Listen's stop for WhatsApp is on when the hour ends.
+        SiteSetting::set('whatsapp_stopped', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->travel(6)->minutes();
+        $this->assertSame(0, app(WhatsAppReplies::class)->sweep()['picked_up']);
+        $this->assertSame('paused', WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->value('reason'));
+        $this->assertSame(1, collect(AgentConversation::query()->sole()->transcript)->where('noted', true)->where('role', 'caller')->count());
+    }
+
+    public function test_listens_own_line_after_a_payment_does_not_keep_a_note_from_being_taken_back(): void
+    {
+        SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->fake([self::says('Hello!'), self::says('Yes, your plan is on.')]);
+        $this->number();
+        $replies = app(WhatsAppReplies::class);
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $thread = WhatsAppThread::query()->sole();
+        $this->deliver($this->echoFromPhone('wamid.E1', 'Here is how to pay.'), 'smb_message_echoes')->assertOk();
+        $this->deliver($this->text('I paid, is my plan on?', 'wamid.IN2'))->assertOk();
+        // Listen's own line once the payment went through (PayLinks::afterClaim).
+        $line = WhatsAppMessage::query()->create(['whatsapp_thread_id' => $thread->id, 'direction' => WhatsAppMessage::OUT, 'type' => 'text',
+            'body' => 'Payment received.', 'status' => WhatsAppMessage::SENT, 'sent_by' => WhatsAppReplies::LISTEN, 'wamid' => 'wamid.L1', 'sent_at' => now()]);
+        $replies->businessWrote($thread, $line);
+
+        $this->travel(61)->minutes();
+        $this->assertSame(1, $replies->sweep()['picked_up']);
+        $said = (string) json_encode(data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents'), JSON_UNESCAPED_UNICODE);
+        $this->assertSame(1, substr_count($said, 'I paid, is my plan on?'));
+    }
+
     public function test_nothing_is_picked_up_that_the_business_answered_or_let_go_or_that_is_too_old(): void
     {
         SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
