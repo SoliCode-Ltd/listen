@@ -73,6 +73,9 @@ public class ListenShellPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func mediaUpdate(_ call: CAPPluginCall) {
         // The system shows the player for the page's own audio; nothing to draw here.
+        #if DEBUG
+        PhoneCheck.pageSays(playing: call.getBool("playing") ?? false, at: call.getDouble("position") ?? 0)
+        #endif
         call.resolve(["active": true])
     }
 
@@ -85,6 +88,12 @@ public class ListenShellPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func saveAudio(_ call: CAPPluginCall) {
         prepareFile(call) { file, shell in
             AudioFiles.shared.presentSave(file, from: shell) { result in
+                #if DEBUG
+                switch result {
+                case .success(let saved): ShellViewController.note("check save saved \(saved.lastPathComponent)")
+                case .failure(let failure): ShellViewController.note("check save ended: \(failure.code)")
+                }
+                #endif
                 switch result {
                 case .success(let saved):
                     call.resolve(["uri": saved.absoluteString, "displayName": saved.lastPathComponent])
@@ -217,6 +226,9 @@ public class ListenShellPlugin: CAPPlugin, CAPBridgedPlugin {
         let nonce = call.getString("nonce") ?? ""
         DispatchQueue.main.async {
             AppleSignIn.shared.start(nonce: nonce, in: self.bridge?.viewController?.view.window) { result in
+                #if DEBUG
+                PhoneCheck.appleSignInEnded(result)
+                #endif
                 switch result {
                 case .success(let answer):
                     var data: [String: Any] = ["identityToken": answer.identityToken]

@@ -102,6 +102,9 @@ final class ShellViewController: UIViewController {
         failedUrl = nil
         hideOffline()
         hideWave()
+        #if DEBUG
+        PhoneCheck.pageFinished(self)
+        #endif
     }
 
     func pageFailed(_ url: URL?, reason: String = "") {
