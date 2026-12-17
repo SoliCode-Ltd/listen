@@ -689,6 +689,8 @@ Route::group([
         // "How is Listen so far?": a member's stars for Listen itself, from the studio's sheet.
         Route::post('/listen-rating/ask', [ListenRatingController::class, 'ask'])->middleware('throttle:30,1,listen-rating-ask')->name('listen-rating.ask');
         Route::post('/listen-rating', [ListenRatingController::class, 'store'])->middleware('throttle:20,1,listen-rating')->name('listen-rating.store');
+        // The owner's direct link to the same question, for a member the studio does not ask (one who works through the API).
+        Route::get('/dashboard/rate', [ListenRatingController::class, 'open'])->middleware('throttle:30,1,listen-rating-open')->name('listen-rating.open');
         Route::delete('/dashboard/pronunciations/{pronunciation}', [PronunciationController::class, 'destroy'])->whereNumber('pronunciation')->middleware('throttle:60,1')->name('dashboard.pronunciations.delete');
         Route::post('/dashboard/generate', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.generate');
         Route::delete('/dashboard/jobs/{job}', [DashboardController::class, 'destroy'])->name('dashboard.jobs.destroy');

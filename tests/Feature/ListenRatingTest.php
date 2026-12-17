@@ -180,6 +180,94 @@ class ListenRatingTest extends TestCase
         $this->studio($member)->assertOk()->assertDontSee('listenRatingPanel', false);
     }
 
+    // ── The owner's direct link ──────────────────────────────────────────────
+
+    /**
+     * A member who works through the API is never asked in the studio. The owner sends them
+     * /dashboard/rate: the studio opens with the question, even after two askings or with asking
+     * switched off, and opening it does not count as an asking.
+     */
+    public function test_the_owners_link_opens_the_question_for_a_member_the_studio_would_not_ask(): void
+    {
+        $member = $this->member(voices: 3);
+        ListenRating::query()->create(['user_id' => $member->id, 'asked_times' => ListenRatings::ASK_TIMES, 'asked_at' => now()]);
+        ListenRatings::set(ListenRatings::ASK, false);
+        $this->studio($member)->assertOk()->assertDontSee('listenRatingPanel', false);
+
+        $this->link($member)->assertRedirect($this->localizedRoute('dashboard'));
+        $page = $this->studio($member)->assertOk()
+            ->assertSee('<div class="lr-panel" id="listenRatingPanel" hidden', false)
+            ->getContent();
+        $this->assertStringContainsString('"open":true', $page);
+        $this->assertStringContainsString('if (cfg.open) { window.setTimeout(show, 700); }', $page);
+        // Opened once: the next studio page does not open it again by itself.
+        $this->assertStringNotContainsString('"open":true', $this->studio($member)->getContent());
+
+        $this->rate($member, 5)->assertOk()->assertJson(['ok' => true, 'stars' => 5]);
+        $this->rate($member, 5, 'The Gulf dialects sound natural.')->assertOk();
+        $row = ListenRating::query()->sole();
+        $this->assertSame(5, (int) $row->stars);
+        $this->assertSame('The Gulf dialects sound natural.', $row->comment);
+        $this->assertSame(ListenRatings::ASK_TIMES, (int) $row->asked_times);
+    }
+
+    public function test_the_owners_link_works_for_a_member_never_asked_and_does_not_count_as_an_asking(): void
+    {
+        $member = $this->member(voices: 3);
+
+        $this->link($member)->assertRedirect($this->localizedRoute('dashboard'));
+        $this->assertSame(0, ListenRating::query()->count());
+        $this->assertStringContainsString('"open":true', $this->studio($member)->getContent());
+
+        $this->rate($member, 4)->assertOk();
+        $this->assertSame(0, (int) ListenRating::query()->sole()->asked_times);
+        $this->assertSame(4, (int) ListenRating::query()->sole()->stars);
+    }
+
+    public function test_the_owners_link_keeps_the_guards_that_protect_the_average(): void
+    {
+        $refused = [
+            'a new account' => $this->member(voices: 3, age: 2),
+            'under three finished voices' => $this->member(voices: 2),
+        ];
+        $rated = $this->member(voices: 3);
+        ListenRating::query()->create(['user_id' => $rated->id, 'stars' => 2, 'rated_at' => now()->subDay(), 'asked_times' => 1, 'locale' => 'en', 'made_in' => 'web']);
+        $refused['already rated'] = $rated;
+
+        foreach ($refused as $why => $member) {
+            $this->link($member)->assertRedirect($this->localizedRoute('dashboard'));
+            $this->assertStringNotContainsString('"open":true', $this->studio($member)->getContent(), $why);
+            if ($why !== 'already rated') {
+                $this->rate($member, 5)->assertStatus(409);
+            }
+        }
+        // A rating once given is not changed through the link.
+        $this->rate($rated, 5)->assertOk();
+        $this->assertSame(2, (int) ListenRating::query()->where('user_id', $rated->id)->value('stars'));
+
+        // With the whole feature off, the link opens nothing and nothing is taken.
+        $member = $this->member(voices: 3);
+        ListenRatings::set(ListenRatings::ENABLED, false);
+        $this->link($member)->assertRedirect($this->localizedRoute('dashboard'));
+        $this->rate($member, 5)->assertStatus(409);
+        $this->assertSame(1, ListenRating::query()->count());
+    }
+
+    public function test_without_the_link_an_eligible_member_still_cannot_rate_through_the_address_alone(): void
+    {
+        $this->rate($this->member(voices: 3), 5)->assertStatus(409);
+        $this->assertSame(0, ListenRating::query()->count());
+    }
+
+    public function test_a_signed_out_visitor_is_sent_to_sign_in_and_brought_back_to_the_link(): void
+    {
+        $response = $this->getLocalizedRoute('listen-rating.open');
+        $response->assertRedirect();
+        $this->assertStringContainsString('/login', (string) $response->headers->get('Location'));
+        $this->assertSame(route('listen-rating.open'), session('url.intended'));
+        $this->assertStringEndsWith('/dashboard/rate', route('listen-rating.open'));
+    }
+
     // ── What counts ──────────────────────────────────────────────────────────
 
     /**
@@ -429,6 +517,13 @@ class ListenRatingTest extends TestCase
         return $this->actingAs($member)
             ->withoutMiddleware([ValidateCsrfToken::class, LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
             ->postJson($this->localizedRoute('listen-rating.store'), array_filter(['stars' => $stars, 'comment' => $comment], fn ($v) => $v !== null));
+    }
+
+    private function link(User $member): TestResponse
+    {
+        return $this->actingAs($member)
+            ->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
+            ->get($this->localizedRoute('listen-rating.open'));
     }
 
     private function studio(User $member): TestResponse
