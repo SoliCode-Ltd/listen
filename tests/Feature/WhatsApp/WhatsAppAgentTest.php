@@ -1455,7 +1455,7 @@ class WhatsAppAgentTest extends TestCase
     public function test_a_customer_who_changes_their_number_or_id_keeps_their_chat(): void
     {
         $this->number();
-        $this->fake([self::says('أهلًا بيك!'), self::says('تمام')]);
+        $this->fake([self::says('Hello!'), self::says('Yes, I am here.')]);
         $this->deliver($this->text('hi', 'wamid.A1'))->assertOk();
         $thread = WhatsAppThread::query()->sole();
         $newPhone = '966509999999';

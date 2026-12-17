@@ -99,15 +99,15 @@ final class ReplyLanguage
         if (! self::hasArabic($reply)) {
             return 'leave';
         }
-        $tongue = self::tongue($customerWords, $earlier);
-        if ($tongue === 'ar' || $tongue === 'arabizi') {
-            return 'leave';
-        }
         $asks = false;
         foreach (array_merge(array_slice(array_values($earlier), -2), [$customerWords]) as $words) {
             $asks = $asks || self::asksForArabic((string) $words);
         }
-        if ($tongue === 'unclear' && ! self::englishSentence($reply)) {
+        $tongue = self::tongue($customerWords, $earlier);
+        // An Arabic chat, or one whose language never showed with a reply that is no English
+        // sentence: a reply in Arabic (the connect steps with their English buttons among them) is
+        // left as it is; an English sentence in it gets Listen's names in English.
+        if ($tongue === 'ar' || ($tongue === 'unclear' && ! self::englishSentence($reply))) {
             return $asks ? 'leave' : 'names';
         }
 
@@ -122,23 +122,39 @@ final class ReplyLanguage
      */
     public static function tongue(string $customerWords, array $earlier = []): string
     {
-        // The latest message that plainly tells: an Arabic sentence, Arabic in Latin letters, or a
-        // plainly English message. A short line ("send me the link", «السلام عليكم», an Arabic name
-        // «أحمد محمد», «عندكم iPhone 15 Pro Max؟») does not turn the chat on its own.
-        $weakEnglish = false;
-        $weakArabic = false;
-        foreach (array_merge([$customerWords], array_reverse(array_values($earlier))) as $words) {
-            $words = (string) $words;
-            $tongue = self::tongueOf($words);
-            if ($tongue === 'arabizi' || ($tongue === 'ar' && self::arabicSentence($words)) || ($tongue === 'en' && self::plainlyEnglish($words))) {
-                return $tongue;
-            }
-            $weakEnglish = $weakEnglish || $tongue === 'en';
-            $weakArabic = $weakArabic || $tongue === 'ar' || ($tongue === 'unclear' && self::arabicWords(self::plain(self::customerOwn($words))) !== []);
+        // The customer's last six messages, weighed: a sentence counts three, a short line one (a
+        // greeting, a name, "send me the link", «عندكم iPhone 15 Pro Max؟»), the message being
+        // answered twice. An Arabic chat stays Arabic after a short English line, and an English
+        // chat stays English after a name or a plan's name typed in Arabic. Even: the latest that
+        // leaned decides.
+        $lines = array_slice(array_merge(array_values($earlier), [$customerWords]), -6);
+        $score = 0;
+        $latest = 0;
+        foreach (array_values($lines) as $i => $words) {
+            $lean = self::lean((string) $words);
+            $score += $i === count($lines) - 1 ? 2 * $lean : $lean;
+            $latest = $lean !== 0 ? $lean : $latest;
         }
+        $score = $score !== 0 ? $score : $latest;
 
-        // Nothing told it plainly: a chat with any Arabic in it is Arabic.
-        return $weakArabic ? 'ar' : ($weakEnglish ? 'en' : 'unclear');
+        return $score > 0 ? 'en' : ($score < 0 ? 'ar' : 'unclear');
+    }
+
+    /** How a message leans: toward English (above 0) or Arabic (below), 3 for a sentence, 1 for a short line. */
+    private static function lean(string $customerWords): int
+    {
+        $own = self::plain(self::customerOwn($customerWords));
+
+        return match (self::tongueOf($customerWords)) {
+            'arabizi' => -3,
+            'ar' => self::arabicSentence($customerWords) ? -3 : -1,
+            'en' => self::plainlyEnglish($customerWords) ? 3 : 1,
+            // A word or two of Arabic: beside Latin words it opens with («Booking for أحمد»),
+            // nothing; else a short Arabic line. Latin only: a word of English ("plans?").
+            default => self::arabicWords($own) !== []
+                ? (preg_match('/^[^\p{L}]*[A-Za-z]/u', $own) ? 0 : -1)
+                : (array_diff(array_intersect(self::latinTokens($own), self::ENGLISH), self::COURTESY) !== [] ? 1 : 0),
+        };
     }
 
     /** Arabic as a sentence: three Arabic words or more, or one of its small words. */
@@ -166,13 +182,19 @@ final class ReplyLanguage
         return $small;
     }
 
-    /** An English message no one could take for Arabic: four small English words or more, and no Arabic in any letters. */
+    /**
+     * An English message no one could take for Arabic: four small English words or more, no
+     * Arabic in Latin letters, and at most a name or two in Arabic ("What's the difference between
+     * مبتدئ and مبدع?"), fewer than its English words and with no Arabic small word.
+     */
     private static function plainlyEnglish(string $customerWords): bool
     {
         $own = self::plain(self::customerOwn($customerWords));
         $tokens = self::latinTokens($own);
+        $english = count(array_intersect($tokens, self::ENGLISH));
+        $arabic = self::arabicWords($own);
 
-        return self::arabicWords($own) === [] && count(array_intersect($tokens, self::ENGLISH)) >= 4
+        return ($arabic === [] || (self::smallArabic($arabic) === 0 && count($arabic) < $english)) && $english >= 4
             && array_intersect($tokens, array_merge(self::ARABIZI, self::ARABIZI_WEAK)) === []
             && array_filter($tokens, fn (string $t): bool => self::arabiziDigits($t)) === [];
     }
@@ -191,7 +213,8 @@ final class ReplyLanguage
             $small = self::smallArabic($arabicWords) > 0;
             // An English message quoting a little Arabic, or naming plans in it ("What's the
             // difference between مبتدئ and مُبدع?").
-            if (($english >= 2 && $english > $arabic) || (! $small && count($tokens) >= 3 && $english >= 2 && $english >= $arabic)) {
+            $opensLatin = (bool) preg_match('/^[^\p{L}]*[A-Za-z]/u', $own);
+            if (($english >= 2 && $english > $arabic) || (! $small && count($tokens) >= 3 && (($english >= 2 && $english >= $arabic) || ($opensLatin && $english >= 1)))) {
                 return 'en';
             }
             // A word or two of Arabic beside Latin ones, with no Arabic small word («عندكم iPhone

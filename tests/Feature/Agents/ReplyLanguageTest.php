@@ -161,15 +161,28 @@ class ReplyLanguageTest extends TestCase
         // An Arabic name alone is no Arabic chat, before an English line or as the message itself.
         $this->assertSame('en', ReplyLanguage::tongue('send me the link', ['Hi, I want to book a cleaning please', 'أحمد محمد']));
         $this->assertSame('en', ReplyLanguage::tongue('أحمد محمد', ['Hi, I want to book a cleaning please']));
-        // A chat opened with a few Arabic words stays Arabic after a short English line.
-        foreach ([[['السلام عليكم'], 'I use Claude desktop'], [['مرحبا'], 'send me the link'], [['هلا', 'الباقات'], 'and the Pro?'],
-            [['عندكم iPhone 15 Pro Max؟'], 'send me the link']] as [$before, $words]) {
+        // Weighed: a greeting or a short Arabic line, then a line in English, is English; a sentence in
+        // Arabic is not turned by a short English line, nor an English sentence by a name or «شكرا».
+        foreach ([[['السلام عليكم'], 'I use Claude desktop'], [['مرحبا'], 'send me the link'], [['عندكم iPhone 15 Pro Max؟'], 'send me the link'],
+            [['Hi, book a cleaning', 'أحمد محمد'], 'can I come tomorrow?'], [['hi', 'plans?', 'مبتدئ'], 'how much?'],
+            [['Can I cancel anytime?', 'شكرا'], 'Does it support Egyptian dialect?'], [['Hi, book a cleaning'], 'Booking for أحمد محمد'],
+            [['السلام عليكم', 'Can I cancel anytime?', 'Does it support Egyptian dialect?'], 'what about Saudi?'],
+            [['السلام عليكم'], "What's the difference between مبتدئ and مبدع?"], [['السلام عليكم'], 'Hello, what does the مبدع plan include exactly?']] as [$before, $words]) {
+            $this->assertSame('en', ReplyLanguage::tongue($words, $before), $words);
+        }
+        foreach ([[['السلام عليكم، عندي سؤال عن الربط', 'I want to connect it with ChatGPT'], 'طيب الخطوات؟'],
+            [['ابي اسوي فويس اوفر لاعلان', 'Discover the new collection at our store this weekend, with offers you will not want to miss.'], 'بكم؟'],
+            [['how much', 'السلام عليكم'], 'الاسعار؟']] as [$before, $words]) {
             $this->assertSame('ar', ReplyLanguage::tongue($words, $before), $words);
+        }
+        // An English question opening in English, naming the plans as the agent wrote them.
+        foreach (['Does مبدع include commercial rights?', 'Compare مبتدئ vs مبدع please', 'Difference مبتدئ vs مبدع vs احترافي?'] as $words) {
+            $this->assertSame('en', ReplyLanguage::tongue($words), $words);
         }
         // A first message of Arabic with names in Latin letters is not English.
         foreach (['سعر Studio Max plan', 'اشتراك Listen Pro plan', 'ربط Listen with ChatGPT'] as $words) {
             $this->assertSame('ar', ReplyLanguage::tongue($words), $words);
-            $this->assertSame('leave', ReplyLanguage::decide($words, [], self::STEPS), $words);
+            $this->assertSame('names', ReplyLanguage::decide($words, [], self::STEPS), $words);
         }
     }
 
@@ -177,12 +190,14 @@ class ReplyLanguageTest extends TestCase
     {
         $arabicChat = ['عايز أوصل إسمع بالذكاء الاصطناعي'];
         // An Arabic chat: the connect steps keep their English names and link, whatever short word came last.
-        foreach (['ChatGPT', 'ok', 'thanks', 'done', 'https://chatgpt.com', 'ezay a3mel connect?', 'tayeb w ba3d keda?'] as $last) {
-            $this->assertSame('leave', ReplyLanguage::decide($last, $arabicChat, self::STEPS), $last);
+        // ('names': only a run of Arabic that is wholly a name may change, and the steps have none.)
+        $this->assertSame(self::STEPS, ReplyLanguage::swapNames($this->house(), self::STEPS));
+        foreach (['ChatGPT', 'ok', 'thanks', 'done', 'https://chatgpt.com', 'ezay a3mel connect?', 'tayeb w ba3d keda?',
+            'ازاي اربط Listen مع ChatGPT؟', 'مش لاقي Add custom connector', 'send me the link'] as $last) {
+            $this->assertSame('names', ReplyLanguage::decide($last, $arabicChat, self::STEPS), $last);
         }
-        foreach (['ازاي اربط Listen مع ChatGPT؟', 'مش لاقي Add custom connector', 'send me the link'] as $last) {
-            $this->assertSame('leave', ReplyLanguage::decide($last, $arabicChat, self::STEPS), $last);
-        }
+        // In an Arabic chat, an English sentence gets its names in English, no model round.
+        $this->assertSame('names', ReplyLanguage::decide('ok', $arabicChat, self::SIX));
         // With no earlier words at all, an Arabic sentence is not an English reply: its names at most.
         $this->assertSame('names', ReplyLanguage::decide('ChatGPT', [], self::STEPS));
         $this->assertSame('names', ReplyLanguage::decide('Saudi dialect?', [], 'Sure: سعودي (نجدي).'));
@@ -203,7 +218,9 @@ class ReplyLanguageTest extends TestCase
         $this->assertSame('model', ReplyLanguage::decide('What does مرحبا mean?', [], 'مرحبا means hello.'));
         // Nothing Arabic: nothing to do.
         $this->assertSame('leave', ReplyLanguage::decide('hello there', [], 'Hello! How can I help?'));
-        $this->assertSame('leave', ReplyLanguage::decide('السلام عليكم', [], 'أهلًا بيك، تحب تعرف إيه؟'));
+        // An Arabic chat: names at most, and an Arabic sentence is none, so it goes as written.
+        $this->assertSame('names', ReplyLanguage::decide('السلام عليكم', [], 'أهلًا بيك، تحب تعرف إيه؟'));
+        $this->assertSame('أهلًا بيك، تحب تعرف إيه؟', ReplyLanguage::swapNames($this->house(), 'أهلًا بيك، تحب تعرف إيه؟'));
     }
 
     public function test_names_listen_knows_are_put_in_english_with_no_model_asked(): void
