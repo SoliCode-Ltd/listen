@@ -127,10 +127,16 @@ class ReplyLanguageTest extends TestCase
         }
         $this->assertSame('ar', ReplyLanguage::tongueOf('السلام عليكم'));
         // Arabic with names in Latin letters is Arabic: words count, not letters.
-        foreach (['ازاي اربط Listen مع ChatGPT؟', 'عندكم iPhone 15 Pro Max؟', 'اسمي Ahmed Hassan', 'مش لاقي Add custom connector', 'عايز Studio Max'] as $words) {
+        foreach (['ازاي اربط Listen مع ChatGPT؟', 'مش لاقي Add custom connector', 'عايز Studio Max', 'عملت كده وطلعلي Error creating connector'] as $words) {
             $this->assertSame('ar', ReplyLanguage::tongueOf($words), $words);
         }
-        $this->assertSame('en', ReplyLanguage::tongueOf('What does مرحبا mean?'));
+        // A word or two of Arabic beside Latin ones, with no Arabic small word: it tells nothing.
+        foreach (['عندكم iPhone 15 Pro Max؟', 'اسمي Ahmed Hassan'] as $words) {
+            $this->assertSame('unclear', ReplyLanguage::tongueOf($words), $words);
+        }
+        foreach (['What does مرحبا mean?', "What's the difference between مبتدئ and مُبدع?", 'Is مبتدئ cheaper than مُبدع?'] as $words) {
+            $this->assertSame('en', ReplyLanguage::tongueOf($words), $words);
+        }
         // English shorthand Arabizi shares is not Arabizi on its own.
         foreach (['Pro w/ yearly billing?', 'ok ya', 'Salam bro', 'Eh, ok'] as $words) {
             $this->assertSame('unclear', ReplyLanguage::tongueOf($words), $words);
@@ -152,6 +158,8 @@ class ReplyLanguageTest extends TestCase
         $this->assertSame('en', ReplyLanguage::tongue('could you please help me to do this ?', ['عايز أوصل إسمع بالذكاء الاصطناعي']));
         $this->assertSame('en', ReplyLanguage::tongue('Pro w/ yearly billing?', ['I want to subscribe']));
         $this->assertSame('en', ReplyLanguage::tongue('send me the link', []));
+        // An Arabic name alone is no Arabic chat.
+        $this->assertSame('en', ReplyLanguage::tongue('send me the link', ['Hi, I want to book a cleaning please', 'أحمد محمد']));
     }
 
     public function test_what_is_done_with_a_reply(): void
@@ -209,8 +217,11 @@ class ReplyLanguageTest extends TestCase
             'Example: عمر 30 سنة', 'Try this sample text: اسمع، الموضوع بسيط جدًا.', 'Say: أهلًا بيك في إسمع، معاك رائد'] as $kept) {
             $this->assertSame($kept, ReplyLanguage::swapNames($house, $kept), $kept);
         }
-        // No "the" after a word that already says which, and a capital where a list line starts.
+        // No "the" after a word that already says which, and a capital where a list line starts;
+        // the rest of the reply keeps every word.
         $this->assertSame('This Creator plan includes 100 minutes.', ReplyLanguage::swapNames($house, 'This باقة مبدع includes 100 minutes.'));
+        $this->assertSame('The Creator plan is a good fit. Please note that the price is per month, so tell her the time that suits you.',
+            ReplyLanguage::swapNames($house, 'باقة مبدع is a good fit. Please note that the price is per month, so tell her the time that suits you.'));
         $this->assertSame('Your Pro plan renews monthly.', ReplyLanguage::swapNames($house, 'Your باقة احترافي renews monthly.'));
         $this->assertSame("Plans:\n- The Creator plan: 15 dollars", ReplyLanguage::swapNames($house, "Plans:\n- باقة مبدع: 15 dollars"));
         // A sentence about the Arabic itself keeps it.
@@ -229,7 +240,9 @@ class ReplyLanguageTest extends TestCase
         foreach (['thanks', 'ok great, thank you!', '👍', 'Thanks a lot!!', 'شكرا', 'تمام شكرا جزيلا', 'الله يعطيك العافية', 'ok 👌'] as $words) {
             $this->assertTrue(ReplyLanguage::onlyCourtesy($words), $words);
         }
-        foreach (['one more question: can I cancel anytime?', 'thanks, how much is the pro plan?', 'ممكن سؤال؟', 'ok send the link'] as $words) {
+        // An answer is never only politeness: yes or no, a number, a question, a link, another script.
+        foreach (['one more question: can I cancel anytime?', 'thanks, how much is the pro plan?', 'ممكن سؤال؟', 'ok send the link', 'yes please', 'no',
+            'ايوه', 'اكيد', '300', '?', '??', 'https://listenai.studio', 'me@example.com', '10:30', 'ok, 2 please', 'yes, for 3', 'Готово, сколько стоит?'] as $words) {
             $this->assertFalse(ReplyLanguage::onlyCourtesy($words), $words);
         }
         $record = "Customer: \"how much is whitening?\"\nYou: \"Whitening is 900 SAR.\"\nTeam: \"Hi, Ahmed here.\"\nCustomer: \"(Note: the customer sent a photo.) (Note: what the photo shows:) صورة ابتسامة.\"";
@@ -262,9 +275,8 @@ class ReplyLanguageTest extends TestCase
         $this->assertTrue(ReplyLanguage::acceptable('باقة مبدع فيها 2,500 دقيقة', 'The Creator plan has 2500 minutes'));
         $this->assertFalse(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'Here is the corrected reply: The Pro plan is 45 dollars a month.'));
         $this->assertTrue(ReplyLanguage::acceptable('تفضل الرابط: https://listenai.studio/pricing', 'Here is the link: https://listenai.studio/pricing'));
-        // Each name in its English form, as the list gives it.
-        $this->assertFalse(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'The Basic plan is 45 dollars a month.', ['احترافي' => 'Pro']));
-        $this->assertTrue(ReplyLanguage::acceptable('The احترافي plan is 45 dollars a month.', 'The Pro plan is 45 dollars a month.', ['احترافي' => 'Pro']));
+        // An everyday word that is also a plan's name may be translated: «احترافي» is also "professional".
+        $this->assertTrue(ReplyLanguage::acceptable('كل صوت يقرأ أي لهجة بشكل احترافي. تقدر تبدأ بباقة مبتدئ.', 'Every voice reads any dialect professionally. You can start with the Starter plan.'));
     }
 
     public function test_an_english_reply_with_names_only_goes_out_in_english_with_one_model_round(): void
@@ -493,6 +505,13 @@ class ReplyLanguageTest extends TestCase
         $this->assertStringContainsString("Listen's dialects and accents in English, as the site writes them: ", $last(1)[1]);
         $this->assertStringContainsString('سعودي (نجدي) = Saudi (Najdi)', $last(1)[1]);
         $this->assertStringNotContainsString('dialects and accents', ReplyLanguage::englishNote($this->house(), 'how much is the pro plan?'));
+        // A country named without asking about dialects is no reason for the list; asked, only the places named.
+        $this->assertStringNotContainsString('dialects and accents', ReplyLanguage::englishNote($this->house(), 'Can I pay with American Express from Dubai?'));
+        $gulf = ReplyLanguage::englishNote($this->house(), 'Do you have Egyptian and Gulf accents?');
+        $this->assertStringContainsString('سعودي (نجدي) = Saudi (Najdi)', $gulf);
+        $this->assertStringNotContainsString('Moroccan', $gulf);
+        $this->assertStringNotContainsString('British', $gulf);
+        $this->assertStringContainsString('British', ReplyLanguage::englishNote($this->house(), 'Which English accents do you have?'));
         // The note is the model's to read, never kept as the customer's words.
         $this->assertSame('Which Saudi dialects do you have?', collect(AgentConversation::query()->sole()->transcript)->where('role', 'caller')->last()['text']);
     }

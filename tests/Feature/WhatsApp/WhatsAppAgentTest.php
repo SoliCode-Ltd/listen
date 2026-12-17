@@ -637,6 +637,13 @@ class WhatsAppAgentTest extends TestCase
         $said = (string) json_encode(data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents'), JSON_UNESCAPED_UNICODE);
         $this->assertSame(1, substr_count($said, 'great, and how much is a cleaning?'), 'read once, as the message it answers');
         $this->assertStringContainsString('Dr. Hany here: Sunday at 10 works.', $said);
+        // The team's message, then the customer's as a turn of its own: what the team answered is not answered again.
+        $contents = (array) data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents');
+        $lastTurn = $contents[count($contents) - 1];
+        $this->assertSame('user', $lastTurn['role']);
+        $this->assertSame('great, and how much is a cleaning?', $lastTurn['parts'][0]['text']);
+        $this->assertSame(['role' => 'model', 'parts' => [['text' => '(Noted.)']]], $contents[count($contents) - 2]);
+        $this->assertStringContainsString('What the team answered is answered: never answer it again.', (string) $contents[count($contents) - 3]['parts'][0]['text']);
         $transcript = AgentConversation::query()->sole()->transcript;
         $asked = collect($transcript)->where('text', 'great, and how much is a cleaning?')->values();
         $this->assertCount(1, $asked);
