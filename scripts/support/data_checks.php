@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
 
 DB::statement('SET SESSION TRANSACTION READ ONLY');
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
-$u = User::query()->whereRaw('sha2(lower(email), 256) = ?', ['f739aa30a99e2aa63417c3e8302d3e00424db46490945b649e551f622c3e5945'])->first();
+$u = User::query()->whereRaw('sha2(lower(email), 256) = ?', ['269bec87a5c36f5e3cc441bac69a4510fa7a60ebaa9219323e5e5ba93a648eaa'])->first();
 if ($u === null) { echo "account: not found\n"; exit(0); }
 $id = (int) $u->id;
 $row = DB::table('listen_ratings')->where('user_id', $id)->first();
