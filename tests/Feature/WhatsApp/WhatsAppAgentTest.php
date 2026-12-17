@@ -651,6 +651,56 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame(2, $this->modelCalls());
     }
 
+    public function test_several_messages_written_in_the_quiet_hour_get_one_answer_and_every_note_is_taken_back(): void
+    {
+        SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);
+        SiteSetting::flushGroupCache(WhatsAppAccess::GROUP);
+        $this->fake([self::says('Hello!'), self::says('Sunday at 10 is yours, a cleaning is 200 pounds, and we take cards.')]);
+        $this->number();
+        $replies = app(WhatsAppReplies::class);
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $this->deliver($this->echoFromPhone('wamid.E1', 'Dr. Hany here: Sunday works.'), 'smb_message_echoes')->assertOk();
+        foreach (['great', 'how much is a cleaning?', 'do you take cards?'] as $i => $words) {
+            $this->travel(2)->minutes();
+            $this->deliver($this->text($words, 'wamid.W'.$i))->assertOk();
+        }
+        $this->assertSame(3, collect(AgentConversation::query()->sole()->transcript)->where('noted', true)->where('role', 'caller')->count());
+
+        $this->travel(61)->minutes();
+        $this->assertSame(3, $replies->sweep()['picked_up']);
+
+        $this->assertSame(2, $this->modelCalls());
+        $this->assertSame(3, WhatsAppMessage::query()->whereIn('wamid', ['wamid.W0', 'wamid.W1', 'wamid.W2'])->where('status', WhatsAppMessage::ANSWERED)->count());
+        $this->assertSame(2, WhatsAppMessage::query()->where('direction', WhatsAppMessage::OUT)->where('sent_by', WhatsAppReplies::AGENT)->count());
+        $transcript = collect(AgentConversation::query()->sole()->transcript);
+        $this->assertSame(0, $transcript->where('noted', true)->where('role', 'caller')->count());
+        $said = (string) json_encode(data_get(Http::recorded(fn (HttpRequest $r): bool => str_contains($r->url(), ':generateContent'))->last()[0]->data(), 'contents'), JSON_UNESCAPED_UNICODE);
+        foreach (['great', 'how much is a cleaning?', 'do you take cards?'] as $words) {
+            $this->assertSame(1, substr_count($said, $words), $words);
+        }
+    }
+
+    public function test_a_quiet_time_the_admin_chose_is_not_picked_up_after(): void
+    {
+        $this->fake([self::says('Hello!'), self::says('Never.')]);
+        $this->number();
+        $replies = app(WhatsAppReplies::class);
+        $this->deliver($this->text('hello', 'wamid.IN1'))->assertOk();
+        $thread = WhatsAppThread::query()->sole();
+        $replies->pause($thread, WhatsAppReplies::QUIET, 1, true);
+        $this->deliver($this->text('are you there?', 'wamid.IN2'))->assertOk();
+        $this->assertSame('paused', WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->value('reason'));
+
+        $this->travel(61)->minutes();
+        $this->assertSame(0, $replies->sweep()['picked_up']);
+        $this->assertSame(1, $this->modelCalls());
+        $this->assertSame('paused', WhatsAppMessage::query()->where('wamid', 'wamid.IN2')->value('reason'));
+        // What they write next is answered as always.
+        $this->fake([self::says('Yes, I am here.')]);
+        $this->deliver($this->text('hello?', 'wamid.IN3'))->assertOk();
+        $this->assertSame(WhatsAppMessage::ANSWERED, WhatsAppMessage::query()->where('wamid', 'wamid.IN3')->value('status'));
+    }
+
     public function test_nothing_is_picked_up_that_the_business_answered_or_let_go_or_that_is_too_old(): void
     {
         SiteSetting::set('whatsapp_pause_hours', '1', WhatsAppAccess::GROUP);

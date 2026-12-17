@@ -55,6 +55,13 @@ class WhatsAppReplies
      */
     public const LISTEN = 'listen';
 
+    /**
+     * Why the agent is quiet with a customer when no one wrote to them: the business chose to keep
+     * it quiet for a time (the admin's "Keep the agent quiet"). Once that time is over, what the
+     * customer wrote meanwhile is not answered by it (pickUp() follows only a reply).
+     */
+    public const QUIET = 'quiet';
+
     /** Seconds one run holds a customer: longer than a run can take (its rounds stop at ROUND_BUDGET). */
     private const LOCK_SECONDS = 150;
 
@@ -1287,14 +1294,15 @@ class WhatsAppReplies
      * sweep's loop answers it as any other. Its note in the agent's open conversation (leave())
      * is taken back first, so the agent reads it once: as the message it answers.
      *
-     * A pause ended by the business itself (resume()) answers only what comes next, as its button
-     * says: its time is cleared there, so it is never found here. A newer pause, set while this
-     * one was being looked at, is left as it is.
+     * Only a quiet time that followed the business's own reply (from its phone, or from Listen): a
+     * quiet time the business chose (QUIET), and one it ended itself (resume(), whose button says
+     * it answers only what comes next), are never picked up. A newer pause, set while this one was
+     * being looked at, is left as it is.
      */
     private function pickUp(float $until): int
     {
         $picked = 0;
-        $ended = WhatsAppThread::query()->whereNotNull('paused_until')->where('paused_until', '<=', now())
+        $ended = WhatsAppThread::query()->whereIn('paused_by', [self::PHONE, self::OWNER])->whereNotNull('paused_until')->where('paused_until', '<=', now())
             ->where('paused_until', '>', now()->subHours(WhatsAppThread::WINDOW_HOURS))->orderBy('paused_until')->limit(50)->get();
         foreach ($ended as $thread) {
             if (microtime(true) > $until) {

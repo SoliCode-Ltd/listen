@@ -422,7 +422,8 @@ class WhatsAppAdminTest extends TestCase
             ->assertHasNoActionErrors();
         $thread->refresh();
         $this->assertEqualsWithDelta(now()->addHour()->getTimestamp(), $thread->paused_until->getTimestamp(), 5);
-        $this->assertSame(WhatsAppReplies::OWNER, $thread->paused_by);
+        // A quiet time chosen, not a reply: what the customer writes meanwhile is not picked up after it.
+        $this->assertSame(WhatsAppReplies::QUIET, $thread->paused_by);
 
         Livewire::test(ViewWhatsAppThread::class, ['record' => $thread->getRouteKey()])
             ->assertActionVisible('resume')

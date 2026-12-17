@@ -299,6 +299,7 @@ class WhatsAppThreadResource extends Resource
                             ? match ($record->paused_by) {
                                 WhatsAppReplies::PHONE => 'The business answered from its own phone.',
                                 WhatsAppReplies::OWNER => 'The business answered from here.',
+                                WhatsAppReplies::QUIET => 'Kept quiet from here.',
                                 default => null,
                             }
                             : null)

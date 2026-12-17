@@ -434,7 +434,7 @@ class AgentChats
             }
             // An English reply carries no Arabic (ReplyLanguage): its names in English, and what is
             // still Arabic written again once. A fault leaves the reply as the model wrote it.
-            $answer = rescue(fn (): array => $this->englishOnly($agent, $text, $answer, $inApp), $answer, true);
+            $answer = rescue(fn (): array => $this->englishOnly($agent, $text, $read, $answer, $inApp, $started), $answer, true);
 
             $shown = self::clean((string) ($context['shown'] ?? ''), $limit);
             $shown = $shown !== '' && $shown !== $text ? ['shown' => $shown] : [];
@@ -740,6 +740,12 @@ class AgentChats
         } else {
             $contents[] = ['role' => 'user', 'parts' => [['text' => $text]]];
         }
+        // A customer who writes in English, to an agent whose facts are in Arabic, is told on this
+        // very turn, where the model reads it last: on trial, Listen's Arabic agent answered English
+        // questions its facts answer (dialects, connecting an app) wholly in Arabic (ReplyLanguage).
+        if ($agent->language !== 'en' && ReplyLanguage::tongue($text, self::customerTurns($transcript)) === 'en') {
+            $contents[array_key_last($contents)]['parts'][] = ['text' => ReplyLanguage::englishNote($agent)];
+        }
         // The call's tools without the hang-up: a chat is never ended by the agent.
         $tools = array_values(array_filter(LiveSession::tools($agent), fn (array $tool): bool => $tool['name'] !== 'end_call'));
         if ($payDeclaration !== null) {
@@ -824,55 +830,95 @@ class AgentChats
     }
 
     /**
-     * The reply in English only, when it must be (ReplyLanguage::needed): first the names Listen
-     * knows in both languages (no model asked), then, if Arabic is still in it, the reply written
-     * again once by the model that answers this agent's chat, in one short round with no tools.
-     * What that round counted is this reply's cost. Its answer is taken only when it is words,
-     * about as long, with less Arabic (ReplyLanguage::acceptable); else the reply goes as swapped.
+     * The reply to a customer who writes in English, with no Arabic in it (ReplyLanguage): its
+     * names put in English, or, when Arabic is still left (or the customer asked to see Arabic
+     * lately), written again once by the model that wrote it (today's model when Claude did not),
+     * within what is left of the reply's time. The customer's language is told from their own
+     * messages in the conversation ($read), so an Arabic chat keeps its Arabic replies. What the
+     * round cost is this reply's; a round that gives nothing usable leaves the reply as it was
+     * (its names put in English, if any were), marked 'unfixed'.
      *
+     * @param  array<int, array<string, mixed>>  $read
      * @param  array<string, mixed>  $answer
      * @return array<string, mixed>
      */
-    private function englishOnly(Agent $agent, string $text, array $answer, bool $inApp): array
+    private function englishOnly(Agent $agent, string $text, array $read, array $answer, bool $inApp, float $started): array
     {
         $said = (string) $answer['text'];
-        if (! ReplyLanguage::needed($text, $said)) {
+        $conversation = [];
+        foreach ($read as $turn) {
+            $words = (string) ($turn['text'] ?? '');
+            if (($turn['role'] ?? '') === 'caller') {
+                $conversation[] = ['Customer', $words];
+            } elseif (($turn['role'] ?? '') === 'agent' && ($turn['kind'] ?? '') !== 'links' && empty($turn['unsent'])) {
+                // What the business wrote itself is its own, never the assistant's.
+                $conversation[] = [isset($turn['by']) ? 'Business' : 'Assistant', $words];
+            }
+        }
+        $how = ReplyLanguage::decide($text, self::customerTurns($read), $said);
+        if ($how === 'leave') {
             return $answer;
         }
-        $said = ReplyLanguage::swapNames($agent, $said);
-        $how = 'names';
-        if (ReplyLanguage::needed($text, $said)) {
-            $prompt = ReplyLanguage::prompt($text, $said);
-            $again = null;
-            if (ClaudeChat::answers($agent, $inApp)) {
-                $result = $this->claude->converse($prompt['system'], [['role' => 'user', 'content' => $prompt['user']]], [], 10, true);
-                if ($result['ok']) {
-                    $again = ['text' => (string) $result['text'], 'in' => $result['usage']['in'], 'out' => $result['usage']['out'], 'cached' => $result['usage']['cached'], 'cost' => (float) $result['cost']];
+        $swapped = $how === 'swap' ? ReplyLanguage::swapNames($agent, $said) : $said;
+        if (! ReplyLanguage::hasArabic($swapped)) {
+            return ['text' => ReplyLanguage::englishMarks($swapped), 'language' => 'names'] + $answer;
+        }
+        // The widget waits 55 seconds for a reply: the round ends well before.
+        $left = (int) floor($started + 48 - microtime(true));
+        if ($left < 3) {
+            return ['text' => $swapped, 'language' => 'unfixed'] + $answer;
+        }
+        $conversation[] = ['Customer', $text];
+        $prompt = ReplyLanguage::prompt($conversation, $said, ReplyLanguage::glossary($agent, $said));
+        $again = null;
+        if ($answer['fallback'] === null && str_starts_with((string) $answer['model'], 'claude') && ClaudeChat::answers($agent, $inApp)) {
+            $result = $this->claude->converse($prompt['system'], [['role' => 'user', 'content' => $prompt['user']]], [], min(10, $left), true);
+            // A round Claude counted is paid for, whatever it gave.
+            if ($result['usage']['in'] + $result['usage']['out'] > 0) {
+                foreach (['in', 'out', 'cached', 'written'] as $k) {
+                    $answer[$k] = (int) ($answer[$k] ?? 0) + (int) $result['usage'][$k];
                 }
-            } else {
-                $result = $this->gemini->converse($prompt['system'], [['role' => 'user', 'parts' => [['text' => $prompt['user']]]]], [], 10, 900);
-                if ($result !== null && $result['calls'] === []) {
-                    $out = $result['usage']['out'] + $result['usage']['thoughts'];
-                    $cached = (int) ($result['usage']['cached'] ?? 0);
-                    $again = ['text' => (string) $result['text'], 'in' => $result['usage']['in'], 'out' => $out, 'cached' => $cached,
-                        'cost' => AgentCost::replyCost($result['usage']['in'], $out, $cached)];
-                }
-            }
-            if ($again !== null) {
-                foreach (['in', 'out', 'cached'] as $k) {
-                    $answer[$k] = (int) ($answer[$k] ?? 0) + (int) $again[$k];
-                }
-                $answer['cost'] = round((float) ($answer['cost'] ?? 0) + $again['cost'], 6);
+                $answer['cost'] = round((float) ($answer['cost'] ?? 0) + (float) $result['cost'], 6);
                 $answer['rounds'] = (int) ($answer['rounds'] ?? 0) + 1;
-                $rewritten = self::tidy($again['text']);
-                if (ReplyLanguage::acceptable($said, $rewritten)) {
-                    $said = $rewritten;
-                    $how = 'rewritten';
+            }
+            if ($result['ok'] && ($result['calls'] ?? []) === []) {
+                $again = (string) $result['text'];
+            }
+        } else {
+            $result = $this->gemini->converse($prompt['system'], [['role' => 'user', 'parts' => [['text' => $prompt['user']]]]], [], min(10, $left), 2000);
+            if ($result !== null) {
+                $thoughts = (int) $result['usage']['thoughts'];
+                $out = (int) $result['usage']['out'] + $thoughts;
+                $cached = (int) ($result['usage']['cached'] ?? 0);
+                $answer['in'] = (int) ($answer['in'] ?? 0) + (int) $result['usage']['in'];
+                $answer['out'] = (int) ($answer['out'] ?? 0) + $out;
+                $answer['thoughts'] = (int) ($answer['thoughts'] ?? 0) + $thoughts;
+                $answer['cached'] = (int) ($answer['cached'] ?? 0) + $cached;
+                $answer['cost'] = round((float) ($answer['cost'] ?? 0) + AgentCost::replyCost((int) $result['usage']['in'], $out, $cached), 6);
+                $answer['rounds'] = (int) ($answer['rounds'] ?? 0) + 1;
+                if ($result['calls'] === []) {
+                    $again = (string) $result['text'];
                 }
             }
         }
+        if ($again !== null && ReplyLanguage::acceptable($said, $again = self::tidy($again))) {
+            return ['text' => ReplyLanguage::hasArabic($again) ? $again : ReplyLanguage::englishMarks($again), 'language' => 'rewritten'] + $answer;
+        }
 
-        return ['text' => $said, 'language' => $how] + $answer;
+        return ['text' => $swapped, 'language' => 'unfixed'] + $answer;
+    }
+
+    /**
+     * What the customer wrote earlier in the conversation, oldest first: their own turns only (the
+     * business's own messages are the agent's side, with who wrote them).
+     *
+     * @param  array<int, array<string, mixed>>  $transcript
+     * @return array<int, string>
+     */
+    private static function customerTurns(array $transcript): array
+    {
+        return array_values(array_map(fn (array $turn): string => (string) ($turn['text'] ?? ''),
+            array_filter($transcript, fn (mixed $turn): bool => is_array($turn) && ($turn['role'] ?? '') === 'caller')));
     }
 
     /**
