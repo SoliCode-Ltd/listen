@@ -4,11 +4,14 @@
      wide screen a small card in the corner. Nothing here unless this member may still be asked. --}}
 @php
   $lrUser = auth()->user();
-  $lrMaybe = $lrUser !== null && \App\Support\Ratings\ListenRatings::asks() && rescue(function () use ($lrUser): bool {
+  // Came by the owner's direct link (/dashboard/rate): the question opens at once.
+  $lrLink = $lrUser !== null && session(\App\Http\Controllers\ListenRatingController::OPEN) === true
+      && rescue(fn (): bool => \App\Support\Ratings\ListenRatings::linkOpens($lrUser), false, false);
+  $lrMaybe = $lrLink || ($lrUser !== null && \App\Support\Ratings\ListenRatings::asks() && rescue(function () use ($lrUser): bool {
       $row = \App\Models\ListenRating::query()->where('user_id', $lrUser->id)->first(['stars', 'asked_times']);
 
       return $row === null || ($row->stars === null && $row->asked_times < \App\Support\Ratings\ListenRatings::ASK_TIMES);
-  }, false, false);
+  }, false, false));
 @endphp
 @if($lrMaybe)
 @php
@@ -20,6 +23,7 @@
       'moreBad' => __('ui.listen_rating.more_bad'),
       'failed' => __('ui.listen_rating.failed'),
       'label' => __('ui.listen_rating.question'),
+      'open' => $lrLink,
   ];
 @endphp
 <div class="lr-panel" id="listenRatingPanel" hidden dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'ltr' }}">
@@ -247,6 +251,8 @@
     if (!e.target || e.target.tagName !== 'AUDIO') return;
     window.setTimeout(maybe, 1800);
   }, true);
+  // Came by the owner's direct link: open at once, without asking the server (that would count as an asking).
+  if (cfg.open) { window.setTimeout(show, 700); }
   // For the site's own checks and the admin's preview: shows the sheet without asking the server.
   window.ListenRatingPrompt = { show: show, close: close };
 })();

@@ -163,6 +163,33 @@ final class ListenRatings
         return AudioGeneration::query()->where('user_id', $user->id)->where('status', 'done')->limit(self::VOICES_FIRST)->count() >= self::VOICES_FIRST;
     }
 
+    /**
+     * Whether the owner's direct link (/dashboard/rate, sent to a member who is not asked in the
+     * studio, such as one who makes voices through the API) may open the question for this member:
+     * the feature on, the account older than a day, three finished voices, and not yet rated. The
+     * owner's asking switch and the limits on how often a member is asked do not apply: the owner
+     * chose to send it. Opening it is not counted as an asking.
+     */
+    public static function linkOpens(?User $user): bool
+    {
+        if ($user === null || ! self::linkAllows($user)) {
+            return false;
+        }
+        $row = ListenRating::query()->where('user_id', $user->id)->first(['stars']);
+
+        return $row === null || $row->stars === null;
+    }
+
+    /** The guards that keep the average honest, for a member who came by the owner's link. */
+    private static function linkAllows(User $user): bool
+    {
+        if (! self::enabled() || $user->created_at === null || $user->created_at->gt(now()->subHours(self::ACCOUNT_HOURS))) {
+            return false;
+        }
+
+        return AudioGeneration::query()->where('user_id', $user->id)->where('status', 'done')->limit(self::VOICES_FIRST)->count() >= self::VOICES_FIRST;
+    }
+
     /** The member is being shown the question: counted, so it is never shown a third time. */
     public static function asked(User $user): void
     {
@@ -171,20 +198,24 @@ final class ListenRatings
     }
 
     /**
-     * The member's stars and comment, from a member who was asked. Given once: a second answer only adds a comment to the
+     * The member's stars and comment, from a member who was asked, or who opened the owner's
+     * direct link in this session ($byLink). Given once: a second answer only adds a comment to the
      * same stars or changes them while the sheet is still open (within ten minutes).
      */
-    public static function rate(User $user, int $stars, ?string $comment, ?Request $request = null): ?ListenRating
+    public static function rate(User $user, int $stars, ?string $comment, ?Request $request = null, bool $byLink = false): ?ListenRating
     {
         if (! self::enabled() || $stars < 1 || $stars > 5) {
             return null;
         }
-        // Only a member the studio asked: a rating cannot be sent to the address by itself (a new
-        // account made to push the average up or down).
+        // Only a member the studio asked, or one who came by the owner's link and meets its guards:
+        // a rating cannot be sent to the address by itself (a new account made to push the average
+        // up or down).
         $row = ListenRating::query()->where('user_id', $user->id)->first();
-        if ($row === null || $row->asked_times < 1) {
+        $asked = $row !== null && $row->asked_times >= 1;
+        if (! $asked && ! ($byLink && self::linkAllows($user))) {
             return null;
         }
+        $row ??= ListenRating::query()->firstOrCreate(['user_id' => $user->id]);
         if ($row->stars !== null && ($row->rated_at === null || $row->rated_at->lt(now()->subMinutes(10)))) {
             return $row;
         }
