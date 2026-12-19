@@ -277,6 +277,40 @@ class SeoStudioFactsTest extends TestCase
         $this->assertNotContains('إسمع | Listen', SeoHelper::searchSiteAlternateNames());
     }
 
+    public function test_the_home_page_carries_the_name_people_search_for_and_no_other_page_does(): void
+    {
+        // "listen ai" is the search the site is shown for most: the home page's title ends in it,
+        // in English after "Listen" and in Arabic beside «إسمع», with the rest of the title as it was.
+        $titles = [];
+        foreach (['en', 'ar'] as $locale) {
+            $html = (string) $this->page($locale, 'home')->getContent();
+            $this->assertSame(1, preg_match('#<title>(.*?)</title>#su', $html, $m), "{$locale}: one title");
+            $titles[$locale] = html_entity_decode($m[1]);
+            $this->assertStringStartsWith(__('ui.seo.home_title', [], $locale), $titles[$locale], "{$locale}: the title's own words stay");
+            $this->assertSame(1, mb_substr_count($titles[$locale], 'Listen AI'), "{$locale}: the name, once");
+
+            // In the title only: unrelated apps carry the name too, so the structured data's names stay as they were.
+            $graph = collect($this->jsonLd($html));
+            $this->assertNotContains('Listen AI', $graph->firstWhere('@type', 'WebSite')['alternateName'], "{$locale}: not a name of the site");
+            $this->assertNotContains('Listen AI', $graph->firstWhere('@type', 'Organization')['alternateName'], "{$locale}: not a name of the company");
+            $this->assertSame('Listen | إسمع', $graph->firstWhere('@type', 'WebSite')['name'], "{$locale}: the site's own name is unchanged");
+        }
+        $this->assertStringEndsWith(' - Listen AI', $titles['en']);
+        $this->assertStringEndsWith(' | Listen AI', $titles['ar']);
+
+        // Other pages keep their titles.
+        $pricing = (string) $this->page('en', 'pricing')->getContent();
+        preg_match('#<title>(.*?)</title>#su', $pricing, $m);
+        $this->assertStringNotContainsString('Listen AI', html_entity_decode($m[1]));
+
+        // A title the team set that already says it is left alone; one that does not still gains it.
+        SiteSetting::set('seo_home_title_en', 'Listen AI voice studio', 'seo');
+        $this->assertSame(1, mb_substr_count(SeoHelper::title('', 'home', 'en'), 'Listen AI'));
+        SiteSetting::set('seo_home_title_en', 'Arabic voices', 'seo');
+        SiteSetting::set('meta_title_template_en', '%page_title% by SoliCode', 'seo');
+        $this->assertSame('Arabic voices by SoliCode | Listen AI', SeoHelper::title('', 'home', 'en'));
+    }
+
     public function test_the_manifest_gives_each_icon_its_real_size_and_type_and_a_logo_for_circles(): void
     {
         $manifest = SeoHelper::siteWebmanifest();

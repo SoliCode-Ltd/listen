@@ -477,7 +477,7 @@ class SeoRoutesTest extends TestCase
 
         $this->getLocalizedRoute('home')
             ->assertOk()
-            ->assertSee('<title>عنوان الصفحة الرئيسية - منصة إسمع</title>', false)
-            ->assertDontSee('<title>English Home Title - Listen</title>', false);
+            ->assertSee('<title>عنوان الصفحة الرئيسية - منصة إسمع | Listen AI</title>', false)
+            ->assertDontSee('<title>English Home Title - Listen AI</title>', false);
     }
 }

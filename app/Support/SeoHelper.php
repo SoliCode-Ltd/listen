@@ -16,6 +16,12 @@ class SeoHelper
 {
     private const DEFAULT_META_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1';
 
+    /**
+     * The name people search for most, from the address listenai.studio. In the home page's title
+     * only: unrelated apps carry it too, so it is not among the names in the structured data.
+     */
+    private const SEARCHED_NAME = 'Listen AI';
+
     private const ALLOWED_CHANGE_FREQUENCIES = [
         'always',
         'hourly',
@@ -1115,11 +1121,27 @@ class SeoHelper
             $pageTitle = self::siteName($locale);
         }
 
-        return str_replace(
+        $title = str_replace(
             ['%page_title%', '%brand_name%'],
             [$pageTitle, self::localizedBrandName($locale)],
             $template
         );
+
+        return $page === 'home' ? self::withSearchedName($title) : $title;
+    }
+
+    /**
+     * The home page's title also carries "Listen AI", the name people type into search engines
+     * most (from the address, listenai.studio): "... - Listen" becomes "... - Listen AI", and any
+     * other ending, the Arabic one included, gains " | Listen AI".
+     */
+    private static function withSearchedName(string $title): string
+    {
+        if (mb_stripos($title, self::SEARCHED_NAME) !== false) {
+            return $title;
+        }
+
+        return str_ends_with($title, ' Listen') ? $title.' AI' : $title.' | '.self::SEARCHED_NAME;
     }
 
     private static function localizedTitleTemplate(string $locale): string
