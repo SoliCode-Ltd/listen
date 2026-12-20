@@ -110,6 +110,71 @@ foreach (AudioGeneration::query()->where('user_id', $user->id)->where('created_a
     $voices[] = $row;
 }
 $out['voices'] = $voices;
+
+// The free demo's voices (a member's first voices are made there), and a voice named by a piece
+// of its file's name (STATS_FILE), whoever made it.
+$around = static function (string $text) use ($bare, $needle, $marked): ?array {
+    $plain = $bare($text);
+    if (mb_strpos($plain, $needle) === false) {
+        return null;
+    }
+    $near = [];
+    $from = 0;
+    while (($at = mb_strpos($plain, $needle, $from)) !== false && count($near) < 3) {
+        $near[] = trim(mb_substr($plain, max(0, $at - 45), 45 + mb_strlen($needle) + 45));
+        $from = $at + mb_strlen($needle);
+    }
+    preg_match_all($marked, $text, $found);
+
+    return ['around_the_word' => $near, 'as_written' => array_values(array_unique($found[0]))];
+};
+$file = (string) preg_replace('/[^A-Za-z0-9_]/', '', (string) getenv('STATS_FILE'));
+$demo = [];
+if (Schema::hasTable('demo_voice_generations')) {
+    $rows = DB::table('demo_voice_generations')
+        ->where(function ($q) use ($user, $file): void {
+            $q->where('user_id', $user->id);
+            if (strlen($file) >= 8) {
+                $q->orWhere('audio_path', 'like', '%'.$file.'%');
+            }
+        })
+        ->where('created_at', '>=', Carbon::now()->subDays($days))->orderByDesc('id')->limit(40)->get();
+    foreach ($rows as $g) {
+        $input = (string) $g->input_text;
+        $speech = (string) ($g->speech_text ?? '');
+        $demo[] = [
+            'id' => (int) $g->id,
+            'at' => (string) $g->created_at,
+            'same_member' => (int) ($g->user_id ?? 0) === (int) $user->id,
+            'is_the_file' => strlen($file) >= 8 && str_contains((string) $g->audio_path, $file),
+            'voice' => (string) $g->voice_name,
+            'tier' => (string) $g->voice_tier,
+            'language' => (string) $g->target_language,
+            'dialect' => $g->dialect,
+            'emotion' => $g->emotion,
+            'style' => $g->performance_style,
+            'has_style_prompt' => trim((string) $g->style_prompt) !== '',
+            'speed' => $g->speed,
+            'translate' => (bool) $g->translate,
+            'model' => $g->tts_model,
+            'letters' => mb_strlen($input),
+            'has_tashkeel' => $bare($input) !== $input,
+            'speech_text_differs' => $speech !== '' && $speech !== $input,
+            'charged_letters' => $g->billable_chars,
+            'left_after' => $g->quota_remaining_chars,
+            'of' => $g->quota_limit_chars,
+            'seconds' => $g->duration_seconds,
+            'in_what_they_wrote' => $around($input),
+            'in_what_was_sent_to_the_voice' => $speech !== '' ? $around($speech) : null,
+            'metadata_keys' => array_keys((array) json_decode((string) ($g->metadata ?? ''), true)),
+        ];
+    }
+}
+$out['demo_voices'] = $demo;
+if (strlen($file) >= 8) {
+    $out['studio_voice_with_that_file'] = AudioGeneration::query()->where('audio_path', 'like', '%'.$file.'%')->limit(3)->get()
+        ->map(fn (AudioGeneration $g): array => ['id' => (int) $g->id, 'member' => (int) $g->user_id, 'same_member' => (int) $g->user_id === (int) $user->id, 'at' => (string) $g->created_at, 'voice' => (string) $g->voice_name, 'dialect' => $g->dialect, 'style' => $g->performance_style, 'emotion' => $g->emotion, 'model' => $g->tts_model, 'letters' => mb_strlen((string) $g->input_text), 'seconds' => $g->duration_seconds, 'charged_letters' => $g->billable_chars, 'keep_words' => ($g->settings_snapshot ?? [])['keep_words'] ?? null, 'auto_readings' => ($g->settings_snapshot ?? [])['auto_readings'] ?? null] + ($around((string) $g->input_text) ?? []))->all();
+}
 $out['voices_with_the_word'] = count(array_filter($voices, static fn (array $v): bool => isset($v['around_the_word'])));
 
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";

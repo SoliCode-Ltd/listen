@@ -40,6 +40,9 @@ on:
       word_hex:
         description: "member-word-voices: the word, as the hex of its UTF-8 bytes"
         default: ''
+      file:
+        description: "member-word-voices: a piece of the voice's file name (letters and digits)"
+        default: ''
   # Also runs (both targets) when the stats script or this workflow changes on the
   # working branch, so it can be exercised before it reaches the default branch.
   push:
@@ -77,6 +80,7 @@ jobs:
           CUSTOMER: ${{ inputs.customer || '' }}
           EMAIL_SHA256: ${{ inputs.email_sha256 || '' }}
           WORD_HEX: ${{ inputs.word_hex || '' }}
+          FILE: ${{ inputs.file || '' }}
           SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || inputs.report == 'generation-errors' && 'scripts/stats/generation_errors.php' || inputs.report == 'failed-voices' && 'scripts/stats/failed_voices.php' || inputs.report == 'api-costs' && 'scripts/stats/api_costs.php' || inputs.report == 'profit' && 'scripts/stats/profit_months.php' || inputs.report == 'cloud-bill' && 'scripts/stats/google_cloud_bill.php' || inputs.report == 'listen-rating-reach' && 'scripts/stats/listen_rating_reach.php' || inputs.report == 'ad-spend-days' && 'scripts/stats/ad_spend_days.php' || inputs.report == 'ad-signups-by-country' && 'scripts/stats/ad_signups_by_country.php' || inputs.report == 'dialect-defaults' && 'scripts/stats/dialect_defaults.php' || inputs.report == 'whatsapp-chats' && 'scripts/stats/whatsapp_chats.php' || inputs.report == 'connected-apps' && 'scripts/stats/connected_apps.php' || inputs.report == 'demo-funnel' && 'scripts/stats/demo_funnel.php' || inputs.report == 'agent-name-letters' && 'scripts/stats/agent_name_letters.php' || inputs.report == 'member-word-voices' && 'scripts/stats/member_word_voices.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
@@ -94,6 +98,7 @@ jobs:
           case "$CUSTOMER" in ''|cus_*) ;; *) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
           case "$CUSTOMER" in *[!A-Za-z0-9_]*) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
           case "$EMAIL_SHA256$WORD_HEX" in *[!0-9a-f]*) echo "::error::email_sha256 and word_hex must be hex"; exit 1 ;; esac
+          case "$FILE" in *[!A-Za-z0-9_]*) echo "::error::file must be letters and digits"; exit 1 ;; esac
 
           install -m 700 -d ~/.ssh
           # Keys pasted from Windows can carry CRLF line endings, which OpenSSH rejects.
@@ -104,7 +109,7 @@ jobs:
           ssh-keyscan -T 15 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
           # Find the app root on the server, then let its PHP run the script from stdin.
-          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN STATS_CUSTOMER=$CUSTOMER STATS_EMAIL_SHA256=$EMAIL_SHA256 STATS_WORD_HEX=$WORD_HEX php"
+          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN STATS_CUSTOMER=$CUSTOMER STATS_EMAIL_SHA256=$EMAIL_SHA256 STATS_WORD_HEX=$WORD_HEX STATS_FILE=$FILE php"
           ssh -i ~/.ssh/id_stats -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "$remote" \
             < "$SCRIPT" > stats.json
 
