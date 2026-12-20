@@ -135,12 +135,13 @@ class TtsSettings extends Page implements HasForms
                             ->label('Members\' pronunciations (the «النطق» button)')
                             ->options([
                                 Pronunciations::OFF => 'Off',
+                                Pronunciations::ADMINS => 'Admin accounts only',
                                 Pronunciations::TEST => 'Test accounts only',
                                 Pronunciations::ON => 'On for everyone',
                             ])
                             ->default(Pronunciations::OFF)
                             ->required()
-                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
+                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
                         TextInput::make(Pronunciations::MEMBERS_SETTING)
                             ->label('Pronunciation test accounts (member ids)')
                             ->helperText('Used by "Test accounts only": the member ids who get the «النطق» button, separated by commas.')

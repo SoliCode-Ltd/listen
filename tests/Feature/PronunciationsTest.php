@@ -395,6 +395,62 @@ class PronunciationsTest extends TestCase
         $this->assertSame(['Win'], $this->spoken[1]['options']['pronounce']);
     }
 
+    public function test_admin_accounts_only_gives_the_panel_and_the_words_to_admins_and_no_one_else(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $blockedAdmin = User::factory()->create(['is_admin' => true, 'is_blocked' => true]);
+        $member = User::factory()->create();
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ADMINS);
+
+        $this->assertSame(Pronunciations::ADMINS, Pronunciations::mode());
+        $this->assertFalse(Pronunciations::enabled(), 'not on for everyone, so Raed and Sara say nothing of it');
+        $this->assertTrue(Pronunciations::allowsMember($admin->id));
+        $this->assertNotNull(Pronunciations::panel($admin->id));
+        $this->assertFalse(Pronunciations::allowsMember($blockedAdmin->id));
+        $this->assertFalse(Pronunciations::allowsMember($member->id));
+        $this->assertNull(Pronunciations::panel($member->id));
+        $this->assertFalse(Pronunciations::allowsMember(null));
+
+        $this->actingAs($member)
+            ->postJson(route('dashboard.pronunciations.save'), ['word' => 'Dr', 'spoken' => 'Doctor'])
+            ->assertNotFound();
+        $this->actingAs($admin)
+            ->postJson(route('dashboard.pronunciations.save'), ['word' => 'Dr', 'spoken' => 'Doctor'])
+            ->assertSuccessful();
+        $this->assertSame(1, Pronunciation::query()->where('user_id', $admin->id)->count());
+
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(TtsSettings::class)
+            ->assertFormSet([Pronunciations::SETTING => Pronunciations::ADMINS])
+            ->fillForm([Pronunciations::SETTING => Pronunciations::ON])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertTrue(Pronunciations::allowsMember($member->id));
+    }
+
+    public function test_the_migration_moves_a_saved_off_to_admin_accounts_and_leaves_other_choices(): void
+    {
+        $migration = require database_path('migrations/2026_12_31_130000_pronunciations_for_admin_accounts_first.php');
+
+        SiteSetting::query()->where('key', Pronunciations::SETTING)->delete();
+        $migration->up();
+        $this->assertNull(SiteSetting::query()->where('key', Pronunciations::SETTING)->value('value'), 'never set: left alone');
+
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::OFF, 'tts');
+        $migration->up();
+        $this->assertSame(Pronunciations::ADMINS, Pronunciations::mode());
+
+        $migration->down();
+        $this->assertSame(Pronunciations::OFF, Pronunciations::mode());
+
+        foreach ([Pronunciations::TEST, Pronunciations::ON] as $chosen) {
+            SiteSetting::set(Pronunciations::SETTING, $chosen, 'tts');
+            $migration->up();
+            $this->assertSame($chosen, Pronunciations::mode());
+        }
+    }
+
     public function test_the_admin_switches_it_off_for_test_accounts_and_on_in_tts_settings(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));

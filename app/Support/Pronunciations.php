@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Pronunciation;
 use App\Models\SiteSetting;
+use App\Models\User;
 use Illuminate\Support\Collection;
 use Normalizer;
 
@@ -97,8 +98,8 @@ use Normalizer;
  *    the first replacement (in text order) that would pass it, the rest are
  *    left as written.
  *
- * Switched on in Admin → TTS Settings ("Members' pronunciations"): off, for test
- * accounts only, or on for everyone. Off: no «النطق» button, no saving, and
+ * Switched on in Admin → TTS Settings ("Members' pronunciations"): off, for admin
+ * accounts only, for test accounts only, or on for everyone. Off: no «النطق» button, no saving, and
  * voices are made from the text as written. Saved words are kept, and work
  * again when it is switched back on.
  */
@@ -111,6 +112,9 @@ final class Pronunciations
     public const OFF = '0';
 
     public const TEST = 'test';
+
+    /** Admin accounts only: the owner tries it on their own voices before members see it. */
+    public const ADMINS = 'admins';
 
     public const ON = '1';
 
@@ -169,7 +173,7 @@ final class Pronunciations
     {
         $mode = (string) SiteSetting::get(self::SETTING, self::OFF);
 
-        return in_array($mode, [self::TEST, self::ON], true) ? $mode : self::OFF;
+        return in_array($mode, [self::ADMINS, self::TEST, self::ON], true) ? $mode : self::OFF;
     }
 
     /** On for everyone. Off until switched on, so the feature reaches no one by a deploy alone. */
@@ -190,14 +194,23 @@ final class Pronunciations
         return array_values(array_unique(array_map('intval', $found[0])));
     }
 
-    /** Whether this member has the panel and their words are used: everyone when on, the listed accounts when testing. */
+    /** Whether this member has the panel and their words are used: everyone when on, admin accounts or the listed accounts when testing. */
     public static function allowsMember(?int $userId): bool
     {
         return match (self::mode()) {
             self::ON => true,
+            self::ADMINS => $userId !== null && self::isAdmin($userId),
             self::TEST => $userId !== null && in_array($userId, self::testMembers(), true),
             default => false,
         };
+    }
+
+    /** An admin account that is not blocked, read fresh each time so a queued voice follows a change at once. */
+    private static function isAdmin(int $userId): bool
+    {
+        $user = User::query()->find($userId);
+
+        return $user !== null && $user->is_admin === true && ! $user->isBlocked();
     }
 
     /**
