@@ -15,7 +15,7 @@ use Tests\TestCase;
  * (components/voice-studio/panel.blade.php, public/js/voice-studio.js: buildPron):
  * two steps (which word, how it is said) and the member's words in a second tab.
  * The panel is drawn by the script, so these tests hold what the server gives it
- * and what the script must keep: the ways in only while the panel is on,
+ * and what the script must keep: the three ways in only while the panel is on,
  * every label in both languages and none left over, the examples to listen to,
  * and the note that a saved word is said that way in every new voice.
  */
@@ -51,8 +51,55 @@ class PronunciationPanelTest extends TestCase
     }
 
     // ──────────────────────────────────────────────────────────────────
-    //  The ways in, and none while the panel is off
+    //  Three ways in, and none while the panel is off
     // ──────────────────────────────────────────────────────────────────
+
+    public function test_the_line_under_a_finished_voice_is_on_the_page_only_while_the_panel_is_on(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        foreach (['en', 'ar'] as $language) {
+            app()->setLocale($language);
+            foreach (self::PAGES as $page) {
+                $html = $this->getLocalizedRoute($page)->assertOk()->getContent();
+                // Hidden as the page draws it: the studio's script shows it once the panel is ready.
+                $this->assertStringContainsString(
+                    '<button type="button" class="vs-pron-fix" data-vs-pron-fix hidden>'.e(__('ui.dashboard.pron.fix')).'</button>',
+                    $html,
+                    "{$page} ({$language})",
+                );
+                $this->assertSame(1, substr_count($html, 'data-vs-pron-fix'), "{$page} ({$language})");
+                $this->assertIsArray($this->meta($html)['pron']);
+            }
+        }
+        $this->assertSame('A word said wrong?', __('ui.dashboard.pron.fix', [], 'en'));
+        $this->assertSame('كلمة لم تُنطق صح؟', __('ui.dashboard.pron.fix', [], 'ar'));
+    }
+
+    public function test_switched_off_the_pages_carry_no_way_into_the_panel(): void
+    {
+        $member = User::factory()->create();
+        Pronunciation::query()->create(['user_id' => $member->id, 'word' => 'Nguyen', 'word_key' => 'nguyen', 'spoken' => 'Win']);
+        $this->actingAs($member);
+
+        // Off for everyone, and on live's own setting: admin accounts only, so every ordinary member.
+        foreach ([Pronunciations::OFF, Pronunciations::ADMINS] as $mode) {
+            SiteSetting::set(Pronunciations::SETTING, $mode);
+            foreach (['en', 'ar'] as $language) {
+                app()->setLocale($language);
+                foreach (self::PAGES as $page) {
+                    $html = $this->getLocalizedRoute($page)->assertOk()->getContent();
+                    $label = "{$page} ({$language}, {$mode})";
+                    $this->assertStringContainsString('"pron":null', $html, $label);
+                    $this->assertNull($this->meta($html)['pron'], $label);
+                    $this->assertStringNotContainsString('data-vs-pron-fix', $html, $label);
+                    $this->assertStringNotContainsString('vs-pron-fix', $html, $label);
+                    $this->assertStringNotContainsString(__('ui.dashboard.pron.fix'), $html, $label);
+                    $this->assertStringNotContainsString('"spoken":"Win"', $html, $label);
+                }
+            }
+        }
+    }
 
     public function test_the_script_does_nothing_about_pronunciations_without_the_servers_words(): void
     {
@@ -62,7 +109,7 @@ class PronunciationPanelTest extends TestCase
         // no button on a selected word and no line under a voice. Everything it adds comes after.
         $this->assertSame(1, preg_match('/function buildPron\(form, meta, toolbar, textarea\) \{\s+var cfg = meta\.pron;.{0,200}?if \(!cfg \|\| !editor \|\| !textarea \|\| !P\) return null;/s', $script));
         $guard = strpos($script, 'if (!cfg || !editor || !textarea || !P) return null;');
-        foreach (['document.createElement(', 'appendChild(', 'insertBefore(', 'addEventListener(', 'innerHTML'] as $changesThePage) {
+        foreach (['document.createElement(', 'appendChild(', 'insertBefore(', 'addEventListener(', "querySelectorAll('[data-vs-pron-fix]')", '.hidden = false', 'innerHTML'] as $changesThePage) {
             $first = strpos($script, $changesThePage);
             $this->assertNotFalse($first, $changesThePage);
             $this->assertGreaterThan($guard, $first, $changesThePage);
@@ -71,11 +118,12 @@ class PronunciationPanelTest extends TestCase
         $whole = (string) file_get_contents(public_path('js/voice-studio.js'));
         $outside = str_replace($script, '', $whole);
         $this->assertStringNotContainsString('vs-pron', $outside);
+        $this->assertStringNotContainsString('data-vs-pron-fix', $outside);
         $this->assertStringContainsString('var pron = buildPron(form, meta, toolbar, textarea);', $outside);
         $this->assertStringContainsString('backdrop.innerHTML = (pron ? pron.paint(text, tagHtml) : tagHtml(text))', $outside);
     }
 
-    public function test_the_script_keeps_the_toolbar_button_and_the_button_on_a_word(): void
+    public function test_the_script_keeps_the_three_ways_in(): void
     {
         $script = self::script();
 
@@ -87,6 +135,8 @@ class PronunciationPanelTest extends TestCase
         $this->assertStringContainsString("textarea.addEventListener('input', typed);", $script);
         // A phone's own Copy and Paste bar sits above the word.
         $this->assertStringContainsString('var below = coarse();', $script);
+        // Under a finished voice: shown by the script, and it opens on step 1.
+        $this->assertStringContainsString("line.addEventListener('click', function () { open(null, line); });", $script);
     }
 
     // ──────────────────────────────────────────────────────────────────

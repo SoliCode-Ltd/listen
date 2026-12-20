@@ -2506,7 +2506,9 @@
           </div>
 
           <aside class="vs-side">
-            <x-voice-studio.panel :tags-lock="$featureLocks['studio'] ?? null" :pronunciations="\App\Support\Pronunciations::panel(auth()->id())">
+            {{-- The «النطق» panel's words, or null while it is off for this member: read once, for the panel and for the line under a finished voice. --}}
+            @php $studioPronunciations = \App\Support\Pronunciations::panel(auth()->id()); @endphp
+            <x-voice-studio.panel :tags-lock="$featureLocks['studio'] ?? null" :pronunciations="$studioPronunciations">
               @if(\App\Support\AudioEffects::available())
                 <x-voice-studio.locked :lock="$featureLocks['effects'] ?? null">
                   <div class="vs-field vs-effect-field">
@@ -2548,6 +2550,10 @@
             <div class="rt-slot" id="generatedAudioRating"></div>
           </div>
           <audio id="generatedPreviewAudio" controls preload="none"></audio>
+          {{-- A word said wrong? Opens the «النطق» panel on the text. Only while the panel is on for this member; the studio script shows it. --}}
+          @if($studioPronunciations)
+            <button type="button" class="vs-pron-fix" data-vs-pron-fix hidden>{{ __('ui.dashboard.pron.fix') }}</button>
+          @endif
         </div>
 
         <div class="s-card output-panel output-empty reveal show" id="generatedOutputPlaceholder">

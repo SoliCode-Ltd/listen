@@ -1473,8 +1473,8 @@
   // A word as it is written, and how every new voice should say it (with vowel
   // marks, or spelled the way it sounds). The list is the member's; the server
   // applies it before a voice is read. Words from the list are underlined in
-  // the text box. Two ways in: the toolbar's button, and a small button on a word
-  // selected in the text box.
+  // the text box. Three ways in: the toolbar's button, a small button on a word
+  // selected in the text box, and one line under a finished voice.
   // Every Arabic vowel mark: the five used most in one row, the rest behind "more".
   // Each button shows the mark on a letter, with its Arabic name.
   var PRON_MARKS = [
@@ -2675,6 +2675,11 @@
     button.addEventListener('mousedown', function (e) { press(); e.preventDefault(); });
     button.addEventListener('keydown', function () { pressedOn = null; });
     button.addEventListener('click', function () { var sel = pressedOn; pressedOn = null; open(sel, button); });
+    // «كلمة لم تُنطق صح؟» under a finished voice: the page draws it hidden, and only here is it shown.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-vs-pron-fix]'), function (line) {
+      line.hidden = false;
+      line.addEventListener('click', function () { open(null, line); });
+    });
 
     // ---------- On the word: a small button over a selected word, or a saved word the cursor rests in ----------
     var chip = document.createElement('button');

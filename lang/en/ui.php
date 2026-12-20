@@ -1694,6 +1694,7 @@ return [
             ],
             'chip_set' => 'Set how it\'s said',
             'chip_edit' => 'Change how it\'s said',
+            'fix' => 'A word said wrong?',
             'error_empty' => 'Write the word and how to say it.',
             'error_same' => 'Write the pronunciation differently from the word, with vowel marks for example.',
             'error_full' => 'You have reached the most words you can save. Delete one to add another.',
