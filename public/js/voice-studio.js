@@ -1532,8 +1532,8 @@
       // it, always the same height.
       + '<footer class="vs-pron-foot"><div class="vs-pron-msg">'
       + '<p class="vs-pron-done" role="status" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
-      + '<span class="vs-pron-msg-text" dir="auto"></span><button type="button" class="vs-pron-done-show"></button></p>'
-      + '<p class="vs-pron-undo" role="status" hidden><span class="vs-pron-msg-text" dir="auto"></span><button type="button" class="vs-pron-undo-btn">' + escAttr(tr('undo')) + '</button></p>'
+      + '<span class="vs-pron-msg-text"></span><button type="button" class="vs-pron-done-show"></button></p>'
+      + '<p class="vs-pron-undo" role="status" hidden><span class="vs-pron-msg-text"></span><button type="button" class="vs-pron-undo-btn">' + escAttr(tr('undo')) + '</button></p>'
       + '<p class="vs-pron-error" role="alert" hidden></p></div>'
       + '<div class="vs-pron-actions"><button type="submit" form="vsPronForm" class="vs-pron-save">' + escAttr(tr('add')) + '</button><button type="button" class="vs-pron-cancel" hidden>' + escAttr(tr('cancel')) + '</button></div></footer>'
       + '</div>';
@@ -1574,10 +1574,22 @@
       undoEntry = null;
       clearTimeout(undoTimer);
     }
-    function showDone(text) {
+    // A line in the page's own direction, each word the member wrote kept whole inside it
+    // («محمد» in an English line, "Listen" in an Arabic one).
+    function wordsHtml(key, vars) {
+      return String((cfg.i18n || {})[key] || '').split(/(:word|:spoken)/).map(function (part) {
+        var name = part === ':word' ? 'word' : part === ':spoken' ? 'spoken' : null;
+        return name && vars[name] != null ? '<bdi>' + escAttr(vars[name]) + '</bdi>' : escAttr(part);
+      }).join('');
+    }
+    function setMsg(el, key, vars) {
+      var text = el.querySelector('.vs-pron-msg-text');
+      text.innerHTML = wordsHtml(key, vars);
+      el.title = text.textContent;
+    }
+    function showDone(key, vars) {
       clearMsg();
-      doneEl.querySelector('.vs-pron-msg-text').textContent = text;
-      doneEl.title = text;
+      setMsg(doneEl, key, vars);
       // The count sits in its own badge, as beside the list's title, so its digits stay the site's own.
       doneShow.innerHTML = escAttr(tr('saved_show')) + ' <small class="vs-pron-total">' + items.length + '</small>';
       doneEl.hidden = false;
@@ -1585,9 +1597,7 @@
     function showUndo(entry) {
       clearMsg();
       undoEntry = entry;
-      var text = tr('deleted', { word: entry.word });
-      undoEl.querySelector('.vs-pron-msg-text').textContent = text;
-      undoEl.title = text;
+      setMsg(undoEl, 'deleted', { word: entry.word });
       undoBtn.setAttribute('aria-label', tr('undo_word', { word: entry.word }));
       undoEl.hidden = false;
       undoTimer = setTimeout(function () {
@@ -1889,8 +1899,9 @@
       clearErrors();
       var problem = check(word, spoken);
       if (problem) { fieldError(problem[0], tr(problem[1]), true); return; }
+      // Busy, not disabled: a disabled button would drop the focus out of the panel.
       saving = true;
-      saveBtn.disabled = true;
+      saveBtn.setAttribute('aria-disabled', 'true');
       saveBtn.classList.add('is-busy');
       send('POST', cfg.url, { id: editing ? editing.id : null, word: word, spoken: spoken, with_prefixes: joinedIn.checked && P.prefixesAllowed(word, spoken) })
         .then(function (data) {
@@ -1900,11 +1911,11 @@
           justSaved = saved ? saved.id : null;
           applyItems(data);
           drawList();
-          if (saved) showDone(tr('saved', { word: saved.word, spoken: saved.spoken }));
+          if (saved) showDone('saved', { word: saved.word, spoken: saved.spoken });
           wordIn.focus({ preventScroll: true });
         })
         .catch(failed)
-        .then(function () { saving = false; saveBtn.disabled = false; saveBtn.classList.remove('is-busy'); });
+        .then(function () { saving = false; saveBtn.removeAttribute('aria-disabled'); saveBtn.classList.remove('is-busy'); });
     });
 
     // Delete at once, with Undo in the footer for a few seconds; focus moves to the next word.
@@ -1935,6 +1946,8 @@
     undoBtn.addEventListener('click', function () {
       var entry = undoEntry;
       if (!entry) return;
+      // The line goes; the focus waits on the list until the word is back.
+      listTitle.focus({ preventScroll: true });
       clearMsg();
       send('POST', cfg.url, { id: null, word: entry.word, spoken: entry.spoken, with_prefixes: !!entry.with_prefixes })
         .then(function (data) {
@@ -1942,22 +1955,23 @@
           justSaved = saved ? saved.id : null;
           applyItems(data);
           drawList(saved ? saved.id : null);
-          if (saved) showDone(tr('restored', { word: saved.word }));
+          if (saved) showDone('restored', { word: saved.word });
         })
         .catch(failed);
     });
     // «في نصّك أيضاً: «ومحمد»» → the word's joined letters switched on, in one tap.
     function applyJoined(entry, btn) {
-      btn.disabled = true;
+      if (btn.getAttribute('aria-disabled') === 'true') return;
+      btn.setAttribute('aria-disabled', 'true');
       send('POST', cfg.url, { id: entry.id, word: entry.word, spoken: entry.spoken, with_prefixes: true })
         .then(function (data) {
           var saved = findSaved(data && data.items, entry.word);
           justSaved = saved ? saved.id : null;
           applyItems(data);
           drawList(saved ? saved.id : null, '[data-edit]');
-          if (saved) showDone(tr('applied', { word: saved.word }));
+          if (saved) showDone('applied', { word: saved.word });
         })
-        .catch(function (err) { btn.disabled = false; failed(err); });
+        .catch(function (err) { btn.removeAttribute('aria-disabled'); failed(err); });
     }
 
     // ---------- Marks, one letter at a time ----------
