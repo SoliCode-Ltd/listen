@@ -2296,3 +2296,22 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   .vs-lib-tabs .glide-thumb, .vs-lib-gender .glide-thumb, .vs-lib-age .glide-thumb { transition: none; }
 }
+
+/* Desktop: the panel's smaller text one step bigger, easier to read at arm's length. */
+@media (min-width: 900px) and (hover: hover) {
+  .vs-pron-head h2 { font-size: 1.3rem; }
+  .vs-pron-tabs button { font-size: 1.05rem; }
+  .vs-pron-total { font-size: .85rem; }
+  .vs-pron-q { font-size: 1.3rem; }
+  .vs-pron-help-text { font-size: 1rem; }
+  .vs-pron-help-foot, .vs-pron-list-foot, .vs-pron-save-note { font-size: .95rem; }
+  .vs-pron-example-gloss { font-size: .88rem; }
+  .vs-pron-mark-name { font-size: .86rem; }
+  .vs-pron-mark-glyph { font-size: 1.7rem; }
+  .vs-pron-from { font-size: 1.25rem; }
+  .vs-pron-also, .vs-pron-also-line, .vs-pron-limit-note, .vs-pron-field-error { font-size: 1rem; }
+  .vs-pron-word { font-size: 1.1rem; }
+  .vs-pron-spoken { font-size: 1.35rem; }
+  .vs-pron-tag { font-size: .85rem; }
+  .vs-pron-undo-text, .vs-pron-empty { font-size: 1.05rem; }
+}
