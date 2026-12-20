@@ -2726,7 +2726,8 @@
       chipFor = what;
       chip.textContent = tr(what.label);
       chip.hidden = false;
-      if (!below && r.top - chip.offsetHeight - 12 < 4) below = true;
+      // Above the word it must stay inside the text box: never over the toolbar's buttons.
+      if (!below && r.top - chip.offsetHeight - 10 < Math.max(4, box.top + 2)) below = true;
       chip.classList.toggle('is-below', below);
       var w = chip.offsetWidth;
       var page = document.documentElement.clientWidth;

@@ -2242,7 +2242,10 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron-to { font-size: 2.2rem; line-height: 1.65; }
   .vs-pron-by-marks { gap: .6rem; }
   .vs-pron-more.is-folded { margin-top: -.6rem; }
-  .vs-pron-mark { min-height: 68px; }
+  .vs-pron-mark { min-height: 68px; padding-inline: .1rem; }
+  .vs-pron-marks { gap: .3rem; }
+  /* A mark's English name («Damma (u)») stays on one line beside the others. */
+  .vs-pron-mark-name { font-size: .68rem; }
   .vs-pron-links { margin: -.6rem 0; }
   .vs-pron-example-item { padding-inline: .45rem; gap: .4rem; }
   /* Closing slides the sheet back down, the way it came up. */
