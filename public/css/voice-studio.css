@@ -1928,7 +1928,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-.vs-pron-letter:not(:disabled):hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); }
+@media (hover: hover) { .vs-pron-letter:not(:disabled):hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
 .vs-pron-letter.is-selected {
   border-color: var(--a, #7659FA);
   background: color-mix(in oklab, var(--a, #7659FA) 10%, var(--surface));
@@ -2026,9 +2026,9 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   font-weight: 600;
   cursor: pointer;
 }
-.vs-pron-row button:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
+@media (hover: hover) { .vs-pron-row button:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
 .vs-pron-row button.is-danger { color: var(--pron-danger); }
-.vs-pron-row button.is-danger:hover { background: color-mix(in oklab, var(--pron-danger) 8%, transparent); }
+@media (hover: hover) { .vs-pron-row button.is-danger:hover { background: color-mix(in oklab, var(--pron-danger) 8%, transparent); } }
 .vs-pron-empty { margin: 0; padding: .9rem .2rem; font-size: .88rem; line-height: 1.7; color: var(--muted); }
 .vs-pron-empty[hidden] { display: none; }
 /* The footer: one line of news beside the buttons, always the same height. */
@@ -2041,14 +2041,14 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-actions { flex: none; }
 .vs-pron-undo { font-size: .92rem; font-weight: 600; color: var(--text); }
 .vs-pron-undo-btn { flex: none; min-height: 44px; margin: -8px 0; padding: 0 .7rem; border: 0; border-radius: 9px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
-.vs-pron-undo-btn:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
+@media (hover: hover) { .vs-pron-undo-btn:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
 .vs-pron-undo-btn:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-save.is-busy { opacity: .7; cursor: progress; }
 /* Just saved: said where the member is looking, since the list is further down. */
 .vs-pron-done { font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--pron-ok); }
 .vs-pron-done svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .vs-pron-done-show { flex: none; display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: -8px 0; padding: 0 .6rem; border: 0; border-radius: 9px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
-.vs-pron-done-show:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
+@media (hover: hover) { .vs-pron-done-show:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
 .vs-pron-done-show:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-row.is-new { border-color: color-mix(in oklab, #12B76A 60%, var(--line)); animation: vs-pron-in .22s ease-out, vs-pron-new 1.8s ease-out 1; }
 @keyframes vs-pron-new { from { background: color-mix(in oklab, #12B76A 16%, var(--surface)); } to { background: var(--surface); } }
@@ -2086,7 +2086,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 }
 .vs-pron-example-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; transform: rotate(180deg); transition: transform .15s ease; }
 .vs-pron-example.is-folded .vs-pron-example-toggle svg { transform: none; }
-.vs-pron-example-toggle:hover { background: color-mix(in oklab, var(--a, #7659FA) 10%, transparent); }
+@media (hover: hover) { .vs-pron-example-toggle:hover { background: color-mix(in oklab, var(--a, #7659FA) 10%, transparent); } }
 .vs-pron-example-toggle:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-example.is-folded { padding-block: .6rem; }
 .vs-pron-example-body[hidden] { display: none; }
@@ -2110,7 +2110,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   cursor: pointer;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
-.vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); }
+@media (hover: hover) { .vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
 .vs-pron-example-item:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); box-shadow: 0 0 0 3px color-mix(in oklab, var(--a, #7659FA) 16%, transparent); }
 .vs-pron-example-word { font-size: 1.35rem; font-weight: 700; line-height: 1.6; }
@@ -2126,7 +2126,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   background: var(--a, #7659FA);
   transition: transform .15s ease;
 }
-.vs-pron-example-item:hover .vs-pron-play { transform: scale(1.06); }
+@media (hover: hover) { .vs-pron-example-item:hover .vs-pron-play { transform: scale(1.06); } }
 .vs-pron-play svg { width: 13px; height: 13px; fill: #fff; }
 .vs-pron-play-off { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-on { display: none; }
@@ -2142,9 +2142,11 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-joined { margin-top: .85rem; }
 .vs-pron-joined.is-folded { margin-top: 0; }
 .vs-pron-check { display: flex; align-items: flex-start; gap: .65rem; padding: .7rem .85rem; border: 1px solid color-mix(in oklab, var(--line) 85%, transparent); border-radius: 13px; background: color-mix(in oklab, var(--surface2) 40%, var(--surface)); cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
-.vs-pron-check:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 45%, var(--line)); }
+@media (hover: hover) { .vs-pron-check:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 45%, var(--line)); } }
 .vs-pron-check:has(input:checked) { border-color: color-mix(in oklab, var(--a, #7659FA) 70%, var(--line)); background: color-mix(in oklab, var(--a, #7659FA) 8%, var(--surface)); }
 .vs-pron-check input { flex: none; width: 20px; height: 20px; margin: .15rem 0 0; accent-color: var(--a, #7659FA); cursor: pointer; }
+/* The box drawn for the theme: dark on the dark page. */
+html:not([data-theme="light"]) .vs-pron-check input { color-scheme: dark; }
 .vs-pron-check input:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-check-text { display: grid; gap: .1rem; min-width: 0; }
 .vs-pron-check-label { font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--text); }
@@ -2155,7 +2157,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 /* A returning member's words, one tap away under the fields. */
 .vs-pron-jump { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: .35rem 0 -.35rem; margin-inline-start: -.6rem; padding: 0 .6rem; border: 0; border-radius: 10px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; }
 .vs-pron-jump[hidden] { display: none; }
-.vs-pron-jump:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
+@media (hover: hover) { .vs-pron-jump:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
 .vs-pron-jump:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-jump svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vs-pron-saved h3:focus { outline: none; }
