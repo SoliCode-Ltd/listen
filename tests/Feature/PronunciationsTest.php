@@ -57,11 +57,17 @@ class PronunciationsTest extends TestCase
 
     public function test_a_word_is_found_however_it_is_written(): void
     {
+        // Marks, invisible characters, the tatweel and ٱ never make another word…
         $this->assertSame(Pronunciations::key('عِلْم'), Pronunciations::key('علم'));
-        $this->assertSame(Pronunciations::key('أحمد'), Pronunciations::key('احمد'));
-        $this->assertSame(Pronunciations::key('مستشفى'), Pronunciations::key('مستشفي'));
-        $this->assertSame(Pronunciations::key('مدرسة'), Pronunciations::key('مدرسه'));
-        $this->assertSame(Pronunciations::key('GIF'), Pronunciations::key(' gif '));
+        $this->assertSame(Pronunciations::key("عل\u{200C}م"), Pronunciations::key('علم'));
+        $this->assertSame(Pronunciations::key('ٱبن'), Pronunciations::key('ابن'));
+        $this->assertSame(Pronunciations::key('O’Brien'), Pronunciations::key("O'Brien"));
+        $this->assertSame(Pronunciations::key('Gif'), Pronunciations::key(' gif '));
+        // …but ى/ي, ة/ه, the hamza forms and the case of an abbreviation do (rule B3 of the agreed rules).
+        $this->assertNotSame(Pronunciations::key('أحمد'), Pronunciations::key('احمد'));
+        $this->assertNotSame(Pronunciations::key('مستشفى'), Pronunciations::key('مستشفي'));
+        $this->assertNotSame(Pronunciations::key('مدرسة'), Pronunciations::key('مدرسه'));
+        $this->assertNotSame(Pronunciations::key('GIF'), Pronunciations::key('gif'));
 
         $said = $this->apply('قال إحمد: العلم نور، وعِلم أحمد كبير.', [['احمد', 'أَحْمَد'], ['علم', 'عِلْم']]);
         $this->assertSame('قال أَحْمَد: العلم نور، وعِلم أَحْمَد كبير.', $said['text'], 'only whole words: «العلم» and «وعلم» are other words');
@@ -86,9 +92,12 @@ class PronunciationsTest extends TestCase
     {
         $this->assertSame('', Pronunciations::direction('Nothing here', ['Lissen']));
         $this->assertSame(
-            'Pronounce these words exactly as they are written, following every vowel mark and letter: «عِلْم».',
+            'In this text the word «عِلْم» is written the way it is said. Read the whole text as you would without this note: '
+            .'the same pace, pitch and loudness on every word, with no stress, pause or slowing on that word.',
             Pronunciations::direction('هذا عِلْم نافع', ['عِلْم', 'لِسِن']),
         );
+        $this->assertStringContainsString('the words «عِلْم», «لِسِن» are written the way they are said', Pronunciations::direction('عِلْم لِسِن', ['عِلْم', 'لِسِن']));
+        $this->assertStringEndsWith('no stress, pause or slowing on those words.', Pronunciations::direction('عِلْم لِسِن', ['عِلْم', 'لِسِن']));
     }
 
     public function test_the_dialect_rewrite_cannot_respell_the_members_words(): void
@@ -295,8 +304,9 @@ class PronunciationsTest extends TestCase
             'pronounce' => ['Win'],
         ]);
 
-        $this->assertStringContainsString('Pronounce these words exactly as they are written, following every vowel mark and letter: «عِلْم».', $bodies[0]);
-        $this->assertStringContainsString('following every vowel mark and letter: «Win».', $bodies[1]);
+        $this->assertStringContainsString('In this text the word «عِلْم» is written the way it is said. Read the whole text as you would without this note', $bodies[0]);
+        $this->assertStringContainsString('the word «Win» is written the way it is said', $bodies[1]);
+        $this->assertStringNotContainsString('exactly as they are written', $bodies[0].$bodies[1]);
     }
 
     public function test_every_piece_of_a_long_voice_gets_the_same_direction(): void
@@ -325,7 +335,7 @@ class PronunciationsTest extends TestCase
 
         $this->assertGreaterThan(1, count($styles), 'made in several pieces');
         foreach ($styles as $style) {
-            $this->assertStringEndsWith('following every vowel mark and letter: «عِلْم».', $style, 'each piece is told the same, so the tone holds');
+            $this->assertStringEndsWith('the word «عِلْم» is written the way it is said. Read the whole text as you would without this note: the same pace, pitch and loudness on every word, with no stress, pause or slowing on that word.', $style, 'each piece is told the same, so the tone holds');
         }
     }
 
@@ -384,24 +394,36 @@ class PronunciationsTest extends TestCase
         $this->assertSame(['Win'], $this->spoken[1]['options']['pronounce']);
     }
 
-    public function test_the_admin_switches_it_off_and_on_in_tts_settings(): void
+    public function test_the_admin_switches_it_off_for_test_accounts_and_on_in_tts_settings(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(TtsSettings::class)
-            ->assertFormSet([Pronunciations::SETTING => true])
-            ->fillForm([Pronunciations::SETTING => false])
+            ->assertFormSet([Pronunciations::SETTING => Pronunciations::ON])
+            ->fillForm([Pronunciations::SETTING => Pronunciations::OFF])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertFalse(Pronunciations::enabled());
+        $this->assertFalse(Pronunciations::allowsMember(7));
 
         Livewire::test(TtsSettings::class)
-            ->assertFormSet([Pronunciations::SETTING => false])
-            ->fillForm([Pronunciations::SETTING => true])
+            ->assertFormSet([Pronunciations::SETTING => Pronunciations::OFF])
+            ->fillForm([Pronunciations::SETTING => Pronunciations::TEST, Pronunciations::MEMBERS_SETTING => '7, 9'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertFalse(Pronunciations::enabled(), 'not on for everyone');
+        $this->assertTrue(Pronunciations::allowsMember(7));
+        $this->assertFalse(Pronunciations::allowsMember(8));
+        $this->assertFalse(Pronunciations::allowsMember(null));
+
+        Livewire::test(TtsSettings::class)
+            ->assertFormSet([Pronunciations::SETTING => Pronunciations::TEST, Pronunciations::MEMBERS_SETTING => '7, 9'])
+            ->fillForm([Pronunciations::SETTING => Pronunciations::ON])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertTrue(Pronunciations::enabled());
+        $this->assertTrue(Pronunciations::allowsMember(8));
     }
 
     // ──────────────────────────────────────────────────────────────────

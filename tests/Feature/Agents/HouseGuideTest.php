@@ -90,6 +90,21 @@ class HouseGuideTest extends TestCase
         $this->assertStringNotContainsString('استنساخ الصوت', HouseAgent::knowledge('ar'));
     }
 
+    public function test_pronunciation_is_mentioned_only_when_it_is_on_for_everyone(): void
+    {
+        // Test accounts only: members do not have the button, so Raed and Sara say nothing of it.
+        SiteSetting::set('tts_pronunciations', 'test');
+        SiteSetting::set('tts_pronunciations_members', '1, 2');
+        $this->assertFalse(HouseGuide::open()['pron']);
+        $this->assertStringNotContainsString('# Pronunciation', HouseGuide::for('en'));
+        $this->assertStringNotContainsString('# النطق', HouseGuide::for('ar'));
+
+        SiteSetting::set('tts_pronunciations', '1');
+        $this->assertTrue(HouseGuide::open()['pron']);
+        $this->assertStringContainsString('# Pronunciation', HouseGuide::for('en'));
+        $this->assertStringContainsString('# النطق', HouseGuide::for('ar'));
+    }
+
     public function test_no_other_company_is_named_and_cancelling_is_not_on_the_pricing_page(): void
     {
         $this->openEverything();
