@@ -281,13 +281,14 @@ final class Pronunciations
      * ("Sara:" at the start of a line) stay as written, so its turns are still found.
      *
      * @param  list<string>  $labels  the dialogue's speaker names
+     * @param  (callable(string, string): bool)|null  $keepsDot  see applyEntries
      * @return array{text: string, spoken: list<string>} spoken: what was put in the text, for the voice's direction and the dialect rewrite's lock
      */
-    public static function apply(string $text, ?int $userId, array $labels = []): array
+    public static function apply(string $text, ?int $userId, array $labels = [], ?callable $keepsDot = null): array
     {
         $entries = self::allowsMember($userId) ? self::forUser($userId) : collect();
 
-        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels);
+        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels, $keepsDot);
     }
 
     /**
@@ -314,9 +315,12 @@ final class Pronunciations
     /**
      * @param  iterable<Pronunciation|array{word:string, spoken:string, with_prefixes?:bool}>  $entries
      * @param  list<string>  $labels
+     * @param  (callable(string, string): bool)|null  $keepsDot  for the voice only (SpeechText::forVoice): given a
+     *                                                           replaced word as written and the text after it, whether a full stop right after it stays
+     *                                                           (smoothing reads "Dr. Lee" as "Dr Lee": a saved "Dr" must not leave "Doctor. Lee")
      * @return array{text: string, spoken: list<string>}
      */
-    public static function applyEntries(string $text, iterable $entries, array $labels = []): array
+    public static function applyEntries(string $text, iterable $entries, array $labels = [], ?callable $keepsDot = null): array
     {
         $found = self::run($text, $entries, $labels);
         if ($found === []) {
@@ -326,8 +330,11 @@ final class Pronunciations
         $at = 0;
         $spoken = [];
         foreach ($found as $m) {
-            $out .= substr($text, $at, $m['s'] - $at).$m['replace'];
+            $out .= substr($text, $at, max(0, $m['s'] - $at)).$m['replace'];
             $at = $m['e'];
+            if ($keepsDot !== null && ($text[$at] ?? '') === '.' && ! $keepsDot(substr($text, $m['s'], $m['e'] - $m['s']), mb_strcut($text, $at + 1, 160))) {
+                $at++;
+            }
             $spoken[$m['output']] = true;
         }
 

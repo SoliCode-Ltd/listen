@@ -78,9 +78,18 @@ class RecheckUncheckedTextsCommand extends Command
         return self::SUCCESS;
     }
 
-    /** The text with the member's saved words in it (App\Support\SpeechText::forVoice), or null when they change nothing. */
+    /**
+     * What the voice read, when it differs from the typed text: as it was kept on the voice
+     * (settings_snapshot.spoken_text: the member's saved words, a translation, a dialect),
+     * or else the typed text with the member's saved words as they are now
+     * (App\Support\SpeechText::forVoice). Null when nothing changed it.
+     */
     private function spokenText(AudioGeneration $generation): ?string
     {
+        $kept = data_get($generation->settings_snapshot, 'spoken_text');
+        if (is_string($kept) && trim($kept) !== '') {
+            return trim($kept) !== trim((string) $generation->input_text) ? $kept : null;
+        }
         if (! $generation->user_id) {
             return null;
         }

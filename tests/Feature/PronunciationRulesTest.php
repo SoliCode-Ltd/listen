@@ -140,6 +140,25 @@ class PronunciationRulesTest extends TestCase
         $this->assertSame('forbidden there', BlockedGeneration::query()->sole()->metadata['spoken_text']);
     }
 
+    public function test_the_later_reading_reads_what_the_voice_read_when_it_was_kept(): void
+    {
+        Storage::fake('public');
+        Storage::fake('local');
+        $this->fakeReader('forbidden');
+        $member = User::factory()->create();
+        // The word was deleted since, or applied to a translation: what the voice read was kept on it.
+        $generation = $this->generation($member, 'hello there', [
+            'content_check' => TextContentCheck::UNCHECKED, 'status' => 'done', 'audio_path' => 'audio/y.mp3',
+            'settings_snapshot' => ['spoken_text' => 'forbidden there'],
+        ]);
+        Storage::disk('public')->put('audio/y.mp3', 'audio');
+
+        $this->artisan('listen:recheck-unchecked-texts')->assertSuccessful();
+
+        $this->assertSame(TextContentCheck::REFUSED, $generation->fresh()->content_check);
+        $this->assertSame(['hello there', 'forbidden there'], $this->read);
+    }
+
     // ──────────────────────────────────────────────────────────────────
     //  A2: the growth cap
     // ──────────────────────────────────────────────────────────────────
@@ -305,6 +324,31 @@ class PronunciationRulesTest extends TestCase
         $said = SpeechText::forVoice('في عام ٢٠٢٤م بدأنا!!', 'ar', $member->id);
         $this->assertSame('في عام ٢٠٢٤ ميلادياً بدأنا!', $said['text'], 'the member\'s word, then smoothing');
         $this->assertSame(['٢٠٢٤ ميلادياً'], $said['keep']);
+    }
+
+    public function test_a_full_stop_after_a_saved_word_stays_only_where_smoothing_keeps_it(): void
+    {
+        $member = User::factory()->create();
+        $this->word($member, 'Dr', 'Doctor');
+        $this->word($member, 'vs', 'versus');
+
+        $this->assertSame('Call Doctor Lee now. I saw the Doctor.', SpeechText::forVoice('Call Dr. Lee now. I saw the Dr.', 'en', $member->id)['text']);
+        $this->assertSame('us versus them.', SpeechText::forVoice('us vs. them.', 'en', $member->id)['text']);
+        // The panel underlines the same spans: only the voice's text loses the full stop.
+        $this->assertSame([[5, 7]], array_map(fn (array $m): array => [$m['start'], $m['end']], Pronunciations::matches('Call Dr. Lee', [['word' => 'Dr', 'spoken' => 'Doctor']])));
+    }
+
+    public function test_every_spelling_put_in_the_text_is_still_there_after_smoothing(): void
+    {
+        // The dialect rewrite locks these strings and the direction names them, in the text the voice reads.
+        $keepsDot = fn (string $word, string $after): bool => str_starts_with(SpeechText::smooth($word.'.'.$after), $word.'.');
+        foreach (PronunciationMatcherTest::cases() as $case) {
+            $said = Pronunciations::applyEntries((string) $case['text'], $case['entries'], $case['labels'] ?? [], $keepsDot);
+            $smoothed = SpeechText::smooth($said['text']);
+            foreach ($said['spoken'] as $spoken) {
+                $this->assertStringContainsString($spoken, $smoothed, $case['name']);
+            }
+        }
     }
 
     public function test_the_dialect_rewrite_may_put_the_members_words_in_its_own_order(): void

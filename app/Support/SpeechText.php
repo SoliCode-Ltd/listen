@@ -30,7 +30,9 @@ final class SpeechText
      */
     public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = []): array
     {
-        $pronounced = Pronunciations::apply($text, $userId, $speakers);
+        // A full stop after a replaced word stays only where smoothing would keep it after the word as written.
+        $keepsDot = fn (string $word, string $after): bool => str_starts_with(self::smooth($word.'.'.$after, $language), $word.'.');
+        $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot);
 
         return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
     }
