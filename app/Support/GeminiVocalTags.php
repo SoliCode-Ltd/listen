@@ -660,19 +660,21 @@ class GeminiVocalTags
      * the same way, so a dialect rewrite cannot respell them.
      *
      * @param  list<string>  $keep
-     * @return array{text: string, tags: array<int, string>}
+     * @return array{text: string, tags: array<int, string>, words: list<int>} words: the placeholders that are the member's words
      */
     public static function protect(string $text, array $keep = []): array
     {
         $tags = [];
+        $wordsAt = [];
         $keep = array_values(array_filter($keep, fn ($w): bool => is_string($w) && trim($w) !== ''));
         usort($keep, fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
         $words = $keep === [] ? '' : '|(?<![\p{L}\p{M}\p{N}])(?:'.implode('|', array_map(fn (string $w): string => preg_quote($w, '/'), $keep)).')(?![\p{L}\p{M}\p{N}])';
         $text = (string) preg_replace_callback(
             '/\[([^\[\]\n]{1,'.self::MAX_CUE_LENGTH.'})\]|<([^<>\s](?:[^<>\n]{0,'.(self::MAX_CUE_LENGTH - 2).'}[^<>\s])?)>'.$words.'/u',
-            function (array $m) use (&$tags): string {
+            function (array $m) use (&$tags, &$wordsAt): string {
                 if (($m[1] ?? '') === '' && ($m[2] ?? '') === '') {
                     // One of the member's words.
+                    $wordsAt[] = count($tags);
                     $tags[] = $m[0];
 
                     return ' [['.(count($tags) - 1).']] ';
@@ -688,17 +690,29 @@ class GeminiVocalTags
             $text,
         );
 
-        return ['text' => $text, 'tags' => $tags];
+        return ['text' => $text, 'tags' => $tags, 'words' => $wordsAt];
     }
 
     /**
-     * True when a rewrite kept every placeholder from protect(), once each and in order.
+     * True when a rewrite kept every placeholder from protect() exactly once. Sound and
+     * delivery tags must keep their order; the member's words ($free, protect()'s "words")
+     * may move, as a dialect puts words in its own order.
+     *
+     * @param  list<int>  $free
      */
-    public static function placeholdersIntact(string $text, int $count): bool
+    public static function placeholdersIntact(string $text, int $count, array $free = []): bool
     {
         preg_match_all('/\[\s*\[\s*(\d+)\s*\]\s*\]/u', $text, $m);
+        $found = array_map('intval', $m[1]);
+        $all = $count > 0 ? range(0, $count - 1) : [];
+        $sorted = $found;
+        sort($sorted);
+        if ($sorted !== $all) {
+            return false;
+        }
+        $fixed = array_values(array_diff($found, $free));
 
-        return array_map('intval', $m[1]) === ($count > 0 ? range(0, $count - 1) : []);
+        return $fixed === array_values(array_diff($all, $free));
     }
 
     /**
