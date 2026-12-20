@@ -2210,6 +2210,9 @@ html:not([data-theme="light"]) .vs-pron-check input { color-scheme: dark; }
   .vs-pron-tags { order: 3; flex-basis: 100%; }
   .vs-pron-also { order: 4; }
   .vs-pron-msg { flex: 1 0 100%; }
+  /* On its own row here, so a longer note may take a second line instead of losing its end. */
+  .vs-pron-msg > p { white-space: normal; }
+  .vs-pron-msg-text, .vs-pron-error { white-space: normal; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.5; }
   .vs-pron-actions { flex: 1 0 100%; }
   .vs-pron-field input { min-height: 50px; font-size: 1.15rem; }
   .vs-pron-mark-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
