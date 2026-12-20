@@ -106,6 +106,15 @@ foreach (AudioGeneration::query()->where('user_id', $user->id)->where('created_a
         }
         preg_match_all($marked, $text, $found);
         $row['as_written'] = array_values(array_unique($found[0]));
+        // What the voice read, when the member's saved words or a dialect spelling changed it.
+        $spokenText = (string) ($snapshot['spoken_text'] ?? '');
+        $row['voice_read'] = $spokenText === '' ? null : (static function () use ($spokenText, $marked): array {
+            preg_match_all($marked, $spokenText, $m);
+
+            return array_values(array_unique($m[0]));
+        })();
+        $row['saved_words_applied'] = $snapshot['pronounce'] ?? null;
+        $row['dialect_spellings'] = $snapshot['dialect_spellings'] ?? null;
     }
     $voices[] = $row;
 }
