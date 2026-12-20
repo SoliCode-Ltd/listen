@@ -127,7 +127,7 @@ final class HouseGuide
                 TXT,
                 'pron:pron' => <<<'TXT'
                 # النطق
-                - زر [[ui.dashboard.pron.button]] فوق النص: تُكتب الكلمة كما في النص وكيف تُنطق (بالتشكيل أو بكتابتها كما تُسمع)، ثم [[ui.dashboard.pron.add]]. الكلمات المحفوظة في [[ui.dashboard.pron.list_title]] (حتى 200)، وتُطبَّق على كل صوت جديد. الحفظ مجاني.
+                - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى 200)، وتُطبَّق على كل صوت جديد. الحفظ مجاني.
                 TXT,
                 'history' => <<<'TXT'
                 # السجل والمشاركة
@@ -257,7 +257,7 @@ final class HouseGuide
             TXT,
             'pron:pron' => <<<'TXT'
             # Pronunciation
-            - The [[ui.dashboard.pron.button]] button above the text: write the word as it is in the text and how to say it (with vowel marks, or spelled the way it sounds), then [[ui.dashboard.pron.add]]. Saved words are under [[ui.dashboard.pron.list_title]] (up to 200) and apply to every new voice. Saving is free.
+            - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to 200) and apply to every new voice. Saving is free.
             TXT,
             'history' => <<<'TXT'
             # History and sharing
