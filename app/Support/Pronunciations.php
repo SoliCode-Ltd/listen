@@ -354,7 +354,8 @@ final class Pronunciations
         // Exactly as written, every vowel mark followed (the member chose them); and read evenly,
         // so the word is not stressed or slowed.
         return 'Pronounce '.($one ? 'this word' : 'these words').' exactly as '.($one ? 'it is' : 'they are')
-            .' written, following every vowel mark and letter: «'.implode('», «', array_slice($here, 0, 20)).'». '
+            .' written, following every vowel mark and letter: «'.implode('», «', array_slice($here, 0, 20)).'», '
+            .'even where the dialect or accent asked for would say '.($one ? 'it' : 'them').' another way. '
             .'Say '.($one ? 'it' : 'them').' at the same pace, pitch and loudness as the rest of the text, '
             .'with no stress, pause or slowing.';
     }

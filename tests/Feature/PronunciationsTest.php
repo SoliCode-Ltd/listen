@@ -93,11 +93,11 @@ class PronunciationsTest extends TestCase
     {
         $this->assertSame('', Pronunciations::direction('Nothing here', ['Lissen']));
         $this->assertSame(
-            'Pronounce this word exactly as it is written, following every vowel mark and letter: «عِلْم». '
+            'Pronounce this word exactly as it is written, following every vowel mark and letter: «عِلْم», even where the dialect or accent asked for would say it another way. '
             .'Say it at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.',
             Pronunciations::direction('هذا عِلْم نافع', ['عِلْم', 'لِسِن']),
         );
-        $this->assertStringContainsString('Pronounce these words exactly as they are written, following every vowel mark and letter: «عِلْم», «لِسِن».', Pronunciations::direction('عِلْم لِسِن', ['عِلْم', 'لِسِن']));
+        $this->assertStringContainsString('Pronounce these words exactly as they are written, following every vowel mark and letter: «عِلْم», «لِسِن», even where the dialect or accent asked for would say them another way.', Pronunciations::direction('عِلْم لِسِن', ['عِلْم', 'لِسِن']));
         $this->assertStringEndsWith('Say them at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.', Pronunciations::direction('عِلْم لِسِن', ['عِلْم', 'لِسِن']));
     }
 
@@ -305,8 +305,8 @@ class PronunciationsTest extends TestCase
             'pronounce' => ['Win'],
         ]);
 
-        $this->assertStringContainsString('Pronounce this word exactly as it is written, following every vowel mark and letter: «عِلْم».', $bodies[0]);
-        $this->assertStringContainsString('following every vowel mark and letter: «Win».', $bodies[1]);
+        $this->assertStringContainsString('Pronounce this word exactly as it is written, following every vowel mark and letter: «عِلْم», even where', $bodies[0]);
+        $this->assertStringContainsString('following every vowel mark and letter: «Win», even where', $bodies[1]);
         $this->assertStringNotContainsString('exactly as they are written', $bodies[0].$bodies[1]);
     }
 
@@ -336,7 +336,7 @@ class PronunciationsTest extends TestCase
 
         $this->assertGreaterThan(1, count($styles), 'made in several pieces');
         foreach ($styles as $style) {
-            $this->assertStringEndsWith('following every vowel mark and letter: «عِلْم». Say it at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.', $style, 'each piece is told the same, so the tone holds');
+            $this->assertStringEndsWith('following every vowel mark and letter: «عِلْم», even where the dialect or accent asked for would say it another way. Say it at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.', $style, 'each piece is told the same, so the tone holds');
         }
     }
 
