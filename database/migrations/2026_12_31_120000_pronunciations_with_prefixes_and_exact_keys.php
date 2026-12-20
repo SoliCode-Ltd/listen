@@ -62,8 +62,37 @@ return new class extends Migration
         });
     }
 
+    /**
+     * Back to the old keys (folded alef, ya and ta marbuta, lower case), so the old code finds
+     * one row per word: where two of a member's words now share an old key («US» and «us»,
+     * «أحمد» and «احمد»), the newer is kept, before the column compares as before (on MySQL its
+     * unique index would refuse them otherwise).
+     */
     public function down(): void
     {
+        $rows = DB::table('pronunciations')->orderBy('id')->get(['id', 'user_id', 'word', 'updated_at']);
+        $keep = [];
+        foreach ($rows as $row) {
+            $key = self::oldKey((string) $row->word);
+            $slot = $row->user_id.'|'.$key;
+            if (! isset($keep[$slot]) || [(string) $row->updated_at, (int) $row->id] >= [(string) $keep[$slot]['updated_at'], (int) $keep[$slot]['id']]) {
+                $keep[$slot] = ['id' => (int) $row->id, 'updated_at' => $row->updated_at, 'key' => $key];
+            }
+        }
+        $kept = array_column($keep, 'key', 'id');
+        DB::transaction(function () use ($rows, $kept): void {
+            $older = $rows->pluck('id')->map(fn ($id): int => (int) $id)->reject(fn (int $id): bool => isset($kept[$id]))->values();
+            if ($older->isNotEmpty()) {
+                DB::table('pronunciations')->whereIn('id', $older->all())->delete();
+            }
+            foreach (array_keys($kept) as $id) {
+                DB::table('pronunciations')->where('id', $id)->update(['word_key' => '~'.$id]);
+            }
+            foreach ($kept as $id => $key) {
+                DB::table('pronunciations')->where('id', $id)->update(['word_key' => $key]);
+            }
+        });
+
         if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
             DB::statement('ALTER TABLE pronunciations MODIFY word_key VARCHAR(60) NOT NULL');
         }
@@ -72,5 +101,14 @@ return new class extends Migration
                 $table->dropColumn('with_prefixes');
             });
         }
+    }
+
+    /** The key as the code before this migration made it (main's Pronunciations::key). */
+    private static function oldKey(string $word): string
+    {
+        $word = (string) preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}]/u', '', $word);
+        $word = strtr($word, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ٱ' => 'ا', 'ى' => 'ي', 'ة' => 'ه']);
+
+        return mb_substr(mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $word))), 0, 60);
     }
 };

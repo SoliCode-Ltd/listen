@@ -579,6 +579,30 @@ class PronunciationRulesTest extends TestCase
         $this->assertFalse((bool) Pronunciation::query()->find($newer)->with_prefixes);
     }
 
+    public function test_rolling_the_migration_back_leaves_one_row_per_old_key(): void
+    {
+        $member = User::factory()->create();
+        $row = fn (string $word, string $spoken, string $at): int => (int) \DB::table('pronunciations')->insertGetId([
+            'user_id' => $member->id, 'word' => $word, 'word_key' => Pronunciations::key($word), 'spoken' => $spoken, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        // Four rows now, two words for the old code.
+        $us = $row('US', 'United States', '2026-12-01 10:00:00');
+        $usLower = $row('us', 'uhs', '2026-12-02 10:00:00');
+        $ahmad = $row('أحمد', 'أَحْمَد', '2026-12-03 10:00:00');
+        $bare = $row('احمد', 'اِحْمِد', '2026-12-01 10:00:00');
+        $migration = require base_path('database/migrations/2026_12_31_120000_pronunciations_with_prefixes_and_exact_keys.php');
+
+        $migration->down();
+
+        $this->assertSame([$usLower => 'us', $ahmad => 'احمد'], \DB::table('pronunciations')->orderBy('id')->pluck('word_key', 'id')->all(), 'the newer of each pair, with its old key');
+        $this->assertFalse(\Schema::hasColumn('pronunciations', 'with_prefixes'));
+
+        $migration->up();
+        $this->assertSame([$usLower => 'us', $ahmad => 'أحمد'], \DB::table('pronunciations')->orderBy('id')->pluck('word_key', 'id')->all());
+        $this->assertNull(\DB::table('pronunciations')->where('id', $us)->first());
+        $this->assertNull(\DB::table('pronunciations')->where('id', $bare)->first());
+    }
+
     // ──────────────────────────────────────────────────────────────────
 
     private function word(User $member, string $word, string $spoken, bool $joined = false): void
