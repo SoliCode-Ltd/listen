@@ -257,4 +257,60 @@ class PronunciationMatcherTest extends TestCase
 
         return $words;
     }
+
+    /**
+     * Step 1 of the panel shows the member's text with every word a button. Those words are the
+     * matcher's own (ListenPron.words): never a tag or a speaker's label, and every span the
+     * matcher changes begins at one of them, so a word that can be tapped is a word the voice reads.
+     */
+    public function test_the_panels_word_buttons_are_the_matchers_own_words(): void
+    {
+        $node = (new ExecutableFinder)->find('node');
+        if ($node === null) {
+            $this->markTestSkipped('Node is not installed.');
+        }
+
+        $input = tempnam(sys_get_temp_dir(), 'pron');
+        file_put_contents($input, json_encode([
+            'script' => public_path('js/voice-studio.js'),
+            'cases' => self::cases(),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $harness = <<<'JS'
+            const fs = require('fs');
+            const vm = require('vm');
+            const input = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+            vm.runInThisContext(fs.readFileSync(input.script, 'utf8'));
+            const P = globalThis.ListenPron;
+            const cut = (text, labels) => P.words(text, labels).map((w) => text.slice(w.start, w.end));
+            const out = {
+              // A sound, a delivery tag and a speaker's label are never words to pick.
+              tags: cut('Sara: مرحبا [calm] يا <laugh> محمد.\nAli : it\'s fine', ['Sara', 'Ali']),
+              plain: cut('Sara: مرحبا', []),
+              empty: cut('', []),
+              outside: [],
+              checked: 0,
+            };
+            // Every span the matcher changes begins at one of these words and ends inside or at one.
+            for (const c of input.cases) {
+              const words = P.words(c.text, c.labels || []);
+              for (const m of P.matches(c.text, c.entries, c.labels || [])) {
+                out.checked++;
+                if (!words.some((w) => w.start === m.start) || !words.some((w) => w.start < m.end && w.end >= m.end - 1)) out.outside.push(c.name);
+              }
+            }
+            process.stdout.write(JSON.stringify(out));
+            JS;
+        $process = new Process([$node, '-e', $harness, $input]);
+        $process->setTimeout(60);
+        $process->run();
+        @unlink($input);
+        $this->assertTrue($process->isSuccessful(), $process->getErrorOutput());
+        $out = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['مرحبا', 'يا', 'محمد', "it's", 'fine'], $out['tags']);
+        $this->assertSame(['Sara', 'مرحبا'], $out['plain']);
+        $this->assertSame([], $out['empty']);
+        $this->assertSame([], $out['outside']);
+        $this->assertGreaterThan(100, $out['checked']);
+    }
 }

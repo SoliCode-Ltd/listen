@@ -625,6 +625,17 @@
     return { text: found.length ? out + text.slice(at) : text, spoken: spoken };
   }
 
+  // The text's words as the matcher cuts them (never a tag or a speaker's label), for the
+  // panel's word buttons: [{start, end}] in text order. It reads only; no match depends on it.
+  function words(text, labels) {
+    text = String(text == null ? '' : text);
+    var out = [];
+    segments(text, labels).forEach(function (toks) {
+      toks.forEach(function (tk) { out.push({ start: tk.s, end: tk.e }); });
+    });
+    return out;
+  }
+
   root.ListenPron = {
     clean: clean,
     key: key,
@@ -634,7 +645,8 @@
     prepare: prepare,
     matches: matches,
     scan: scan,
-    apply: apply
+    apply: apply,
+    words: words
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
