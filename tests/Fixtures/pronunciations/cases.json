@@ -1,0 +1,2673 @@
+[
+    {
+        "name": "tag_angle_kept",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "قال <علم> ثم علم",
+        "expect_text": "قال <علم> ثم عِلْم",
+        "expect_spans": [
+            [
+                13,
+                16
+            ]
+        ],
+        "marked": "قال <علم> ثم ⟦علم⟧"
+    },
+    {
+        "name": "tag_square_kept",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "calm",
+                "spoken": "kalm",
+                "with_prefixes": false
+            }
+        ],
+        "text": "[calm] stay calm",
+        "expect_text": "[calm] stay kalm",
+        "expect_spans": [
+            [
+                12,
+                16
+            ]
+        ],
+        "marked": "[calm] stay ⟦calm⟧"
+    },
+    {
+        "name": "tag_too_long_is_text",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "calm",
+                "spoken": "kalm",
+                "with_prefixes": false
+            }
+        ],
+        "text": "[this is not a tag because it is far too long to be one calm]",
+        "expect_text": "[this is not a tag because it is far too long to be one kalm]",
+        "expect_spans": [
+            [
+                56,
+                60
+            ]
+        ],
+        "marked": "[this is not a tag because it is far too long to be one ⟦calm⟧]"
+    },
+    {
+        "name": "speaker_labels_kept",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "Sara",
+                "spoken": "Sahra",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Sara: <laugh> Sara is here [calm] Sara\nOmar: hi Sara",
+        "labels": [
+            "Sara",
+            "Omar"
+        ],
+        "expect_text": "Sara: <laugh> Sahra is here [calm] Sahra\nOmar: hi Sahra",
+        "expect_spans": [
+            [
+                14,
+                18
+            ],
+            [
+                34,
+                38
+            ],
+            [
+                48,
+                52
+            ]
+        ],
+        "marked": "Sara: <laugh> ⟦Sara⟧ is here [calm] ⟦Sara⟧\nOmar: hi ⟦Sara⟧"
+    },
+    {
+        "name": "speaker_label_only_at_line_start",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "Sara",
+                "spoken": "Sahra",
+                "with_prefixes": false
+            }
+        ],
+        "text": "hi Sara: there\n  Sara : yes",
+        "labels": [
+            "Sara"
+        ],
+        "expect_text": "hi Sahra: there\n  Sara : yes",
+        "expect_spans": [
+            [
+                3,
+                7
+            ]
+        ],
+        "marked": "hi ⟦Sara⟧: there\n  Sara : yes"
+    },
+    {
+        "name": "speaker_label_arabic",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "سارة",
+                "spoken": "سَارَة",
+                "with_prefixes": false
+            }
+        ],
+        "text": "سارة: مرحبا سارة\nعمر: أهلاً",
+        "labels": [
+            "سارة",
+            "عمر"
+        ],
+        "expect_text": "سارة: مرحبا سَارَة\nعمر: أهلاً",
+        "expect_spans": [
+            [
+                12,
+                16
+            ]
+        ],
+        "marked": "سارة: مرحبا ⟦سارة⟧\nعمر: أهلاً"
+    },
+    {
+        "name": "no_labels_no_protection",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "Sara",
+                "spoken": "Sahra",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Sara: hi",
+        "expect_text": "Sahra: hi",
+        "expect_spans": [
+            [
+                0,
+                4
+            ]
+        ],
+        "marked": "⟦Sara⟧: hi"
+    },
+    {
+        "name": "match_never_crosses_a_tag",
+        "rule": "B1",
+        "entries": [
+            {
+                "word": "Listen AI",
+                "spoken": "Lissen A I",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen <laugh> AI",
+        "expect_text": "Listen <laugh> AI",
+        "expect_spans": [],
+        "marked": "Listen <laugh> AI"
+    },
+    {
+        "name": "tatweel_inside_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هذا عـلـم نافع",
+        "expect_text": "هذا عِلْم نافع",
+        "expect_spans": [
+            [
+                4,
+                9
+            ]
+        ],
+        "marked": "هذا ⟦عـلـم⟧ نافع"
+    },
+    {
+        "name": "zwnj_inside_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هذا عل‌م نافع",
+        "expect_text": "هذا عِلْم نافع",
+        "expect_spans": [
+            [
+                4,
+                8
+            ]
+        ],
+        "marked": "هذا ⟦عل‌م⟧ نافع"
+    },
+    {
+        "name": "direction_marks_around_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "‏علم‏ نافع",
+        "expect_text": "‏عِلْم‏ نافع",
+        "expect_spans": [
+            [
+                1,
+                4
+            ]
+        ],
+        "marked": "‏⟦علم⟧‏ نافع"
+    },
+    {
+        "name": "saved_word_with_invisible_character",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "عل‌م",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هذا علم",
+        "expect_text": "هذا عِلْم",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "هذا ⟦علم⟧"
+    },
+    {
+        "name": "apostrophe_curly_in_text",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "O'Brien",
+                "spoken": "Oh Bryan",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Ask O’Brien today",
+        "expect_text": "Ask Oh Bryan today",
+        "expect_spans": [
+            [
+                4,
+                11
+            ]
+        ],
+        "marked": "Ask ⟦O’Brien⟧ today"
+    },
+    {
+        "name": "apostrophe_curly_in_entry",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "O’Brien",
+                "spoken": "Oh Bryan",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Ask O'Brien today",
+        "expect_text": "Ask Oh Bryan today",
+        "expect_spans": [
+            [
+                4,
+                11
+            ]
+        ],
+        "marked": "Ask ⟦O'Brien⟧ today"
+    },
+    {
+        "name": "quotes_around_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            }
+        ],
+        "text": "'Listen' and “Listen”",
+        "expect_text": "'Lissen' and “Lissen”",
+        "expect_spans": [
+            [
+                1,
+                7
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "'⟦Listen⟧' and “⟦Listen⟧”"
+    },
+    {
+        "name": "not_inside_a_longer_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listening and Listen and reListen",
+        "expect_text": "Listening and Lissen and reListen",
+        "expect_spans": [
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "Listening and ⟦Listen⟧ and reListen"
+    },
+    {
+        "name": "digits_are_part_of_the_token",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "COVID",
+                "spoken": "Koh vid",
+                "with_prefixes": false
+            }
+        ],
+        "text": "COVID19 and COVID",
+        "expect_text": "COVID19 and Koh vid",
+        "expect_spans": [
+            [
+                12,
+                17
+            ]
+        ],
+        "marked": "COVID19 and ⟦COVID⟧"
+    },
+    {
+        "name": "arabic_year_word",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "٢٠٢٤م",
+                "spoken": "٢٠٢٤ ميلادياً",
+                "with_prefixes": false
+            }
+        ],
+        "text": "في عام ٢٠٢٤م بدأنا.",
+        "expect_text": "في عام ٢٠٢٤ ميلادياً بدأنا.",
+        "expect_spans": [
+            [
+                7,
+                12
+            ]
+        ],
+        "marked": "في عام ⟦٢٠٢٤م⟧ بدأنا."
+    },
+    {
+        "name": "emoji_before_and_between",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            }
+        ],
+        "text": "😀 Listen 😀 Listen",
+        "expect_text": "😀 Lissen 😀 Lissen",
+        "expect_spans": [
+            [
+                3,
+                9
+            ],
+            [
+                13,
+                19
+            ]
+        ],
+        "marked": "😀 ⟦Listen⟧ 😀 ⟦Listen⟧"
+    },
+    {
+        "name": "multi_word_any_spaces",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Listen AI",
+                "spoken": "Lissen A I",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen\nAI and Listen   AI",
+        "expect_text": "Lissen A I and Lissen A I",
+        "expect_spans": [
+            [
+                0,
+                9
+            ],
+            [
+                14,
+                25
+            ]
+        ],
+        "marked": "⟦Listen\nAI⟧ and ⟦Listen   AI⟧"
+    },
+    {
+        "name": "multi_word_with_hyphen",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Wi-Fi",
+                "spoken": "Why Fy",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Wi-Fi and Wi Fi and WiFi",
+        "expect_text": "Why Fy and Wi Fi and WiFi",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦Wi-Fi⟧ and Wi Fi and WiFi"
+    },
+    {
+        "name": "space_entry_does_not_match_hyphen",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Wi Fi",
+                "spoken": "Why Fy",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Wi-Fi and Wi Fi",
+        "expect_text": "Wi-Fi and Why Fy",
+        "expect_spans": [
+            [
+                10,
+                15
+            ]
+        ],
+        "marked": "Wi-Fi and ⟦Wi Fi⟧"
+    },
+    {
+        "name": "word_with_symbols_around_is_never_matched",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "C++",
+                "spoken": "see plus plus",
+                "with_prefixes": false
+            }
+        ],
+        "text": "C++ and C",
+        "expect_text": "C++ and C",
+        "expect_spans": [],
+        "marked": "C++ and C"
+    },
+    {
+        "name": "empty_spelling_is_ignored",
+        "rule": "B2",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen",
+        "expect_text": "Listen",
+        "expect_spans": [],
+        "marked": "Listen"
+    },
+    {
+        "name": "ya_is_not_alef_maqsura",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "علي",
+                "spoken": "عَلِيّ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "جلس علي على الكرسي",
+        "expect_text": "جلس عَلِيّ على الكرسي",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "جلس ⟦علي⟧ على الكرسي"
+    },
+    {
+        "name": "alef_maqsura_is_not_ya",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "على",
+                "spoken": "عَلَى",
+                "with_prefixes": false
+            }
+        ],
+        "text": "جلس علي على الكرسي",
+        "expect_text": "جلس علي عَلَى الكرسي",
+        "expect_spans": [
+            [
+                8,
+                11
+            ]
+        ],
+        "marked": "جلس علي ⟦على⟧ الكرسي"
+    },
+    {
+        "name": "ta_marbuta_is_not_ha",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "عمه",
+                "spoken": "عَمُّه",
+                "with_prefixes": false
+            }
+        ],
+        "text": "زارتني عمة أحمد ثم عمه",
+        "expect_text": "زارتني عمة أحمد ثم عَمُّه",
+        "expect_spans": [
+            [
+                19,
+                22
+            ]
+        ],
+        "marked": "زارتني عمة أحمد ثم ⟦عمه⟧"
+    },
+    {
+        "name": "ha_is_not_ta_marbuta",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "عمة",
+                "spoken": "عَمَّة",
+                "with_prefixes": false
+            }
+        ],
+        "text": "زارتني عمة أحمد ثم عمه",
+        "expect_text": "زارتني عَمَّة أحمد ثم عمه",
+        "expect_spans": [
+            [
+                7,
+                10
+            ]
+        ],
+        "marked": "زارتني ⟦عمة⟧ أحمد ثم عمه"
+    },
+    {
+        "name": "maana_with_alef_maqsura",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "معنى",
+                "spoken": "مَعْنًى",
+                "with_prefixes": false
+            }
+        ],
+        "text": "أنا معني بهذا معنى",
+        "expect_text": "أنا معني بهذا مَعْنًى",
+        "expect_spans": [
+            [
+                14,
+                18
+            ]
+        ],
+        "marked": "أنا معني بهذا ⟦معنى⟧"
+    },
+    {
+        "name": "hamza_forms_differ",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "إن",
+                "spoken": "إِنَّ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "قال أن الأمر وقد آن الأوان إن الله",
+        "expect_text": "قال أن الأمر وقد آن الأوان إِنَّ الله",
+        "expect_spans": [
+            [
+                27,
+                29
+            ]
+        ],
+        "marked": "قال أن الأمر وقد آن الأوان ⟦إن⟧ الله"
+    },
+    {
+        "name": "bare_alef_entry_matches_any_alef",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "احمد",
+                "spoken": "أَحْمَد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "إحمد أحمد احمد آحمد",
+        "expect_text": "أَحْمَد أَحْمَد أَحْمَد أَحْمَد",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ],
+            [
+                10,
+                14
+            ],
+            [
+                15,
+                19
+            ]
+        ],
+        "marked": "⟦إحمد⟧ ⟦أحمد⟧ ⟦احمد⟧ ⟦آحمد⟧"
+    },
+    {
+        "name": "hamza_entry_matches_bare_alef_only",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "أحمد",
+                "spoken": "أَحْمَد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "احمد أحمد إحمد",
+        "expect_text": "أَحْمَد أَحْمَد إحمد",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ]
+        ],
+        "marked": "⟦احمد⟧ ⟦أحمد⟧ إحمد"
+    },
+    {
+        "name": "alef_wasla_in_text",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "ابن",
+                "spoken": "اِبْن",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هو ٱبن عمي",
+        "expect_text": "هو اِبْن عمي",
+        "expect_spans": [
+            [
+                3,
+                6
+            ]
+        ],
+        "marked": "هو ⟦ٱبن⟧ عمي"
+    },
+    {
+        "name": "decomposed_hamza_in_entry",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "أحمد",
+                "spoken": "أَحْمَد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "أحمد إحمد إحمد",
+        "expect_text": "أَحْمَد إحمد إحمد",
+        "expect_spans": [
+            [
+                0,
+                4
+            ]
+        ],
+        "marked": "⟦أحمد⟧ إحمد إحمد"
+    },
+    {
+        "name": "decomposed_hamza_in_text",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "أحمد",
+                "spoken": "أَحْمَد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "أحمد",
+        "expect_text": "أَحْمَد",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦أحمد⟧"
+    },
+    {
+        "name": "persian_yeh_is_another_letter",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "علي",
+                "spoken": "عَلِيّ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "علی و علي",
+        "expect_text": "علی و عَلِيّ",
+        "expect_spans": [
+            [
+                6,
+                9
+            ]
+        ],
+        "marked": "علی و ⟦علي⟧"
+    },
+    {
+        "name": "abbreviation_US_keeps_case",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "US",
+                "spoken": "United States",
+                "with_prefixes": false
+            },
+            {
+                "word": "IT",
+                "spoken": "I T",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Let us go. The US is big. Is it on? IT works.",
+        "expect_text": "Let us go. The United States is big. Is it on? I T works.",
+        "expect_spans": [
+            [
+                15,
+                17
+            ],
+            [
+                36,
+                38
+            ]
+        ],
+        "marked": "Let us go. The ⟦US⟧ is big. Is it on? ⟦IT⟧ works."
+    },
+    {
+        "name": "plain_word_any_case",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            }
+        ],
+        "text": "LISTEN listen Listen",
+        "expect_text": "Lissen Lissen Lissen",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "⟦LISTEN⟧ ⟦listen⟧ ⟦Listen⟧"
+    },
+    {
+        "name": "capital_first_letter_only_any_case",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "Nguyen",
+                "spoken": "Win",
+                "with_prefixes": false
+            }
+        ],
+        "text": "nguyen NGUYEN",
+        "expect_text": "Win Win",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ]
+        ],
+        "marked": "⟦nguyen⟧ ⟦NGUYEN⟧"
+    },
+    {
+        "name": "mixed_case_iPhone_keeps_case",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "iPhone",
+                "spoken": "eye phone",
+                "with_prefixes": false
+            }
+        ],
+        "text": "iPhone iphone IPHONE",
+        "expect_text": "eye phone iphone IPHONE",
+        "expect_spans": [
+            [
+                0,
+                6
+            ]
+        ],
+        "marked": "⟦iPhone⟧ iphone IPHONE"
+    },
+    {
+        "name": "mixed_case_McDonald_keeps_case",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "McDonald",
+                "spoken": "Mac Donald",
+                "with_prefixes": false
+            }
+        ],
+        "text": "McDonald Mcdonald",
+        "expect_text": "Mac Donald Mcdonald",
+        "expect_spans": [
+            [
+                0,
+                8
+            ]
+        ],
+        "marked": "⟦McDonald⟧ Mcdonald"
+    },
+    {
+        "name": "latin_accent_is_a_letter",
+        "rule": "B3",
+        "entries": [
+            {
+                "word": "café",
+                "spoken": "kafay",
+                "with_prefixes": false
+            }
+        ],
+        "text": "café café cafe",
+        "expect_text": "kafay kafay cafe",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                10
+            ]
+        ],
+        "marked": "⟦café⟧ ⟦café⟧ cafe"
+    },
+    {
+        "name": "alam_flag_stays",
+        "rule": "B4",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هذا عَلَم بلادي، وهذا عِلْم نافع، وقد عَلِمَ ذلك.",
+        "expect_text": "هذا عَلَم بلادي، وهذا عِلْم نافع، وقد عَلِمَ ذلك.",
+        "expect_spans": [
+            [
+                22,
+                27
+            ]
+        ],
+        "marked": "هذا عَلَم بلادي، وهذا ⟦عِلْم⟧ نافع، وقد عَلِمَ ذلك."
+    },
+    {
+        "name": "consistent_marks_replaced",
+        "rule": "B4",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "عِلم و علم",
+        "expect_text": "عِلْم و عِلْم",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                7,
+                10
+            ]
+        ],
+        "marked": "⟦عِلم⟧ و ⟦علم⟧"
+    },
+    {
+        "name": "marks_inside_must_be_the_members",
+        "rule": "B4",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "مُحمد محَمد محْمد",
+        "expect_text": "مُحَمَّد مُحَمَّد محْمد",
+        "expect_spans": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                11
+            ]
+        ],
+        "marked": "⟦مُحمد⟧ ⟦محَمد⟧ محْمد"
+    },
+    {
+        "name": "mark_order_does_not_matter",
+        "rule": "B4",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "محمَّد",
+        "expect_text": "مُحَمَّد",
+        "expect_spans": [
+            [
+                0,
+                6
+            ]
+        ],
+        "marked": "⟦محمَّد⟧"
+    },
+    {
+        "name": "respelling_never_overrides_marks",
+        "rule": "B4",
+        "entries": [
+            {
+                "word": "مسئول",
+                "spoken": "مَسْؤُول",
+                "with_prefixes": false
+            }
+        ],
+        "text": "هو مسئول و مَسئول",
+        "expect_text": "هو مَسْؤُول و مَسئول",
+        "expect_spans": [
+            [
+                3,
+                8
+            ]
+        ],
+        "marked": "هو ⟦مسئول⟧ و مَسئول"
+    },
+    {
+        "name": "damma_ending_kept",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "يا محمدُ",
+        "expect_text": "يا مُحَمَّدُ",
+        "expect_spans": [
+            [
+                3,
+                8
+            ]
+        ],
+        "marked": "يا ⟦محمدُ⟧"
+    },
+    {
+        "name": "tanween_ending_kept",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "محمدٌ رسول",
+        "expect_text": "مُحَمَّدٌ رسول",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦محمدٌ⟧ رسول"
+    },
+    {
+        "name": "member_vowel_replaced_by_text",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "كتاب",
+                "spoken": "كِتَابٌ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "في كتابٍ جميل و كتاب",
+        "expect_text": "في كِتَابٍ جميل و كِتَابٌ",
+        "expect_spans": [
+            [
+                3,
+                8
+            ],
+            [
+                16,
+                20
+            ]
+        ],
+        "marked": "في ⟦كتابٍ⟧ جميل و ⟦كتاب⟧"
+    },
+    {
+        "name": "member_sukun_never_replaced",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "بيت",
+                "spoken": "بَيْتْ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "بيتُ",
+        "expect_text": "بَيْتْ",
+        "expect_spans": [
+            [
+                0,
+                4
+            ]
+        ],
+        "marked": "⟦بيتُ⟧"
+    },
+    {
+        "name": "member_shadda_kept_vowel_added",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "عدو",
+                "spoken": "عَدُوّ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "عدوٌ",
+        "expect_text": "عَدُوٌّ",
+        "expect_spans": [
+            [
+                0,
+                4
+            ]
+        ],
+        "marked": "⟦عدوٌ⟧"
+    },
+    {
+        "name": "text_sukun_on_last_not_used",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "محمدْ",
+        "expect_text": "مُحَمَّد",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦محمدْ⟧"
+    },
+    {
+        "name": "each_word_keeps_its_ending",
+        "rule": "B5",
+        "entries": [
+            {
+                "word": "عبد الله",
+                "spoken": "عَبْد اللّٰه",
+                "with_prefixes": false
+            }
+        ],
+        "text": "قال عبدُ اللهِ",
+        "expect_text": "قال عَبْدُ اللّٰهِ",
+        "expect_spans": [
+            [
+                4,
+                14
+            ]
+        ],
+        "marked": "قال ⟦عبدُ اللهِ⟧"
+    },
+    {
+        "name": "tanween_on_alef",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "رأيت محمداً",
+        "expect_text": "رأيت مُحَمَّداً",
+        "expect_spans": [
+            [
+                5,
+                11
+            ]
+        ],
+        "marked": "رأيت ⟦محمداً⟧"
+    },
+    {
+        "name": "tanween_before_alef",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "رأيت محمدًا",
+        "expect_text": "رأيت مُحَمَّدًا",
+        "expect_spans": [
+            [
+                5,
+                11
+            ]
+        ],
+        "marked": "رأيت ⟦محمدًا⟧"
+    },
+    {
+        "name": "bare_final_alef_never_matches",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "علماً علما",
+        "expect_text": "عِلْماً علما",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦علماً⟧ علما"
+    },
+    {
+        "name": "word_ending_in_hamza_has_no_alef_ending",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "شيء",
+                "spoken": "شَيْء",
+                "with_prefixes": false
+            }
+        ],
+        "text": "شيء شيءًا",
+        "expect_text": "شَيْء شيءًا",
+        "expect_spans": [
+            [
+                0,
+                3
+            ]
+        ],
+        "marked": "⟦شيء⟧ شيءًا"
+    },
+    {
+        "name": "respelling_with_alef_ending",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "مسئول",
+                "spoken": "مَسْؤُول",
+                "with_prefixes": false
+            }
+        ],
+        "text": "مسئولاً و مسئولًا",
+        "expect_text": "مَسْؤُولاً و مَسْؤُولًا",
+        "expect_spans": [
+            [
+                0,
+                7
+            ],
+            [
+                10,
+                17
+            ]
+        ],
+        "marked": "⟦مسئولاً⟧ و ⟦مسئولًا⟧"
+    },
+    {
+        "name": "member_sukun_blocks_alef_ending",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "بيت",
+                "spoken": "بَيْتْ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "بيتاً",
+        "expect_text": "بيتاً",
+        "expect_spans": [],
+        "marked": "بيتاً"
+    },
+    {
+        "name": "member_vowel_dropped_before_alef_ending",
+        "rule": "B6",
+        "entries": [
+            {
+                "word": "كتاب",
+                "spoken": "كِتَابٌ",
+                "with_prefixes": false
+            }
+        ],
+        "text": "كتاباً",
+        "expect_text": "كِتَاباً",
+        "expect_spans": [
+            [
+                0,
+                6
+            ]
+        ],
+        "marked": "⟦كتاباً⟧"
+    },
+    {
+        "name": "joined_off_by_default",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "قال محمد ومحمد ولمحمد وبمحمد",
+        "expect_text": "قال مُحَمَّد ومحمد ولمحمد وبمحمد",
+        "expect_spans": [
+            [
+                4,
+                8
+            ]
+        ],
+        "marked": "قال ⟦محمد⟧ ومحمد ولمحمد وبمحمد"
+    },
+    {
+        "name": "joined_on",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": true
+            }
+        ],
+        "text": "قال محمد ومحمد ولمحمد وبمحمد فمحمد لمحمد فلمحمد كمحمد",
+        "expect_text": "قال مُحَمَّد ومُحَمَّد ولمُحَمَّد وبمُحَمَّد فمُحَمَّد لمُحَمَّد فلمُحَمَّد كمُحَمَّد",
+        "expect_spans": [
+            [
+                4,
+                8
+            ],
+            [
+                9,
+                14
+            ],
+            [
+                15,
+                21
+            ],
+            [
+                22,
+                28
+            ],
+            [
+                29,
+                34
+            ],
+            [
+                35,
+                40
+            ],
+            [
+                41,
+                47
+            ],
+            [
+                48,
+                53
+            ]
+        ],
+        "expect_joined": [
+            [
+                9,
+                14
+            ],
+            [
+                15,
+                21
+            ],
+            [
+                22,
+                28
+            ],
+            [
+                29,
+                34
+            ],
+            [
+                35,
+                40
+            ],
+            [
+                41,
+                47
+            ],
+            [
+                48,
+                53
+            ]
+        ],
+        "marked": "قال ⟦محمد⟧ ⟪ومحمد⟫ ⟪ولمحمد⟫ ⟪وبمحمد⟫ ⟪فمحمد⟫ ⟪لمحمد⟫ ⟪فلمحمد⟫ ⟪كمحمد⟫"
+    },
+    {
+        "name": "joined_prefix_marks_kept",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": true
+            }
+        ],
+        "text": "وَمحمد بِمحمد بـمحمد",
+        "expect_text": "وَمُحَمَّد بِمُحَمَّد بـمُحَمَّد",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "⟪وَمحمد⟫ ⟪بِمحمد⟫ ⟪بـمحمد⟫"
+    },
+    {
+        "name": "joined_with_alef_ending",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": true
+            }
+        ],
+        "text": "رأيت ومحمداً",
+        "expect_text": "رأيت ومُحَمَّداً",
+        "expect_spans": [
+            [
+                5,
+                12
+            ]
+        ],
+        "expect_joined": [
+            [
+                5,
+                12
+            ]
+        ],
+        "marked": "رأيت ⟪ومحمداً⟫"
+    },
+    {
+        "name": "joined_never_a_suffix",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": true
+            }
+        ],
+        "text": "محمدي ومحمدون",
+        "expect_text": "محمدي ومحمدون",
+        "expect_spans": [],
+        "marked": "محمدي ومحمدون"
+    },
+    {
+        "name": "joined_article_forms",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "العلم والعلم بالعلم للعلم كالعلم وللعلم فبالعلم وعلم",
+        "expect_text": "العِلْم والعِلْم بالعِلْم للعِلْم كالعِلْم وللعِلْم فبالعِلْم وعِلْم",
+        "expect_spans": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                12
+            ],
+            [
+                13,
+                19
+            ],
+            [
+                20,
+                25
+            ],
+            [
+                26,
+                32
+            ],
+            [
+                33,
+                39
+            ],
+            [
+                40,
+                47
+            ],
+            [
+                48,
+                52
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                12
+            ],
+            [
+                13,
+                19
+            ],
+            [
+                20,
+                25
+            ],
+            [
+                26,
+                32
+            ],
+            [
+                33,
+                39
+            ],
+            [
+                40,
+                47
+            ],
+            [
+                48,
+                52
+            ]
+        ],
+        "marked": "⟪العلم⟫ ⟪والعلم⟫ ⟪بالعلم⟫ ⟪للعلم⟫ ⟪كالعلم⟫ ⟪وللعلم⟫ ⟪فبالعلم⟫ ⟪وعلم⟫"
+    },
+    {
+        "name": "joined_article_wasla_not_hamza",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "ٱلعلم ألعلم",
+        "expect_text": "ٱلعِلْم ألعلم",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟪ٱلعلم⟫ ألعلم"
+    },
+    {
+        "name": "joined_case_ending_after_article",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "طلب العلمِ",
+        "expect_text": "طلب العِلْمِ",
+        "expect_spans": [
+            [
+                4,
+                10
+            ]
+        ],
+        "expect_joined": [
+            [
+                4,
+                10
+            ]
+        ],
+        "marked": "طلب ⟪العلمِ⟫"
+    },
+    {
+        "name": "saved_word_with_article",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "العلم",
+                "spoken": "العِلْم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "العلم والعلم بالعلم للعلم وللعلم لالعلم",
+        "expect_text": "العِلْم والعِلْم بالعِلْم للعِلْم وللعِلْم لالعلم",
+        "expect_spans": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                12
+            ],
+            [
+                13,
+                19
+            ],
+            [
+                20,
+                25
+            ],
+            [
+                26,
+                32
+            ]
+        ],
+        "expect_joined": [
+            [
+                6,
+                12
+            ],
+            [
+                13,
+                19
+            ],
+            [
+                20,
+                25
+            ],
+            [
+                26,
+                32
+            ]
+        ],
+        "marked": "⟦العلم⟧ ⟪والعلم⟫ ⟪بالعلم⟫ ⟪للعلم⟫ ⟪وللعلم⟫ لالعلم"
+    },
+    {
+        "name": "saved_word_with_article_off",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "العلم",
+                "spoken": "العِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "العلم والعلم للعلم",
+        "expect_text": "العِلْم والعلم للعلم",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟦العلم⟧ والعلم للعلم"
+    },
+    {
+        "name": "tanween_dropped_after_article",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "كتاب",
+                "spoken": "كِتَابٌ",
+                "with_prefixes": true
+            }
+        ],
+        "text": "الكتاب بكتاب بالكتابِ",
+        "expect_text": "الكِتَاب بكِتَابٌ بالكِتَابِ",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                12
+            ],
+            [
+                13,
+                21
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                12
+            ],
+            [
+                13,
+                21
+            ]
+        ],
+        "marked": "⟪الكتاب⟫ ⟪بكتاب⟫ ⟪بالكتابِ⟫"
+    },
+    {
+        "name": "leading_alef_vowel_dropped",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "ابن",
+                "spoken": "اِبْن",
+                "with_prefixes": true
+            }
+        ],
+        "text": "وابن لابن ابن",
+        "expect_text": "وابْن لابْن اِبْن",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ],
+            [
+                10,
+                13
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ]
+        ],
+        "marked": "⟪وابن⟫ ⟪لابن⟫ ⟦ابن⟧"
+    },
+    {
+        "name": "no_shadda_added_after_article",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "شمس",
+                "spoken": "شَمْس",
+                "with_prefixes": true
+            }
+        ],
+        "text": "الشمس الشَّمس",
+        "expect_text": "الشَمْس الشَّمس",
+        "expect_spans": [
+            [
+                0,
+                5
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟪الشمس⟫ الشَّمس"
+    },
+    {
+        "name": "allahumma_is_not_al_plus_lahum",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "لهم",
+                "spoken": "لَهُم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "اللهم لهم ولهم",
+        "expect_text": "اللهم لَهُم ولَهُم",
+        "expect_spans": [
+            [
+                6,
+                9
+            ],
+            [
+                10,
+                14
+            ]
+        ],
+        "expect_joined": [
+            [
+                10,
+                14
+            ]
+        ],
+        "marked": "اللهم ⟦لهم⟧ ⟪ولهم⟫"
+    },
+    {
+        "name": "article_before_lam_word",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "لحم",
+                "spoken": "لَحْم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "اللحم وللحم",
+        "expect_text": "اللَحْم وللَحْم",
+        "expect_spans": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                11
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                11
+            ]
+        ],
+        "marked": "⟪اللحم⟫ ⟪وللحم⟫"
+    },
+    {
+        "name": "kareem_not_reem_when_off",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "ريم",
+                "spoken": "رِيم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "كريم ريم",
+        "expect_text": "كريم رِيم",
+        "expect_spans": [
+            [
+                5,
+                8
+            ]
+        ],
+        "marked": "كريم ⟦ريم⟧"
+    },
+    {
+        "name": "kareem_is_k_plus_reem_when_on",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "ريم",
+                "spoken": "رِيم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "كريم ريم",
+        "expect_text": "كرِيم رِيم",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                8
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                4
+            ]
+        ],
+        "marked": "⟪كريم⟫ ⟦ريم⟧"
+    },
+    {
+        "name": "alhan_off",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "حان",
+                "spoken": "حَان",
+                "with_prefixes": false
+            }
+        ],
+        "text": "الحان حان",
+        "expect_text": "الحان حَان",
+        "expect_spans": [
+            [
+                6,
+                9
+            ]
+        ],
+        "marked": "الحان ⟦حان⟧"
+    },
+    {
+        "name": "alhan_on",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "حان",
+                "spoken": "حَان",
+                "with_prefixes": true
+            }
+        ],
+        "text": "الحان حان",
+        "expect_text": "الحَان حَان",
+        "expect_spans": [
+            [
+                0,
+                5
+            ],
+            [
+                6,
+                9
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                5
+            ]
+        ],
+        "marked": "⟪الحان⟫ ⟦حان⟧"
+    },
+    {
+        "name": "no_joined_letters_under_three_letters",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "من",
+                "spoken": "مَن",
+                "with_prefixes": true
+            }
+        ],
+        "text": "ومن من",
+        "expect_text": "ومن مَن",
+        "expect_spans": [
+            [
+                4,
+                6
+            ]
+        ],
+        "marked": "ومن ⟦من⟧"
+    },
+    {
+        "name": "never_seen",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "يكتب",
+                "spoken": "يَكْتُب",
+                "with_prefixes": true
+            }
+        ],
+        "text": "سيكتب ويكتب",
+        "expect_text": "سيكتب ويَكْتُب",
+        "expect_spans": [
+            [
+                6,
+                11
+            ]
+        ],
+        "expect_joined": [
+            [
+                6,
+                11
+            ]
+        ],
+        "marked": "سيكتب ⟪ويكتب⟫"
+    },
+    {
+        "name": "no_joined_letters_for_latin",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": true
+            }
+        ],
+        "text": "بListen Listen",
+        "expect_text": "بListen Lissen",
+        "expect_spans": [
+            [
+                8,
+                14
+            ]
+        ],
+        "marked": "بListen ⟦Listen⟧"
+    },
+    {
+        "name": "no_joined_letters_for_latin_spelling",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "ليسن",
+                "spoken": "Lissen",
+                "with_prefixes": true
+            }
+        ],
+        "text": "وليسن ليسن",
+        "expect_text": "وليسن Lissen",
+        "expect_spans": [
+            [
+                6,
+                10
+            ]
+        ],
+        "marked": "وليسن ⟦ليسن⟧"
+    },
+    {
+        "name": "longer_saved_word_wins_over_joined",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "كريم",
+                "spoken": "كَرِيم",
+                "with_prefixes": false
+            },
+            {
+                "word": "ريم",
+                "spoken": "رِيم",
+                "with_prefixes": true
+            }
+        ],
+        "text": "كريم وريم",
+        "expect_text": "كَرِيم ورِيم",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ]
+        ],
+        "expect_joined": [
+            [
+                5,
+                9
+            ]
+        ],
+        "marked": "⟦كريم⟧ ⟪وريم⟫"
+    },
+    {
+        "name": "joined_multi_word",
+        "rule": "B7",
+        "entries": [
+            {
+                "word": "عبد الله",
+                "spoken": "عَبْد اللّٰه",
+                "with_prefixes": true
+            }
+        ],
+        "text": "لعبد الله وعبد الله",
+        "expect_text": "لعَبْد اللّٰه وعَبْد اللّٰه",
+        "expect_spans": [
+            [
+                0,
+                9
+            ],
+            [
+                10,
+                19
+            ]
+        ],
+        "expect_joined": [
+            [
+                0,
+                9
+            ],
+            [
+                10,
+                19
+            ]
+        ],
+        "marked": "⟪لعبد الله⟫ ⟪وعبد الله⟫"
+    },
+    {
+        "name": "longer_entry_first",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            },
+            {
+                "word": "Listen AI",
+                "spoken": "Lissen A I",
+                "with_prefixes": false
+            },
+            {
+                "word": "Lissen",
+                "spoken": "wrong",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen AI and Listen.",
+        "expect_text": "Lissen A I and Lissen.",
+        "expect_spans": [
+            [
+                0,
+                9
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "⟦Listen AI⟧ and ⟦Listen⟧."
+    },
+    {
+        "name": "a_replacement_is_never_matched_again",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            },
+            {
+                "word": "Lissen",
+                "spoken": "wrong",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen Lissen",
+        "expect_text": "Lissen wrong",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ]
+        ],
+        "marked": "⟦Listen⟧ ⟦Lissen⟧"
+    },
+    {
+        "name": "overlap_longer_wins",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "New York",
+                "spoken": "Noo York",
+                "with_prefixes": false
+            },
+            {
+                "word": "York City Hall",
+                "spoken": "Yawk City Hall",
+                "with_prefixes": false
+            }
+        ],
+        "text": "New York City Hall",
+        "expect_text": "New Yawk City Hall",
+        "expect_spans": [
+            [
+                4,
+                18
+            ]
+        ],
+        "marked": "New ⟦York City Hall⟧"
+    },
+    {
+        "name": "overlap_same_length_text_order",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "Big Apple",
+                "spoken": "Big Apel",
+                "with_prefixes": false
+            },
+            {
+                "word": "Apple Pie",
+                "spoken": "Apel Pie",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Big Apple Pie",
+        "expect_text": "Big Apel Pie",
+        "expect_spans": [
+            [
+                0,
+                9
+            ]
+        ],
+        "marked": "⟦Big Apple⟧ Pie"
+    },
+    {
+        "name": "tie_exact_letters_win",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "احمد",
+                "spoken": "اِحْمِد",
+                "with_prefixes": false
+            },
+            {
+                "word": "أحمد",
+                "spoken": "أَحْمَد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "احمد أحمد إحمد",
+        "expect_text": "اِحْمِد أَحْمَد اِحْمِد",
+        "expect_spans": [
+            [
+                0,
+                4
+            ],
+            [
+                5,
+                9
+            ],
+            [
+                10,
+                14
+            ]
+        ],
+        "marked": "⟦احمد⟧ ⟦أحمد⟧ ⟦إحمد⟧"
+    },
+    {
+        "name": "tie_without_exact_is_read_as_written",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "أمن",
+                "spoken": "أَمْن",
+                "with_prefixes": false
+            },
+            {
+                "word": "آمن",
+                "spoken": "آمِن",
+                "with_prefixes": false
+            }
+        ],
+        "text": "أمن آمن امن",
+        "expect_text": "أَمْن آمِن امن",
+        "expect_spans": [
+            [
+                0,
+                3
+            ],
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "⟦أمن⟧ ⟦آمن⟧ امن"
+    },
+    {
+        "name": "tie_case",
+        "rule": "B8",
+        "entries": [
+            {
+                "word": "us",
+                "spoken": "uhs",
+                "with_prefixes": false
+            },
+            {
+                "word": "US",
+                "spoken": "you ess",
+                "with_prefixes": false
+            }
+        ],
+        "text": "US us Us",
+        "expect_text": "you ess uhs uhs",
+        "expect_spans": [
+            [
+                0,
+                2
+            ],
+            [
+                3,
+                5
+            ],
+            [
+                6,
+                8
+            ]
+        ],
+        "marked": "⟦US⟧ ⟦us⟧ ⟦Us⟧"
+    },
+    {
+        "name": "dot_dropped_before_a_name",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Call Dr. Lee now.",
+        "expect_text": "Call Doctor Lee now.",
+        "expect_spans": [
+            [
+                5,
+                8
+            ]
+        ],
+        "marked": "Call ⟦Dr.⟧ Lee now."
+    },
+    {
+        "name": "dot_kept_at_the_end",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "I saw the Dr.",
+        "expect_text": "I saw the Doctor.",
+        "expect_spans": [
+            [
+                10,
+                13
+            ]
+        ],
+        "marked": "I saw the ⟦Dr.⟧"
+    },
+    {
+        "name": "dot_kept_at_line_end",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "the Dr.\nNext",
+        "expect_text": "the Doctor.\nNext",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "the ⟦Dr.⟧\nNext"
+    },
+    {
+        "name": "dot_dropped_before_a_new_sentence",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "the Dr. He was kind.",
+        "expect_text": "the Doctor He was kind.",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "the ⟦Dr.⟧ He was kind."
+    },
+    {
+        "name": "dot_kept_before_punctuation",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "the Dr. (again)",
+        "expect_text": "the Doctor. (again)",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "the ⟦Dr.⟧ (again)"
+    },
+    {
+        "name": "dot_kept_before_trailing_spaces",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "see Dr.  ",
+        "expect_text": "see Doctor.  ",
+        "expect_spans": [
+            [
+                4,
+                7
+            ]
+        ],
+        "marked": "see ⟦Dr.⟧  "
+    },
+    {
+        "name": "dot_dropped_before_closing_bracket",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "(Dr.)",
+        "expect_text": "(Doctor)",
+        "expect_spans": [
+            [
+                1,
+                4
+            ]
+        ],
+        "marked": "(⟦Dr.⟧)"
+    },
+    {
+        "name": "no_dot_in_text_no_match",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Dr Lee",
+        "expect_text": "Dr Lee",
+        "expect_spans": [],
+        "marked": "Dr Lee"
+    },
+    {
+        "name": "dot_then_letter_no_match",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Dr.Lee",
+        "expect_text": "Dr.Lee",
+        "expect_spans": [],
+        "marked": "Dr.Lee"
+    },
+    {
+        "name": "abbreviation_with_inner_dots",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "e.g.",
+                "spoken": "for example",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Fruit, e.g. apples.",
+        "expect_text": "Fruit, for example apples.",
+        "expect_spans": [
+            [
+                7,
+                11
+            ]
+        ],
+        "marked": "Fruit, ⟦e.g.⟧ apples."
+    },
+    {
+        "name": "dot_entry_before_plain_entry",
+        "rule": "B9",
+        "entries": [
+            {
+                "word": "Dr",
+                "spoken": "Drive",
+                "with_prefixes": false
+            },
+            {
+                "word": "Dr.",
+                "spoken": "Doctor",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Dr. Lee on Dr 5",
+        "expect_text": "Doctor Lee on Drive 5",
+        "expect_spans": [
+            [
+                0,
+                3
+            ],
+            [
+                11,
+                13
+            ]
+        ],
+        "marked": "⟦Dr.⟧ Lee on ⟦Dr⟧ 5"
+    },
+    {
+        "name": "growth_cap_plus_200",
+        "rule": "A2",
+        "entries": [
+            {
+                "word": "a",
+                "spoken": "aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc",
+                "with_prefixes": false
+            }
+        ],
+        "text": "a a a a a a a a a a",
+        "expect_text": "aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc a a a a a a a a",
+        "expect_spans": [
+            [
+                0,
+                1
+            ],
+            [
+                2,
+                3
+            ]
+        ],
+        "marked": "⟦a⟧ ⟦a⟧ a a a a a a a a"
+    },
+    {
+        "name": "growth_cap_one_and_a_half",
+        "rule": "A2",
+        "entries": [
+            {
+                "word": "a",
+                "spoken": "aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc",
+                "with_prefixes": false
+            }
+        ],
+        "text": "a a a a a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "expect_text": "aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc aaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc a a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "expect_spans": [
+            [
+                0,
+                1
+            ],
+            [
+                2,
+                3
+            ],
+            [
+                4,
+                5
+            ]
+        ],
+        "marked": "⟦a⟧ ⟦a⟧ ⟦a⟧ a a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+        "name": "shorter_spelling_never_capped",
+        "rule": "A2",
+        "entries": [
+            {
+                "word": "Listen",
+                "spoken": "Lis",
+                "with_prefixes": false
+            }
+        ],
+        "text": "Listen Listen Listen x",
+        "expect_text": "Lis Lis Lis x",
+        "expect_spans": [
+            [
+                0,
+                6
+            ],
+            [
+                7,
+                13
+            ],
+            [
+                14,
+                20
+            ]
+        ],
+        "marked": "⟦Listen⟧ ⟦Listen⟧ ⟦Listen⟧ x"
+    },
+    {
+        "name": "member_words_together",
+        "rule": "mixed",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            },
+            {
+                "word": "جهال",
+                "spoken": "جُهال",
+                "with_prefixes": false
+            },
+            {
+                "word": "Listen",
+                "spoken": "Lissen",
+                "with_prefixes": false
+            },
+            {
+                "word": "محمد",
+                "spoken": "مُحَمَّد",
+                "with_prefixes": false
+            }
+        ],
+        "text": "<calm> علم نافع، و جهال كثيرون. Listen محمدٌ عَلَم",
+        "expect_text": "<calm> عِلْم نافع، و جُهال كثيرون. Lissen مُحَمَّدٌ عَلَم",
+        "expect_spans": [
+            [
+                7,
+                10
+            ],
+            [
+                19,
+                23
+            ],
+            [
+                32,
+                38
+            ],
+            [
+                39,
+                44
+            ]
+        ],
+        "marked": "<calm> ⟦علم⟧ نافع، و ⟦جهال⟧ كثيرون. ⟦Listen⟧ ⟦محمدٌ⟧ عَلَم"
+    },
+    {
+        "name": "tags_only",
+        "rule": "mixed",
+        "entries": [
+            {
+                "word": "علم",
+                "spoken": "عِلْم",
+                "with_prefixes": false
+            }
+        ],
+        "text": "<laugh> [calm]",
+        "expect_text": "<laugh> [calm]",
+        "expect_spans": [],
+        "marked": "<laugh> [calm]"
+    }
+]
