@@ -150,7 +150,7 @@ class DialectSpellingsTest extends TestCase
         $this->assertSame('done', $generation->status, (string) $generation->error_message);
         $part = $this->speech[0]['contents'][0]['parts'][0];
         $this->assertSame('وإذا عندچ جُهال... أووووو! هنا عالم ثاني!', $part['text'], 'what the voice reads');
-        $this->assertStringContainsString('the word «جُهال» is written the way it is said', $part['speech_metadata']['style'], 'and it is told the spelling stays');
+        $this->assertStringContainsString('following every vowel mark and letter: «جُهال»', $part['speech_metadata']['style'], 'and it is told the spelling stays');
         // The dialect rewrite never saw the word, so it cannot respell it.
         $this->assertNotSame([], $this->rewrites);
         $this->assertStringNotContainsString('جهال', implode("\n", $this->rewrites));
