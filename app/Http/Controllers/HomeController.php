@@ -1124,14 +1124,21 @@ class HomeController extends Controller
                 (int) $request->user()->id,
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
             );
-            $voiceOptions['pronounce'] = $forVoice['keep'];
             // The member's own words changed what the voice reads: that text is read too, like the typed one.
             if ($forVoice['keep'] !== []) {
                 $this->checkSpokenDemoText($forVoice['text'], $textForSpeech, $validated['style_prompt'] ?? null);
             }
+            // As in the studio: the variety's own fixed spellings («جهال» in an Iraqi voice is written «جُهال»).
+            $inDialect = SpeechText::forDialect(
+                $forVoice['text'],
+                $studioOptions['dialect'] ?? null,
+                $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
+                $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'dialect', 'name') : [],
+            );
+            $voiceOptions['pronounce'] = array_values(array_unique(array_merge($forVoice['keep'], $inDialect['keep'])));
 
             $audio = $ttsService->synthesizeAdvanced(
-                $forVoice['text'],
+                $inDialect['text'],
                 $validated['target_language'],
                 $voiceOptions,
                 $demoRoutingPlan,

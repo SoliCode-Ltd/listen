@@ -37,6 +37,52 @@ final class SpeechText
         return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
     }
 
+    /**
+     * The variety's own fixed spellings (App\Support\ArabicDialects::SPELLINGS) written into what
+     * the voice reads: «جهال» in an Iraqi voice becomes «جُهال». For every member, with the same
+     * whole-word matching as their own pronunciations, after those (a word the member wrote or
+     * saved with its marks keeps them). Not a setting: it is how the variety says the word.
+     * In a dialogue each speaker's lines take that speaker's own variety, or else the script's.
+     *
+     * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
+     * @param  array<string, string|null>  $speakerDialects  each speaker's own variety, by name
+     * @return array{text: string, keep: list<string>} keep: the spellings now in the text, to be read exactly
+     */
+    public static function forDialect(string $text, ?string $dialect, array $speakers = [], array $speakerDialects = []): array
+    {
+        $speakerDialects = array_filter(array_map(fn ($code): string => trim((string) $code), $speakerDialects), fn (string $code): bool => $code !== '');
+        $any = ArabicDialects::spellings($dialect) !== []
+            || array_filter($speakerDialects, fn (string $code): bool => ArabicDialects::spellings($code) !== []) !== [];
+        if (! $any || trim($text) === '') {
+            return ['text' => $text, 'keep' => []];
+        }
+        if ($speakerDialects === []) {
+            $written = Pronunciations::applyEntries($text, ArabicDialects::spellings($dialect), $speakers);
+
+            return ['text' => $written['text'], 'keep' => $written['spoken']];
+        }
+
+        // Line by line: a line belongs to the speaker named at its start, or to the one before it.
+        $names = implode('|', array_map(fn (string $name): string => preg_quote(trim($name), '/'), array_keys($speakerDialects)));
+        $lines = explode("\n", $text);
+        $keep = [];
+        $own = null;
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^[ \t]*('.$names.')[ \t]*:/u', $line, $m) === 1) {
+                $own = $speakerDialects[$m[1]] ?? null;
+            }
+            $spellings = ArabicDialects::spellings($own ?? $dialect);
+            if ($spellings === []) {
+                continue;
+            }
+            $written = Pronunciations::applyEntries($line, $spellings, $speakers);
+            $lines[$i] = $written['text'];
+            $keep = array_merge($keep, $written['spoken']);
+        }
+
+        return ['text' => implode("\n", $lines), 'keep' => array_values(array_unique($keep))];
+    }
+
     public static function enabled(): bool
     {
         return (string) SiteSetting::get(self::SETTING, '1') !== '0';
