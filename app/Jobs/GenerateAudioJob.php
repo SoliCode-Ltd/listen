@@ -577,6 +577,9 @@ class GenerateAudioJob implements ShouldQueue
         if ($match === null || $words->containsProfanity($textForSpeech)) {
             return;
         }
+        if (HiddenAudio::ready()) {
+            $generation->forceFill(['content_check' => TextContentCheck::REFUSED])->saveQuietly();
+        }
         app(BlockedGenerationLogger::class)->logFromContentCheck($generation, ['category' => 'words'], false, $spokenText, $match);
 
         throw new ContentRefusedException('words', 'A refused word in the text the voice reads.');

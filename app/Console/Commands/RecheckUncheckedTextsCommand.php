@@ -54,8 +54,9 @@ class RecheckUncheckedTextsCommand extends Command
             $spoken = $ruling['verdict'] === TextContentCheck::ALLOWED ? $this->spokenText($generation) : null;
             $wordMatch = null;
             if ($spoken !== null) {
+                // Not for a translated voice: a listed word the translation brought in is not the member's.
                 $words = app(ProfanityFilter::class);
-                $wordMatch = $words->containsProfanity((string) $generation->input_text) ? null : $words->firstMatch($spoken);
+                $wordMatch = $generation->translate || $words->containsProfanity((string) $generation->input_text) ? null : $words->firstMatch($spoken);
                 $ruling = $wordMatch !== null
                     ? ['verdict' => TextContentCheck::REFUSED, 'category' => 'words', 'reason' => 'A refused word in the text the voice read.']
                     : $check->check($spoken, $generation->style_prompt);

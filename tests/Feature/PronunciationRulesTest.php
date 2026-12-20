@@ -173,6 +173,9 @@ class PronunciationRulesTest extends TestCase
         GenerateAudioJob::dispatchSync($generation->id);
 
         $this->assertSame('failed', $generation->fresh()->status);
+        if (HiddenAudio::ready()) {
+            $this->assertSame(TextContentCheck::REFUSED, $generation->fresh()->content_check);
+        }
         $this->assertSame([], $this->spoken, 'no voice was made');
         $logged = BlockedGeneration::query()->where('user_id', $member->id)->sole();
         $this->assertSame('هذا كريم جدا', $logged->input_text, 'logged as typed');
@@ -272,6 +275,21 @@ class PronunciationRulesTest extends TestCase
         $this->assertSame(TextContentCheck::REFUSED, $generation->fresh()->content_check);
         $this->assertSame(['هذا كريم جدا'], $this->read, 'the word list, not a second paid reading');
         $this->assertSame('كس', BlockedGeneration::query()->sole()->matched_term);
+    }
+
+    public function test_the_later_reading_leaves_a_listed_word_a_translation_brought(): void
+    {
+        $this->fakeReader('forbidden');
+        $member = User::factory()->create();
+        $generation = $this->generation($member, 'hello there', [
+            'content_check' => TextContentCheck::UNCHECKED, 'status' => 'done', 'translate' => true, 'target_language' => 'ar',
+            'settings_snapshot' => ['spoken_text' => 'هذا كس هلو', 'pronounce' => ['هلو']],
+        ]);
+
+        $this->artisan('listen:recheck-unchecked-texts')->assertSuccessful();
+
+        $this->assertSame(TextContentCheck::ALLOWED, $generation->fresh()->content_check);
+        $this->assertSame(0, (int) BlockedGeneration::query()->count());
     }
 
     public function test_the_later_reading_skips_a_text_only_smoothing_changed(): void
