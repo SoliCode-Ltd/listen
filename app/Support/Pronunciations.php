@@ -338,7 +338,7 @@ final class Pronunciations
 
     /**
      * A line for the voice's direction, when the text it reads has any of the member's
-     * words: they are written the way they are said, and read evenly like the rest
+     * words: pronounced exactly as written, every vowel mark followed, and read evenly like the rest
      * (the same wording as the automatic readings, Tashkeel\WordReadings::direction).
      *
      * @param  list<string>  $spoken
@@ -351,10 +351,12 @@ final class Pronunciations
         }
         $one = count($here) === 1;
 
-        return 'In this text '.($one ? 'the word «' : 'the words «').implode('», «', array_slice($here, 0, 20)).'» '
-            .($one ? 'is written the way it is said' : 'are written the way they are said')
-            .'. Read the whole text as you would without this note: the same pace, pitch and loudness on every word, '
-            .'with no stress, pause or slowing on '.($one ? 'that word' : 'those words').'.';
+        // Exactly as written, every vowel mark followed (the member chose them); and read evenly,
+        // so the word is not stressed or slowed.
+        return 'Pronounce '.($one ? 'this word' : 'these words').' exactly as '.($one ? 'it is' : 'they are')
+            .' written, following every vowel mark and letter: «'.implode('», «', array_slice($here, 0, 20)).'». '
+            .'Say '.($one ? 'it' : 'them').' at the same pace, pitch and loudness as the rest of the text, '
+            .'with no stress, pause or slowing.';
     }
 
     /**
