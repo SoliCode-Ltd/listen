@@ -23,7 +23,7 @@ on:
       report:
         description: "cloud-bill: what Google Cloud's billing table holds now, by invoice month and kind of row (looks only; needs the key kept in Billing → Spending). profit: the profit sheet of Billing → Profit by month in cents, how long it took to build, and what is kept in Spending. api-costs: what the site records the speech providers cost, by month, to set beside Google's bills. stats: the usual snapshot. sales-days: the last days' sales and where the buyers came from (scripts/stats/sales_days.php). listen-rating-reach: how many members could have been asked to rate Listen, were asked and answered (scripts/stats/listen_rating_reach.php)"
         type: choice
-        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains, newsletter-links, generation-errors, failed-voices, api-costs, profit, cloud-bill, listen-rating-reach, ad-spend-days, ad-signups-by-country, dialect-defaults, whatsapp-chats, connected-apps, demo-funnel, agent-name-letters]
+        options: [stats, sales-days, campaign-payers, member-profile, revenue, newsletter-domains, newsletter-links, generation-errors, failed-voices, api-costs, profit, cloud-bill, listen-rating-reach, ad-spend-days, ad-signups-by-country, dialect-defaults, whatsapp-chats, connected-apps, demo-funnel, agent-name-letters, member-word-voices]
         default: stats
       days:
         description: "sales-days and campaign-payers: how many days back (1-60; campaign-payers up to 90). generation-errors and failed-voices: how many days back (1-90)"
@@ -33,6 +33,12 @@ on:
         default: ''
       customer:
         description: "member-profile: the member's Stripe customer id (cus_...)"
+        default: ''
+      email_sha256:
+        description: "member-word-voices: SHA-256 of the member's lower-cased email"
+        default: ''
+      word_hex:
+        description: "member-word-voices: the word, as the hex of its UTF-8 bytes"
         default: ''
   # Also runs (both targets) when the stats script or this workflow changes on the
   # working branch, so it can be exercised before it reaches the default branch.
@@ -69,7 +75,9 @@ jobs:
           DAYS: ${{ inputs.days || '21' }}
           CAMPAIGN: ${{ inputs.campaign || '0' }}
           CUSTOMER: ${{ inputs.customer || '' }}
-          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || inputs.report == 'generation-errors' && 'scripts/stats/generation_errors.php' || inputs.report == 'failed-voices' && 'scripts/stats/failed_voices.php' || inputs.report == 'api-costs' && 'scripts/stats/api_costs.php' || inputs.report == 'profit' && 'scripts/stats/profit_months.php' || inputs.report == 'cloud-bill' && 'scripts/stats/google_cloud_bill.php' || inputs.report == 'listen-rating-reach' && 'scripts/stats/listen_rating_reach.php' || inputs.report == 'ad-spend-days' && 'scripts/stats/ad_spend_days.php' || inputs.report == 'ad-signups-by-country' && 'scripts/stats/ad_signups_by_country.php' || inputs.report == 'dialect-defaults' && 'scripts/stats/dialect_defaults.php' || inputs.report == 'whatsapp-chats' && 'scripts/stats/whatsapp_chats.php' || inputs.report == 'connected-apps' && 'scripts/stats/connected_apps.php' || inputs.report == 'demo-funnel' && 'scripts/stats/demo_funnel.php' || inputs.report == 'agent-name-letters' && 'scripts/stats/agent_name_letters.php' || 'scripts/stats/saas_stats.php' }}
+          EMAIL_SHA256: ${{ inputs.email_sha256 || '' }}
+          WORD_HEX: ${{ inputs.word_hex || '' }}
+          SCRIPT: ${{ inputs.report == 'sales-days' && 'scripts/stats/sales_days.php' || inputs.report == 'campaign-payers' && 'scripts/stats/campaign_payers.php' || inputs.report == 'member-profile' && 'scripts/stats/member_profile.php' || inputs.report == 'revenue' && 'scripts/stats/revenue_months.php' || inputs.report == 'newsletter-domains' && 'scripts/stats/newsletter_domains.php' || inputs.report == 'newsletter-links' && 'scripts/stats/newsletter_links.php' || inputs.report == 'generation-errors' && 'scripts/stats/generation_errors.php' || inputs.report == 'failed-voices' && 'scripts/stats/failed_voices.php' || inputs.report == 'api-costs' && 'scripts/stats/api_costs.php' || inputs.report == 'profit' && 'scripts/stats/profit_months.php' || inputs.report == 'cloud-bill' && 'scripts/stats/google_cloud_bill.php' || inputs.report == 'listen-rating-reach' && 'scripts/stats/listen_rating_reach.php' || inputs.report == 'ad-spend-days' && 'scripts/stats/ad_spend_days.php' || inputs.report == 'ad-signups-by-country' && 'scripts/stats/ad_signups_by_country.php' || inputs.report == 'dialect-defaults' && 'scripts/stats/dialect_defaults.php' || inputs.report == 'whatsapp-chats' && 'scripts/stats/whatsapp_chats.php' || inputs.report == 'connected-apps' && 'scripts/stats/connected_apps.php' || inputs.report == 'demo-funnel' && 'scripts/stats/demo_funnel.php' || inputs.report == 'agent-name-letters' && 'scripts/stats/agent_name_letters.php' || inputs.report == 'member-word-voices' && 'scripts/stats/member_word_voices.php' || 'scripts/stats/saas_stats.php' }}
         run: |
           set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
@@ -85,6 +93,7 @@ jobs:
           case "$CAMPAIGN" in ''|*[!0-9]*) echo "::error::campaign must be a number"; exit 1 ;; esac
           case "$CUSTOMER" in ''|cus_*) ;; *) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
           case "$CUSTOMER" in *[!A-Za-z0-9_]*) echo "::error::customer must be a Stripe customer id"; exit 1 ;; esac
+          case "$EMAIL_SHA256$WORD_HEX" in *[!0-9a-f]*) echo "::error::email_sha256 and word_hex must be hex"; exit 1 ;; esac
 
           install -m 700 -d ~/.ssh
           # Keys pasted from Windows can carry CRLF line endings, which OpenSSH rejects.
@@ -95,7 +104,7 @@ jobs:
           ssh-keyscan -T 15 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
           # Find the app root on the server, then let its PHP run the script from stdin.
-          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN STATS_CUSTOMER=$CUSTOMER php"
+          remote="for d in ${APP_PATH:+'$APP_PATH'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done; STATS_MONTHS=$MONTHS STATS_DAYS=$DAYS STATS_CAMPAIGN=$CAMPAIGN STATS_CUSTOMER=$CUSTOMER STATS_EMAIL_SHA256=$EMAIL_SHA256 STATS_WORD_HEX=$WORD_HEX php"
           ssh -i ~/.ssh/id_stats -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "$remote" \
             < "$SCRIPT" > stats.json
 
