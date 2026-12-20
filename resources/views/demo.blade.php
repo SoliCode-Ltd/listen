@@ -218,7 +218,9 @@
 
         {{-- Right: the voice library and fine-tuning (shared with the dashboard) --}}
         <aside class="vs-side reveal">
-          <x-voice-studio.panel :show-tags="true" :pronunciations="\App\Support\Pronunciations::panel(auth()->id())">
+          {{-- The «النطق» panel's words, or null while it is off for this member: read once, for the panel and for the line under a finished voice. --}}
+          @php $studioPronunciations = \App\Support\Pronunciations::panel(auth()->id()); @endphp
+          <x-voice-studio.panel :show-tags="true" :pronunciations="$studioPronunciations">
             {{-- The library filters speakers by gender itself; the page script still reads this field. --}}
             <select id="voice_gender" class="vs-hidden-field" tabindex="-1" aria-hidden="true">
               <option value="all">{{ __('ui.demo.any') }}</option>
@@ -281,6 +283,10 @@
             @endinapp
           ></audio>
           <div class="audio-meta" id="audioMeta" role="status"></div>
+          {{-- A word said wrong? Opens the «النطق» panel on the text. Only while the panel is on for this member; the studio script shows it. --}}
+          @if($studioPronunciations)
+            <button type="button" class="vs-pron-fix" data-vs-pron-fix hidden>{{ __('ui.dashboard.pron.fix') }}</button>
+          @endif
           {{-- A voice has just been made: Starter's offer running now, if any, with a button straight
                to its checkout (App\Support\DemoOffer). Inside the Listen app nothing is sold. --}}
           @inapp

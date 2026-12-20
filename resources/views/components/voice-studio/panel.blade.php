@@ -44,12 +44,12 @@
           'fusha' => array_keys(array_filter(\App\Support\ArabicDialects::ALL, fn (array $d, string $code): bool => ($d['region'] ?? '') === 'fusha' && $code !== 'ar-XA-WH', ARRAY_FILTER_USE_BOTH)),
           // Recorded once with a studio voice, so hearing them costs the member nothing.
           'examples' => [
-              'ar' => ['text' => __('ui.dashboard.pron.example_ar_text'), 'rule' => __('ui.dashboard.pron.example_ar_rule'), 'items' => [
+              'ar' => ['text' => __('ui.dashboard.pron.example_ar_text'), 'items' => [
                   ['spoken' => 'عِلْم', 'gloss' => __('ui.dashboard.pron.example_ar_gloss.ilm'), 'audio' => asset('audio/pronunciation/ar-ilm.mp3')],
                   ['spoken' => 'عَلَم', 'gloss' => __('ui.dashboard.pron.example_ar_gloss.alam'), 'audio' => asset('audio/pronunciation/ar-alam.mp3')],
                   ['spoken' => 'عَلِمَ', 'gloss' => __('ui.dashboard.pron.example_ar_gloss.alima'), 'audio' => asset('audio/pronunciation/ar-alima.mp3')],
               ]],
-              'en' => ['text' => __('ui.dashboard.pron.example_en_text'), 'rule' => __('ui.dashboard.pron.example_en_rule'), 'items' => [
+              'en' => ['text' => __('ui.dashboard.pron.example_en_text'), 'items' => [
                   ['spoken' => 'reed', 'gloss' => __('ui.dashboard.pron.example_en_gloss.reed'), 'audio' => asset('audio/pronunciation/en-reed.mp3')],
                   ['spoken' => 'red', 'gloss' => __('ui.dashboard.pron.example_en_gloss.red'), 'audio' => asset('audio/pronunciation/en-red.mp3')],
               ]],
