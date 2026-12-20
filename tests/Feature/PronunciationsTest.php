@@ -429,6 +429,31 @@ class PronunciationsTest extends TestCase
         $this->assertTrue(Pronunciations::allowsMember($member->id));
     }
 
+    public function test_admin_accounts_only_reads_an_admins_words_and_never_a_members(): void
+    {
+        $this->seedFreePlan();
+        $this->fakeSpeech();
+        $admin = User::factory()->create(['is_admin' => true]);
+        $member = User::factory()->create();
+        foreach ([$admin, $member] as $owner) {
+            Pronunciation::query()->create(['user_id' => $owner->id, 'word' => 'Nguyen', 'word_key' => Pronunciations::key('Nguyen'), 'spoken' => 'Win']);
+        }
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ADMINS);
+
+        foreach ([$admin, $member] as $owner) {
+            GenerateAudioJob::dispatchSync(AudioGeneration::create([
+                'user_id' => $owner->id, 'input_text' => 'Meet Dr. Nguyen today!!', 'source_language' => 'en',
+                'target_language' => 'en', 'voice_tier' => 'standard', 'voice_name' => 'en-US-Wavenet-C',
+                'translate' => false, 'status' => 'queued',
+            ])->id);
+        }
+
+        $this->assertSame('Meet Dr Win today!', $this->spoken[0]['text'], 'the admin\'s word is read');
+        $this->assertSame(['Win'], $this->spoken[0]['options']['pronounce']);
+        $this->assertSame('Meet Dr Nguyen today!', $this->spoken[1]['text'], 'the member\'s saved word waits');
+        $this->assertSame([], $this->spoken[1]['options']['pronounce'] ?? []);
+    }
+
     public function test_the_migration_moves_a_saved_off_to_admin_accounts_and_leaves_other_choices(): void
     {
         $migration = require database_path('migrations/2026_12_31_130000_pronunciations_for_admin_accounts_first.php');
