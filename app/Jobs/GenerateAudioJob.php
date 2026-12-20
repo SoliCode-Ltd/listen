@@ -238,6 +238,19 @@ class GenerateAudioJob implements ShouldQueue
                 'speed' => $generation->speed ?? 1.0,
                 'pitch' => $generation->pitch ?? 0.0,
             ], $plan);
+            // The variety's own fixed spellings, for every member whatever their saved words
+            // (App\Support\SpeechText::forDialect): «جهال» in an Iraqi voice is written «جُهال».
+            $memberWords = $keepAsWritten;
+            $inDialect = SpeechText::forDialect(
+                $spokenText,
+                $studioOptions['dialect'] ?? null,
+                array_map('strval', $speakers),
+                $requestedTier !== VoiceTier::STANDARD && $generation->is_dialogue
+                    ? array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'dialect', 'name')
+                    : [],
+            );
+            $spokenText = $inDialect['text'];
+            $keepAsWritten = array_values(array_unique(array_merge($keepAsWritten, $inDialect['keep'])));
             // "Keep my words exactly": the script is read as written, in the chosen accent (App\Support\KeepWords).
             $keepWords = KeepWords::on($generation);
             // === Cloned voice detection ===
@@ -397,7 +410,7 @@ class GenerateAudioJob implements ShouldQueue
             // never charges twice. A generation failed meanwhile (swept as stuck, its
             // credits already given back) is not delivered or charged.
             $spend->stop();
-            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $keepAsWritten, $spend, $autoReadings): bool {
+            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $memberWords, $inDialect, $spend, $autoReadings): bool {
                 $locked = AudioGeneration::query()->whereKey($generation->id)->lockForUpdate()->first();
                 if (! $locked || $locked->status !== 'processing') {
                     return false;
@@ -416,9 +429,13 @@ class GenerateAudioJob implements ShouldQueue
                     // What the voice read when it differs from the text (pronunciations, abbreviations), for support.
                     $snapshot['spoken_text'] = mb_substr($spokenText, 0, 20000);
                 }
-                if ($keepAsWritten !== []) {
+                if ($memberWords !== []) {
                     // The member's own words were in it: a later reading (listen:recheck-unchecked-texts) reads that text too.
-                    $snapshot['pronounce'] = array_slice($keepAsWritten, 0, 50);
+                    $snapshot['pronounce'] = array_slice($memberWords, 0, 50);
+                }
+                if ($inDialect['keep'] !== []) {
+                    // The variety's own spellings written into it (ArabicDialects::SPELLINGS), for support.
+                    $snapshot['dialect_spellings'] = array_slice($inDialect['keep'], 0, 50);
                 }
                 if ($autoReadings !== null) {
                     // The automatic step on this voice: words marked, what it took the text for, kept result or asked, time.

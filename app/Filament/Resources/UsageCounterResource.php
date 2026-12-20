@@ -468,8 +468,11 @@ class UsageCounterResource extends Resource
      */
     private static function planInfo(UsageCounter $record): array
     {
-        // Remembered for this request only (several columns ask for the same row).
-        $key = spl_object_id(request()).':'.$record->user_id.':'.$record->period_ym.':'.$record->updated_at?->timestamp;
+        // Remembered for this request only (several columns ask for the same row). The row's own
+        // credits are part of the key: a gift or extra credits added in the second the row was
+        // last saved leave its time unchanged, and must not be answered from before them.
+        $key = spl_object_id(request()).':'.$record->user_id.':'.$record->period_ym.':'.$record->updated_at?->timestamp
+            .':'.(int) $record->bonus_chars.':'.(int) $record->extra_chars;
         if (isset(self::$planCache[$key])) {
             return self::$planCache[$key];
         }

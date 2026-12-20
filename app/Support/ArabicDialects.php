@@ -705,6 +705,49 @@ final class ArabicDialects
     }
 
     /**
+     * Words a variety says another way than their bare letters read: written with their marks
+     * before the voice reads the text (App\Support\SpeechText::forDialect), for every member,
+     * whatever their own saved words. A note in MARKERS only asks the voice; this writes it.
+     * By family (every Iraqi variety shares "ar-IQ"). Only words with one meaning in that
+     * variety; the bare word also covers «الـ» and a joined و ف ب ك ل before it.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public const SPELLINGS = [
+        // «جهال»: children. A damma on the ج and a single ه (not Fusha's «جُهّال», the ignorant).
+        'ar-IQ' => [
+            'جهال' => 'جُهال',
+            'جهالي' => 'جُهالي',
+            'جهالك' => 'جُهالك',
+            'جهالچ' => 'جُهالچ',
+            'جهالنا' => 'جُهالنا',
+            'جهالكم' => 'جُهالكم',
+            'جهالهم' => 'جُهالهم',
+            'جهالها' => 'جُهالها',
+        ],
+    ];
+
+    /**
+     * The fixed spellings of a variety, as the pronunciation matcher takes them.
+     *
+     * @return list<array{word: string, spoken: string, with_prefixes: bool}>
+     */
+    public static function spellings(?string $code): array
+    {
+        $code = (string) self::normalize($code);
+        $out = [];
+        foreach (self::SPELLINGS as $family => $words) {
+            if ($code === $family || str_starts_with($code, $family.'-')) {
+                foreach ($words as $word => $spoken) {
+                    $out[] = ['word' => $word, 'spoken' => $spoken, 'with_prefixes' => true];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * One line about each variety for the dialect cards: where it is spoken
      * and what stands out, in English and Arabic.
      *

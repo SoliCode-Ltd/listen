@@ -135,6 +135,21 @@ class MonthlyUsageAdminTest extends TestCase
         $this->get('/admin/usage-counters/member/abc')->assertNotFound();
     }
 
+    public function test_a_gift_in_the_same_second_changes_what_the_period_allows(): void
+    {
+        // The page remembers a period's allowance while it draws. A gift added in the very second
+        // the row was last saved must not be answered with the allowance from before it.
+        $this->freezeSecond();
+        $member = User::factory()->create();
+        app(PlanAccessService::class)->assignPlan($member, $this->starter);
+        $row = UsageCounter::query()->create(['user_id' => $member->id, 'period_ym' => CreditPeriod::current($member->id)['key'], 'total_chars' => 1000]);
+        $this->assertSame(500000, UsageCounterResource::allowance($row));
+
+        app(CharGiftService::class)->grant(Subscription::query()->where('user_id', $member->id)->latest('id')->firstOrFail(), 2500, null, $member);
+
+        $this->assertSame(502500, UsageCounterResource::allowance($row->fresh()));
+    }
+
     public function test_a_gift_from_the_member_page_is_added_and_shown_at_once(): void
     {
         $member = User::factory()->create(['email' => 'gifted@example.test']);
