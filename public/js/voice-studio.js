@@ -117,9 +117,12 @@
       var composed = u.raw.normalize('NFC');
       var chars = Array.from(composed || u.raw);
       var base = chars.shift();
-      return { b: base === '\u2019' ? "'" : base, m: chars, s: u.s, e: u.e };
+      var b = base === '\u2019' ? "'" : base;
+      return { b: b, m: chars, s: u.s, e: u.e, k: letterKey(b) };
     });
   }
+  // A letter's place in the quick index: every alef as one, any case as one (a wider net than same()).
+  function letterKey(c) { return ALEFS.indexOf(c) >= 0 ? 'ا' : c.toLowerCase(); }
   function bases(units) { return units.map(function (u) { return u.b; }).join(''); }
 
   // 3. The saved word in tokens, or null when it is not one.
@@ -198,7 +201,11 @@
       letters: letters,
       prefixes: !!withPrefixes && prefixesAllowed(word, spoken),
       al: first.length > 2 && BARE_ALEFS.indexOf(first[0].b) >= 0 && first[1].b === 'ل',
-      tail: ['ا', 'ة', 'ى', 'ء'].indexOf(last[last.length - 1].b) < 0
+      tail: ['ا', 'ة', 'ى', 'ء'].indexOf(last[last.length - 1].b) < 0,
+      // For the quick look in matchAt: the first word's length and last letter.
+      firstLength: first.length,
+      firstLast: first[first.length - 1].b,
+      firstCased: toks[0].cased
     };
   }
 
@@ -217,8 +224,14 @@
     var at = {};
     list.forEach(function (c) {
       var k = c.tokens.length + ':' + c.letters + ':' + (c.dot ? 1 : 0);
-      if (!(k in at)) { at[k] = groups.length; groups.push([]); }
-      groups[at[k]].push(c);
+      if (!(k in at)) { at[k] = groups.length; groups.push({ entries: [], index: {} }); }
+      var group = groups[at[k]];
+      // Each group's words by the last letter of their first word, so a text's word is held
+      // against the few that can match it, in the same order as the whole group.
+      c.pos = group.entries.length;
+      group.entries.push(c);
+      var key = letterKey(c.firstLast);
+      (group.index[key] = group.index[key] || []).push(c);
     });
     return { prepared: true, groups: groups, size: list.length };
   }
@@ -254,7 +267,7 @@
   // The entry at the text's i-th token, or null.
   function matchAt(text, toks, i, entry, claimed) {
     var n = entry.tokens.length;
-    if (i + n > toks.length) return null;
+    if (i + n > toks.length || !mayMatch(toks[i].units, entry)) return null;
     for (var k = 0; k < n; k++) {
       if (claimed[i + k]) return null;
       if (k > 0 && gap(text.slice(toks[i + k - 1].e, toks[i + k].s)) !== entry.gaps[k - 1]) return null;
@@ -275,6 +288,17 @@
       parts.push(part);
     }
     return { entry: entry, parts: parts, exact: exact, s: toks[i].s, e: end };
+  }
+
+  // A quick look before the full one (a text has thousands of words and a member up to 200):
+  // what matchToken needs of the first word, its length and its last letter (or the one
+  // before an «اً» ending), checked first.
+  function mayMatch(units, entry) {
+    var n = units.length;
+    var len = entry.firstLength;
+    var tail = entry.tail && entry.tokens.length === 1;
+    if (entry.prefixes ? n < len : (n !== len && !(tail && n === len + 1))) return false;
+    return same(units[n - 1].b, entry.firstLast, entry.firstCased) || (tail && n >= 2 && same(units[n - 2].b, entry.firstLast, entry.firstCased));
   }
 
   // One token of the text against the entry's k-th token: joined letters (p), the saved
@@ -428,7 +452,12 @@
         for (var i = 0; i < toks.length; i++) {
           if (claimed[si][i]) continue;
           var candidates = [];
-          group.forEach(function (entry) {
+          var units = toks[i].units;
+          var near = group.index[units[units.length - 1].k] || [];
+          if (units.length > 1 && units[units.length - 2].k !== units[units.length - 1].k) {
+            near = near.concat(group.index[units[units.length - 2].k] || []).sort(function (a, b) { return a.pos - b.pos; });
+          }
+          near.forEach(function (entry) {
             var c = matchAt(text, toks, i, entry, claimed[si]);
             if (c) candidates.push(c);
           });

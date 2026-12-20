@@ -2192,6 +2192,12 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   /* Long English names wrap to two even lines instead of running past the edge. */
   .vs-pron-mark-name { white-space: normal; text-wrap: balance; text-align: center; line-height: 1.2; }
   .vs-pron-foot { flex-wrap: wrap; gap: .45rem; }
+  /* A row: the word and its buttons on one line, what is in the text under them. */
+  .vs-pron-row { gap: .25rem .5rem; }
+  .vs-pron-pair { order: 1; }
+  .vs-pron-row-actions { order: 2; }
+  .vs-pron-tags { order: 3; flex-basis: 100%; }
+  .vs-pron-also { order: 4; }
   .vs-pron-msg { flex: 1 0 100%; }
   .vs-pron-actions { flex: 1 0 100%; }
   .vs-pron-field input { min-height: 50px; font-size: 1.15rem; }
