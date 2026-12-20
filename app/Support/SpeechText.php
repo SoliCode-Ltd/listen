@@ -62,8 +62,11 @@ final class SpeechText
             return ['text' => $written['text'], 'keep' => $written['spoken']];
         }
 
-        // Line by line: a line belongs to the speaker named at its start, or to the one before it.
-        $names = implode('|', array_map(fn (string $name): string => preg_quote(trim($name), '/'), array_keys($speakerDialects)));
+        // Line by line: a line belongs to the speaker named at its start (any speaker, with a
+        // variety of their own or not), or to the one before it.
+        $known = array_values(array_unique(array_filter(array_map(fn ($name): string => trim((string) $name), array_merge($speakers, array_keys($speakerDialects))), fn (string $name): bool => $name !== '')));
+        usort($known, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        $names = implode('|', array_map(fn (string $name): string => preg_quote($name, '/'), $known));
         $lines = explode("\n", $text);
         $keep = [];
         $own = null;

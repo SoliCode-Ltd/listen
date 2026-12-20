@@ -123,6 +123,16 @@ class DialectSpellingsTest extends TestCase
         $this->assertSame("علي: عندي جُهال اثنين\nمنى: الجهال حلوين\nوبعدين الجهال يكبرون\nعلي: إي والله جُهال", $written['text']);
         $this->assertSame(['جُهال'], $written['keep']);
 
+        // A speaker with no variety of their own never takes the speaker's before them.
+        $this->assertSame(
+            "علي: عندي جُهال\nمنى: الجهال حلوين\nعلي: جُهال",
+            SpeechText::forDialect("علي: عندي جهال\nمنى: الجهال حلوين\nعلي: جهال", null, ['علي', 'منى'], ['علي' => 'ar-IQ'])['text'],
+        );
+        // …but takes the script's, when the script has one.
+        $this->assertSame(
+            "علي: عندي جهال\nمنى: الجُهال حلوين",
+            SpeechText::forDialect("علي: عندي جهال\nمنى: الجهال حلوين", 'ar-IQ', ['علي', 'منى'], ['علي' => 'ar-EG'])['text'],
+        );
         // No variety of their own: the script's.
         $this->assertSame(
             "علي: عندي جُهال\nمنى: الجُهال حلوين",
