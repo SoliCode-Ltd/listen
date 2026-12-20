@@ -338,6 +338,29 @@ class PronunciationRulesTest extends TestCase
         $this->assertSame([[5, 7]], array_map(fn (array $m): array => [$m['start'], $m['end']], Pronunciations::matches('Call Dr. Lee', [['word' => 'Dr', 'spoken' => 'Doctor']])));
     }
 
+    public function test_smoothing_never_eats_into_a_spelling_with_marks(): void
+    {
+        $member = User::factory()->create();
+        $this->word($member, 'محمد', 'مُحَمَّد');
+        $this->word($member, 'علم', 'عِلْم');
+
+        // A spelling ends in a mark, not in «د» or «م»: «. أحمد», a year and a time after it change nothing.
+        foreach ([
+            'قال محمد. أحمد جاء' => 'قال مُحَمَّد. أحمد جاء',
+            'ولد عام ٢٠٢٤ محمد' => 'ولد عام ٢٠٢٤ مُحَمَّد',
+            'الساعة ٩ محمد' => 'الساعة ٩ مُحَمَّد',
+            'وصلنا الساعة ٩ م. محمد معنا' => 'وصلنا الساعة ٩ مساءً. مُحَمَّد معنا',
+            'هذا علم. أحمد يعرفه' => 'هذا عِلْم. أحمد يعرفه',
+        ] as $typed => $read) {
+            $said = SpeechText::forVoice($typed, 'ar', $member->id);
+            $this->assertSame($read, $said['text'], $typed);
+            foreach ($said['keep'] as $spelling) {
+                $this->assertStringContainsString($spelling, $said['text'], 'the dialect rewrite still finds the word to lock');
+                $this->assertNotSame('', Pronunciations::direction($said['text'], $said['keep']));
+            }
+        }
+    }
+
     public function test_every_spelling_put_in_the_text_is_still_there_after_smoothing(): void
     {
         // The dialect rewrite locks these strings and the direction names them, in the text the voice reads.

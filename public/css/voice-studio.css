@@ -1809,6 +1809,9 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 
 /* A fixed height: a part that unfolds or a note that appears never moves the dialog's edges. */
 .vs-pron .vs-modal-dialog { width: min(620px, 100%); height: min(88vh, 860px); overflow: clip; }
+/* overflow: clip is no scroll box, so the grid would size the dialog to its widest line (a long
+   saved word in the footer) and push it off a phone's screen: it keeps its own width instead. */
+.vs-pron .vs-modal-dialog { min-width: 0; }
 /* Text colours that read at 4.5:1 or more: the site's own red and green, darker in the light theme. */
 .vs-pron { --pron-danger: var(--danger, #ee4a77); --pron-ok: color-mix(in oklab, #12B76A 72%, var(--text)); }
 html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; }
