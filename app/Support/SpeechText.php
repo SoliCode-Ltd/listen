@@ -20,17 +20,21 @@ final class SpeechText
     private const TAG = '/(<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\])/u';
 
     /**
-     * What a voice reads for a member: abbreviations written out, then the member's own
-     * pronunciations (App\Support\Pronunciations), last so nothing changes their spelling.
+     * What a voice reads for a member: the member's own pronunciations
+     * (App\Support\Pronunciations) on the text as they wrote it, as the panel underlines
+     * them (so a saved «Dr.» or «٢٠٢٤م» is found before smoothing changes it), then
+     * abbreviations written out.
      *
      * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
      * @return array{text: string, keep: list<string>} keep: the member's spellings in the text, to be read exactly
      */
     public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = []): array
     {
-        $pronounced = Pronunciations::apply(self::smooth($text, $language), $userId, $speakers);
+        // A full stop after a replaced word stays only where smoothing would keep it after the word as written.
+        $keepsDot = fn (string $word, string $after): bool => str_starts_with(self::smooth($word.'.'.$after, $language), $word.'.');
+        $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot);
 
-        return ['text' => $pronounced['text'], 'keep' => $pronounced['spoken']];
+        return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
     }
 
     public static function enabled(): bool
@@ -66,20 +70,23 @@ final class SpeechText
     private static function arabic(string $text): string
     {
         $d = '[0-9٠-٩]';
+        // A word's own characters: letters, and the vowel marks and joiners inside it. «مُحَمَّد. أحمد»
+        // ends in a shadda and a vowel, not in «د», and «صَباحاً» goes on after its «ص».
+        $w = '\p{L}\p{M}\x{200C}\x{200D}';
         $replace = [
             // «د. أحمد»: a doctor before a name (never after a number: «٥ د.» is minutes).
-            '/(?<![\p{L}\p{N}])(?<!'.$d.' )([وف]?)د\.\s*(?=\p{Arabic})/u' => '$1دكتور ',
+            '/(?<![\p{N}'.$w.'])(?<!'.$d.' )([وف]?)د\.\s*(?=\p{Arabic})/u' => '$1دكتور ',
             // The rest are said in full; a full stop after them stays, as it may end the sentence.
             // Times: «الساعة ٩ م» or «٩:٣٠ م» is the evening, «ص» the morning.
-            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*م(?![\p{L}])/u' => '$1 مساءً',
-            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*ص(?![\p{L}])/u' => '$1 صباحاً',
+            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*م(?!['.$w.'])/u' => '$1 مساءً',
+            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*ص(?!['.$w.'])/u' => '$1 صباحاً',
             // Years: «٢٠٢٤م» or «١٤٤٦ هـ».
-            '/(?<!'.$d.')('.$d.'{4})\s*م(?![\p{L}])/u' => '$1 ميلادي',
-            '/(?<!'.$d.')('.$d.'{3,4})\s*هـ(?![\p{L}])/u' => '$1 هجري',
+            '/(?<!'.$d.')('.$d.'{4})\s*م(?!['.$w.'])/u' => '$1 ميلادي',
+            '/(?<!'.$d.')('.$d.'{3,4})\s*هـ(?!['.$w.'])/u' => '$1 هجري',
             // «و» or «ف» may be joined to the front: «وص.ب».
-            '/(?<![\p{L}])([وف]?)ق\.\s?م(?![\p{L}])/u' => '$1قبل الميلاد',
-            '/(?<![\p{L}])([وف]?)ص\.\s?ب(?![\p{L}])/u' => '$1صندوق بريد',
-            '/(?<![\p{L}])(?:إلخ|الخ)(?=\.)/u' => 'إلى آخره',
+            '/(?<!['.$w.'])([وف]?)ق\.\s?م(?!['.$w.'])/u' => '$1قبل الميلاد',
+            '/(?<!['.$w.'])([وف]?)ص\.\s?ب(?!['.$w.'])/u' => '$1صندوق بريد',
+            '/(?<!['.$w.'])(?:إلخ|الخ)(?=\.)/u' => 'إلى آخره',
         ];
 
         return (string) preg_replace(array_keys($replace), array_values($replace), $text);

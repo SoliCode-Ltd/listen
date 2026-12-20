@@ -232,7 +232,16 @@ final class WordReadings
      */
     public static function accept(string $text, array $entries, array $keep = [], array &$refused = [], bool $namesOnly = false, int $limit = self::MAX): array
     {
-        $kept = array_map(fn (string $w): string => TashkeelScore::strip($w), array_values(array_filter($keep, 'is_string')));
+        // Every word of the member's spellings («إيه آي» is two words), without marks.
+        $kept = [];
+        foreach (array_filter($keep, 'is_string') as $spelling) {
+            foreach (preg_split('/\s+/u', trim($spelling)) ?: [] as $part) {
+                $part = TashkeelScore::strip((string) preg_replace('/[^\p{L}\p{M}\p{N}]/u', '', $part));
+                if ($part !== '') {
+                    $kept[] = $part;
+                }
+            }
+        }
         $marks = '/['.TashkeelScore::MARKS.']/u';
         $out = [];
         foreach ($entries as $entry) {

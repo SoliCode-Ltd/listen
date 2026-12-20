@@ -660,7 +660,7 @@ class VoiceCloningService
             return $text;
         }
         if ($protected['tags'] !== []) {
-            if (! GeminiVocalTags::placeholdersIntact($rewritten, count($protected['tags']))) {
+            if (! GeminiVocalTags::placeholdersIntact($rewritten, count($protected['tags']), $protected['words'])) {
                 // A tag went missing in the rewrite: keep the member's own text and tags.
                 return $text;
             }

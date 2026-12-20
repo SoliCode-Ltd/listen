@@ -1800,16 +1800,40 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
   text-decoration-thickness: 2px;
   text-underline-offset: .42em;
 }
+/* Found with a joined letter («والعلم»): the same line, lighter and dashed. */
+.tag-editor-backdrop mark.t-pron.is-joined {
+  /* Told apart by its dashes, at full strength so it reads as clearly as the other line. */
+  text-decoration-style: dashed;
+  text-decoration-color: var(--a, #7659FA);
+  text-decoration-thickness: 2px;
+}
 
-.vs-pron .vs-modal-dialog { width: min(620px, 100%); }
-.vs-pron-scroll { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid color-mix(in oklab, var(--line) 75%, transparent); }
+/* A fixed height: a part that unfolds or a note that appears never moves the dialog's edges. */
+.vs-pron .vs-modal-dialog { width: min(620px, 100%); height: min(88vh, 860px); overflow: clip; }
+/* overflow: clip is no scroll box, so the grid would size the dialog to its widest line (a long
+   saved word in the footer) and push it off a phone's screen: it keeps its own width instead. */
+.vs-pron .vs-modal-dialog { min-width: 0; }
+/* Text colours that read at 4.5:1 or more: the site's own red and green, darker in the light theme. */
+.vs-pron { --pron-danger: var(--danger, #ee4a77); --pron-ok: color-mix(in oklab, #12B76A 72%, var(--text)); }
+html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; }
+.vs-pron-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid color-mix(in oklab, var(--line) 75%, transparent); }
 .vs-pron-add { padding: 1.1rem 1.5rem 1.2rem; }
 .vs-pron-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "word arrow spoken" "word-error . spoken-error";
   align-items: end;
-  gap: .6rem;
+  gap: 0 .6rem;
 }
+.vs-pron-field[data-field="word"] { grid-area: word; }
+.vs-pron-field[data-field="spoken"] { grid-area: spoken; }
+.vs-pron-fields > .vs-pron-arrow { grid-area: arrow; }
+.vs-pron-field-error[data-error="word"] { grid-area: word-error; }
+.vs-pron-field-error[data-error="spoken"] { grid-area: spoken-error; }
+.vs-pron-field-error { align-self: start; margin: .4rem 0 0; font-size: .86rem; font-weight: 600; line-height: 1.55; color: var(--pron-danger); animation: vs-fade .16s ease-out; }
+.vs-pron-field-error[hidden] { display: none; }
+.vs-pron-field input[aria-invalid="true"] { border-color: var(--pron-danger); }
+.vs-pron-field input[aria-invalid="true"]:focus { border-color: var(--pron-danger); box-shadow: 0 0 0 3px color-mix(in oklab, var(--pron-danger) 18%, transparent); }
 .vs-pron-field { display: grid; gap: .35rem; min-width: 0; }
 .vs-pron-field span { font-size: .95rem; font-weight: 700; color: var(--text); }
 /* One scale for the whole panel: headings .95rem, help .88rem, small labels .8rem; Arabic
@@ -1836,6 +1860,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-marks { display: grid; gap: .65rem; margin-top: 1.15rem; }
 .vs-pron-marks[hidden] { display: none; }
+.vs-pron-marks-head { margin: 0; line-height: 1.6; }
 .vs-pron-marks-label { font-size: .95rem; font-weight: 700; color: var(--text); }
 .vs-pron-mark-group { display: grid; gap: .3rem; }
 .vs-pron-mark-group-name { font-size: .8rem; font-weight: 600; color: var(--muted); }
@@ -1861,8 +1886,11 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-mark:active { transform: scale(.96); }
 .vs-pron-mark-glyph { font-size: 1.35rem; line-height: 1.4; color: var(--text); }
 .vs-pron-mark-name { font-size: .8rem; font-weight: 600; line-height: 1.3; color: var(--muted); white-space: nowrap; }
-.vs-pron-mark:hover .vs-pron-mark-name { color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); }
-.vs-pron-mark:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); background: color-mix(in oklab, var(--a, #7659FA) 7%, var(--surface)); }
+/* Hover only where there is a pointer that hovers (a tapped button on a phone keeps no hover look). */
+@media (hover: hover) {
+  .vs-pron-mark:not(:disabled):hover .vs-pron-mark-name { color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); }
+  .vs-pron-mark:not(:disabled):hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); background: color-mix(in oklab, var(--a, #7659FA) 7%, var(--surface)); }
+}
 .vs-pron-mark:focus-visible, .vs-pron-save:focus-visible, .vs-pron-cancel:focus-visible, .vs-pron-row button:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 /* The chosen letter's own marks: clearly set, not to be taken for a hover. */
 .vs-pron-mark.is-on,
@@ -1872,8 +1900,10 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-mark:disabled { opacity: .35; cursor: not-allowed; }
 .vs-pron-mark:disabled:active { transform: none; }
 /* The word's letters: the chosen one takes the next mark. */
-.vs-pron-letters-hint { margin: -.35rem 0 0; font-size: .88rem; line-height: 1.6; color: var(--muted); }
+.vs-pron-letters-hint { font-size: .88rem; color: var(--muted); }
+.vs-pron-marks.is-empty .vs-pron-letters-hint { display: none; }
 .vs-pron-letters {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1902,7 +1932,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-.vs-pron-letter:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); }
+@media (hover: hover) { .vs-pron-letter:not(:disabled):hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
 .vs-pron-letter.is-selected {
   border-color: var(--a, #7659FA);
   background: color-mix(in oklab, var(--a, #7659FA) 10%, var(--surface));
@@ -1914,7 +1944,8 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-letter-gap { width: .9rem; }
 .vs-pron-letters-empty { margin: 0; padding: 0 .3rem; font-size: .88rem; color: var(--muted); text-align: center; }
 .vs-pron-lastnote {
-  margin: 0;
+  margin: .15rem 0 0;
+  animation: vs-fade .2s ease-out;
   padding: .6rem .85rem;
   border: 1px solid color-mix(in oklab, #f59e0b 40%, var(--line));
   border-radius: 12px;
@@ -1926,7 +1957,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 .vs-pron-lastnote[hidden] { display: none; }
 .vs-pron-tip { margin: .9rem 0 0; font-size: .88rem; line-height: 1.7; color: var(--muted); }
 .vs-pron-limit { margin: .4rem 0 0; font-size: .85rem; line-height: 1.7; color: var(--muted); }
-.vs-pron-error { margin: .6rem 0 0; font-size: .9rem; font-weight: 600; color: var(--danger, #dc2626); }
+.vs-pron-error { margin: 0; font-size: .9rem; font-weight: 600; color: var(--pron-danger); }
 .vs-pron-error[hidden] { display: none; }
 .vs-pron-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .vs-pron-save {
@@ -1980,7 +2011,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   padding: .15rem .55rem;
   border-radius: 999px;
   background: color-mix(in oklab, #12B76A 14%, var(--surface));
-  color: color-mix(in oklab, #12B76A 70%, var(--text));
+  color: var(--pron-ok);
   font-size: .8rem;
   font-weight: 700;
 }
@@ -1999,22 +2030,31 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   font-weight: 600;
   cursor: pointer;
 }
-.vs-pron-row button:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
-.vs-pron-row button.is-danger { color: var(--danger, #dc2626); }
-.vs-pron-row button.is-danger:hover { background: color-mix(in oklab, var(--danger, #dc2626) 8%, transparent); }
+@media (hover: hover) { .vs-pron-row button:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
+.vs-pron-row button.is-danger { color: var(--pron-danger); }
+@media (hover: hover) { .vs-pron-row button.is-danger:hover { background: color-mix(in oklab, var(--pron-danger) 8%, transparent); } }
 .vs-pron-empty { margin: 0; padding: .9rem .2rem; font-size: .88rem; line-height: 1.7; color: var(--muted); }
 .vs-pron-empty[hidden] { display: none; }
-.vs-pron-foot { display: grid; gap: .5rem; padding: .85rem 1.5rem; border-top: 1px solid color-mix(in oklab, var(--line) 75%, transparent); background: var(--surface); }
-.vs-pron-foot .vs-pron-error { margin: 0; }
+/* The footer: one line of news beside the buttons, always the same height. */
+.vs-pron-foot { display: flex; align-items: center; gap: .75rem; padding: .85rem 1.5rem; border-top: 1px solid color-mix(in oklab, var(--line) 75%, transparent); background: var(--surface); }
+.vs-pron-msg { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 28px; }
+.vs-pron-msg > p { display: flex; align-items: center; gap: .45rem; width: 100%; min-width: 0; margin: 0; white-space: nowrap; animation: vs-fade .2s ease-out; }
+.vs-pron-msg > p[hidden] { display: none; }
+.vs-pron-msg-text, .vs-pron-error { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-pron-msg-text { flex: 0 1 auto; }
+.vs-pron-actions { flex: none; }
+.vs-pron-undo { font-size: .92rem; font-weight: 600; color: var(--text); }
+.vs-pron-undo-btn { flex: none; min-height: 44px; margin: -8px 0; padding: 0 .7rem; border: 0; border-radius: 9px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
+@media (hover: hover) { .vs-pron-undo-btn:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
+.vs-pron-undo-btn:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
+.vs-pron-save.is-busy { opacity: .7; cursor: progress; }
 /* Just saved: said where the member is looking, since the list is further down. */
-.vs-pron-done { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; margin: 0; font-size: .92rem; font-weight: 600; line-height: 1.6; color: color-mix(in oklab, #12B76A 72%, var(--text)); }
-.vs-pron-done[hidden] { display: none; }
+.vs-pron-done { font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--pron-ok); }
 .vs-pron-done svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.vs-pron-done-text { min-width: 0; overflow-wrap: anywhere; }
-.vs-pron-done-show { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: -.5rem 0; margin-inline-start: auto; padding: 0 .6rem; border: 0; border-radius: 9px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
-.vs-pron-done-show:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); }
+.vs-pron-done-show { flex: none; display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: -8px 0; padding: 0 .6rem; border: 0; border-radius: 9px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
+@media (hover: hover) { .vs-pron-done-show:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
 .vs-pron-done-show:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
-.vs-pron-row.is-new { border-color: color-mix(in oklab, #12B76A 60%, var(--line)); animation: vs-pron-new 1.8s ease-out 1; }
+.vs-pron-row.is-new { border-color: color-mix(in oklab, #12B76A 60%, var(--line)); animation: vs-pron-in .22s ease-out, vs-pron-new 1.8s ease-out 1; }
 @keyframes vs-pron-new { from { background: color-mix(in oklab, #12B76A 16%, var(--surface)); } to { background: var(--surface); } }
 @media (prefers-reduced-motion: reduce) { .vs-pron-row.is-new { animation: none; } }
 .vs-pron-note { margin: .9rem 0 0; font-size: .85rem; line-height: 1.7; color: var(--muted); }
@@ -2050,10 +2090,9 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 }
 .vs-pron-example-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; transform: rotate(180deg); transition: transform .15s ease; }
 .vs-pron-example.is-folded .vs-pron-example-toggle svg { transform: none; }
-.vs-pron-example-toggle:hover { background: color-mix(in oklab, var(--a, #7659FA) 10%, transparent); }
+@media (hover: hover) { .vs-pron-example-toggle:hover { background: color-mix(in oklab, var(--a, #7659FA) 10%, transparent); } }
 .vs-pron-example-toggle:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-example.is-folded { padding-block: .6rem; }
-.vs-pron-example-body[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .vs-pron-example-toggle svg { transition: none; } }
 .vs-pron-example-text { max-width: 30rem; margin: .3rem auto .8rem; font-size: .88rem; line-height: 1.7; color: var(--muted); }
 .vs-pron-example-row { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
@@ -2074,7 +2113,7 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   cursor: pointer;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
-.vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); }
+@media (hover: hover) { .vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
 .vs-pron-example-item:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); box-shadow: 0 0 0 3px color-mix(in oklab, var(--a, #7659FA) 16%, transparent); }
 .vs-pron-example-word { font-size: 1.35rem; font-weight: 700; line-height: 1.6; }
@@ -2090,22 +2129,99 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
   background: var(--a, #7659FA);
   transition: transform .15s ease;
 }
-.vs-pron-example-item:hover .vs-pron-play { transform: scale(1.06); }
+@media (hover: hover) { .vs-pron-example-item:hover .vs-pron-play { transform: scale(1.06); } }
 .vs-pron-play svg { width: 13px; height: 13px; fill: #fff; }
 .vs-pron-play-off { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-on { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-off { display: inline; }
 @media (prefers-reduced-motion: reduce) { .vs-pron-example-item:hover .vs-pron-play { transform: none; } }
+/* A part that unfolds (the joined-letters option, the marks): its height slides, nothing jumps. */
+.vs-pron-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows .24s ease, opacity .2s ease, margin .24s ease; }
+.vs-pron-fold.is-folded { grid-template-rows: 0fr; opacity: 0; }
+/* Room inside the clip for the focus ring and the chosen mark's glow. */
+.vs-pron-fold-in { min-height: 0; overflow: hidden; margin: -4px; padding: 4px; }
+.vs-pron-marks-fold .vs-pron-fold-in { display: grid; gap: .65rem; }
+.vs-pron-marks-fold.is-folded { margin-top: -.65rem; }
+.vs-pron-joined { margin-top: .85rem; }
+.vs-pron-joined.is-folded { margin-top: 0; }
+.vs-pron-check { display: flex; align-items: flex-start; gap: .65rem; padding: .7rem .85rem; border: 1px solid color-mix(in oklab, var(--line) 85%, transparent); border-radius: 13px; background: color-mix(in oklab, var(--surface2) 40%, var(--surface)); cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+@media (hover: hover) { .vs-pron-check:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 45%, var(--line)); } }
+.vs-pron-check:has(input:checked) { border-color: color-mix(in oklab, var(--a, #7659FA) 70%, var(--line)); background: color-mix(in oklab, var(--a, #7659FA) 8%, var(--surface)); }
+.vs-pron-check input { flex: none; width: 20px; height: 20px; margin: .15rem 0 0; accent-color: var(--a, #7659FA); cursor: pointer; }
+/* The box drawn for the theme: dark on the dark page. */
+html:not([data-theme="light"]) .vs-pron-check input { color-scheme: dark; }
+.vs-pron-check input:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
+.vs-pron-check-text { display: grid; gap: .1rem; min-width: 0; }
+.vs-pron-check-label { font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--text); }
+.vs-pron-check small { font-size: .85rem; line-height: 1.6; color: var(--muted); }
+.vs-pron-match { margin: .75rem 0 0; font-size: .86rem; line-height: 1.65; color: var(--muted); }
+.vs-pron-limit-note { margin: .75rem 0 0; padding: .6rem .85rem; border-radius: 12px; background: color-mix(in oklab, var(--a, #7659FA) 8%, var(--surface)); color: var(--text); font-size: .88rem; line-height: 1.65; }
+.vs-pron-limit-note[hidden] { display: none; }
+/* A returning member's words, one tap away under the fields. */
+.vs-pron-jump { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: .35rem 0 -.35rem; margin-inline-start: -.6rem; padding: 0 .6rem; border: 0; border-radius: 10px; background: transparent; color: color-mix(in oklab, var(--a, #7659FA) 80%, var(--text)); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; }
+.vs-pron-jump[hidden] { display: none; }
+@media (hover: hover) { .vs-pron-jump:hover { background: color-mix(in oklab, var(--a, #7659FA) 8%, transparent); } }
+.vs-pron-jump:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
+.vs-pron-jump svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vs-pron-saved h3:focus { outline: none; }
+.vs-pron-saved h3:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 3px; border-radius: 6px; }
+.vs-pron-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.vs-pron-example-rule { max-width: 30rem; margin: .85rem auto 0; font-size: .86rem; line-height: 1.7; color: var(--text); }
+.vs-pron-example-rule[hidden] { display: none; }
+/* The list's rows: what is in the text now, joined forms, and one tap to use the word there too. */
+.vs-pron-tags { display: flex; flex-wrap: wrap; gap: .3rem; flex: none; }
+.vs-pron-tags:empty { display: none; }
+.vs-pron-joined-tag { flex: none; padding: .15rem .55rem; border-radius: 999px; background: color-mix(in oklab, var(--a, #7659FA) 11%, var(--surface)); color: color-mix(in oklab, var(--a, #7659FA) 75%, var(--text)); font-size: .8rem; font-weight: 700; }
+.vs-pron-also { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; flex: 1 0 100%; margin: .1rem 0 -.25rem; padding-top: .45rem; border-top: 1px dashed color-mix(in oklab, var(--line) 90%, transparent); }
+.vs-pron-also-text { min-width: 0; font-size: .88rem; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.vs-pron-row .vs-pron-also button { min-height: 44px; margin-inline-start: auto; }
+@keyframes vs-pron-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* A new or restored row opens from no height (the others glide, js: drawList). */
+.vs-pron-row.is-growing { box-sizing: border-box; overflow: hidden; transition: height .26s cubic-bezier(.2, .7, .2, 1), padding .26s cubic-bezier(.2, .7, .2, 1), margin .26s ease, border-width .26s ease, opacity .2s ease; }
+.vs-pron-row.is-shut { padding-block: 0; margin-block: 0 -.45rem; border-width: 0; opacity: 0; }
+.vs-pron-row.is-leaving { overflow: hidden; opacity: 0; height: 0 !important; padding-block: 0; margin-block: 0 -.45rem; border-width: 0; transition: height .2s ease, opacity .15s ease, padding .2s ease, margin .2s ease; }
+/* Closing: the dialog and its shade fade out instead of vanishing. */
+.vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-out .16s ease-in forwards; }
+.vs-pron.is-closing .vs-modal-backdrop { animation: vs-fade .16s ease-in reverse forwards; }
+@keyframes vs-pron-out { to { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes vs-pron-sheet-out { to { transform: translateY(100%); } }
+/* Touch screens of any size (tablets, the apps): a thumb's size for the close button. */
+@media (pointer: coarse) { .vs-pron .vs-modal-close { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  .vs-pron-fold, .vs-pron-check, .vs-pron-row.is-leaving, .vs-pron-row.is-growing { transition: none; }
+  .vs-pron-msg > p, .vs-pron-field-error, .vs-pron-lastnote, .vs-pron.is-closing .vs-modal-dialog, .vs-pron.is-closing .vs-modal-backdrop { animation: none; }
+}
 @media (max-width: 640px) {
-  .vs-pron .vs-modal-dialog { height: auto; }
+  .vs-pron .vs-modal-dialog { height: 92vh; height: 92dvh; }
   .vs-pron-add, .vs-pron-saved { padding-inline: 1rem; }
   .vs-pron-foot { padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); }
-  .vs-pron-fields { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .vs-pron-fields { grid-template-columns: minmax(0, 1fr); grid-template-areas: "word" "word-error" "spoken" "spoken-error"; gap: 0; }
+  .vs-pron-field[data-field="spoken"] { margin-top: .6rem; }
   .vs-pron-fields > .vs-pron-arrow { display: none; }
+  /* A thumb's size for the close button. */
+  .vs-pron .vs-modal-close { width: 44px; height: 44px; }
+  /* Long English names wrap to two even lines instead of running past the edge. */
+  .vs-pron-mark-name { white-space: normal; text-wrap: balance; text-align: center; line-height: 1.2; }
+  .vs-pron-foot { flex-wrap: wrap; gap: .45rem; }
+  /* A row: the word and its buttons on one line, what is in the text under them. */
+  .vs-pron-row { gap: .25rem .5rem; }
+  .vs-pron-pair { order: 1; }
+  .vs-pron-row-actions { order: 2; }
+  .vs-pron-tags { order: 3; flex-basis: 100%; }
+  .vs-pron-also { order: 4; }
+  .vs-pron-msg { flex: 1 0 100%; }
+  /* On its own row here, so a longer note may take a second line instead of losing its end. */
+  .vs-pron-msg > p { white-space: normal; }
+  .vs-pron-msg-text, .vs-pron-error { white-space: normal; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.5; }
+  .vs-pron-actions { flex: 1 0 100%; }
   .vs-pron-field input { min-height: 50px; font-size: 1.15rem; }
   .vs-pron-mark-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .vs-pron-mark { min-height: 56px; }
-  .vs-pron-mark-name { font-size: .76rem; }
+  /* The five other marks on one row of five, never one alone on a row of its own. */
+  .vs-pron-mark-group:last-of-type .vs-pron-mark-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; }
+  /* Closing slides the sheet back down, the way it came up. */
+  .vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-sheet-out .2s ease-in forwards; }
+  .vs-pron-mark { min-height: 58px; padding-inline: .2rem; }
+  .vs-pron-mark-name { font-size: .74rem; }
   .vs-pron-letter { min-width: 46px; height: 56px; font-size: 1.5rem; }
   .vs-pron-example { margin: 1rem 1rem 0; padding: .9rem .9rem 1rem; }
   /* Phones: the three readings side by side, each a small card. */

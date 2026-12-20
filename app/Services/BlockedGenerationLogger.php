@@ -102,8 +102,11 @@ class BlockedGenerationLogger
      * from where the voice was asked for, and counts toward the same rule as a refused word.
      *
      * @param  array{verdict?: string, category?: string, reason?: string}  $ruling
+     * @param  string|null  $spokenText  the text the voice would read, when the member's saved pronunciations changed it
+     * @param  array{language?: string, term?: string}|null  $wordMatch  the refused word the member's saved words built
+     *                                                                   (App\Services\ProfanityFilter), shown as a refused typed word is
      */
-    public function logFromContentCheck(AudioGeneration $generation, array $ruling, bool $voiceWasMade = false): void
+    public function logFromContentCheck(AudioGeneration $generation, array $ruling, bool $voiceWasMade = false, ?string $spokenText = null, ?array $wordMatch = null): void
     {
         $text = trim((string) $generation->input_text);
         if (! $this->isReady()) {
@@ -125,18 +128,24 @@ class BlockedGenerationLogger
                 'request_path' => null,
                 'attribute' => 'content',
                 'input_text' => $text !== '' ? $text : (string) $generation->style_prompt,
-                'matched_term' => self::CHECK_LABEL.': '.(string) ($ruling['category'] ?? 'sexual'),
-                'matched_language' => $generation->target_language ?: null,
+                'matched_term' => $wordMatch !== null
+                    ? (trim((string) ($wordMatch['term'] ?? '')) ?: null)
+                    : self::CHECK_LABEL.': '.(string) ($ruling['category'] ?? 'sexual'),
+                'matched_language' => $wordMatch !== null
+                    ? (trim((string) ($wordMatch['language'] ?? '')) ?: null)
+                    : ($generation->target_language ?: null),
                 'ip_address' => null,
                 'user_agent' => null,
                 'metadata' => [
-                    'check' => 'meaning',
+                    'check' => $wordMatch !== null ? 'words' : 'meaning',
                     'reason' => mb_substr((string) ($ruling['reason'] ?? ''), 0, 200),
                     'audio_generation_id' => (int) $generation->id,
                     'style_prompt' => filled($generation->style_prompt) ? mb_substr((string) $generation->style_prompt, 0, 2000) : null,
                     // Found on a later reading (the first could not be done): the voice had been made, and is now hidden.
                     'voice_was_made' => $voiceWasMade,
                     'content_length' => mb_strlen($text),
+                    // What the voice would read, with the member's saved pronunciations in it.
+                    'spoken_text' => $spokenText !== null ? mb_substr($spokenText, 0, 5000) : null,
                 ],
             ]);
 

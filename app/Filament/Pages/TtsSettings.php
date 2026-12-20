@@ -56,7 +56,8 @@ class TtsSettings extends Page implements HasForms
             'tts_mode' => SiteSetting::get('tts_mode', config('listen.tts.mode', 'google')),
             StandardVoiceEngine::SETTING_KEY => StandardVoiceEngine::current(),
             SpeechText::SETTING => SpeechText::enabled(),
-            Pronunciations::SETTING => Pronunciations::enabled(),
+            Pronunciations::SETTING => Pronunciations::mode(),
+            Pronunciations::MEMBERS_SETTING => implode(', ', Pronunciations::testMembers()),
             TextContentCheck::ENABLED_SETTING => TextContentCheck::enabled(),
             AutoReadings::SETTING => AutoReadings::mode(),
             AutoReadings::MEMBERS_SETTING => implode(', ', AutoReadings::testMembers()),
@@ -130,11 +131,21 @@ class TtsSettings extends Page implements HasForms
                             ->helperText('Before a voice is read, abbreviations that would pause like the end of a sentence are written out (د. أحمد → دكتور أحمد, الساعة ٩ م → الساعة ٩ مساءً, Dr. Lee → Dr Lee, e.g. → for example), and doubled marks (!!! ؟؟) become one. Only abbreviations with one meaning where they stand are changed. The member\'s text in their history is never changed.')
                             ->default(true)
                             ->columnSpanFull(),
-                        Toggle::make(Pronunciations::SETTING)
+                        Select::make(Pronunciations::SETTING)
                             ->label('Members\' pronunciations (the «النطق» button)')
-                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Separate from smoothing above.')
-                            ->default(false)
-                            ->columnSpanFull(),
+                            ->options([
+                                Pronunciations::OFF => 'Off',
+                                Pronunciations::ADMINS => 'Admin accounts only',
+                                Pronunciations::TEST => 'Test accounts only',
+                                Pronunciations::ON => 'On for everyone',
+                            ])
+                            ->default(Pronunciations::OFF)
+                            ->required()
+                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
+                        TextInput::make(Pronunciations::MEMBERS_SETTING)
+                            ->label('Pronunciation test accounts (member ids)')
+                            ->helperText('Used by "Test accounts only": the member ids who get the «النطق» button, separated by commas.')
+                            ->maxLength(500),
                         Select::make(AutoReadings::SETTING)
                             ->label('Automatic pronunciation of words with two readings')
                             ->options([
@@ -319,6 +330,7 @@ class TtsSettings extends Page implements HasForms
             'tts_mode',
             SpeechText::SETTING,
             Pronunciations::SETTING,
+            Pronunciations::MEMBERS_SETTING,
             TextContentCheck::ENABLED_SETTING,
             AutoReadings::SETTING,
             AutoReadings::MEMBERS_SETTING,
