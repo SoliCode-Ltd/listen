@@ -102,8 +102,9 @@ class BlockedGenerationLogger
      * from where the voice was asked for, and counts toward the same rule as a refused word.
      *
      * @param  array{verdict?: string, category?: string, reason?: string}  $ruling
+     * @param  string|null  $spokenText  the text the voice would read, when the member's saved pronunciations changed it
      */
-    public function logFromContentCheck(AudioGeneration $generation, array $ruling, bool $voiceWasMade = false): void
+    public function logFromContentCheck(AudioGeneration $generation, array $ruling, bool $voiceWasMade = false, ?string $spokenText = null): void
     {
         $text = trim((string) $generation->input_text);
         if (! $this->isReady()) {
@@ -137,6 +138,8 @@ class BlockedGenerationLogger
                     // Found on a later reading (the first could not be done): the voice had been made, and is now hidden.
                     'voice_was_made' => $voiceWasMade,
                     'content_length' => mb_strlen($text),
+                    // What the voice would read, with the member's saved pronunciations in it.
+                    'spoken_text' => $spokenText !== null ? mb_substr($spokenText, 0, 5000) : null,
                 ],
             ]);
 

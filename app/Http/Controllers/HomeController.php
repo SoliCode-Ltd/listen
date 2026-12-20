@@ -14,6 +14,8 @@ use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\TrialEligibilityService;
+use App\Services\BlockedGenerationLogger;
+use App\Services\ContentSafety\TextContentCheck;
 use App\Services\DemoFraudService;
 use App\Services\DemoLinkedAccounts;
 use App\Services\DemoSamePerson;
@@ -1123,6 +1125,10 @@ class HomeController extends Controller
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
             );
             $voiceOptions['pronounce'] = $forVoice['keep'];
+            // The member's own words changed what the voice reads: that text is read too, like the typed one.
+            if ($forVoice['keep'] !== []) {
+                $this->checkSpokenDemoText($forVoice['text'], $validated['style_prompt'] ?? null);
+            }
 
             $audio = $ttsService->synthesizeAdvanced(
                 $forVoice['text'],
@@ -1283,6 +1289,29 @@ class HomeController extends Controller
         } finally {
             $spend->stop();
         }
+    }
+
+    /**
+     * The demo's text as the voice reads it, with the member's saved pronunciations
+     * (App\Support\Pronunciations): refused like a typed text (PassesContentCheck), and
+     * thrown inside the preview's try, so the demo's characters are given back.
+     */
+    private function checkSpokenDemoText(string $spokenText, ?string $direction): void
+    {
+        if (! TextContentCheck::enabled()) {
+            return;
+        }
+        $ruling = app(TextContentCheck::class)->check($spokenText, $direction, 8);
+        if ($ruling['verdict'] !== TextContentCheck::REFUSED) {
+            return;
+        }
+        app(BlockedGenerationLogger::class)->logFromValidation(
+            $spokenText,
+            ['language' => '', 'term' => BlockedGenerationLogger::CHECK_LABEL.': '.$ruling['category']],
+            'text',
+        );
+
+        throw ValidationException::withMessages(['text' => __('ui.backend.generation_text_prohibited')]);
     }
 
     /**

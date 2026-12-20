@@ -6,6 +6,7 @@ use App\Models\AudioGeneration;
 use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Support\HiddenAudio;
+use App\Support\SpeechText;
 use Illuminate\Console\Command;
 
 /**
@@ -47,6 +48,11 @@ class RecheckUncheckedTextsCommand extends Command
         $hidden = 0;
         foreach ($waiting as $generation) {
             $ruling = $check->check($generation->input_text, $generation->style_prompt);
+            // With the member's saved pronunciations (as they are now), the text the voice read is read too.
+            $spoken = $ruling['verdict'] === TextContentCheck::ALLOWED ? $this->spokenText($generation) : null;
+            if ($spoken !== null) {
+                $ruling = $check->check($spoken, $generation->style_prompt);
+            }
             if ($ruling['verdict'] === TextContentCheck::UNCHECKED) {
                 $this->line('The reader did not answer; the rest waits for the next run.');
                 break;
@@ -64,11 +70,23 @@ class RecheckUncheckedTextsCommand extends Command
                 HiddenAudio::hide($generation, null, 'Hidden automatically: the content check refused its text on a later reading.');
                 $hidden++;
             }
-            $refusals->logFromContentCheck($generation, $ruling, $made);
+            $refusals->logFromContentCheck($generation, $ruling, $made, $spoken);
         }
 
         $this->line("Read again: {$allowed} allowed, {$hidden} hidden.");
 
         return self::SUCCESS;
+    }
+
+    /** The text with the member's saved words in it (App\Support\SpeechText::forVoice), or null when they change nothing. */
+    private function spokenText(AudioGeneration $generation): ?string
+    {
+        if (! $generation->user_id) {
+            return null;
+        }
+        $speakers = $generation->is_dialogue ? array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'name') : [];
+        $forVoice = SpeechText::forVoice((string) $generation->input_text, $generation->target_language, (int) $generation->user_id, array_map('strval', $speakers));
+
+        return $forVoice['keep'] !== [] ? $forVoice['text'] : null;
     }
 }

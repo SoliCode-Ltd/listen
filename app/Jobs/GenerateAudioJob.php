@@ -217,6 +217,10 @@ class GenerateAudioJob implements ShouldQueue
             $forVoice = SpeechText::forVoice($textForSpeech, $generation->target_language, $generation->user_id ? (int) $generation->user_id : null, array_map('strval', $speakers));
             $spokenText = $forVoice['text'];
             $keepAsWritten = $forVoice['keep'];
+            // The member's own words changed what the voice reads: that text is read too.
+            if ($keepAsWritten !== []) {
+                $this->checkSpokenContent($generation, $spokenText);
+            }
 
             // Use advanced synthesis with plan-aware routing
             $planAccessService = app(PlanAccessService::class);
@@ -547,6 +551,30 @@ class GenerateAudioJob implements ShouldQueue
 
         if ($ruling['verdict'] === TextContentCheck::REFUSED) {
             app(BlockedGenerationLogger::class)->logFromContentCheck($generation, $ruling);
+
+            throw new ContentRefusedException($ruling['category'], $ruling['reason']);
+        }
+    }
+
+    /**
+     * The text the voice reads, when the member's saved pronunciations changed it
+     * (App\Support\Pronunciations): read like the typed text, even when that one was
+     * already allowed, and refused the same way. An unchecked reading marks the voice
+     * "unchecked", so it is read again within minutes (listen:recheck-unchecked-texts).
+     */
+    private function checkSpokenContent(AudioGeneration $generation, string $spokenText): void
+    {
+        if (! TextContentCheck::enabled()) {
+            return;
+        }
+
+        $ruling = app(TextContentCheck::class)->check($spokenText, $generation->style_prompt);
+        if ($ruling['verdict'] !== TextContentCheck::ALLOWED && HiddenAudio::ready()) {
+            $generation->forceFill(['content_check' => $ruling['verdict']])->saveQuietly();
+        }
+
+        if ($ruling['verdict'] === TextContentCheck::REFUSED) {
+            app(BlockedGenerationLogger::class)->logFromContentCheck($generation, $ruling, false, $spokenText);
 
             throw new ContentRefusedException($ruling['category'], $ruling['reason']);
         }
