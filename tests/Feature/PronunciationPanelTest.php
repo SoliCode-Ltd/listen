@@ -241,6 +241,8 @@ class PronunciationPanelTest extends TestCase
         $this->assertStringContainsString("'<footer class=\"vs-pron-foot\" hidden><p class=\"vs-pron-save-note\" id=\"vsPronSaveNote\">' + escAttr(tr('save_note')) + '</p>'", $script);
         $this->assertStringContainsString("'<p class=\"vs-pron-help-foot\">' + escAttr(tr('foot')) + '</p>", $script);
         $this->assertStringContainsString("'<p class=\"vs-pron-list-foot\">' + escAttr(tr('foot')) + '</p>'", $script);
+        // Said once: under the list only while the card behind «؟» is not open above it.
+        $this->assertStringContainsString('.vs-pron-help:not(.is-folded) ~ .vs-pron-view .vs-pron-list-foot { display: none; }', (string) file_get_contents(public_path('css/voice-studio.css')));
         // After saving the member lands on «كلماتي» with the new row marked: the row is the confirmation.
         $this->assertStringContainsString('toList(saved ? saved.id : null);', $script);
     }
@@ -296,8 +298,20 @@ class PronunciationPanelTest extends TestCase
         $script = self::script();
         $this->assertStringContainsString('exAudio.src = it.audio;', $script);
         $this->assertStringContainsString("var EX_KEY = 'listen:pron-example';", $script);
-        $this->assertStringContainsString("foldHelp(choice === 'closed' || (choice !== 'open' && items.length > 0));", $script);
+        $this->assertStringContainsString("helpOpen = !(choice === 'closed' || (choice !== 'open' && items.length > 0));", $script);
+        // Step 2 keeps the example behind «؟» without remembering it as closed.
+        $this->assertStringContainsString("if (changed) foldHelp(!helpOpen || next === 'word');", $script);
         $this->assertStringNotContainsString('fetch(', str_replace('panelFetch(', '', $script));
+    }
+
+    public function test_where_the_text_box_is_kept_out_of_visit_recordings_so_is_the_panel(): void
+    {
+        // The demo's text box is masked in visit recordings; the panel shows that same text.
+        $this->assertStringContainsString('<textarea id="text" name="text" data-clarity-mask="True"', (string) file_get_contents(resource_path('views/demo.blade.php')));
+        $this->assertStringContainsString(
+            "if (textarea.hasAttribute('data-clarity-mask')) modal.setAttribute('data-clarity-mask', textarea.getAttribute('data-clarity-mask'));",
+            self::script(),
+        );
     }
 
     // ──────────────────────────────────────────────────────────────────

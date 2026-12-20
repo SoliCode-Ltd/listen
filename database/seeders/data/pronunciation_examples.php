@@ -1,7 +1,7 @@
 <?php
 
 /*
- * "Hear the difference" in the studio's pronunciation panel: the same letters
+ * The examples to listen to behind «؟» in the studio's pronunciation panel: the same letters
  * read different ways, recorded once with a studio voice by
  * `php artisan tts:showcase --set=pronunciation --generate` into
  * public/audio/pronunciation/{slug}.mp3. Members play them for free.

@@ -1657,12 +1657,12 @@
       + '</div>'
       + '<div class="vs-pron-by-ear" hidden><input name="spoken" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" enterkeyhint="done" aria-label="' + escAttr(tr('spoken_label')) + '"></div>'
       + '<p class="vs-pron-field-error" id="vsPronSpokenError" data-error="spoken" role="alert" hidden></p>'
+      // Right under the marks, where the eye is; the letters, the marks and the save button stay where they are.
+      + '<p class="vs-pron-lastnote" role="status" hidden></p>'
       + '<div class="vs-pron-links"><button type="button" class="vs-pron-link vs-pron-mode"></button>'
       + '<button type="button" class="vs-pron-link vs-pron-more-btn" aria-expanded="false" aria-controls="vsPronMore">' + escAttr(tr('more_marks')) + '</button></div>'
       // Joined letters («والعلم»): a tick, there only when the text holds such forms (or the word already has it on).
       + '<label class="vs-pron-also" hidden><input type="checkbox" name="with_prefixes"><span class="vs-pron-also-text"></span></label>'
-      // Last in the step, so it never moves a mark from under the finger.
-      + '<p class="vs-pron-lastnote" role="status" hidden></p>'
       + '</form>'
       // «كلماتي»: the saved words, each with edit and delete; a deleted word leaves Undo in its place.
       + '<section class="vs-pron-view" data-view="list" hidden>'
@@ -1677,6 +1677,8 @@
       + '<footer class="vs-pron-foot" hidden><p class="vs-pron-save-note" id="vsPronSaveNote">' + escAttr(tr('save_note')) + '</p>'
       + '<button type="submit" form="vsPronForm" class="vs-pron-save" aria-describedby="vsPronSaveNote">' + escAttr(tr('save')) + '</button></footer>'
       + '</div>';
+    // Where the text box is kept out of visit recordings (the demo), so is the panel that shows its text.
+    if (textarea.hasAttribute('data-clarity-mask')) modal.setAttribute('data-clarity-mask', textarea.getAttribute('data-clarity-mask'));
     document.body.appendChild(modal);
     var dialog = modal.querySelector('.vs-modal-dialog');
     var body = modal.querySelector('.vs-pron-body');
@@ -1795,6 +1797,9 @@
     // until then open on a first visit and closed for a member who already has saved words.
     var EX_KEY = 'listen:pron-example';
     function exChoice() { try { return window.localStorage.getItem(EX_KEY); } catch (e) { return null; } }
+    // helpOpen is the member's choice for this visit; step 2 keeps the card behind «؟» all the
+    // same, so the word's letters and marks are in view, and the card is back with step 1 and the list.
+    var helpOpen = false;
     function foldHelp(folded) {
       if (folded) stopExample();
       setFold(helpBox, folded);
@@ -1803,6 +1808,7 @@
     helpBtn.addEventListener('click', function () {
       var folded = !helpBox.classList.contains('is-folded');
       foldHelp(folded);
+      helpOpen = !folded;
       try { window.localStorage.setItem(EX_KEY, folded ? 'closed' : 'open'); } catch (e) {}
     });
     function drawExample() {
@@ -1810,7 +1816,8 @@
       var lang = voiceLang();
       var ex = examples[lang] || {};
       var choice = exChoice();
-      foldHelp(choice === 'closed' || (choice !== 'open' && items.length > 0));
+      helpOpen = !(choice === 'closed' || (choice !== 'open' && items.length > 0));
+      foldHelp(!helpOpen || view === 'word');
       exText.textContent = ex.text || '';
       exRow.innerHTML = '';
       exRow.hidden = !ex.items || !ex.items.length;
@@ -1847,6 +1854,7 @@
       tabNew.tabIndex = onList ? -1 : 0;
       tabList.tabIndex = onList ? 0 : -1;
       body.setAttribute('aria-labelledby', onList ? 'vsPronTabList' : 'vsPronTabNew');
+      if (changed) foldHelp(!helpOpen || next === 'word');
       drawLimit();
       body.scrollTop = 0;
       views.forEach(function (v) { v.classList.remove('is-swap'); });
