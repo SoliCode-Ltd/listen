@@ -956,6 +956,8 @@ class PurchaseFollowUpTest extends TestCase
 
     public function test_the_admin_sees_the_exact_email_a_member_gets_with_its_link_before_sending(): void
     {
+        // The pay link carries the second it expires: shown and sent in the same second, as the list does.
+        $this->freezeSecond();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $admin = User::factory()->create(['is_admin' => true]);
         $plan = $this->inGrace($this->member);
