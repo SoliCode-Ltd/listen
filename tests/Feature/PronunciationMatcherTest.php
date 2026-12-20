@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Support\Pronunciations;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 /**
@@ -83,11 +85,109 @@ class PronunciationMatcherTest extends TestCase
     }
 
     /**
-     * The panel's underline runs the same cases in Node. Completed with the panel
-     * (public/js/voice-studio.js): until pronMatch is there, this is skipped.
+     * The panel's own matcher (window.ListenPron at the top of public/js/voice-studio.js,
+     * free of the page) runs every case in Node: the same text, the same spans, the same
+     * joined spans and the same spoken list as the server. Its word helpers (the key that
+     * finds a saved word from a selection, clean, the word checks and whether joined letters
+     * are offered) give what the server gives too.
      */
-    public function test_the_panel_underline_agrees_with_the_server_in_node(): void
+    public function test_the_panel_matcher_agrees_with_the_server_in_node(): void
     {
-        $this->markTestSkipped('Until the panel\'s pronMatch (public/js/voice-studio.js) is built: run every case of '.self::CASES.' through it in Node and compare expect_spans and expect_joined.');
+        $node = (new ExecutableFinder)->find('node');
+        if ($node === null) {
+            $this->markTestSkipped('Node is not installed.');
+        }
+
+        $cases = [];
+        foreach (self::cases() as $case) {
+            $said = Pronunciations::applyEntries((string) $case['text'], $case['entries'], $case['labels'] ?? []);
+            $cases[] = $case + ['expect_spoken' => $said['spoken']];
+        }
+        $words = [];
+        foreach ($this->words() as [$word, $spoken]) {
+            $words[] = [
+                'word' => $word,
+                'spoken' => $spoken,
+                'key' => Pronunciations::key($word),
+                'clean' => Pronunciations::clean($word),
+                'is_word' => Pronunciations::isWord($word),
+                'tokens' => Pronunciations::tokenCount($word),
+                'prefixes' => Pronunciations::prefixesAllowed($word, $spoken),
+            ];
+        }
+
+        $input = tempnam(sys_get_temp_dir(), 'pron');
+        file_put_contents($input, json_encode([
+            'script' => public_path('js/voice-studio.js'),
+            'cases' => $cases,
+            'words' => $words,
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $harness = <<<'JS'
+            const fs = require('fs');
+            const vm = require('vm');
+            const input = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+            vm.runInThisContext(fs.readFileSync(input.script, 'utf8'));
+            const pron = globalThis.ListenPron;
+            const span = (m) => [m.start, m.end];
+            const cases = input.cases.map((c) => {
+              const found = pron.matches(c.text, c.entries, c.labels || []);
+              const said = pron.apply(c.text, c.entries, c.labels || []);
+              return { name: c.name, text: said.text, spoken: said.spoken, spans: found.map(span), joined: found.filter((m) => m.joined).map(span) };
+            });
+            const words = input.words.map((w) => ({
+              word: w.word, key: pron.key(w.word), clean: pron.clean(w.word), is_word: pron.isWord(w.word),
+              tokens: pron.tokenCount(w.word), prefixes: pron.prefixesAllowed(w.word, w.spoken),
+            }));
+            process.stdout.write(JSON.stringify({ cases, words }));
+            JS;
+        $process = new Process([$node, '-e', $harness, $input]);
+        $process->setTimeout(60);
+        $process->run();
+        @unlink($input);
+        $this->assertTrue($process->isSuccessful(), $process->getErrorOutput());
+        $out = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertCount(count($cases), $out['cases']);
+        foreach ($cases as $i => $case) {
+            $got = $out['cases'][$i];
+            $label = "{$case['name']} ({$case['rule']}): {$case['marked']}";
+            $this->assertSame($case['expect_text'], $got['text'], $label);
+            $this->assertSame($case['expect_spans'], $got['spans'], $label);
+            $this->assertSame($case['expect_joined'] ?? [], $got['joined'], "{$label} joined");
+            $this->assertSame($case['expect_spoken'], $got['spoken'], "{$label} spoken");
+        }
+        foreach ($words as $i => $word) {
+            $got = $out['words'][$i];
+            foreach (['key', 'clean', 'is_word', 'tokens', 'prefixes'] as $field) {
+                $this->assertSame($word[$field], $got[$field], "{$field} of «{$word['word']}»");
+            }
+        }
+    }
+
+    /**
+     * Words for the helpers: every saved word of the fixture, and the forms a selection or a
+     * paste brings (marks, invisible characters, case, alef forms, a full stop, symbols).
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function words(): array
+    {
+        $words = [];
+        foreach (self::cases() as $case) {
+            foreach ($case['entries'] as $entry) {
+                $words[] = [(string) $entry['word'], (string) $entry['spoken']];
+            }
+        }
+        foreach ([
+            ['عِلْم', 'عِلْم'], ['ٱلعلم', 'العِلْم'], ['أحمد', 'أَحْمَد'], ['احمد', 'أحمد'], ['على', 'عَلَى'], ['علي', 'عَلِي'],
+            ["مح\u{200C}مد", 'مُحَمَّد'], ['محـــمد', 'مُحَمَّد'], ["  Listen\u{00A0}\u{00A0}AI ", 'Lissen AI'], ['iPhone', 'آيفون'],
+            ['US', 'يو إس'], ['us', 'أس'], ['O’Brien', "O'Brien"], ['Dr.', 'Doctor'], ['C++', 'C plus plus'], ['Wi-Fi', 'واي فاي'],
+            ['هذه جملة طويلة جداً', 'x'], ['ري', 'رِي'], ['AI', 'إيه آي'], ['٢٠٢٤م', 'ألفين وأربعة وعشرين ميلادي'], ['', ''],
+            ['<علم>', 'عِلْم'], ['GIF', 'jif'], ['İstanbul', 'Istanbul'], ['ﻻ', 'لا'], ["\u{FEFF}عمر", 'عُمَر'],
+        ] as $pair) {
+            $words[] = $pair;
+        }
+
+        return $words;
     }
 }

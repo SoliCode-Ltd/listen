@@ -10,8 +10,494 @@
  *    kept in step with each select, which stays the form field;
  *  - every visible dropdown drawn as a styled list over its select.
  */
+
+/*
+ * The member's pronunciations found in a text exactly as the server finds them
+ * (App\Support\Pronunciations: its class comment numbers the same steps 1–11,
+ * written here in the same order). The «النطق» panel uses it for the underline in
+ * the text box, the «في نصّك» badges and the joined-letters suggestion, so the panel
+ * never promises what the voice will not say. No page needed (no document): the
+ * tests run it in Node on every case of tests/Fixtures/pronunciations/cases.json
+ * (tests/Feature/PronunciationMatcherTest.php). Offsets are the text's own string
+ * indexes (UTF-16, as the browser counts); lengths and cuts count characters, as PHP
+ * does. No lookbehind: older iPhone web views cannot read one, and the whole studio
+ * script would stop.
+ */
+(function (root) {
+  'use strict';
+
+  var WORD_MAX = 60;
+  var WORD_TOKENS = 3;
+  var INVISIBLE = '\u200C\u200D\u200E\u200F\u061C\uFEFF';
+  // Spaces written out, as the server writes them (JS's \s also takes U+FEFF).
+  var SPACE = ' \\t\\n\\r\\f\\u000B\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
+  var LINE_SPACE = ' \\t\\f\\u000B\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000';
+  var RE_SPACES = new RegExp('[' + SPACE + ']+', 'g');
+  var RE_LMN = /^[\p{L}\p{M}\p{N}]$/u;
+  var RE_LMN_AT = /[\p{L}\p{M}\p{N}]/uy;
+  var RE_L = /^\p{L}$/u;
+  var RE_M = /^\p{M}$/u;
+  var RE_LN = /^[\p{L}\p{N}]$/u;
+  var RE_UPPER = /\p{Lu}/u;
+  var RE_ARABIC_LETTER = /^(?=\p{Script=Arabic})\p{L}$/u;
+  var RE_INVISIBLE = new RegExp('^[' + INVISIBLE + ']$');
+  var RE_DROPPED = new RegExp('[' + INVISIBLE + '\u0640]', 'g');
+  var RE_TAG = /<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]/uy;
+  var RE_DOT_AFTER = new RegExp('([' + LINE_SPACE + ']*)([\\s\\S]?)', 'uy');
+  var RE_PREFIX = /^(?:[وف]?[بكل]|[وف]|[وف]?[بك]?[اٱ]ل|[وف]?لل)$/u;
+  var RE_PREFIX_AL = /^(?:[وف]?[بك]|[وف])$/u;
+  var RE_PREFIX_DROP = /^[وف]?ل$/u;
+  var RE_ARTICLE_END = /(?:[اٱ]ل|لل)$/u;
+  var ALEFS = ['ا', 'أ', 'إ', 'آ', 'ٱ'];
+  var BARE_ALEFS = ['ا', 'ٱ'];
+  var FATHATAN = '\u064B';
+  var SUKUN = '\u0652';
+  var DAGGER_ALEF = '\u0670';
+  var VOWELS = ['\u064B', '\u064C', '\u064D', '\u064E', '\u064F', '\u0650'];
+
+  // PHP's trim(): only these characters.
+  function phpTrim(text) { return text.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''); }
+  // The text's characters (code points), each with its place in the string.
+  function points(text) {
+    var out = [];
+    for (var i = 0; i < text.length;) {
+      var n = text.codePointAt(i) > 0xFFFF ? 2 : 1;
+      out.push({ c: text.substr(i, n), s: i, e: i + n });
+      i += n;
+    }
+    return out;
+  }
+  function length(text) { return points(text).length; }
+  function cut(text, max) { var p = points(text); return p.length > max ? text.slice(0, p[max].s) : text; }
+
+  // The word without invisible characters and tatweel, with single spaces.
+  function clean(word) {
+    return phpTrim(String(word == null ? '' : word).replace(RE_DROPPED, '').replace(RE_SPACES, ' '));
+  }
+  function gap(text) { return text.replace(RE_SPACES, ' '); }
+
+  // 2. Tokens, with their letters: each base character with the marks after it (NFC).
+  function tokens(text, offset) {
+    offset = offset || 0;
+    var cps = points(text);
+    var out = [];
+    var i = 0;
+    while (i < cps.length) {
+      if (!RE_LMN.test(cps[i].c)) { i++; continue; }
+      var start = i++;
+      while (i < cps.length) {
+        var c = cps[i].c;
+        if (RE_LMN.test(c)) { i++; continue; }
+        if (RE_INVISIBLE.test(c)) {
+          var j = i;
+          while (j < cps.length && RE_INVISIBLE.test(cps[j].c)) j++;
+          if (j < cps.length && RE_LMN.test(cps[j].c)) { i = j; continue; }
+          break;
+        }
+        if ((c === "'" || c === '\u2019') && RE_L.test(cps[i - 1].c) && i + 1 < cps.length && RE_L.test(cps[i + 1].c)) { i++; continue; }
+        break;
+      }
+      var raw = cps.slice(start, i);
+      var units = unitsOf(raw, offset);
+      if (units.length) out.push({ s: offset + raw[0].s, e: offset + raw[raw.length - 1].e, units: units });
+    }
+    return out;
+  }
+  function unitsOf(cps, offset) {
+    var units = [];
+    cps.forEach(function (p) {
+      if (RE_INVISIBLE.test(p.c) || p.c === '\u0640') return;
+      if (RE_M.test(p.c)) {
+        if (units.length) { units[units.length - 1].raw += p.c; units[units.length - 1].e = offset + p.e; }
+        return;
+      }
+      units.push({ raw: p.c, s: offset + p.s, e: offset + p.e });
+    });
+    return units.map(function (u) {
+      var composed = u.raw.normalize('NFC');
+      var chars = Array.from(composed || u.raw);
+      var base = chars.shift();
+      return { b: base === '\u2019' ? "'" : base, m: chars, s: u.s, e: u.e };
+    });
+  }
+  function bases(units) { return units.map(function (u) { return u.b; }).join(''); }
+
+  // 3. The saved word in tokens, or null when it is not one.
+  function parseWord(word) {
+    var toks = tokens(word);
+    if (!toks.length || toks.length > WORD_TOKENS || toks[0].s !== 0) return null;
+    var rest = word.slice(toks[toks.length - 1].e);
+    if (rest !== '' && rest !== '.') return null;
+    var gaps = [];
+    for (var i = 1; i < toks.length; i++) gaps.push(gap(word.slice(toks[i - 1].e, toks[i].s)));
+    toks.forEach(function (t) { t.cased = RE_UPPER.test(bases(t.units.slice(1))); });
+    return { tokens: toks, gaps: gaps, dot: rest === '.' };
+  }
+
+  // The word as a key, one row per word (Pronunciations::key).
+  function key(word) {
+    word = clean(word);
+    var parsed = parseWord(word);
+    if (!parsed) return cut(word.toLowerCase(), WORD_MAX);
+    var out = '';
+    parsed.tokens.forEach(function (t, i) {
+      if (i > 0) out += parsed.gaps[i - 1];
+      t.units.forEach(function (u) {
+        var b = u.b === 'ٱ' ? 'ا' : u.b;
+        out += t.cased ? b : b.toLowerCase();
+      });
+    });
+    return cut(out + (parsed.dot ? '.' : ''), WORD_MAX);
+  }
+  function tokenCount(text) { return tokens(clean(text)).length; }
+  function isWord(word) { return parseWord(clean(word)) !== null; }
+
+  function isArabicLetter(c) { return c !== 'ـ' && RE_ARABIC_LETTER.test(c); }
+
+  // 9. Joined letters are offered only for an Arabic word of three letters or more whose spelling starts with an Arabic letter.
+  function prefixesAllowed(word, spoken) {
+    var parsed = parseWord(clean(word));
+    var said = tokens(clean(spoken));
+    if (!parsed || !said.length) return false;
+    var letters = 0;
+    parsed.tokens.forEach(function (t) { letters += t.units.length; });
+    return letters >= 3 && isArabicLetter(parsed.tokens[0].units[0].b) && isArabicLetter(said[0].units[0].b);
+  }
+
+  // 4. Two letters are the same letter.
+  function same(text, saved, cased) {
+    if (text === saved) return true;
+    if (BARE_ALEFS.indexOf(text) >= 0 && ALEFS.indexOf(saved) >= 0) return true;
+    if (BARE_ALEFS.indexOf(saved) >= 0 && ALEFS.indexOf(text) >= 0) return true;
+    return !cased && text.toLowerCase() === saved.toLowerCase();
+  }
+
+  function compile(word, spoken, withPrefixes) {
+    word = clean(word);
+    spoken = clean(spoken);
+    var parsed = parseWord(word);
+    var said = tokens(spoken);
+    if (!parsed || !said.length || /[<>\[\]]/.test(spoken)) return null;
+    var toks = parsed.tokens;
+    // A marking entry: the same letters, only marks added.
+    var marking = said.length === toks.length && toks.every(function (t, k) {
+      return t.units.length === said[k].units.length && t.units.every(function (u, i) { return same(said[k].units[i].b, u.b, false); });
+    });
+    var first = toks[0].units;
+    var last = toks[toks.length - 1].units;
+    var letters = 0;
+    toks.forEach(function (t) { letters += t.units.length; });
+    return {
+      word: word,
+      spoken: spoken,
+      tokens: toks,
+      gaps: parsed.gaps,
+      dot: parsed.dot,
+      said: said,
+      marking: marking,
+      letters: letters,
+      prefixes: !!withPrefixes && prefixesAllowed(word, spoken),
+      al: first.length > 2 && BARE_ALEFS.indexOf(first[0].b) >= 0 && first[1].b === 'ل',
+      tail: ['ا', 'ة', 'ى', 'ء'].indexOf(last[last.length - 1].b) < 0
+    };
+  }
+
+  // The member's words made ready once, for a text that changes on every key.
+  function prepare(entries) {
+    var list = [];
+    (entries || []).forEach(function (e) {
+      var c = e ? compile(e.word, e.spoken, e.with_prefixes) : null;
+      if (c) { c.order = list.length; list.push(c); }
+    });
+    // 5. Longer first: more tokens, then more letters, then the one with the full stop.
+    list.sort(function (a, b) {
+      return (b.tokens.length - a.tokens.length) || (b.letters - a.letters) || ((b.dot ? 1 : 0) - (a.dot ? 1 : 0)) || (a.order - b.order);
+    });
+    var groups = [];
+    var at = {};
+    list.forEach(function (c) {
+      var k = c.tokens.length + ':' + c.letters + ':' + (c.dot ? 1 : 0);
+      if (!(k in at)) { at[k] = groups.length; groups.push([]); }
+      groups[at[k]].push(c);
+    });
+    return { prepared: true, groups: groups, size: list.length };
+  }
+
+  function escapeRegExp(text) { return text.replace(/[\^$\\.*+?()[\]{}|\/]/g, '\\$&'); }
+
+  // 1. The tokens of each piece of the text between protected spans.
+  function segments(text, labels) {
+    var names = (labels || []).map(function (l) { return phpTrim(String(l == null ? '' : l)); }).filter(function (l) { return l !== ''; });
+    var label = names.length ? new RegExp('[ \\t]*(?:' + names.map(escapeRegExp).join('|') + ')[ \\t]*:', 'uy') : null;
+    var out = [];
+    var from = 0;
+    var pos = 0;
+    function piece(end) { if (end > from) out.push(tokens(text.slice(from, end), from)); }
+    while (pos < text.length) {
+      var ch = text[pos];
+      var m = null;
+      if (ch === '<' || ch === '[') { RE_TAG.lastIndex = pos; m = RE_TAG.exec(text); }
+      // A speaker's label at the start of a line (after a line feed only, as the server reads "^").
+      if (!m && label && (pos === 0 || text[pos - 1] === '\n')) { label.lastIndex = pos; m = label.exec(text); }
+      if (m) {
+        piece(pos);
+        pos += m[0].length;
+        from = pos;
+        continue;
+      }
+      pos += text.codePointAt(pos) > 0xFFFF ? 2 : 1;
+    }
+    piece(text.length);
+    return out;
+  }
+
+  // The entry at the text's i-th token, or null.
+  function matchAt(text, toks, i, entry, claimed) {
+    var n = entry.tokens.length;
+    if (i + n > toks.length) return null;
+    for (var k = 0; k < n; k++) {
+      if (claimed[i + k]) return null;
+      if (k > 0 && gap(text.slice(toks[i + k - 1].e, toks[i + k].s)) !== entry.gaps[k - 1]) return null;
+    }
+    var end = toks[i + n - 1].e;
+    if (entry.dot) {
+      if (text[end] !== '.') return null;
+      RE_LMN_AT.lastIndex = end + 1;
+      if (RE_LMN_AT.test(text)) return null;
+      end++;
+    }
+    var parts = [];
+    var exact = true;
+    for (k = 0; k < n; k++) {
+      var part = matchToken(toks[i + k].units, entry, k);
+      if (!part) return null;
+      exact = exact && part.exact;
+      parts.push(part);
+    }
+    return { entry: entry, parts: parts, exact: exact, s: toks[i].s, e: end };
+  }
+
+  // One token of the text against the entry's k-th token: joined letters (p), the saved
+  // word's alef left out after ل (drop), and an ا after tanween fath (t).
+  function matchToken(units, entry, k) {
+    var saved = entry.tokens[k];
+    var len = saved.units.length;
+    var kinds = ['none'];
+    if (k === 0 && entry.prefixes) {
+      kinds.push('joined');
+      if (entry.al) kinds.push('drop');
+    }
+    var tails = k === entry.tokens.length - 1 && entry.tail ? [0, 1] : [0];
+    for (var a = 0; a < kinds.length; a++) {
+      for (var b = 0; b < tails.length; b++) {
+        var kind = kinds[a];
+        var t = tails[b];
+        var avail = units.length - t;
+        var drop = kind === 'drop';
+        var p = kind === 'none' ? 0 : kind === 'joined' ? avail - len : avail - len + 1;
+        if (kind !== 'none' && p < 1) continue;
+        var core = units.slice(p, Math.max(p, avail));
+        var want = drop ? saved.units.slice(1) : saved.units;
+        if (core.length !== want.length || !core.length) continue;
+        var prefix = bases(units.slice(0, p));
+        if (kind !== 'none' && !prefixFits(prefix, entry.al, drop, bases(core))) continue;
+        // «اً» is an indefinite ending: never after ال or لل.
+        if (t === 1 && (!tailFits(units) || drop || RE_ARTICLE_END.test(prefix))) continue;
+        var exact = true;
+        var fits = core.every(function (u, i) {
+          if (!same(u.b, want[i].b, saved.cased)) return false;
+          exact = exact && u.b === want[i].b;
+          return true;
+        });
+        if (!fits) continue;
+        return { units: units, p: p, drop: drop, t: t, core: core, exact: exact, prefix: prefix };
+      }
+    }
+    return null;
+  }
+
+  function prefixFits(prefix, al, drop, rest) {
+    if (drop) return RE_PREFIX_DROP.test(prefix);
+    if (al) return RE_PREFIX_AL.test(prefix);
+    if (!RE_PREFIX.test(prefix)) return false;
+    // «اللهم» is not ال + «لهم».
+    return !(/[اٱ]ل$/u.test(prefix) && rest === 'لهم');
+  }
+
+  // 8. The token ends in a bare ا with tanween fath on it or on the letter before.
+  function tailFits(units) {
+    var n = units.length;
+    return n >= 2 && units[n - 1].b === 'ا' && (units[n - 1].m.indexOf(FATHATAN) >= 0 || units[n - 2].m.indexOf(FATHATAN) >= 0);
+  }
+
+  function harakat(marks) { return marks.filter(function (m) { return /^[\u064B-\u0652]$/.test(m); }); }
+  function vowel(marks) {
+    for (var i = 0; i < marks.length; i++) if (VOWELS.indexOf(marks[i]) >= 0) return marks[i];
+    return null;
+  }
+  function fixedEnd(raw) { return raw.indexOf(SUKUN) >= 0 || raw.indexOf(DAGGER_ALEF) >= 0; }
+  function withoutVowels(raw) { return raw.replace(/[\u064B-\u0650]/g, ''); }
+
+  // 10. Whether the saved word's full stop stays, from what follows it.
+  function dotStays(text, after) {
+    RE_DOT_AFTER.lastIndex = after;
+    var m = RE_DOT_AFTER.exec(text);
+    if (!m) return false;
+    if (m[2] === '' || /^[\n\r\u2028\u2029]$/.test(m[2])) return true;
+    return m[1] !== '' && !RE_LN.test(m[2]);
+  }
+
+  // The replacement for a match, or null to read it as written (rules 6–10).
+  function build(text, c) {
+    var entry = c.entry;
+    var said = entry.said;
+    var spoken = entry.spoken;
+    var pieces = [];
+    var index = [];
+    var at = 0;
+    said.forEach(function (tok, k) {
+      index[k] = [];
+      tok.units.forEach(function (u, i) {
+        if (at < u.s) pieces.push(spoken.slice(at, u.s));
+        index[k][i] = pieces.length;
+        pieces.push(spoken.slice(u.s, u.e));
+        at = u.e;
+      });
+    });
+    pieces.push(spoken.slice(at));
+
+    var n = entry.tokens.length;
+    for (var k = 0; k < c.parts.length; k++) {
+      var part = c.parts[k];
+      var shift = part.drop ? 1 : 0;
+      var core = part.core;
+      var last = core.length - 1;
+      // 6. The writer's own marks before the last letter.
+      for (var u = 0; u < last; u++) {
+        var own = harakat(core[u].m);
+        if (!own.length) continue;
+        var theirs = said[k] && said[k].units[u + shift] ? said[k].units[u + shift].m : null;
+        if (!entry.marking || !theirs || own.some(function (m) { return theirs.indexOf(m) < 0; })) return null;
+      }
+      var ks = k === n - 1 ? said.length - 1 : Math.min(k, said.length - 1);
+      var lastSaid = said[ks].units.length - 1;
+      var x = index[ks][lastSaid];
+      if (k === n - 1 && part.t === 1) {
+        // 8. «محمداً».
+        if (!isArabicLetter(said[ks].units[lastSaid].b) || fixedEnd(pieces[x])) return null;
+        pieces[x] = withoutVowels(pieces[x]) + (core[last].m.indexOf(FATHATAN) >= 0 ? FATHATAN : '');
+      } else if (entry.marking) {
+        // 7. The text's own case ending.
+        var ending = vowel(core[last].m);
+        if (ending !== null && !fixedEnd(pieces[x])) pieces[x] = withoutVowels(pieces[x]) + ending;
+      }
+    }
+
+    // 9. Joined letters.
+    var first = c.parts[0];
+    var prefix = '';
+    if (first.p > 0) {
+      prefix = text.slice(first.units[0].s, first.units[first.p].s);
+      var x0 = index[0][0];
+      if (first.drop) pieces[x0] = '';
+      else if (BARE_ALEFS.indexOf(said[0].units[0].b) >= 0) pieces[x0] = pieces[x0].replace(/[\u064B-\u0652]/g, '');
+      if (first.drop || RE_ARTICLE_END.test(first.prefix)) {
+        var y = index[0][said[0].units.length - 1];
+        pieces[y] = pieces[y].replace(/[\u064B-\u064D]/g, '');
+      }
+    }
+    var output = prefix + pieces.join('');
+    var lastPart = c.parts[n - 1];
+    if (lastPart.t === 1) {
+      var tail = lastPart.units[lastPart.units.length - 1];
+      output += text.slice(tail.s, tail.e);
+    }
+    var replace = output + (entry.dot && dotStays(text, c.e) ? '.' : '');
+    return { s: c.s, e: c.e, replace: replace, output: output, joined: first.p > 0, word: entry.word };
+  }
+
+  function run(text, entries, labels) {
+    text = String(text == null ? '' : text);
+    var ready = entries && entries.prepared ? entries : prepare(entries);
+    if (phpTrim(text) === '' || !ready.size) return [];
+    var segs = segments(text, labels);
+    var claimed = segs.map(function () { return {}; });
+    var found = [];
+    ready.groups.forEach(function (group) {
+      segs.forEach(function (toks, si) {
+        for (var i = 0; i < toks.length; i++) {
+          if (claimed[si][i]) continue;
+          var candidates = [];
+          group.forEach(function (entry) {
+            var c = matchAt(text, toks, i, entry, claimed[si]);
+            if (c) candidates.push(c);
+          });
+          if (!candidates.length) continue;
+          var winner = candidates[0];
+          if (candidates.length > 1) {
+            var exact = candidates.filter(function (c) { return c.exact; });
+            winner = exact.length === 1 ? exact[0] : null;
+          }
+          // A span found is the member's, used or read as written: never matched again.
+          for (var k = 0; k < candidates[0].entry.tokens.length; k++) claimed[si][i + k] = true;
+          var built = winner ? build(text, winner) : null;
+          if (built) found.push(built);
+        }
+      });
+    });
+    found.sort(function (a, b) { return a.s - b.s; });
+
+    // 11. The growth cap.
+    var size = length(text);
+    var cap = Math.max(1.5 * size, size + 200);
+    var kept = [];
+    for (var f = 0; f < found.length; f++) {
+      var grow = length(found[f].replace) - length(text.slice(found[f].s, found[f].e));
+      if (size + grow > cap) break;
+      size += grow;
+      kept.push(found[f]);
+    }
+    return kept;
+  }
+
+  // Where the member's words change the text: [{start, end, joined, word, replace}] in text order.
+  function matches(text, entries, labels) {
+    return run(text, entries, labels).map(function (m) {
+      return { start: m.s, end: m.e, joined: m.joined, word: m.word, replace: m.replace };
+    });
+  }
+
+  // The text as the voice reads it (Pronunciations::applyEntries), for the tests.
+  function apply(text, entries, labels) {
+    text = String(text == null ? '' : text);
+    var found = run(text, entries, labels);
+    var out = '';
+    var at = 0;
+    var spoken = [];
+    found.forEach(function (m) {
+      out += text.slice(at, Math.max(at, m.s)) + m.replace;
+      at = m.e;
+      if (spoken.indexOf(m.output) < 0) spoken.push(m.output);
+    });
+    return { text: found.length ? out + text.slice(at) : text, spoken: spoken };
+  }
+
+  root.ListenPron = {
+    clean: clean,
+    key: key,
+    tokenCount: tokenCount,
+    isWord: isWord,
+    prefixesAllowed: prefixesAllowed,
+    prepare: prepare,
+    matches: matches,
+    apply: apply
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
 (function () {
   'use strict';
+  // The page's studio; in Node (the matcher's tests) there is no page, and only the block above runs.
+  if (typeof document === 'undefined') return;
 
   // Arabic written either way: no vowel marks or tatweel, one form of alef, ya and ta marbuta.
   function fold(text) {
