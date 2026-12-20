@@ -91,6 +91,15 @@ class PronunciationMatcherTest extends TestCase
      * finds a saved word from a selection, clean, the word checks and whether joined letters
      * are offered) give what the server gives too.
      */
+    /**
+     * Older iPhone web views cannot read a lookbehind; one anywhere in the studio's script would
+     * stop all of it (Node reads them, so the test below would not notice).
+     */
+    public function test_the_studio_script_has_no_lookbehind(): void
+    {
+        $this->assertDoesNotMatchRegularExpression('/\(\?<[=!]/', (string) file_get_contents(public_path('js/voice-studio.js')));
+    }
+
     public function test_the_panel_matcher_agrees_with_the_server_in_node(): void
     {
         $node = (new ExecutableFinder)->find('node');

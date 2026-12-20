@@ -1429,15 +1429,16 @@
 
     // A dialogue's speaker labels ("Sara:" at a line's start) are never changed, as on the server.
     function labels() {
-      var toggle = document.getElementById('dialogueToggle');
-      if (!toggle || !toggle.checked || toggle.disabled) return [];
+      // What the form sends (js/dialogue-mode.js keeps it): a dialogue only when the voice allows one.
+      var on = document.getElementById('dialogueSelect');
+      if (!on || on.value !== '1') return [];
       return Array.prototype.map.call(document.querySelectorAll('[data-dialogue-name]'), function (input, i) {
         return String(input.value || '').trim() || (i === 0 ? 'A' : 'B');
       });
     }
     ['input', 'change'].forEach(function (ev) {
       document.addEventListener(ev, function (e) {
-        if (e.target && e.target.matches && e.target.matches('#dialogueToggle, [data-dialogue-name]')) repaint();
+        if (e.target && e.target.matches && e.target.matches('#dialogueToggle, [data-dialogue-name], select[name="voice_tier"]')) repaint();
       });
     });
 
@@ -2147,6 +2148,9 @@
       next.focus();
     }
     var closing = null;
+    // The fields as the panel opened (a selected word, a draft brought back): closing with
+    // them untouched keeps no new draft.
+    var openedWith = null;
     function open() {
       if (closing) { clearTimeout(closing); closing = null; modal.classList.remove('is-closing'); }
       opener = document.activeElement;
@@ -2154,8 +2158,9 @@
       clearMsg();
       var known = picked ? findSaved(items, picked) || (pickedDot ? findSaved(items, picked + '.') : null) : null;
       // A half-made word comes back, unless another word is selected in the text.
+      var back = null;
       if (draft && (!picked || P.key(draft.word) === P.key(picked) || (known && draft.editingId === known.id))) {
-        var back = draft;
+        back = draft;
         resetForm();
         setEditing(back.editingId != null ? items.filter(function (it) { return it.id === back.editingId; })[0] || null : null);
         wordIn.value = back.word;
@@ -2169,6 +2174,7 @@
         resetForm();
         if (picked) { wordIn.value = picked; spokenIn.value = mirrored = picked; }
       }
+      openedWith = { word: wordIn.value, spoken: spokenIn.value, joined: joinedIn.checked, draft: back || null };
       draft = null;
       if (!picked && !editing && !wordIn.value) letterAt = 0;
       drawLetters(false);
@@ -2192,7 +2198,9 @@
       stopExample();
       // A half-made word is kept for next time (a word only opened for a look is not).
       var unchanged = editing && wordIn.value === editing.word && spokenIn.value === editing.spoken && joinedIn.checked === !!editing.with_prefixes;
-      draft = (wordIn.value.trim() || spokenIn.value.trim()) && !unchanged
+      var untouched = openedWith && wordIn.value === openedWith.word && spokenIn.value === openedWith.spoken && joinedIn.checked === openedWith.joined;
+      if (untouched) draft = openedWith.draft;
+      else draft = (wordIn.value.trim() || spokenIn.value.trim()) && !unchanged
         ? { word: wordIn.value, spoken: spokenIn.value, joined: joinedIn.checked, mirrored: mirrored, letterAt: letterAt, editingId: editing ? editing.id : null }
         : null;
       document.removeEventListener('keydown', onKey, true);
