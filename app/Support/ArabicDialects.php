@@ -585,7 +585,7 @@ final class ArabicDialects
         'ar-EG-PO' => 'Port Said (Canal cities): Cairene base sounds with the Port Said sing-song intonation, lengthened final vowels and a quick coastal pace; words يا واد, يا معلّم, بقى, أوي.',
         'ar-EG-BD' => 'Sinai Bedouin: ق as g, ج as j; Bedouin words وش (what), زين (good), هسّا (now); Bedouin melody, not Cairo speech.',
         'ar-SD' => 'Sudanese: ق as g, ج as j; words زول (person), شنو (what), كيفنك (how are you), ياخ/ياخي, شديد (very), هسّي (now); measured Sudanese rhythm.',
-        'ar-IQ' => 'Baghdadi: ق as g in many words (گال), ك as ch (چ) in some (چبير); words شلونك (how are you), هسّه (now), هواية (a lot), شكو ماكو, أريد/أريدك; Baghdad melody.',
+        'ar-IQ' => 'Baghdadi: ق as g in many words (گال), ك as ch (چ) in some (چبير); words شلونك (how are you), هسّه (now), هواية (a lot), شكو ماكو, أريد/أريدك, جُهال (children: a damma on the ج and a single ه, also when it is written without its marks); Baghdad melody.',
         'ar-IQ-BS' => 'Basrawi: Baghdadi base with Gulf influence; words شلونك, هواية, هسّه, وايد; the southern Basra melody.',
         'ar-IQ-MS' => 'Maslawi (Mosul): ق kept as a true q, ر pronounced like غ (راح = غاح), first person ending -tu/-tu (كنتو for I was); words شلونك, هوايي.',
         'ar-IQ-AN' => 'Anbari (western Iraq): ق as g, ك as ch (چ); Bedouin-influenced words شلونك, هسّه, زين; the western Iraqi melody.',
