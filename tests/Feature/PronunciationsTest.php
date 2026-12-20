@@ -336,7 +336,7 @@ class PronunciationsTest extends TestCase
 
         $this->assertGreaterThan(1, count($styles), 'made in several pieces');
         foreach ($styles as $style) {
-            $this->assertStringEndsWith('following every vowel mark and letter: «عِلْم», even where the dialect or accent asked for would say it another way. Say it at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.', $style, 'each piece is told the same, so the tone holds');
+            $this->assertStringStartsWith('Pronounce this word exactly as it is written, following every vowel mark and letter: «عِلْم», even where the dialect or accent asked for would say it another way. Say it at the same pace, pitch and loudness as the rest of the text, with no stress, pause or slowing.', $style, 'each piece is told the same, so the tone holds');
         }
     }
 
