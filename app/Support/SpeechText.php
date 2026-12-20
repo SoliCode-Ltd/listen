@@ -20,17 +20,19 @@ final class SpeechText
     private const TAG = '/(<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\])/u';
 
     /**
-     * What a voice reads for a member: abbreviations written out, then the member's own
-     * pronunciations (App\Support\Pronunciations), last so nothing changes their spelling.
+     * What a voice reads for a member: the member's own pronunciations
+     * (App\Support\Pronunciations) on the text as they wrote it, as the panel underlines
+     * them (so a saved «Dr.» or «٢٠٢٤م» is found before smoothing changes it), then
+     * abbreviations written out.
      *
      * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
      * @return array{text: string, keep: list<string>} keep: the member's spellings in the text, to be read exactly
      */
     public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = []): array
     {
-        $pronounced = Pronunciations::apply(self::smooth($text, $language), $userId, $speakers);
+        $pronounced = Pronunciations::apply($text, $userId, $speakers);
 
-        return ['text' => $pronounced['text'], 'keep' => $pronounced['spoken']];
+        return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
     }
 
     public static function enabled(): bool
