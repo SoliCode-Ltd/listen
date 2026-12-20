@@ -592,6 +592,8 @@ class CreatorTrialFlowTest extends TestCase
 
     public function test_google_ads_click_is_kept_on_the_trial_and_exported_once_it_is_paid(): void
     {
+        // The export leaves out clicks older than Google takes, so the day is fixed a day after the payment.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-09-21 10:00:00', 'UTC'));
         $this->withoutMiddleware([
             \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
             \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
