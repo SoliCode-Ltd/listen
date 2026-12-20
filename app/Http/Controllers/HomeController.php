@@ -1127,7 +1127,7 @@ class HomeController extends Controller
             $voiceOptions['pronounce'] = $forVoice['keep'];
             // The member's own words changed what the voice reads: that text is read too, like the typed one.
             if ($forVoice['keep'] !== []) {
-                $this->checkSpokenDemoText($forVoice['text'], $validated['style_prompt'] ?? null);
+                $this->checkSpokenDemoText($forVoice['text'], $textForSpeech, $validated['style_prompt'] ?? null);
             }
 
             $audio = $ttsService->synthesizeAdvanced(
@@ -1293,11 +1293,20 @@ class HomeController extends Controller
 
     /**
      * The demo's text as the voice reads it, with the member's saved pronunciations
-     * (App\Support\Pronunciations): refused like a typed text (PassesContentCheck), and
-     * thrown inside the preview's try, so the demo's characters are given back.
+     * (App\Support\Pronunciations): refused like a typed text, by the word list
+     * (DoesNotContainProfanity: a saved spelling joined to a letter can build a listed word,
+     * whether or not the reader is on) and by the reader (PassesContentCheck), and thrown
+     * inside the preview's try, so the demo's characters are given back.
      */
-    private function checkSpokenDemoText(string $spokenText, ?string $direction): void
+    private function checkSpokenDemoText(string $spokenText, string $textForSpeech, ?string $direction): void
     {
+        $words = app(ProfanityFilter::class);
+        $match = $words->firstMatch($spokenText);
+        if ($match !== null && ! $words->containsProfanity($textForSpeech)) {
+            app(BlockedGenerationLogger::class)->logFromValidation($spokenText, $match, 'text');
+
+            throw ValidationException::withMessages(['text' => __('ui.backend.generation_text_prohibited')]);
+        }
         if (! TextContentCheck::enabled()) {
             return;
         }

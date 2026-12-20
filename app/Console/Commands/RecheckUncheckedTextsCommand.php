@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\AudioGeneration;
 use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\TextContentCheck;
+use App\Services\ProfanityFilter;
 use App\Support\HiddenAudio;
 use App\Support\SpeechText;
 use Illuminate\Console\Command;
@@ -48,10 +49,16 @@ class RecheckUncheckedTextsCommand extends Command
         $hidden = 0;
         foreach ($waiting as $generation) {
             $ruling = $check->check($generation->input_text, $generation->style_prompt);
-            // With the member's saved pronunciations (as they are now), the text the voice read is read too.
+            // With the member's saved pronunciations, the text the voice read is read too: by the word
+            // list first (a spelling joined to a letter can build a listed word), then by the reader.
             $spoken = $ruling['verdict'] === TextContentCheck::ALLOWED ? $this->spokenText($generation) : null;
+            $wordMatch = null;
             if ($spoken !== null) {
-                $ruling = $check->check($spoken, $generation->style_prompt);
+                $words = app(ProfanityFilter::class);
+                $wordMatch = $words->containsProfanity((string) $generation->input_text) ? null : $words->firstMatch($spoken);
+                $ruling = $wordMatch !== null
+                    ? ['verdict' => TextContentCheck::REFUSED, 'category' => 'words', 'reason' => 'A refused word in the text the voice read.']
+                    : $check->check($spoken, $generation->style_prompt);
             }
             if ($ruling['verdict'] === TextContentCheck::UNCHECKED) {
                 $this->line('The reader did not answer; the rest waits for the next run.');
@@ -70,7 +77,7 @@ class RecheckUncheckedTextsCommand extends Command
                 HiddenAudio::hide($generation, null, 'Hidden automatically: the content check refused its text on a later reading.');
                 $hidden++;
             }
-            $refusals->logFromContentCheck($generation, $ruling, $made, $spoken);
+            $refusals->logFromContentCheck($generation, $ruling, $made, $spoken, $wordMatch);
         }
 
         $this->line("Read again: {$allowed} allowed, {$hidden} hidden.");
@@ -79,15 +86,17 @@ class RecheckUncheckedTextsCommand extends Command
     }
 
     /**
-     * What the voice read, when it differs from the typed text: as it was kept on the voice
-     * (settings_snapshot.spoken_text: the member's saved words, a translation, a dialect),
-     * or else the typed text with the member's saved words as they are now
-     * (App\Support\SpeechText::forVoice). Null when nothing changed it.
+     * What the voice read, when the member's saved words changed it: as it was kept on the voice
+     * (settings_snapshot.spoken_text, marked by settings_snapshot.pronounce), or else the typed
+     * text with the member's saved words as they are now (App\Support\SpeechText::forVoice,
+     * nothing while the feature is off for them). Null when their words changed nothing: a text
+     * only smoothing or a translation changed is not read a second time.
      */
     private function spokenText(AudioGeneration $generation): ?string
     {
         $kept = data_get($generation->settings_snapshot, 'spoken_text');
-        if (is_string($kept) && trim($kept) !== '') {
+        $theirs = data_get($generation->settings_snapshot, 'pronounce');
+        if (is_array($theirs) && $theirs !== [] && is_string($kept) && trim($kept) !== '') {
             return trim($kept) !== trim((string) $generation->input_text) ? $kept : null;
         }
         if (! $generation->user_id) {

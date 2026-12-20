@@ -107,6 +107,12 @@ final class Pronunciations
 
     public const SPOKEN_TOKENS = 5;
 
+    /** Every run of joined letters rule 9 allows before a word, for the save's word-list check. */
+    public const JOINED_FRONTS = [
+        'و', 'ف', 'ب', 'ك', 'ل', 'وب', 'وك', 'ول', 'فب', 'فك', 'فل',
+        'ال', 'وال', 'فال', 'بال', 'كال', 'وبال', 'وكال', 'فبال', 'فكال', 'لل', 'ولل', 'فلل',
+    ];
+
     /** Invisible characters a pasted word may carry; the tatweel is left out of a saved word too. */
     private const INVISIBLE = '\x{200C}\x{200D}\x{200E}\x{200F}\x{061C}\x{FEFF}';
 

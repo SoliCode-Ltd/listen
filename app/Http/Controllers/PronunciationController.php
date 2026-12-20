@@ -64,12 +64,24 @@ class PronunciationController extends Controller
             throw ValidationException::withMessages([$error[0] => __('ui.dashboard.pron.'.$error[1])]);
         }
 
+        // Joined letters only where they can work (an Arabic word and spelling); off otherwise.
+        $joined = (bool) ($data['with_prefixes'] ?? false) && Pronunciations::prefixesAllowed($word, $spoken);
+        // Nor may the spelling with a letter joined to its front be a refused word («ك» + «س»).
+        // (What the voice reads is read by the word list again before it is said.)
+        if ($joined) {
+            $filter = app(ProfanityFilter::class);
+            foreach (Pronunciations::JOINED_FRONTS as $front) {
+                if ($filter->firstMatch($front.$spoken) !== null) {
+                    throw ValidationException::withMessages(['spoken' => __('ui.dashboard.pron.error_prohibited')]);
+                }
+            }
+        }
+
         $fields = [
             'word' => $word,
             'word_key' => Pronunciations::key($word),
             'spoken' => $spoken,
-            // Joined letters only where they can work (an Arabic word and spelling); off otherwise.
-            'with_prefixes' => (bool) ($data['with_prefixes'] ?? false) && Pronunciations::prefixesAllowed($word, $spoken),
+            'with_prefixes' => $joined,
         ];
         $editingId = isset($data['id']) ? (int) $data['id'] : null;
 

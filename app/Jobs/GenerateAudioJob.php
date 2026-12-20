@@ -19,6 +19,7 @@ use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\ContentRefusedException;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Services\PlanAccessService;
+use App\Services\ProfanityFilter;
 use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeysOutException;
 use App\Services\Tts\PremiumVoiceUnavailableException;
@@ -217,8 +218,10 @@ class GenerateAudioJob implements ShouldQueue
             $forVoice = SpeechText::forVoice($textForSpeech, $generation->target_language, $generation->user_id ? (int) $generation->user_id : null, array_map('strval', $speakers));
             $spokenText = $forVoice['text'];
             $keepAsWritten = $forVoice['keep'];
-            // The member's own words changed what the voice reads: that text is read too.
+            // The member's own words changed what the voice reads: that text is read too, by the
+            // word list first (joined letters can build a listed word: «ك» + «س»), then the reader.
             if ($keepAsWritten !== []) {
+                $this->checkSpokenWords($generation, $spokenText, $textForSpeech);
                 $this->checkSpokenContent($generation, $spokenText);
             }
 
@@ -394,7 +397,7 @@ class GenerateAudioJob implements ShouldQueue
             // never charges twice. A generation failed meanwhile (swept as stuck, its
             // credits already given back) is not delivered or charged.
             $spend->stop();
-            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $spend, $autoReadings): bool {
+            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $keepAsWritten, $spend, $autoReadings): bool {
                 $locked = AudioGeneration::query()->whereKey($generation->id)->lockForUpdate()->first();
                 if (! $locked || $locked->status !== 'processing') {
                     return false;
@@ -412,6 +415,10 @@ class GenerateAudioJob implements ShouldQueue
                 if ($spokenText !== $textForSpeech) {
                     // What the voice read when it differs from the text (pronunciations, abbreviations), for support.
                     $snapshot['spoken_text'] = mb_substr($spokenText, 0, 20000);
+                }
+                if ($keepAsWritten !== []) {
+                    // The member's own words were in it: a later reading (listen:recheck-unchecked-texts) reads that text too.
+                    $snapshot['pronounce'] = array_slice($keepAsWritten, 0, 50);
                 }
                 if ($autoReadings !== null) {
                     // The automatic step on this voice: words marked, what it took the text for, kept result or asked, time.
@@ -554,6 +561,25 @@ class GenerateAudioJob implements ShouldQueue
 
             throw new ContentRefusedException($ruling['category'], $ruling['reason']);
         }
+    }
+
+    /**
+     * The word list (App\Services\ProfanityFilter) on the text the voice reads, when the
+     * member's saved pronunciations changed it: a saved spelling joined to a letter of the
+     * text can make a refused word the typed text never had. Refused like a typed text that
+     * has one, whether or not the content reader is on. A word already in the text before
+     * the member's words (a translation) is not theirs, and stays as it was.
+     */
+    private function checkSpokenWords(AudioGeneration $generation, string $spokenText, string $textForSpeech): void
+    {
+        $words = app(ProfanityFilter::class);
+        $match = $words->firstMatch($spokenText);
+        if ($match === null || $words->containsProfanity($textForSpeech)) {
+            return;
+        }
+        app(BlockedGenerationLogger::class)->logFromContentCheck($generation, ['category' => 'words'], false, $spokenText, $match);
+
+        throw new ContentRefusedException('words', 'A refused word in the text the voice reads.');
     }
 
     /**

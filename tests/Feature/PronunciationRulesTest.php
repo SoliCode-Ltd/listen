@@ -149,7 +149,7 @@ class PronunciationRulesTest extends TestCase
         // The word was deleted since, or applied to a translation: what the voice read was kept on it.
         $generation = $this->generation($member, 'hello there', [
             'content_check' => TextContentCheck::UNCHECKED, 'status' => 'done', 'audio_path' => 'audio/y.mp3',
-            'settings_snapshot' => ['spoken_text' => 'forbidden there'],
+            'settings_snapshot' => ['spoken_text' => 'forbidden there', 'pronounce' => ['forbidden']],
         ]);
         Storage::disk('public')->put('audio/y.mp3', 'audio');
 
@@ -157,6 +157,120 @@ class PronunciationRulesTest extends TestCase
 
         $this->assertSame(TextContentCheck::REFUSED, $generation->fresh()->content_check);
         $this->assertSame(['hello there', 'forbidden there'], $this->read);
+    }
+
+    public function test_joined_letters_cannot_build_a_refused_word_even_with_the_reader_off(): void
+    {
+        $this->seedFreePlan();
+        $this->fakeSpeech();
+        config(['listen.content_check.enabled' => false]);
+        $member = User::factory()->create(['registration_ip' => '203.0.113.93']);
+        // «ك» + «س» is a listed word the typed «كريم» never was.
+        $this->word($member, 'ريم', 'س', true);
+        $this->assertFalse(app(ProfanityFilter::class)->containsProfanity('هذا كريم جدا'));
+
+        $generation = $this->generation($member, 'هذا كريم جدا', ['target_language' => 'ar', 'source_language' => 'ar']);
+        GenerateAudioJob::dispatchSync($generation->id);
+
+        $this->assertSame('failed', $generation->fresh()->status);
+        $this->assertSame([], $this->spoken, 'no voice was made');
+        $logged = BlockedGeneration::query()->where('user_id', $member->id)->sole();
+        $this->assertSame('هذا كريم جدا', $logged->input_text, 'logged as typed');
+        $this->assertSame('كس', $logged->matched_term);
+        $this->assertSame('words', $logged->metadata['check']);
+        $this->assertSame('هذا كس جدا', $logged->metadata['spoken_text']);
+
+        // The demo too, before speech, with nothing charged.
+        $this->actingAs($member)->postJsonLocalizedRoute('demo.preview', [
+            'text' => 'هذا كريم جدا', 'target_language' => 'ar', 'voice_tier' => 'standard',
+            'voice_key' => VoiceCatalog::keyFromId((int) Voice::query()->firstOrCreate(['internal_voice_id' => 'ar-XA-Wavenet-A'], [
+                'language' => 'ar', 'gender' => 'female', 'tier' => 'standard', 'display_name' => 'Huda',
+                'provider' => 'google_cloud', 'provider_voice_id' => 'ar-XA-Wavenet-A', 'is_active' => true,
+            ])->id),
+        ])->assertStatus(422)->assertJsonPath('message', __('ui.backend.generation_text_prohibited'));
+        $this->assertSame([], $this->spoken);
+        $this->assertSame(0, (int) DemoVoiceGeneration::query()->count());
+    }
+
+    public function test_a_spelling_that_makes_a_refused_word_with_a_joined_letter_is_not_saved_with_them(): void
+    {
+        $member = User::factory()->create();
+
+        $this->actingAs($member)->withoutMiddleware([ValidateCsrfToken::class])
+            ->postJson(route('dashboard.pronunciations.save'), ['word' => 'ريم', 'spoken' => 'س', 'with_prefixes' => true])
+            ->assertStatus(422)->assertJsonValidationErrors(['spoken']);
+        // Without joined letters the spelling alone is fine.
+        $this->actingAs($member)->withoutMiddleware([ValidateCsrfToken::class])
+            ->postJson(route('dashboard.pronunciations.save'), ['word' => 'ريم', 'spoken' => 'رِيم', 'with_prefixes' => true])
+            ->assertOk();
+    }
+
+    public function test_a_listed_word_already_in_the_text_is_not_the_members(): void
+    {
+        $this->seedFreePlan();
+        $this->fakeSpeech();
+        config(['listen.content_check.enabled' => false]);
+        $member = User::factory()->create();
+        $this->word($member, 'there', 'thair');
+        // A translation brought a listed word in, not the member's words: made as before.
+        $translation = $this->createMock(TranslationService::class);
+        $translation->method('maybeTranslate')->willReturn('هذا كس there');
+        $this->app->instance(TranslationService::class, $translation);
+
+        GenerateAudioJob::dispatchSync($this->generation($member, 'hello there')->id);
+
+        $this->assertCount(1, $this->spoken);
+        $this->assertSame(0, (int) BlockedGeneration::query()->count());
+    }
+
+    public function test_the_later_reading_refuses_a_listed_word_the_members_words_built(): void
+    {
+        Storage::fake('public');
+        Storage::fake('local');
+        $this->fakeReader('forbidden');
+        $member = User::factory()->create();
+        $this->word($member, 'ريم', 'س', true);
+        $generation = $this->generation($member, 'هذا كريم جدا', ['content_check' => TextContentCheck::UNCHECKED, 'status' => 'done', 'audio_path' => 'audio/z.mp3', 'target_language' => 'ar']);
+        Storage::disk('public')->put('audio/z.mp3', 'audio');
+
+        $this->artisan('listen:recheck-unchecked-texts')->assertSuccessful();
+
+        $this->assertSame(TextContentCheck::REFUSED, $generation->fresh()->content_check);
+        $this->assertSame(['هذا كريم جدا'], $this->read, 'the word list, not a second paid reading');
+        $this->assertSame('كس', BlockedGeneration::query()->sole()->matched_term);
+    }
+
+    public function test_the_later_reading_skips_a_text_only_smoothing_changed(): void
+    {
+        $this->fakeReader('forbidden');
+        SiteSetting::set(Pronunciations::SETTING, '0');
+        $member = User::factory()->create();
+        $generation = $this->generation($member, 'Meet Dr. Lee today!!', [
+            'content_check' => TextContentCheck::UNCHECKED, 'status' => 'done',
+            'settings_snapshot' => ['spoken_text' => 'Meet Dr Lee today!'],
+        ]);
+
+        $this->artisan('listen:recheck-unchecked-texts')->assertSuccessful();
+
+        $this->assertSame(TextContentCheck::ALLOWED, $generation->fresh()->content_check);
+        $this->assertSame(['Meet Dr. Lee today!!'], $this->read, 'one reading: no member words were in it');
+    }
+
+    public function test_the_voice_keeps_a_mark_that_the_members_words_were_in_it(): void
+    {
+        $this->seedFreePlan();
+        $this->fakeSpeech();
+        $member = User::factory()->create();
+        $this->word($member, 'hello', 'hullo');
+
+        $said = $this->generation($member, 'hello there');
+        GenerateAudioJob::dispatchSync($said->id);
+        $plain = $this->generation($member, 'Meet Dr. Lee!!');
+        GenerateAudioJob::dispatchSync($plain->id);
+
+        $this->assertSame(['hullo'], $said->fresh()->settings_snapshot['pronounce']);
+        $this->assertSame('hullo there', $said->fresh()->settings_snapshot['spoken_text']);
+        $this->assertArrayNotHasKey('pronounce', (array) $plain->fresh()->settings_snapshot);
     }
 
     // ──────────────────────────────────────────────────────────────────
