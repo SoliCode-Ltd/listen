@@ -603,7 +603,9 @@ class GeminiTtsProvider implements TtsProviderInterface
             $n = $seen[$partIndex] = ($seen[$partIndex] ?? -1) + 1;
             $style = $inPart[$partIndex] > 1 ? self::continuing($partStyle, $n, $inPart[$partIndex]) : $partStyle;
             $performed = GeminiVocalTags::forPerformance($chunk['text'], $style);
-            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($performed['style'].' '.$pronounce), $voiceName);
+            // The member's own pronunciations lead the direction: placed after a dialect's markers,
+            // a strong accent (Gulf) was followed over the saved word's marks.
+            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.$performed['style']), $voiceName);
             // The part of the script it reads ([whispering] …): each part keeps its own level.
             $groups[] = $partIndex;
             // The pause after it, from where its text ends: a sentence, a comma, a line, or mid-sentence.
@@ -960,7 +962,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         }
         foreach ($this->dialoguePieces($text, $speakers) as $piece) {
             $cast = array_map(fn (array $speaker): string => trim((string) ($speaker['name'] ?? $speaker['id'] ?? '')), $piece['speakers']);
-            $payloads[] = $this->buildDialoguePayload($piece['text'], trim($stylePrompt.' '.$pronounce), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));
+            $payloads[] = $this->buildDialoguePayload($piece['text'], trim($pronounce.' '.$stylePrompt), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));
             $pauses[] = JoinPauses::after($piece['text']);
         }
 
