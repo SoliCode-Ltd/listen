@@ -1802,9 +1802,10 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 }
 /* Found with a joined letter («والعلم»): the same line, lighter and dashed. */
 .tag-editor-backdrop mark.t-pron.is-joined {
+  /* Told apart by its dashes, at full strength so it reads as clearly as the other line. */
   text-decoration-style: dashed;
-  text-decoration-color: color-mix(in oklab, var(--a, #7659FA) 55%, transparent);
-  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--a, #7659FA);
+  text-decoration-thickness: 2px;
 }
 
 /* A fixed height: a part that unfolds or a note that appears never moves the dialog's edges. */
@@ -2092,7 +2093,6 @@ html[dir="rtl"] .vs-pron-arrow { transform: scaleX(-1); }
 @media (hover: hover) { .vs-pron-example-toggle:hover { background: color-mix(in oklab, var(--a, #7659FA) 10%, transparent); } }
 .vs-pron-example-toggle:focus-visible { outline: 2px solid var(--a, #7659FA); outline-offset: 2px; }
 .vs-pron-example.is-folded { padding-block: .6rem; }
-.vs-pron-example-body[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .vs-pron-example-toggle svg { transition: none; } }
 .vs-pron-example-text { max-width: 30rem; margin: .3rem auto .8rem; font-size: .88rem; line-height: 1.7; color: var(--muted); }
 .vs-pron-example-row { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
@@ -2174,15 +2174,21 @@ html:not([data-theme="light"]) .vs-pron-check input { color-scheme: dark; }
 .vs-pron-joined-tag { flex: none; padding: .15rem .55rem; border-radius: 999px; background: color-mix(in oklab, var(--a, #7659FA) 11%, var(--surface)); color: color-mix(in oklab, var(--a, #7659FA) 75%, var(--text)); font-size: .8rem; font-weight: 700; }
 .vs-pron-also { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; flex: 1 0 100%; margin: .1rem 0 -.25rem; padding-top: .45rem; border-top: 1px dashed color-mix(in oklab, var(--line) 90%, transparent); }
 .vs-pron-also-text { min-width: 0; font-size: .88rem; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
-.vs-pron-row .vs-pron-also button { min-height: 40px; margin-inline-start: auto; }
+.vs-pron-row .vs-pron-also button { min-height: 44px; margin-inline-start: auto; }
 @keyframes vs-pron-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* A new or restored row opens from no height (the others glide, js: drawList). */
+.vs-pron-row.is-growing { box-sizing: border-box; overflow: hidden; transition: height .26s cubic-bezier(.2, .7, .2, 1), padding .26s cubic-bezier(.2, .7, .2, 1), margin .26s ease, border-width .26s ease, opacity .2s ease; }
+.vs-pron-row.is-shut { padding-block: 0; margin-block: 0 -.45rem; border-width: 0; opacity: 0; }
 .vs-pron-row.is-leaving { overflow: hidden; opacity: 0; height: 0 !important; padding-block: 0; margin-block: 0 -.45rem; border-width: 0; transition: height .2s ease, opacity .15s ease, padding .2s ease, margin .2s ease; }
 /* Closing: the dialog and its shade fade out instead of vanishing. */
 .vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-out .16s ease-in forwards; }
 .vs-pron.is-closing .vs-modal-backdrop { animation: vs-fade .16s ease-in reverse forwards; }
 @keyframes vs-pron-out { to { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes vs-pron-sheet-out { to { transform: translateY(100%); } }
+/* Touch screens of any size (tablets, the apps): a thumb's size for the close button. */
+@media (pointer: coarse) { .vs-pron .vs-modal-close { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) {
-  .vs-pron-fold, .vs-pron-check, .vs-pron-row.is-leaving { transition: none; }
+  .vs-pron-fold, .vs-pron-check, .vs-pron-row.is-leaving, .vs-pron-row.is-growing { transition: none; }
   .vs-pron-msg > p, .vs-pron-field-error, .vs-pron-lastnote, .vs-pron.is-closing .vs-modal-dialog, .vs-pron.is-closing .vs-modal-backdrop { animation: none; }
 }
 @media (max-width: 640px) {
@@ -2207,6 +2213,10 @@ html:not([data-theme="light"]) .vs-pron-check input { color-scheme: dark; }
   .vs-pron-actions { flex: 1 0 100%; }
   .vs-pron-field input { min-height: 50px; font-size: 1.15rem; }
   .vs-pron-mark-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* The five other marks on one row of five, never one alone on a row of its own. */
+  .vs-pron-mark-group:last-of-type .vs-pron-mark-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; }
+  /* Closing slides the sheet back down, the way it came up. */
+  .vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-sheet-out .2s ease-in forwards; }
   .vs-pron-mark { min-height: 58px; padding-inline: .2rem; }
   .vs-pron-mark-name { font-size: .74rem; }
   .vs-pron-letter { min-width: 46px; height: 56px; font-size: 1.5rem; }

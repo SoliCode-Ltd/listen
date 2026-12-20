@@ -205,6 +205,40 @@ class PronunciationRulesTest extends TestCase
             ->assertOk();
     }
 
+    public function test_undo_brings_the_word_back_in_its_own_place(): void
+    {
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $this->actingAs($member)->withoutMiddleware([ValidateCsrfToken::class]);
+        foreach (['محمد' => 'مُحَمَّد', 'Listen' => 'Lissen', 'علم' => 'عِلْم'] as $word => $spoken) {
+            $this->postJson(route('dashboard.pronunciations.save'), ['word' => $word, 'spoken' => $spoken])->assertOk();
+        }
+        $before = array_column(Pronunciations::panelItems($member->id), 'word');
+        $listen = Pronunciation::query()->where('word', 'Listen')->value('id');
+
+        $this->deleteJson(route('dashboard.pronunciations.delete', $listen))->assertOk();
+        $this->postJson(route('dashboard.pronunciations.save'), ['restore' => $listen, 'word' => 'Listen', 'spoken' => 'Lissen'])->assertOk();
+
+        $this->assertSame($before, array_column(Pronunciations::panelItems($member->id), 'word'), 'the same order as before');
+        $this->assertSame($listen, Pronunciation::query()->where('word', 'Listen')->value('id'));
+        // Only once, only the member's own deleted row: anything else is a new word.
+        $this->postJson(route('dashboard.pronunciations.save'), ['restore' => $listen, 'word' => 'Listen', 'spoken' => 'Lissen'])->assertOk();
+        $this->assertSame(3, Pronunciation::query()->where('user_id', $member->id)->count());
+        $this->actingAs($other)->postJson(route('dashboard.pronunciations.save'), ['restore' => 999, 'word' => 'GIF', 'spoken' => 'jif'])->assertOk();
+        $this->assertNotSame(999, Pronunciation::query()->where('word', 'GIF')->value('id'));
+    }
+
+    public function test_a_word_too_long_says_which_field(): void
+    {
+        $member = User::factory()->create();
+        $this->actingAs($member)->withoutMiddleware([ValidateCsrfToken::class]);
+
+        $this->postJson(route('dashboard.pronunciations.save'), ['word' => str_repeat('a', 61), 'spoken' => 'b'])
+            ->assertStatus(422)->assertJsonPath('errors.word.0', __('ui.dashboard.pron.error_long_word'));
+        $this->postJson(route('dashboard.pronunciations.save'), ['word' => 'a', 'spoken' => str_repeat('b', 81)])
+            ->assertStatus(422)->assertJsonPath('errors.spoken.0', __('ui.dashboard.pron.error_long_spoken'));
+    }
+
     public function test_a_listed_word_already_in_the_text_is_not_the_members(): void
     {
         $this->seedFreePlan();

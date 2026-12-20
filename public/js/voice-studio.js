@@ -1613,14 +1613,14 @@
       // The title folds the example away: open on a first visit, folded once the member has words of their own.
       + '<section class="vs-pron-example" aria-labelledby="vsPronExTitle" hidden><h3><button type="button" class="vs-pron-example-toggle" aria-expanded="true" aria-controls="vsPronExBody">'
       + '<span id="vsPronExTitle">' + escAttr(tr('example_title')) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h3>'
-      + '<div class="vs-pron-example-body" id="vsPronExBody"><p class="vs-pron-example-text"></p><div class="vs-pron-example-row"></div><p class="vs-pron-example-rule"></p></div></section>'
+      + '<div class="vs-pron-fold vs-pron-example-fold" id="vsPronExBody"><div class="vs-pron-fold-in"><div class="vs-pron-example-body"><p class="vs-pron-example-text"></p><div class="vs-pron-example-row"></div><p class="vs-pron-example-rule"></p></div></div></div></section>'
       + '<form class="vs-pron-add" id="vsPronForm" novalidate>'
       + '<div class="vs-pron-fields">'
       + '<label class="vs-pron-field" data-field="word"><span>' + escAttr(tr('word_label')) + '</span><input name="word" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" placeholder=""></label>'
       + arrow
       + '<label class="vs-pron-field" data-field="spoken"><span>' + escAttr(tr('spoken_label')) + '</span><input name="spoken" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" placeholder=""></label>'
-      + '<p class="vs-pron-field-error" id="vsPronWordError" data-error="word" hidden></p>'
-      + '<p class="vs-pron-field-error" id="vsPronSpokenError" data-error="spoken" hidden></p>'
+      + '<p class="vs-pron-field-error" id="vsPronWordError" data-error="word" role="alert" hidden></p>'
+      + '<p class="vs-pron-field-error" id="vsPronSpokenError" data-error="spoken" role="alert" hidden></p>'
       + '</div>'
       // Joined letters, for an Arabic word only: off until the member ticks it.
       + '<div class="vs-pron-fold vs-pron-joined is-folded" inert><div class="vs-pron-fold-in">'
@@ -1639,12 +1639,12 @@
       + '<p class="vs-pron-sr" aria-live="polite"></p>'
       + '</div>'
       + '<p class="vs-pron-tip"></p>'
-      // What to try when a saved word still sounds the same.
-      + '<p class="vs-pron-limit">' + escAttr(tr('limit')) + '</p>'
       + '</form>'
       + '<section class="vs-pron-saved" aria-labelledby="vsPronListTitle"><h3 id="vsPronListTitle" tabindex="-1">' + escAttr(tr('list_title')) + ' <small class="vs-pron-total"></small></h3>'
       + '<ul class="vs-pron-list"></ul><p class="vs-pron-empty" hidden>' + escAttr(tr('empty')) + '</p>'
-      + '<p class="vs-pron-note">' + escAttr(tr('foot')) + '</p></section>'
+      + '<p class="vs-pron-note">' + escAttr(tr('foot')) + '</p>'
+      // What to try when a saved word still sounds the same: with the list, not among the form's help.
+      + '<p class="vs-pron-limit">' + escAttr(tr('limit')) + '</p></section>'
       + '</div>'
       // The add button stays in view however far the panel is scrolled; one line of news beside
       // it, always the same height.
@@ -1685,12 +1685,38 @@
     var justSaved = null;
     var undoEntry = null;
     var undoTimer = null;
+    // Undo waits while the pointer or the focus is on the footer, so a member reaching for it
+    // (with a mouse, a finger or the keyboard) always finds it there.
+    var UNDO_MS = 9000;
+    var undoLeft = 0;
+    var undoFrom = 0;
+    var undoHeld = { hover: false, focus: false };
     function clearMsg() {
       doneEl.hidden = true;
       undoEl.hidden = true;
       errorEl.hidden = true;
       undoEntry = null;
       clearTimeout(undoTimer);
+      undoTimer = null;
+    }
+    function undoGone() {
+      undoTimer = null;
+      if (document.activeElement === undoBtn) listTitle.focus({ preventScroll: true });
+      undoEl.hidden = true;
+      undoEntry = null;
+    }
+    function holdUndo(why, on) {
+      undoHeld[why] = on;
+      if (!undoEntry) return;
+      var held = undoHeld.hover || undoHeld.focus;
+      if (held && undoTimer) {
+        clearTimeout(undoTimer);
+        undoTimer = null;
+        undoLeft = Math.max(2000, undoLeft - (Date.now() - undoFrom));
+      } else if (!held && !undoTimer) {
+        undoFrom = Date.now();
+        undoTimer = setTimeout(undoGone, undoLeft);
+      }
     }
     // A line in the page's own direction, each word the member wrote kept whole inside it
     // («محمد» in an English line, "Listen" in an Arabic one).
@@ -1718,11 +1744,9 @@
       setMsg(undoEl, 'deleted', { word: entry.word });
       undoBtn.setAttribute('aria-label', tr('undo_word', { word: entry.word }));
       undoEl.hidden = false;
-      undoTimer = setTimeout(function () {
-        if (document.activeElement === undoBtn) listTitle.focus({ preventScroll: true });
-        undoEl.hidden = true;
-        undoEntry = null;
-      }, 6000);
+      undoLeft = UNDO_MS;
+      undoFrom = Date.now();
+      undoTimer = undoHeld.hover || undoHeld.focus ? null : setTimeout(undoGone, UNDO_MS);
     }
     function footError(text) {
       clearMsg();
@@ -1733,6 +1757,11 @@
     function scrollToRow(row) {
       if (row) row.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
     }
+    var footEl = modal.querySelector('.vs-pron-foot');
+    footEl.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') holdUndo('hover', true); });
+    footEl.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') holdUndo('hover', false); });
+    footEl.addEventListener('focusin', function () { holdUndo('focus', true); });
+    footEl.addEventListener('focusout', function (e) { if (!footEl.contains(e.relatedTarget)) holdUndo('focus', false); });
     doneShow.addEventListener('click', function () {
       scrollToRow(list.querySelector('.vs-pron-row.is-new') || list.querySelector('.vs-pron-row'));
     });
@@ -1742,8 +1771,14 @@
     function fieldError(field, text, focus) {
       var el = modal.querySelector('[data-error="' + field + '"]');
       var input = fieldInput(field);
-      el.textContent = text;
+      // Said by a screen reader even on the field that already has the focus: the alert's text
+      // arrives a frame after it is shown (and after any earlier one is cleared), so the same
+      // message twice is said twice.
+      var turn = (+el.dataset.turn || 0) + 1;
+      el.dataset.turn = turn;
+      el.textContent = '';
       el.hidden = false;
+      requestAnimationFrame(function () { if (!el.hidden && +el.dataset.turn === turn) el.textContent = text; });
       input.setAttribute('aria-invalid', 'true');
       input.setAttribute('aria-describedby', el.id);
       if (focus) {
@@ -1793,13 +1828,14 @@
     // Folded or open: the member's own choice once they have made one (kept in this browser);
     // until then open for a first visit and folded for a member who already has saved words.
     var exToggle = exBox.querySelector('.vs-pron-example-toggle');
-    var exBody = exBox.querySelector('.vs-pron-example-body');
+    var exBody = exBox.querySelector('.vs-pron-example-fold');
     var EX_KEY = 'listen:pron-example';
     function exChoice() { try { return window.localStorage.getItem(EX_KEY); } catch (e) { return null; } }
+    // It folds like the panel's other parts: its height eases, so the form below glides instead of jumping.
     function foldExample(folded) {
       if (folded) stopExample();
       exBox.classList.toggle('is-folded', folded);
-      exBody.hidden = folded;
+      setFold(exBody, folded);
       exToggle.setAttribute('aria-expanded', folded ? 'false' : 'true');
     }
     exToggle.addEventListener('click', function () {
@@ -1865,6 +1901,10 @@
     }
     function drawList(focusId, focusWhat) {
       var state = textState();
+      // Where each row stood, so the rows glide to their new places instead of jumping (FLIP).
+      var moving = !calm() && !modal.hidden;
+      var stood = {};
+      if (moving) Array.prototype.forEach.call(list.children, function (row) { stood[row.dataset.id] = row.getBoundingClientRect().top; });
       list.innerHTML = '';
       // Words in the text box now come first.
       var rank = function (e) { return state.here[P.clean(e.word)] ? 2 : state.also[e.id] ? 1 : 0; };
@@ -1874,7 +1914,9 @@
         li.className = 'vs-pron-row' + (editing && editing.id === entry.id ? ' is-editing' : '') + (justSaved === entry.id ? ' is-new' : '');
         li.dataset.id = entry.id;
         var forms = state.also[entry.id];
+        // The arrow says "said as" to the eye; a screen reader hears it.
         li.innerHTML = '<span class="vs-pron-pair"><span class="vs-pron-word" dir="auto">' + escAttr(entry.word) + '</span>' + arrow
+          + '<span class="vs-pron-sr"> ' + escAttr(tr('said_as')) + ' </span>'
           + '<span class="vs-pron-spoken" dir="auto">' + escAttr(entry.spoken) + '</span></span>'
           + '<span class="vs-pron-tags">'
           + (state.here[P.clean(entry.word)] ? '<span class="vs-pron-here">' + escAttr(tr('in_text')) + '</span>' : '')
@@ -1883,13 +1925,14 @@
           + '<span class="vs-pron-row-actions"><button type="button" data-edit aria-label="' + escAttr(tr('edit_word', { word: entry.word })) + '">' + escAttr(tr('edit')) + '</button>'
           + '<button type="button" data-delete class="is-danger" aria-label="' + escAttr(tr('delete_word', { word: entry.word })) + '">' + escAttr(tr('delete')) + '</button></span>'
           + (forms ? '<span class="vs-pron-also"><span class="vs-pron-also-text">' + alsoHtml(forms) + '</span>'
-            + '<button type="button" data-apply>' + escAttr(tr('apply_here')) + '</button></span>' : '');
+            + '<button type="button" data-apply aria-label="' + escAttr(tr('apply_here_label', { forms: forms.slice(0, 3).map(function (f) { return '«' + f + '»'; }).join(tr('list_sep')) })) + '">' + escAttr(tr('apply_here')) + '</button></span>' : '');
         li.querySelector('[data-edit]').addEventListener('click', function () { startEdit(entry, true); });
         li.querySelector('[data-delete]').addEventListener('click', function () { remove(entry, li); });
         var apply = li.querySelector('[data-apply]');
         if (apply) apply.addEventListener('click', function () { applyJoined(entry, apply); });
         list.appendChild(li);
       });
+      if (moving) glide(stood);
       empty.hidden = items.length > 0;
       total.textContent = items.length ? String(items.length) : '';
       // Returning members: their words one tap away, right under the fields.
@@ -1902,6 +1945,34 @@
         if (target) target.focus({ preventScroll: true });
         if (row) row.scrollIntoView({ block: 'nearest' });
       }
+    }
+    // A new (or restored) row opens from no height and the others glide from where they stood.
+    function glide(stood) {
+      var rows = Array.prototype.slice.call(list.children);
+      var grow = rows.filter(function (row) { return !(row.dataset.id in stood) && row.classList.contains('is-new'); });
+      grow.forEach(function (row) {
+        row.dataset.height = row.offsetHeight;
+        row.classList.add('is-growing', 'is-shut');
+        row.style.height = '0px';
+      });
+      rows.forEach(function (row) {
+        if (!(row.dataset.id in stood)) return;
+        var dy = stood[row.dataset.id] - row.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) return;
+        row.style.transition = 'none';
+        row.style.transform = 'translateY(' + dy + 'px)';
+      });
+      list.offsetHeight; // eslint-disable-line no-unused-expressions
+      rows.forEach(function (row) {
+        if (row.style.transform) { row.style.transition = 'transform .26s cubic-bezier(.2, .7, .2, 1)'; row.style.transform = ''; }
+      });
+      grow.forEach(function (row) { row.classList.remove('is-shut'); row.style.height = row.dataset.height + 'px'; });
+      setTimeout(function () {
+        rows.forEach(function (row) {
+          row.style.transition = '';
+          if (row.classList.contains('is-growing')) { row.classList.remove('is-growing'); row.style.height = ''; }
+        });
+      }, 300);
     }
     jump.addEventListener('click', function () {
       listTitle.focus({ preventScroll: true });
@@ -2058,7 +2129,8 @@
       // The line goes; the focus waits on the list until the word is back.
       listTitle.focus({ preventScroll: true });
       clearMsg();
-      send('POST', cfg.url, { id: null, word: entry.word, spoken: entry.spoken, with_prefixes: !!entry.with_prefixes })
+      // The same row comes back (its place in the list kept) while the server still knows it was just deleted.
+      send('POST', cfg.url, { id: null, restore: entry.id, word: entry.word, spoken: entry.spoken, with_prefixes: !!entry.with_prefixes })
         .then(function (data) {
           var saved = findSaved(data && data.items, entry.word);
           justSaved = saved ? saved.id : null;
@@ -2239,6 +2311,14 @@
     function onKey(e) {
       if (modal.hidden) return;
       if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      // Ctrl+Z (⌘Z) brings back the word just deleted, unless the focus is in a field, whose own undo it stays.
+      var here = document.activeElement;
+      if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && undoEntry
+        && !(here && (here.tagName === 'INPUT' || here.tagName === 'TEXTAREA' || here.isContentEditable))) {
+        e.preventDefault();
+        undoBtn.click();
+        return;
+      }
       if (e.key !== 'Tab') return;
       var stops = focusables();
       if (!stops.length) return;
@@ -2256,11 +2336,13 @@
       next.focus();
     }
     var closing = null;
+    var closeEnded = null;
     // The fields as the panel opened (a selected word, a draft brought back): closing with
     // them untouched keeps no new draft.
     var openedWith = null;
     function open() {
       if (closing) { clearTimeout(closing); closing = null; modal.classList.remove('is-closing'); }
+      if (closeEnded) { dialog.removeEventListener('animationend', closeEnded); closeEnded = null; }
       opener = document.activeElement;
       justSaved = null;
       clearMsg();
@@ -2319,7 +2401,19 @@
         document.documentElement.classList.remove('vs-modal-open');
       };
       if (calm()) done();
-      else { modal.classList.add('is-closing'); closing = setTimeout(done, 160); }
+      else {
+        // Hidden when the dialog's own closing animation ends (not a row's or a line's inside it), or soon after at most.
+        modal.classList.add('is-closing');
+        closeEnded = function (e) {
+          if (e.target !== dialog || !/^vs-pron-(out|sheet-out)$/.test(e.animationName)) return;
+          dialog.removeEventListener('animationend', closeEnded);
+          closeEnded = null;
+          clearTimeout(closing);
+          done();
+        };
+        dialog.addEventListener('animationend', closeEnded);
+        closing = setTimeout(function () { if (closeEnded) dialog.removeEventListener('animationend', closeEnded); closeEnded = null; done(); }, 300);
+      }
       picked = '';
       // Back to writing: the word stays where it was, no longer selected.
       if (textarea.selectionEnd > textarea.selectionStart) textarea.setSelectionRange(textarea.selectionEnd, textarea.selectionEnd);

@@ -10,6 +10,7 @@ use App\Support\Pronunciations;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -36,14 +37,16 @@ class PronunciationController extends Controller
         $words = new DoesNotContainProfanity(app(ProfanityFilter::class), 'ui.dashboard.pron.error_prohibited');
         $data = $request->validate([
             'id' => ['nullable', 'integer'],
+            // Undo of a delete a moment ago: the same row comes back, in its place on the list.
+            'restore' => ['nullable', 'integer'],
             'word' => ['bail', 'required', 'string', 'max:'.Pronunciations::WORD_MAX, $words],
             'spoken' => ['bail', 'required', 'string', 'max:'.Pronunciations::SPOKEN_MAX, $words],
             'with_prefixes' => ['nullable', 'boolean'],
         ], [
             'word.required' => __('ui.dashboard.pron.error_empty'),
             'spoken.required' => __('ui.dashboard.pron.error_empty'),
-            'word.max' => __('ui.dashboard.pron.error_long'),
-            'spoken.max' => __('ui.dashboard.pron.error_long'),
+            'word.max' => __('ui.dashboard.pron.error_long_word'),
+            'spoken.max' => __('ui.dashboard.pron.error_long_spoken'),
         ]);
         $word = (string) $data['word'];
         $spoken = (string) $data['spoken'];
@@ -84,9 +87,10 @@ class PronunciationController extends Controller
             'with_prefixes' => $joined,
         ];
         $editingId = isset($data['id']) ? (int) $data['id'] : null;
+        $restoreId = isset($data['restore']) ? (int) $data['restore'] : null;
 
         try {
-            $this->keep($userId, $editingId, $fields);
+            $this->keep($userId, $editingId, $fields, $restoreId);
         } catch (UniqueConstraintViolationException) {
             // The same word saved twice at once (a double click, two tabs): the other save is in
             // now, so this one finds it and gives it this pronunciation.
@@ -104,7 +108,10 @@ class PronunciationController extends Controller
     {
         $userId = (int) $request->user()->id;
         abort_unless(Pronunciations::allowsMember($userId), 404);
-        Pronunciation::query()->where('user_id', $userId)->whereKey($pronunciation)->delete();
+        if (Pronunciation::query()->where('user_id', $userId)->whereKey($pronunciation)->delete() > 0) {
+            // The panel's Undo may bring this very row back for a few minutes.
+            Cache::put(self::undoKey($userId, $pronunciation), true, now()->addMinutes(5));
+        }
 
         return response()->json(['items' => Pronunciations::panelItems($userId)]);
     }
@@ -114,10 +121,11 @@ class PronunciationController extends Controller
      * one-row-per-word rule hold with two saves at once.
      *
      * @param  array{word: string, word_key: string, spoken: string, with_prefixes: bool}  $fields
+     * @param  int|null  $restoreId  a row this member deleted a moment ago, brought back with its own id (Undo)
      */
-    private function keep(int $userId, ?int $editingId, array $fields): void
+    private function keep(int $userId, ?int $editingId, array $fields, ?int $restoreId = null): void
     {
-        DB::transaction(function () use ($userId, $editingId, $fields): void {
+        DB::transaction(function () use ($userId, $editingId, $fields, $restoreId): void {
             User::query()->whereKey($userId)->lockForUpdate()->first(['id']);
 
             $editing = $editingId !== null ? Pronunciation::query()->where('user_id', $userId)->find($editingId) : null;
@@ -132,7 +140,18 @@ class PronunciationController extends Controller
                 throw ValidationException::withMessages(['word' => __('ui.dashboard.pron.error_full')]);
             }
 
-            ($entry ?? new Pronunciation(['user_id' => $userId]))->fill($fields)->save();
+            $row = $entry ?? new Pronunciation(['user_id' => $userId]);
+            // The list is newest first: the word deleted a moment ago returns to its own place.
+            if (! $entry && $restoreId !== null && Cache::pull(self::undoKey($userId, $restoreId)) === true
+                && ! Pronunciation::query()->whereKey($restoreId)->exists()) {
+                $row->setAttribute('id', $restoreId);
+            }
+            $row->fill($fields)->save();
         });
+    }
+
+    private static function undoKey(int $userId, int $id): string
+    {
+        return 'pron-undo:'.$userId.':'.$id;
     }
 }
