@@ -174,6 +174,64 @@ class PronunciationMatcherTest extends TestCase
     }
 
     /**
+     * The panel's list shows «في نصّك أيضاً» for the joined forms each word would take once its
+     * joined letters are ticked. It works them out in one pass (ListenPron.scan, with each word's
+     * twin), which must give what one run per word with only that word ticked gives: on every
+     * fixture case, with each case's words switched off in turn.
+     */
+    public function test_the_panels_one_pass_list_agrees_with_one_run_per_word(): void
+    {
+        $node = (new ExecutableFinder)->find('node');
+        if ($node === null) {
+            $this->markTestSkipped('Node is not installed.');
+        }
+        $input = tempnam(sys_get_temp_dir(), 'pron');
+        file_put_contents($input, json_encode(['script' => public_path('js/voice-studio.js'), 'cases' => self::cases()], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $harness = <<<'JS'
+            const fs = require('fs');
+            const vm = require('vm');
+            const input = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+            vm.runInThisContext(fs.readFileSync(input.script, 'utf8'));
+            const P = globalThis.ListenPron;
+            const out = { checked: 0, forms: 0, differ: [] };
+            for (const c of input.cases) {
+              // As saved, and with every word's joined letters off.
+              for (const off of [false, true]) {
+                const items = c.entries.map((e, i) => ({ ...e, with_prefixes: off ? false : e.with_prefixes, id: i + 1 }));
+                const one = {};
+                items.forEach((e, i) => {
+                  if (e.with_prefixes || !P.prefixesAllowed(e.word, e.spoken)) return;
+                  const trial = items.map((x, j) => (j === i ? { ...x, with_prefixes: true } : x));
+                  const forms = [];
+                  P.matches(c.text, trial, c.labels || []).forEach((m) => {
+                    const form = c.text.slice(m.start, m.end);
+                    if (m.joined && m.word === P.clean(e.word) && !forms.includes(form)) forms.push(form);
+                  });
+                  if (forms.length) one[e.id] = forms;
+                });
+                const scan = P.scan(c.text, P.prepare(items, true), c.labels || []);
+                out.checked++;
+                out.forms += Object.keys(one).length;
+                if (JSON.stringify(one) !== JSON.stringify(scan.also)
+                  || JSON.stringify(scan.matches) !== JSON.stringify(P.matches(c.text, items, c.labels || []))) {
+                  out.differ.push(c.name + (off ? ' (all off)' : ''));
+                }
+              }
+            }
+            process.stdout.write(JSON.stringify(out));
+            JS;
+        $process = new Process([$node, '-e', $harness, $input]);
+        $process->setTimeout(60);
+        $process->run();
+        @unlink($input);
+        $this->assertTrue($process->isSuccessful(), $process->getErrorOutput());
+        $out = json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame([], $out['differ']);
+        $this->assertGreaterThan(20, $out['forms'], 'enough cases offer joined forms to prove it');
+    }
+
+    /**
      * Words for the helpers: every saved word of the fixture, and the forms a selection or a
      * paste brings (marks, invisible characters, case, alef forms, a full stop, symbols).
      *

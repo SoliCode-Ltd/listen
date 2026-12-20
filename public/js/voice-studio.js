@@ -240,20 +240,29 @@
     };
   }
 
-  // The member's words made ready once, for a text that changes on every key.
-  function prepare(entries) {
+  // The member's words made ready once, for a text that changes on every key. With probes, each
+  // word whose joined letters are off also gets a twin with them on, that changes nothing and
+  // claims nothing: it only tells which joined forms that word would take if the member ticked
+  // it (scan), exactly as a run with only that word's option on would.
+  function prepare(entries, probes) {
     var list = [];
+    var twins = [];
     (entries || []).forEach(function (e) {
       var c = e ? compile(e.word, e.spoken, e.with_prefixes) : null;
       if (c) { c.order = list.length; list.push(c); }
+      if (c && probes && !e.with_prefixes) {
+        var twin = compile(e.word, e.spoken, true);
+        if (twin && twin.prefixes) { twin.probe = true; twin.probeOf = e.id; twins.push(twin); }
+      }
     });
+    twins.forEach(function (twin) { twin.order = list.length; list.push(twin); });
     // 5. Longer first: more tokens, then more letters, then the one with the full stop.
     list.sort(function (a, b) {
       return (b.tokens.length - a.tokens.length) || (b.letters - a.letters) || ((b.dot ? 1 : 0) - (a.dot ? 1 : 0)) || (a.order - b.order);
     });
     // The member's one-word entries: a joined form that is another saved word is not this one.
     var whole = {};
-    list.forEach(function (c) { if (c.tokens.length === 1) whole[fold(c.tokens[0].units)] = true; });
+    list.forEach(function (c) { if (c.tokens.length === 1 && !c.probe) whole[fold(c.tokens[0].units)] = true; });
     list.forEach(function (c) { c.whole = whole; });
     var groups = [];
     var at = {};
@@ -516,7 +525,7 @@
     return { s: c.s, e: c.e, replace: replace, output: output, joined: first.p > 0, word: entry.word };
   }
 
-  function run(text, entries, labels) {
+  function run(text, entries, labels, probeHits) {
     text = String(text == null ? '' : text);
     var ready = entries && entries.prepared ? entries : prepare(entries);
     if (phpTrim(text) === '' || !ready.size) return [];
@@ -533,9 +542,21 @@
           if (units.length > 1 && units[units.length - 2].k !== units[units.length - 1].k) {
             near = near.concat(group.index[units[units.length - 2].k] || []).sort(function (a, b) { return a.pos - b.pos; });
           }
+          var probing = [];
           near.forEach(function (entry) {
             var c = matchAt(text, toks, i, entry, claimed[si]);
-            if (c) candidates.push(c);
+            if (!c) return;
+            if (!entry.probe) candidates.push(c);
+            else if (probeHits && c.parts[0].p > 0) probing.push(c);
+          });
+          // Each twin as if its own word alone had joined letters: it takes the span only where
+          // that word would (the same ties), and nothing here changes for the other words.
+          probing.forEach(function (pc) {
+            var trial = candidates.concat([pc]);
+            var exactOnes = trial.filter(function (c) { return c.exact; });
+            if (trial.length > 1 && !(exactOnes.length === 1 && exactOnes[0] === pc)) return;
+            var hit = build(text, pc);
+            if (hit) probeHits.push({ id: pc.entry.probeOf, word: pc.entry.word, start: hit.s, end: hit.e });
           });
           if (!candidates.length) continue;
           var winner = candidates[0];
@@ -572,6 +593,23 @@
     });
   }
 
+  // One pass for the panel's list: where the words change the text (as matches), and for each
+  // word whose joined letters are off, the forms in the text it would also take with them on
+  // ({id: [forms]}). Needs a list made by prepare(entries, true).
+  function scan(text, ready, labels) {
+    var hits = [];
+    var found = run(text, ready, labels, hits).map(function (m) {
+      return { start: m.s, end: m.e, joined: m.joined, word: m.word, replace: m.replace };
+    });
+    var also = {};
+    hits.sort(function (a, b) { return a.start - b.start; }).forEach(function (h) {
+      var form = String(text).slice(h.start, h.end);
+      var forms = also[h.id] = also[h.id] || [];
+      if (forms.indexOf(form) < 0) forms.push(form);
+    });
+    return { matches: found, also: also };
+  }
+
   // The text as the voice reads it (Pronunciations::applyEntries), for the tests.
   function apply(text, entries, labels) {
     text = String(text == null ? '' : text);
@@ -595,6 +633,7 @@
     prefixesAllowed: prefixesAllowed,
     prepare: prepare,
     matches: matches,
+    scan: scan,
     apply: apply
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1481,10 +1520,12 @@
     if (!cfg || !editor || !textarea || !P) return null;
     var tr = function (key, vars) { return t({ i18n: cfg.i18n || {} }, key, vars); };
     var items = Array.isArray(cfg.items) ? cfg.items.slice() : [];
-    // The words made ready once for the matcher, again whenever the list changes.
+    // The words made ready once for the matcher, again whenever the list changes (with the
+    // joined-letters twins for the list only when it is drawn).
     var ready = P.prepare(items);
+    var scanReady = null;
     var limit = cfg.limit || 200;
-    function setItems(list) { items = list; ready = P.prepare(items); }
+    function setItems(list) { items = list; ready = P.prepare(items); scanReady = null; }
     function calm() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
     if (!toolbar) {
@@ -1800,31 +1841,22 @@
     }
 
     // ---------- The list: which words the text has, and joined forms the member could add ----------
-    // The same matcher as the underline (and the server): «في نصّك» only where the voice will say it.
+    // The same matcher as the underline (and the server), in one pass: «في نصّك» only where the voice
+    // will say it, and «في نصّك أيضاً» only for forms the word would take once its joined letters are on.
+    // Worked out when the list is drawn, and again only when the text or the words change.
+    var stateCache = { key: null, ready: null, value: null };
     function textState() {
       var text = textarea.value;
       var lab = labels();
+      if (!items.length || !text.trim()) return { here: {}, also: {} };
+      var key = text + '\u0000' + lab.join('\u0001');
+      if (stateCache.ready === ready && stateCache.key === key) return stateCache.value;
+      scanReady = scanReady || P.prepare(items, true);
+      var result = P.scan(text, scanReady, lab);
       var here = {};
-      var also = {};
-      if (!items.length || !text.trim()) return { here: here, also: also };
-      P.matches(text, ready, lab).forEach(function (m) { here[m.word] = true; });
-      var folded = fold(text);
-      items.forEach(function (entry, i) {
-        if (entry.with_prefixes || !P.prefixesAllowed(entry.word, entry.spoken)) return;
-        // A quick look first: the word's letters after its first must be somewhere in the text.
-        var bare = fold(entry.word);
-        if (bare.length < 2 || folded.indexOf(bare.slice(1)) < 0) return;
-        // The same list with only this word's option on, so the order and the ties hold.
-        var trial = items.map(function (x, j) { return j === i ? { word: x.word, spoken: x.spoken, with_prefixes: true } : x; });
-        var word = P.clean(entry.word);
-        var forms = [];
-        P.matches(text, trial, lab).forEach(function (m) {
-          var form = text.slice(m.start, m.end);
-          if (m.joined && m.word === word && forms.indexOf(form) < 0) forms.push(form);
-        });
-        if (forms.length) also[entry.id] = forms;
-      });
-      return { here: here, also: also };
+      result.matches.forEach(function (m) { here[m.word] = true; });
+      stateCache = { key: key, ready: ready, value: { here: here, also: result.also } };
+      return stateCache.value;
     }
     // «في نصّك أيضاً: «ومحمد»، «بمحمد»»: each form kept whole in either direction of the page.
     function alsoHtml(forms) {
@@ -2300,6 +2332,40 @@
 
     // ---------- Underline the words in the text box ----------
     var repaint = function () {};
+    // A long text is not matched again on every key: while the member types, the lines already
+    // found move with the text (a line the edit touches goes), and the matcher runs once typing
+    // pauses. The letters themselves are the text box's own, so nothing lags.
+    var LONG = 4000;
+    var under = { text: null, ready: null, labels: null, found: [], stale: false };
+    var underTimer = null;
+    function shiftSpans(before, after, found) {
+      var max = Math.min(before.length, after.length);
+      var head = 0;
+      while (head < max && before.charCodeAt(head) === after.charCodeAt(head)) head++;
+      var tail = 0;
+      while (tail < max - head && before.charCodeAt(before.length - 1 - tail) === after.charCodeAt(after.length - 1 - tail)) tail++;
+      var edited = before.length - tail;
+      var delta = after.length - before.length;
+      return found.filter(function (m) { return m.end < head || m.start > edited; }).map(function (m) {
+        return m.start > edited ? { start: m.start + delta, end: m.end + delta, joined: m.joined, word: m.word, replace: m.replace } : m;
+      });
+    }
+    function underlined(text) {
+      if (!items.length) return [];
+      var lab = labels();
+      var labKey = lab.join('\u0001');
+      var known = under.ready === ready && under.labels === labKey && under.text !== null;
+      if (known && under.text === text && !under.stale) return under.found;
+      if (known && text.length > LONG) {
+        if (under.text !== text) { under.found = shiftSpans(under.text, text, under.found); under.text = text; }
+        under.stale = true;
+        clearTimeout(underTimer);
+        underTimer = setTimeout(function () { underTimer = null; under.text = null; repaint(); }, 220);
+        return under.found;
+      }
+      under = { text: text, ready: ready, labels: labKey, found: P.matches(text, ready, lab), stale: false };
+      return under.found;
+    }
     drawButton();
     return {
       item: item,
@@ -2307,7 +2373,7 @@
       // The text box's coloured copy, from the text as written: one pass of the matcher, the
       // member's words underlined (joined forms in their own lighter style), the rest by paintRest.
       paint: function (text, paintRest) {
-        var found = items.length ? P.matches(text, ready, labels()) : [];
+        var found = underlined(text);
         if (!found.length) return paintRest(text);
         var html = '';
         var at = 0;
