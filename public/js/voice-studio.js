@@ -51,6 +51,12 @@
   var ALEFS = ['ا', 'أ', 'إ', 'آ', 'ٱ'];
   var BARE_ALEFS = ['ا', 'ٱ'];
   var FATHATAN = '\u064B';
+  var SHADDA = '\u0651';
+  var HAMZA_ALEFS = ['أ', 'إ', 'آ'];
+  var BEFORE_HAMZA_ENDING = ['د', 'ذ', 'ر', 'ز', 'و'];
+  var RE_JOINED_ANY = /^(?:[وف]?[بكل]|[وف]|[وف]?[بك]?[اٱ]ل|[وف]?لل)$/u;
+  var RE_LAM_PREFIX = /^[وف]?لل?$/u;
+  var RE_LU = /^\p{Lu}$/u;
   var SUKUN = '\u0652';
   var DAGGER_ALEF = '\u0670';
   var VOWELS = ['\u064B', '\u064C', '\u064D', '\u064E', '\u064F', '\u0650'];
@@ -121,8 +127,26 @@
       return { b: b, m: chars, s: u.s, e: u.e, k: letterKey(b) };
     });
   }
-  // A letter's place in the quick index: every alef as one, any case as one (a wider net than same()).
-  function letterKey(c) { return ALEFS.indexOf(c) >= 0 ? 'ا' : c.toLowerCase(); }
+  // A letter's place in the quick index: every alef as one, any case and any digits as one (a wider net than same()).
+  function letterKey(c) {
+    if (ALEFS.indexOf(c) >= 0) return 'ا';
+    var d = digit(c);
+    return d !== null ? String(d) : c.toLowerCase();
+  }
+  // A digit's value, whether written ٠–٩, ۰–۹ or 0–9; null for anything else.
+  function digit(c) {
+    if (/^[0-9]$/.test(c)) return +c;
+    var code = c.codePointAt(0);
+    if (code >= 0x0660 && code <= 0x0669) return code - 0x0660;
+    return code >= 0x06F0 && code <= 0x06F9 ? code - 0x06F0 : null;
+  }
+  function fold(units) { return units.map(function (u) { return letterKey(u.b); }).join(''); }
+  // 8. Whether a word ending in these letters takes the «اً» ending.
+  function takesAlefEnding(b) {
+    var n = b.length;
+    if (!n || ['ا', 'ة', 'ى', 'أ', 'إ', 'آ'].indexOf(b[n - 1]) >= 0) return false;
+    return b[n - 1] !== 'ء' || (n >= 2 && BEFORE_HAMZA_ENDING.indexOf(b[n - 2]) >= 0);
+  }
   function bases(units) { return units.map(function (u) { return u.b; }).join(''); }
 
   // 3. The saved word in tokens, or null when it is not one.
@@ -170,6 +194,7 @@
   // 4. Two letters are the same letter.
   function same(text, saved, cased) {
     if (text === saved) return true;
+    if (digit(text) !== null && digit(text) === digit(saved)) return true;
     if (BARE_ALEFS.indexOf(text) >= 0 && ALEFS.indexOf(saved) >= 0) return true;
     if (BARE_ALEFS.indexOf(saved) >= 0 && ALEFS.indexOf(text) >= 0) return true;
     return !cased && text.toLowerCase() === saved.toLowerCase();
@@ -188,8 +213,13 @@
     });
     var first = toks[0].units;
     var last = toks[toks.length - 1].units;
+    var saidFirst = said[0].units;
     var letters = 0;
-    toks.forEach(function (t) { letters += t.units.length; });
+    toks.forEach(function (t) { letters += t.units.length; t.lower = !RE_UPPER.test(bases(t.units)); });
+    // The article: the saved word and the spelling both start with a plain ا (or ٱ) and ل, the spelling's alef with no vowel.
+    var al = first.length > 2 && BARE_ALEFS.indexOf(first[0].b) >= 0 && first[1].b === 'ل'
+      && saidFirst.length > 2 && BARE_ALEFS.indexOf(saidFirst[0].b) >= 0 && saidFirst[1].b === 'ل'
+      && !harakat(saidFirst[0].m).length;
     return {
       word: word,
       spoken: spoken,
@@ -200,8 +230,9 @@
       marking: marking,
       letters: letters,
       prefixes: !!withPrefixes && prefixesAllowed(word, spoken),
-      al: first.length > 2 && BARE_ALEFS.indexOf(first[0].b) >= 0 && first[1].b === 'ل',
-      tail: ['ا', 'ة', 'ى', 'ء'].indexOf(last[last.length - 1].b) < 0,
+      al: al,
+      al3: al && first.length > 3 && first[2].b === 'ل' && saidFirst.length > 3 && saidFirst[2].b === 'ل',
+      tail: last.length >= 3 && takesAlefEnding(last.map(function (u) { return u.b; })),
       // For the quick look in matchAt: the first word's length and last letter.
       firstLength: first.length,
       firstLast: first[first.length - 1].b,
@@ -220,6 +251,10 @@
     list.sort(function (a, b) {
       return (b.tokens.length - a.tokens.length) || (b.letters - a.letters) || ((b.dot ? 1 : 0) - (a.dot ? 1 : 0)) || (a.order - b.order);
     });
+    // The member's one-word entries: a joined form that is another saved word is not this one.
+    var whole = {};
+    list.forEach(function (c) { if (c.tokens.length === 1) whole[fold(c.tokens[0].units)] = true; });
+    list.forEach(function (c) { c.whole = whole; });
     var groups = [];
     var at = {};
     list.forEach(function (c) {
@@ -297,36 +332,39 @@
     var n = units.length;
     var len = entry.firstLength;
     var tail = entry.tail && entry.tokens.length === 1;
-    if (entry.prefixes ? n < len : (n !== len && !(tail && n === len + 1))) return false;
+    // With joined letters the text's word is longer, or one or two letters shorter where the article goes («للعلم», «لله»).
+    if (entry.prefixes ? n < len - (entry.al3 ? 1 : 0) : (n !== len && !(tail && n === len + 1))) return false;
     return same(units[n - 1].b, entry.firstLast, entry.firstCased) || (tail && n >= 2 && same(units[n - 2].b, entry.firstLast, entry.firstCased));
   }
 
   // One token of the text against the entry's k-th token: joined letters (p), the saved
-  // word's alef left out after ل (drop), and an ا after tanween fath (t).
+  // word's first letters left out after ل (shift: its alef, or with «الله» its alef and lam),
+  // and an ا after tanween fath (t).
   function matchToken(units, entry, k) {
     var saved = entry.tokens[k];
     var len = saved.units.length;
-    var kinds = ['none'];
+    var kinds = [['none', 0]];
     if (k === 0 && entry.prefixes) {
-      kinds.push('joined');
-      if (entry.al) kinds.push('drop');
+      kinds.push(['joined', 0]);
+      if (entry.al) kinds.push(['drop', 1]);
+      if (entry.al3) kinds.push(['drop2', 2]);
     }
     var tails = k === entry.tokens.length - 1 && entry.tail ? [0, 1] : [0];
     for (var a = 0; a < kinds.length; a++) {
       for (var b = 0; b < tails.length; b++) {
-        var kind = kinds[a];
+        var kind = kinds[a][0];
+        var shift = kinds[a][1];
         var t = tails[b];
         var avail = units.length - t;
-        var drop = kind === 'drop';
-        var p = kind === 'none' ? 0 : kind === 'joined' ? avail - len : avail - len + 1;
+        var p = kind === 'none' ? 0 : avail - len + shift;
         if (kind !== 'none' && p < 1) continue;
         var core = units.slice(p, Math.max(p, avail));
-        var want = drop ? saved.units.slice(1) : saved.units;
+        var want = saved.units.slice(shift);
         if (core.length !== want.length || !core.length) continue;
         var prefix = bases(units.slice(0, p));
-        if (kind !== 'none' && !prefixFits(prefix, entry.al, drop, bases(core))) continue;
+        if (kind !== 'none' && !prefixFits(prefix, entry.al, shift, bases(core))) continue;
         // «اً» is an indefinite ending: never after ال or لل.
-        if (t === 1 && (!tailFits(units) || drop || RE_ARTICLE_END.test(prefix))) continue;
+        if (t === 1 && (!tailFits(units) || shift > 0 || RE_ARTICLE_END.test(prefix))) continue;
         var exact = true;
         var fits = core.every(function (u, i) {
           if (!same(u.b, want[i].b, saved.cased)) return false;
@@ -334,16 +372,35 @@
           return true;
         });
         if (!fits) continue;
-        return { units: units, p: p, drop: drop, t: t, core: core, exact: exact, prefix: prefix };
+        // A word saved with no capital is not an abbreviation written in capitals («us» is not «US»).
+        if (saved.lower && isCapitals(core)) continue;
+        var part = { units: units, p: p, shift: shift, t: t, core: core, exact: exact, prefix: prefix, blocked: false };
+        // Joined letters never take a form that is another of the member's saved words.
+        if (p > 0) {
+          var own = fold(saved.units);
+          for (var q = 0; q < p && !part.blocked; q++) {
+            if (q > 0 && !RE_JOINED_ANY.test(bases(units.slice(0, q)))) continue;
+            var rest = fold(units.slice(q, avail));
+            part.blocked = rest !== own && !!entry.whole && entry.whole[rest] === true;
+          }
+        }
+        return part;
       }
     }
     return null;
   }
 
-  function prefixFits(prefix, al, drop, rest) {
-    if (drop) return RE_PREFIX_DROP.test(prefix);
+  // 4. Two letters or more, all capitals, four at most: an abbreviation.
+  function isCapitals(units) {
+    return units.length >= 2 && units.length <= 4 && units.every(function (u) { return RE_LU.test(u.b); });
+  }
+
+  function prefixFits(prefix, al, shift, rest) {
+    if (shift > 0) return RE_PREFIX_DROP.test(prefix);
     if (al) return RE_PREFIX_AL.test(prefix);
     if (!RE_PREFIX.test(prefix)) return false;
+    // «للغة» before a word that starts with ل is almost always the article.
+    if (RE_LAM_PREFIX.test(prefix) && rest.charAt(0) === 'ل') return false;
     // «اللهم» is not ال + «لهم».
     return !(/[اٱ]ل$/u.test(prefix) && rest === 'لهم');
   }
@@ -376,6 +433,8 @@
     var entry = c.entry;
     var said = entry.said;
     var spoken = entry.spoken;
+    // 9. A joined form that is another of the member's words, read as written.
+    if (c.parts[0].blocked) return null;
     var pieces = [];
     var index = [];
     var at = 0;
@@ -393,9 +452,15 @@
     var n = entry.tokens.length;
     for (var k = 0; k < c.parts.length; k++) {
       var part = c.parts[k];
-      var shift = part.drop ? 1 : 0;
+      var shift = part.shift;
       var core = part.core;
       var last = core.length - 1;
+      // 4. The writer's hamza stays: an alef with a hamza takes only a spelling with that same alef there.
+      for (var h = 0; h <= last; h++) {
+        if (HAMZA_ALEFS.indexOf(core[h].b) < 0) continue;
+        var theirsB = entry.marking ? said[k].units[h + shift].b : entry.tokens[k].units[h + shift].b;
+        if (theirsB !== core[h].b) return null;
+      }
       // 6. The writer's own marks before the last letter.
       for (var u = 0; u < last; u++) {
         var own = harakat(core[u].m);
@@ -406,14 +471,23 @@
       var ks = k === n - 1 ? said.length - 1 : Math.min(k, said.length - 1);
       var lastSaid = said[ks].units.length - 1;
       var x = index[ks][lastSaid];
+      // The writer's shadda on the last letter («عليٌّ») is kept.
+      var addShadda = core[last].m.indexOf(SHADDA) >= 0 && pieces[x].indexOf(SHADDA) < 0;
+      if (addShadda && (!entry.marking || !isArabicLetter(said[ks].units[lastSaid].b))) return null;
       if (k === n - 1 && part.t === 1) {
-        // 8. «محمداً».
-        if (!isArabicLetter(said[ks].units[lastSaid].b) || fixedEnd(pieces[x])) return null;
-        pieces[x] = withoutVowels(pieces[x]) + (core[last].m.indexOf(FATHATAN) >= 0 ? FATHATAN : '');
-      } else if (entry.marking) {
-        // 7. The text's own case ending.
+        // 8. «محمداً», only where the spelling can take the ending too.
+        if (!isArabicLetter(said[ks].units[lastSaid].b) || fixedEnd(pieces[x])
+          || !takesAlefEnding(said[ks].units.map(function (u) { return u.b; }))) return null;
+        pieces[x] = withoutVowels(pieces[x]) + (addShadda ? SHADDA : '') + (core[last].m.indexOf(FATHATAN) >= 0 ? FATHATAN : '');
+      } else if (entry.marking && !fixedEnd(pieces[x])) {
+        // 7. The text's own case ending, its shadda, or its sukun («محمدْ»).
         var ending = vowel(core[last].m);
-        if (ending !== null && !fixedEnd(pieces[x])) pieces[x] = withoutVowels(pieces[x]) + ending;
+        var hasShadda = addShadda || pieces[x].indexOf(SHADDA) >= 0;
+        if (ending === null && core[last].m.indexOf(SUKUN) >= 0 && !hasShadda) ending = SUKUN;
+        if (ending !== null || addShadda) {
+          var kept = ending === null ? vowel(Array.from(pieces[x])) : null;
+          pieces[x] = withoutVowels(pieces[x]) + (addShadda ? SHADDA : '') + (ending !== null ? ending : kept !== null ? kept : '');
+        }
       }
     }
 
@@ -423,9 +497,11 @@
     if (first.p > 0) {
       prefix = text.slice(first.units[0].s, first.units[first.p].s);
       var x0 = index[0][0];
-      if (first.drop) pieces[x0] = '';
-      else if (BARE_ALEFS.indexOf(said[0].units[0].b) >= 0) pieces[x0] = pieces[x0].replace(/[\u064B-\u0652]/g, '');
-      if (first.drop || RE_ARTICLE_END.test(first.prefix)) {
+      if (first.shift > 0) {
+        // «للعلم», «لله»: the article's alef (and with «الله» its first lam) left out after ل.
+        for (var d = 0; d < first.shift; d++) pieces[index[0][d]] = '';
+      } else if (BARE_ALEFS.indexOf(said[0].units[0].b) >= 0) pieces[x0] = pieces[x0].replace(/[\u064B-\u0652]/g, '');
+      if (first.shift > 0 || RE_ARTICLE_END.test(first.prefix)) {
         var y = index[0][said[0].units.length - 1];
         pieces[y] = pieces[y].replace(/[\u064B-\u064D]/g, '');
       }

@@ -40,9 +40,14 @@ use Normalizer;
  *    letter, mark or digit. Nothing else may come before or after its tokens.
  * 4. Letters are equal when their bases are equal: ى/ي and ة/ه are different
  *    letters; a bare ا or ٱ on either side equals any alef (ا أ إ آ ٱ) but two
- *    hamza forms never equal each other; a saved token with a capital letter
- *    after its first character (US, iPhone) is matched with its case, any
- *    other token in any case.
+ *    hamza forms never equal each other; ٠–٩ and 0–9 are the same digits; a
+ *    saved token with a capital letter after its first character (US, iPhone)
+ *    is matched with its case, any other token in any case, except that a
+ *    token with no capital at all (us, it) never takes an occurrence of 2–4
+ *    letters all in capitals (US, IT: an abbreviation). The writer's hamza
+ *    stays: an occurrence with أ إ آ is used only when the member's spelling
+ *    (for a respelling, the saved word) has that same alef there; a bare ا in
+ *    the text may take the member's hamza.
  * 5. Longer entries first: more tokens, then more letters, then the one with
  *    the full stop; within that, text order. A span matched once is never
  *    matched again. Two entries of the same length on the same span: the one
@@ -55,22 +60,35 @@ use Normalizer;
  *    of those marks is on the same letter of the member's spelling.
  * 7. The text's case ending stays (marking entries): a short vowel or tanween
  *    on the occurrence's last letter replaces the member's short vowel or
- *    tanween there (or is added); a member's sukun or dagger alef on that
- *    letter is never replaced, and a shadda is kept.
+ *    tanween there (or is added), and so does a sukun where the member's letter
+ *    has no shadda; the text's shadda there is added when the member's letter
+ *    has none («عليٌّ»); a member's sukun or dagger alef on that letter is
+ *    never replaced, and a shadda is kept. A respelling whose occurrence has a
+ *    shadda on its last letter the spelling lacks is read as written.
  * 8. «محمداً» / «محمدًا»: an occurrence that ends in tanween fath + bare ا
- *    (either order) matches a saved word that does not end in ا ة ى ء; the
- *    member's last letter loses its short vowel or tanween, takes the text's
- *    tanween when it was on that letter, and the ا (with its marks) follows as
- *    written. Not when the member's last letter has a sukun or dagger alef or
- *    is not an Arabic letter, and never after ال or لل.
+ *    (either order) matches a saved word of three letters or more (not «جداً»
+ *    from «جد») that can take the ending: not after ا ة ى أ إ آ, and after ء
+ *    only when the letter before it does not join forward (د ذ ر ز و: «جزءاً»,
+ *    not «شيء»). The member's last letter loses its short vowel or tanween,
+ *    takes the text's tanween (and shadda) when they were on that letter, and
+ *    the ا (with its marks) follows as written. Not when the member's spelling
+ *    cannot take the ending either («هُدى»), its last letter has a sukun or
+ *    dagger alef or is not an Arabic letter, and never after ال or لل.
  * 9. Joined letters, only for entries saved with "with_prefixes" (prefixesAllowed):
  *    (و|ف)?(ب|ك|ل)? · (و|ف)?(ب|ك)?ال (with ا or ٱ) · (و|ف)?لل before the
- *    first token; for a saved word that starts with ال only (و|ف)?(ب|ك)? before
- *    it, or (و|ف)?ل before it without its alef («للعلم»). Never «اللهم» from
- *    «لهم». A match without joined letters is tried first. The prefix is kept
- *    as written; the member's spelling loses the marks on a leading plain alef
- *    (or the whole alef after ل), and the tanween of its first word after ال
- *    or لل.
+ *    first token. A saved word has the article only when it and the member's
+ *    spelling both start with a plain ا (or ٱ) and ل, the spelling's alef with
+ *    no vowel («العِلْم», not «إِلٰه» or «اِلْتِزَام»): then only (و|ف)?(ب|ك)?
+ *    before it, or (و|ف)?ل before it without its alef («للعلم»), and when its
+ *    third letter is ل too, without its alef and first lam («لله» from «الله»).
+ *    Never «اللهم» from «لهم», and never (و|ف)?لل? before a word that starts with
+ *    ل («وللغة» is almost always the article: read as written). A joined form
+ *    that, without some of its joined letters, is another of the member's
+ *    one-word entries (whatever that entry's option) is that word's, and is
+ *    read as written («وكريم» with «كريم» saved, «ولبنان» with «لبنان»). A match
+ *    without joined letters is tried first. The prefix is kept as written; the
+ *    member's spelling loses the marks on a leading plain alef (or the letters
+ *    left out after ل), and the tanween of its first word after ال or لل.
  * 10. The full stop of a saved word is put back after the spelling when it ends
  *    the text or a line, or is followed by spaces and then a character that is
  *    not a letter or digit; otherwise it is dropped ("Dr. Lee" → "Doctor Lee").
@@ -131,6 +149,14 @@ final class Pronunciations
     private const BARE_ALEFS = ['ا', 'ٱ'];
 
     private const FATHATAN = "\u{064B}";
+
+    private const SHADDA = "\u{0651}";
+
+    /** Alef with a hamza: the writer's own, never changed into another alef (rule 4). */
+    private const HAMZA_ALEFS = ['أ', 'إ', 'آ'];
+
+    /** Before a final ء, the letters that do not join forward: «جزءاً», «ضوءاً» take the «اً» ending, «شيء» and «سماء» do not. */
+    private const BEFORE_HAMZA_ENDING = ['د', 'ذ', 'ر', 'ز', 'و'];
 
     private const SUKUN = "\u{0652}";
 
@@ -397,6 +423,16 @@ final class Pronunciations
         if ($segments === null) {
             return [];
         }
+        // The member's one-word entries, for rule 9: a joined form that is another saved word is not this one.
+        $whole = [];
+        foreach ($list as $entry) {
+            if (count($entry['tokens']) === 1) {
+                $whole[self::fold($entry['tokens'][0]['units'])] = true;
+            }
+        }
+        foreach (array_keys($list) as $i) {
+            $list[$i]['whole'] = $whole;
+        }
         // Longer first: more tokens, then more letters, then the one with the full stop.
         usort($list, fn (array $a, array $b): int => [count($b['tokens']), $b['letters'], (int) $b['dot']] <=> [count($a['tokens']), $a['letters'], (int) $a['dot']]);
         $groups = [];
@@ -602,6 +638,17 @@ final class Pronunciations
         }
         $first = $tokens[0]['units'];
         $last = $tokens[count($tokens) - 1]['units'];
+        $saidFirst = $said[0]['units'];
+        // The article: the saved word and the spelling both start with a plain ا (or ٱ) and ل, and
+        // the spelling's alef carries no vowel («العِلْم», «اللّٰه»). «إِلٰه», «أَلْف», «اِلْتِزَام» are
+        // words of their own, found with the ordinary joined letters.
+        $al = count($first) > 2 && in_array($first[0]['b'], self::BARE_ALEFS, true) && $first[1]['b'] === 'ل'
+            && count($saidFirst) > 2 && in_array($saidFirst[0]['b'], self::BARE_ALEFS, true) && $saidFirst[1]['b'] === 'ل'
+            && self::harakat($saidFirst[0]['m']) === [];
+        foreach ($tokens as $k => $token) {
+            // A token with no capital at all (us, it): never an abbreviation written in capitals (US, IT).
+            $tokens[$k]['lower'] = preg_match('/\p{Lu}/u', implode('', array_column($token['units'], 'b'))) !== 1;
+        }
 
         return [
             'word' => $word,
@@ -613,8 +660,11 @@ final class Pronunciations
             'marking' => $marking,
             'letters' => array_sum(array_map(fn (array $t): int => count($t['units']), $tokens)),
             'prefixes' => $withPrefixes && self::prefixesAllowed($word, $spoken),
-            'al' => count($first) > 2 && in_array($first[0]['b'], self::BARE_ALEFS, true) && $first[1]['b'] === 'ل',
-            'tail' => ! in_array($last[count($last) - 1]['b'], ['ا', 'ة', 'ى', 'ء'], true),
+            'al' => $al,
+            // «الله» → «لله»: the article's alef and lam both go after ل.
+            'al3' => $al && count($first) > 3 && $first[2]['b'] === 'ل' && count($saidFirst) > 3 && $saidFirst[2]['b'] === 'ل',
+            // The «اً» ending: a word of three letters or more (not «جداً» from «جد») that can take it.
+            'tail' => count($last) >= 3 && self::takesAlefEnding(array_column($last, 'b')),
         ];
     }
 
@@ -622,6 +672,9 @@ final class Pronunciations
     private static function same(string $text, string $saved, bool $cased): bool
     {
         if ($text === $saved) {
+            return true;
+        }
+        if (self::digit($text) !== null && self::digit($text) === self::digit($saved)) {
             return true;
         }
         if (in_array($text, self::BARE_ALEFS, true) && in_array($saved, self::ALEFS, true)) {
@@ -632,6 +685,62 @@ final class Pronunciations
         }
 
         return ! $cased && mb_strtolower($text) === mb_strtolower($saved);
+    }
+
+    /** A digit's value, whether written ٠–٩, ۰–۹ or 0–9; null for anything else. */
+    private static function digit(string $char): ?int
+    {
+        if (preg_match('/^[0-9]$/', $char) === 1) {
+            return (int) $char;
+        }
+        $code = mb_ord($char);
+        if ($code >= 0x0660 && $code <= 0x0669) {
+            return $code - 0x0660;
+        }
+
+        return $code >= 0x06F0 && $code <= 0x06F9 ? $code - 0x06F0 : null;
+    }
+
+    /**
+     * Whether a word ending in these letters takes the «اً» ending (rule 8): not after ا ة ى or a
+     * hamza on an alef, and after ء only when the letter before it does not join forward («جزءاً»).
+     *
+     * @param  list<string>  $bases
+     */
+    private static function takesAlefEnding(array $bases): bool
+    {
+        $n = count($bases);
+        if ($n === 0 || in_array($bases[$n - 1], ['ا', 'ة', 'ى', 'أ', 'إ', 'آ'], true)) {
+            return false;
+        }
+
+        return $bases[$n - 1] !== 'ء' || ($n >= 2 && in_array($bases[$n - 2], self::BEFORE_HAMZA_ENDING, true));
+    }
+
+    /**
+     * A token's letters as one string, every alef as ا, any case and any digits as one: for
+     * comparing a token with the member's other saved words (a wider net than same()).
+     *
+     * @param  list<array<string, mixed>>  $units
+     */
+    private static function fold(array $units): string
+    {
+        $out = '';
+        foreach ($units as $unit) {
+            $out .= self::letterKey($unit['b']);
+        }
+
+        return $out;
+    }
+
+    private static function letterKey(string $char): string
+    {
+        if (in_array($char, self::ALEFS, true)) {
+            return 'ا';
+        }
+        $digit = self::digit($char);
+
+        return $digit !== null ? (string) $digit : mb_strtolower($char);
     }
 
     private static function isArabicLetter(string $char): bool
@@ -696,37 +805,36 @@ final class Pronunciations
     {
         $saved = $entry['tokens'][$k];
         $len = count($saved['units']);
-        $kinds = ['none'];
+        // How many of the saved word's first letters the text leaves out after its joined letters.
+        $kinds = ['none' => 0];
         if ($k === 0 && $entry['prefixes']) {
-            $kinds[] = 'joined';
+            $kinds['joined'] = 0;
             if ($entry['al']) {
-                $kinds[] = 'drop';
+                $kinds['drop'] = 1;
+            }
+            if ($entry['al3']) {
+                $kinds['drop2'] = 2;
             }
         }
         $tails = $k === count($entry['tokens']) - 1 && $entry['tail'] ? [0, 1] : [0];
-        foreach ($kinds as $kind) {
+        foreach ($kinds as $kind => $shift) {
             foreach ($tails as $t) {
                 $avail = count($units) - $t;
-                $drop = $kind === 'drop';
-                $p = match ($kind) {
-                    'none' => 0,
-                    'joined' => $avail - $len,
-                    default => $avail - $len + 1,
-                };
+                $p = $kind === 'none' ? 0 : $avail - $len + $shift;
                 if ($kind !== 'none' && $p < 1) {
                     continue;
                 }
                 $core = array_slice($units, $p, $avail - $p);
-                $want = $drop ? array_slice($saved['units'], 1) : $saved['units'];
+                $want = array_slice($saved['units'], $shift);
                 if (count($core) !== count($want) || $core === []) {
                     continue;
                 }
                 $prefix = implode('', array_column(array_slice($units, 0, $p), 'b'));
-                if ($kind !== 'none' && ! self::prefixFits($prefix, $entry['al'], $drop, implode('', array_column($core, 'b')))) {
+                if ($kind !== 'none' && ! self::prefixFits($prefix, $entry['al'], $shift, implode('', array_column($core, 'b')))) {
                     continue;
                 }
                 // «اً» is an indefinite ending: never after ال or لل.
-                if ($t === 1 && (! self::tailFits($units) || $drop || preg_match('/(?:[اٱ]ل|لل)$/u', $prefix))) {
+                if ($t === 1 && (! self::tailFits($units) || $shift > 0 || preg_match('/(?:[اٱ]ل|لل)$/u', $prefix))) {
                     continue;
                 }
                 $exact = true;
@@ -736,24 +844,66 @@ final class Pronunciations
                     }
                     $exact = $exact && $unit['b'] === $want[$u]['b'];
                 }
+                // A word saved with no capital is not an abbreviation written in capitals («us» is not «US»).
+                if ($saved['lower'] && self::isCapitals($core)) {
+                    continue;
+                }
+                $part = ['units' => $units, 'p' => $p, 'shift' => $shift, 't' => $t, 'core' => $core, 'exact' => $exact, 'prefix' => $prefix, 'blocked' => false];
+                // Joined letters never take a form that is another of the member's saved words: «وكريم»
+                // with «كريم» saved is not و + ك + «ريم», even while «كريم» has no joined letters.
+                if ($p > 0) {
+                    $own = self::fold($saved['units']);
+                    for ($q = 0; $q < $p && ! $part['blocked']; $q++) {
+                        $before = implode('', array_column(array_slice($units, 0, $q), 'b'));
+                        if ($q > 0 && preg_match('/^(?:[وف]?[بكل]|[وف]|[وف]?[بك]?[اٱ]ل|[وف]?لل)$/u', $before) !== 1) {
+                            continue;
+                        }
+                        $rest = self::fold(array_slice($units, $q, $avail - $q));
+                        $part['blocked'] = $rest !== $own && isset($entry['whole'][$rest]);
+                    }
+                }
 
-                return ['units' => $units, 'p' => $p, 'drop' => $drop, 't' => $t, 'core' => $core, 'exact' => $exact, 'prefix' => $prefix];
+                return $part;
             }
         }
 
         return null;
     }
 
-    /** Rule 9: the joined letters before the word. */
-    private static function prefixFits(string $prefix, bool $al, bool $drop, string $rest): bool
+    /**
+     * Rule 4: two letters or more, all capitals, four at most: an abbreviation («US», «IT»).
+     *
+     * @param  list<array<string, mixed>>  $units
+     */
+    private static function isCapitals(array $units): bool
     {
-        if ($drop) {
+        $n = count($units);
+        if ($n < 2 || $n > 4) {
+            return false;
+        }
+        foreach ($units as $unit) {
+            if (preg_match('/^\p{Lu}$/u', $unit['b']) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Rule 9: the joined letters before the word. */
+    private static function prefixFits(string $prefix, bool $al, int $shift, string $rest): bool
+    {
+        if ($shift > 0) {
             return preg_match('/^[وف]?ل$/u', $prefix) === 1;
         }
         if ($al) {
             return preg_match('/^(?:[وف]?[بك]|[وف])$/u', $prefix) === 1;
         }
         if (preg_match('/^(?:[وف]?[بكل]|[وف]|[وف]?[بك]?[اٱ]ل|[وف]?لل)$/u', $prefix) !== 1) {
+            return false;
+        }
+        // «للغة» before a word that starts with ل is almost always «لِلُّغَة» (the article), not ل + «لغة».
+        if (preg_match('/^[وف]?لل?$/u', $prefix) === 1 && str_starts_with($rest, 'ل')) {
             return false;
         }
 
@@ -786,6 +936,10 @@ final class Pronunciations
         $entry = $c['entry'];
         $said = $entry['said'];
         $spoken = $entry['spoken'];
+        // Rule 9: a joined form that is another of the member's words, read as written.
+        if ($c['parts'][0]['blocked']) {
+            return null;
+        }
         // The spelling letter by letter, as written, so marks can be changed on one letter.
         $pieces = [];
         $index = [];
@@ -804,9 +958,20 @@ final class Pronunciations
 
         $n = count($entry['tokens']);
         foreach ($c['parts'] as $k => $part) {
-            $shift = $part['drop'] ? 1 : 0;
+            $shift = $part['shift'];
             $core = $part['core'];
             $last = count($core) - 1;
+            // Rule 4: the writer's hamza stays: an alef with a hamza in the text takes only a spelling
+            // with that same alef there («أمام» is not «إِمَام», «أحمد» never loses its hamza).
+            foreach ($core as $u => $unit) {
+                if (! in_array($unit['b'], self::HAMZA_ALEFS, true)) {
+                    continue;
+                }
+                $theirs = $entry['marking'] ? $said[$k]['units'][$u + $shift]['b'] : $entry['tokens'][$k]['units'][$u + $shift]['b'];
+                if ($theirs !== $unit['b']) {
+                    return null;
+                }
+            }
             // Rule 6: the writer's own marks before the last letter.
             for ($u = 0; $u < $last; $u++) {
                 $own = self::harakat($core[$u]['m']);
@@ -821,17 +986,31 @@ final class Pronunciations
             $ks = $k === $n - 1 ? count($said) - 1 : min($k, count($said) - 1);
             $lastSaid = count($said[$ks]['units']) - 1;
             $x = $index[$ks][$lastSaid];
+            // The writer's shadda on the last letter («عليٌّ») is kept: doubling is the word's, not the member's.
+            $textShadda = in_array(self::SHADDA, $core[$last]['m'], true);
+            $addShadda = $textShadda && ! str_contains($pieces[$x], self::SHADDA);
+            if ($addShadda && (! $entry['marking'] || ! self::isArabicLetter($said[$ks]['units'][$lastSaid]['b']))) {
+                // A respelling has another last letter: whether it doubles is unknown.
+                return null;
+            }
             if ($k === $n - 1 && $part['t'] === 1) {
-                // Rule 8: «محمداً».
-                if (! self::isArabicLetter($said[$ks]['units'][$lastSaid]['b']) || self::fixedEnd($pieces[$x])) {
+                // Rule 8: «محمداً», only where the spelling can take the ending too (not «هُدىاً»).
+                if (! self::isArabicLetter($said[$ks]['units'][$lastSaid]['b']) || self::fixedEnd($pieces[$x])
+                    || ! self::takesAlefEnding(array_column($said[$ks]['units'], 'b'))) {
                     return null;
                 }
-                $pieces[$x] = self::withoutVowels($pieces[$x]).(in_array(self::FATHATAN, $core[$last]['m'], true) ? self::FATHATAN : '');
-            } elseif ($entry['marking']) {
-                // Rule 7: the text's own case ending.
+                $pieces[$x] = self::withoutVowels($pieces[$x]).($addShadda ? self::SHADDA : '')
+                    .(in_array(self::FATHATAN, $core[$last]['m'], true) ? self::FATHATAN : '');
+            } elseif ($entry['marking'] && ! self::fixedEnd($pieces[$x])) {
+                // Rule 7: the text's own case ending, its shadda, or its sukun («محمدْ»).
                 $ending = self::vowel($core[$last]['m']);
-                if ($ending !== null && ! self::fixedEnd($pieces[$x])) {
-                    $pieces[$x] = self::withoutVowels($pieces[$x]).$ending;
+                $hasShadda = $addShadda || str_contains($pieces[$x], self::SHADDA);
+                if ($ending === null && in_array(self::SUKUN, $core[$last]['m'], true) && ! $hasShadda) {
+                    $ending = self::SUKUN;
+                }
+                if ($ending !== null || $addShadda) {
+                    $kept = $ending === null ? self::vowel(mb_str_split($pieces[$x])) : null;
+                    $pieces[$x] = self::withoutVowels($pieces[$x]).($addShadda ? self::SHADDA : '').($ending ?? $kept ?? '');
                 }
             }
         }
@@ -842,12 +1021,15 @@ final class Pronunciations
         if ($first['p'] > 0) {
             $prefix = substr($text, $first['units'][0]['s'], $first['units'][$first['p']]['s'] - $first['units'][0]['s']);
             $x = $index[0][0];
-            if ($first['drop']) {
-                $pieces[$x] = '';
+            if ($first['shift'] > 0) {
+                // «للعلم», «لله»: the article's alef (and with «الله» its first lam) left out after ل.
+                for ($u = 0; $u < $first['shift']; $u++) {
+                    $pieces[$index[0][$u]] = '';
+                }
             } elseif (in_array($said[0]['units'][0]['b'], self::BARE_ALEFS, true)) {
                 $pieces[$x] = (string) preg_replace('/[\x{064B}-\x{0652}]/u', '', $pieces[$x]);
             }
-            if ($first['drop'] || preg_match('/(?:[اٱ]ل|لل)$/u', $first['prefix'])) {
+            if ($first['shift'] > 0 || preg_match('/(?:[اٱ]ل|لل)$/u', $first['prefix'])) {
                 $y = $index[0][count($said[0]['units']) - 1];
                 $pieces[$y] = (string) preg_replace('/[\x{064B}-\x{064D}]/u', '', $pieces[$y]);
             }

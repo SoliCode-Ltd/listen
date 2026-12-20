@@ -69,8 +69,9 @@ class PronunciationsTest extends TestCase
         $this->assertNotSame(Pronunciations::key('مدرسة'), Pronunciations::key('مدرسه'));
         $this->assertNotSame(Pronunciations::key('GIF'), Pronunciations::key('gif'));
 
-        $said = $this->apply('قال إحمد: العلم نور، وعِلم أحمد كبير.', [['احمد', 'أَحْمَد'], ['علم', 'عِلْم']]);
-        $this->assertSame('قال أَحْمَد: العلم نور، وعِلم أَحْمَد كبير.', $said['text'], 'only whole words: «العلم» and «وعلم» are other words');
+        $said = $this->apply('قال احمد: العلم نور، وعِلم أحمد كبير، و إحمد غيره.', [['احمد', 'أَحْمَد'], ['علم', 'عِلْم']]);
+        // The writer's own hamza is never changed into another one («إحمد» stays).
+        $this->assertSame('قال أَحْمَد: العلم نور، وعِلم أَحْمَد كبير، و إحمد غيره.', $said['text'], 'only whole words: «العلم» and «وعلم» are other words');
         $this->assertSame(['أَحْمَد'], $said['spoken']);
     }
 
