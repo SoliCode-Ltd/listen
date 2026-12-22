@@ -8,6 +8,7 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\Pronunciations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Tests\TestCase;
 
 /**
@@ -381,5 +382,24 @@ class PronunciationPanelTest extends TestCase
             $this->assertStringContainsString($fixed, $tile[1]);
         }
         $this->assertStringContainsString('transform: translateY(var(--pron-glyph-shift, 0px)) scale(var(--pron-glyph-scale, 1));', $css);
+    }
+
+    public function test_the_arabic_name_is_written_with_its_damma_in_the_studio(): void
+    {
+        // «النُطق», so it is read "nutq": the owner's spelling, on the button, in the panel's title
+        // and wherever else the studio and the demo write the word.
+        $this->assertSame('النُطق', __('ui.dashboard.pron.button', [], 'ar'));
+        $this->assertSame('نُطق الكلمات', __('ui.dashboard.pron.title', [], 'ar'));
+
+        $bare = [];
+        foreach (['dashboard', 'demo'] as $section) {
+            foreach (Arr::dot((array) __('ui.'.$section, [], 'ar')) as $key => $line) {
+                // The noun without its damma; «منطقة» and the verbs («تُنطق», «ينطق») are other words.
+                if (is_string($line) && preg_match('/(?<![\x{064F}ميت])نطق/u', $line) === 1) {
+                    $bare[] = $section.'.'.$key;
+                }
+            }
+        }
+        $this->assertSame([], $bare);
     }
 }

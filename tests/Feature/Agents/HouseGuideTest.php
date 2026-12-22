@@ -26,7 +26,7 @@ class HouseGuideTest extends TestCase
         'dubbing' => ['# Video dubbing', '# دبلجة الفيديو'],
         'stt' => ['# Speech to text', '# تحويل الكلام إلى نص'],
         'extra' => ['# Extra credits', '# رصيد إضافي'],
-        'pron' => ['# Pronunciation', '# النطق'],
+        'pron' => ['# Pronunciation', '# النُطق'],
     ];
 
     protected function setUp(): void
@@ -97,12 +97,12 @@ class HouseGuideTest extends TestCase
         SiteSetting::set('tts_pronunciations_members', '1, 2');
         $this->assertFalse(HouseGuide::open()['pron']);
         $this->assertStringNotContainsString('# Pronunciation', HouseGuide::for('en'));
-        $this->assertStringNotContainsString('# النطق', HouseGuide::for('ar'));
+        $this->assertStringNotContainsString('# النُطق', HouseGuide::for('ar'));
 
         SiteSetting::set('tts_pronunciations', '1');
         $this->assertTrue(HouseGuide::open()['pron']);
         $this->assertStringContainsString('# Pronunciation', HouseGuide::for('en'));
-        $this->assertStringContainsString('# النطق', HouseGuide::for('ar'));
+        $this->assertStringContainsString('# النُطق', HouseGuide::for('ar'));
     }
 
     public function test_no_other_company_is_named_and_cancelling_is_not_on_the_pricing_page(): void
