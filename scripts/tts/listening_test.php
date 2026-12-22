@@ -113,40 +113,38 @@ $voiceSample = function (string $internal): ?array {
     return null;
 };
 
-// The saved word under test, for the test member only, and taken away again at the end, however the run ends.
-$listed = (string) App\Models\SiteSetting::get(App\Support\Pronunciations::MEMBERS_SETTING, '');
-$had = App\Models\SiteSetting::query()->where('key', App\Support\Pronunciations::MEMBERS_SETTING)->exists();
-if (! App\Support\Pronunciations::allowsMember((int) $member->id)) {
-    if (App\Support\Pronunciations::mode() !== App\Support\Pronunciations::TEST || ! $had) {
-        fwrite(STDERR, 'Saved words are not on for test accounts here ('.App\Support\Pronunciations::mode()."): no voice made.\n");
-        exit(1);
-    }
-    $group = (string) App\Models\SiteSetting::query()->where('key', App\Support\Pronunciations::MEMBERS_SETTING)->value('group');
-    App\Models\SiteSetting::set(App\Support\Pronunciations::MEMBERS_SETTING, trim($listed.' '.$member->id), $group);
-    $undo = function () use ($member, $listed, $group): void {
-        App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
-        App\Models\SiteSetting::set(App\Support\Pronunciations::MEMBERS_SETTING, $listed, $group);
-    };
-} else {
-    $undo = function () use ($member): void {
-        App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
-    };
-}
+// The saved word under test, for the test member only. Staging's switch for saved words is set to this
+// one account while the voices are made, and everything is put back at the end, however the run ends.
+$words = App\Support\Pronunciations::class;
+$keys = [$words::SETTING, $words::MEMBERS_SETTING];
+$was = App\Models\SiteSetting::query()->whereIn('key', $keys)->get(['key', 'value', 'group'])->keyBy('key');
 $undone = false;
-$undoOnce = function () use (&$undone, $undo): void {
-    if (! $undone) {
-        $undone = true;
-        $undo();
-        fwrite(STDERR, "The saved word and the test list are as they were.\n");
+$undo = function () use (&$undone, $member, $keys, $was): void {
+    if ($undone) {
+        return;
     }
+    $undone = true;
+    App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
+    foreach ($keys as $key) {
+        if (isset($was[$key])) {
+            App\Models\SiteSetting::set($key, $was[$key]->value, (string) $was[$key]->group);
+        } else {
+            App\Models\SiteSetting::query()->where('key', $key)->delete();
+            Illuminate\Support\Facades\Cache::forget("site_setting.{$key}");
+        }
+    }
+    fwrite(STDERR, 'Put back: saved words are '.App\Support\Pronunciations::mode().", as before.\n");
 };
-register_shutdown_function($undoOnce);
+register_shutdown_function($undo);
+App\Models\SiteSetting::set($words::SETTING, $words::TEST, isset($was[$words::SETTING]) ? (string) $was[$words::SETTING]->group : 'tts');
+App\Models\SiteSetting::set($words::MEMBERS_SETTING, (string) $member->id, isset($was[$words::MEMBERS_SETTING]) ? (string) $was[$words::MEMBERS_SETTING]->group : 'tts');
 App\Models\Pronunciation::query()->updateOrCreate(
-    ['user_id' => $member->id, 'word_key' => App\Support\Pronunciations::key('هتحلك')],
+    ['user_id' => $member->id, 'word_key' => $words::key('هتحلك')],
     ['word' => 'هتحلك', 'spoken' => 'هتحُولّك', 'with_prefixes' => false],
 );
-if (! App\Support\Pronunciations::allowsMember((int) $member->id)) {
-    fwrite(STDERR, "The test member's words are not used: no voice made.\n");
+$ready = $words::apply('هتحلك', (int) $member->id);
+if (! $words::allowsMember((int) $member->id) || ($ready['text'] ?? '') !== 'هتحُولّك') {
+    fwrite(STDERR, "The test member's word is not used: no voice made.\n");
     exit(1);
 }
 
