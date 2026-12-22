@@ -184,6 +184,7 @@ class PronunciationPanelTest extends TestCase
         $labels = (require lang_path('en/ui.php'))['dashboard']['pron'];
         $script = self::script();
         $server = file_get_contents(app_path('Http/Controllers/PronunciationController.php'))
+            .file_get_contents(app_path('Support/PronunciationList.php'))
             .file_get_contents(app_path('Support/Agents/HouseGuide.php'))
             .file_get_contents(resource_path('views/components/voice-studio/panel.blade.php'))
             .file_get_contents(resource_path('views/dashboard.blade.php'))

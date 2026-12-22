@@ -10,6 +10,7 @@ use App\Services\Transcription\TranscriptExport;
 use App\Support\AudioEffects;
 use App\Support\Credits;
 use App\Support\PlanUsageGuard;
+use App\Support\Pronunciations;
 use App\Support\StudioFacts;
 use App\Support\UsageEstimator;
 
@@ -29,6 +30,7 @@ final class ApiDocs
     public const RESOURCES = [
         'speech' => ['tts', 'tts_async'],
         'voices' => ['voices_list', 'voices_get', 'options', 'models'],
+        'pronunciations' => ['pron_list', 'pron_save', 'pron_delete'],
         'history' => ['history_list', 'history_get', 'history_audio', 'history_delete'],
         'transcriptions' => ['stt_create', 'stt_list', 'stt_get', 'stt_export'],
         'account' => ['subscription', 'user'],
@@ -309,6 +311,15 @@ final class ApiDocs
         ]);
 
         // $feature: only the plans with that feature include it (see the plan features guide).
+        // A saved pronunciation, in the page's language: an Arabic word with its vowel marks, or a name spelled as it sounds.
+        $pronunciation = [
+            'pronunciation_id' => 412,
+            'word' => $arabic ? 'علم' : 'Nguyen',
+            'spoken' => $arabic ? 'عِلْم' : 'Win',
+            'joined_letters' => false,
+            'updated_at' => '2026-12-22T09:30:00+00:00',
+        ];
+
         $p = static fn (string $name, string $type, bool $required, string $descriptionKey, ?string $feature = null): array => [
             'name' => $name,
             'type' => $type,
@@ -414,6 +425,39 @@ final class ApiDocs
                     'max_characters_per_async_request' => ApiFeatureGate::maxChars($samplePlan, true),
                     'supports' => ['dialect' => true, 'style' => true, 'emotion' => true, 'voice_settings' => true, 'inline_tags' => true] + $subscription['plan']['features'],
                 ]]])],
+            ],
+            [
+                'id' => 'list-pronunciations',
+                'key' => 'pron_list',
+                'method' => 'GET',
+                'path' => '/v1/pronunciations',
+                'scope' => ApiScopes::PRONUNCIATIONS_READ,
+                'request' => ['GET', $baseUrl.'/pronunciations', null, null],
+                'response' => ['json', $json(['pronunciations' => [$pronunciation], 'count' => 1, 'limit' => Pronunciations::LIMIT])],
+            ],
+            [
+                'id' => 'save-pronunciation',
+                'key' => 'pron_save',
+                'method' => 'POST',
+                'path' => '/v1/pronunciations',
+                'scope' => ApiScopes::PRONUNCIATIONS_WRITE,
+                'body_params' => [
+                    $p('word', 'string', true, 'pron_word'),
+                    $p('spoken', 'string', true, 'pron_spoken'),
+                    $p('joined_letters', 'boolean', false, 'pron_joined'),
+                ],
+                'request' => ['POST', $baseUrl.'/pronunciations', ['word' => $pronunciation['word'], 'spoken' => $pronunciation['spoken']], null],
+                'response' => ['json', $json($pronunciation + ['created' => true])],
+            ],
+            [
+                'id' => 'delete-pronunciation',
+                'key' => 'pron_delete',
+                'method' => 'DELETE',
+                'path' => '/v1/pronunciations/{pronunciation_id}',
+                'scope' => ApiScopes::PRONUNCIATIONS_WRITE,
+                'path_params' => [$p('pronunciation_id', 'integer', true, 'pronunciation_id')],
+                'request' => ['DELETE', $baseUrl.'/pronunciations/'.$pronunciation['pronunciation_id'], null, null],
+                'response' => ['json', $json(['pronunciation_id' => $pronunciation['pronunciation_id'], 'deleted' => true])],
             ],
             [
                 'id' => 'list-history',
@@ -606,6 +650,10 @@ final class ApiDocs
             $environments[$row[1]]['items'][] = ['value' => $value, 'name' => $arabic ? $row[3] : $row[2], 'description' => $arabic ? $row[5] : $row[4]];
         }
 
+        // The saved pronunciations' endpoints are shown once the «النطق» button is on for everyone.
+        if (! Pronunciations::enabled()) {
+            $endpoints = array_values(array_filter($endpoints, fn (array $e): bool => ! str_contains((string) ($e['id'] ?? ''), 'pronunciation')));
+        }
         // Speech to text's endpoints are shown once it is public (open to everyone, on a plan on sale).
         if (! StudioFacts::speechToText()) {
             $endpoints = array_values(array_filter($endpoints, fn (array $e): bool => ! str_contains((string) ($e['id'] ?? ''), 'transcription')));

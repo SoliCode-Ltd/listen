@@ -7,6 +7,7 @@ use App\Models\SiteSetting;
 use App\Support\AgentDiscovery;
 use App\Support\Api\ApiScopes;
 use App\Support\HtmlToMarkdown;
+use App\Support\Pronunciations;
 use App\Support\SeoHelper;
 use App\Support\Transcription\TranscriptionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -195,11 +196,18 @@ class AgentReadyTest extends TestCase
         $this->assertMatchesRegularExpression('/^# .*auth\.md/m', $markdown);
         $this->assertStringContainsString('an agent cannot create a Listen account for itself', $markdown);
         $this->assertStringContainsString('X-Listen-Api-Key', $markdown);
-        // Every permission, speech to text's once it is public (open to everyone, on a plan on sale).
-        foreach (array_diff(ApiScopes::all(), [ApiScopes::SPEECH_TO_TEXT]) as $scope) {
+        // Every permission, speech to text's once it is public (open to everyone, on a plan on sale),
+        // and saved pronunciations' once they are on for everyone.
+        $pronunciations = [ApiScopes::PRONUNCIATIONS_READ, ApiScopes::PRONUNCIATIONS_WRITE];
+        foreach (array_diff(ApiScopes::all(), [ApiScopes::SPEECH_TO_TEXT], $pronunciations) as $scope) {
             $this->assertStringContainsString('`'.$scope.'`', $markdown);
         }
         $this->assertStringNotContainsString('`speech_to_text`', $markdown);
+        $this->assertStringNotContainsString('pronunciations', $markdown);
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
+        foreach ($pronunciations as $scope) {
+            $this->assertStringContainsString('`'.$scope.'`', $this->get('/auth.md')->getContent());
+        }
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
         Plan::factory()->create(['slug' => 'pro', 'price_cents' => 4900, 'transcription_enabled' => true, 'transcription_minutes_month' => 500]);
         $this->assertStringContainsString('`speech_to_text`', $this->get('/auth.md')->getContent());

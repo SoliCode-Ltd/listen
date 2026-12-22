@@ -11,6 +11,8 @@
     $arabic = app()->getLocale() === 'ar';
     // Speech to text is described once it is public (open to everyone, on a plan on sale).
     $speechToTextPublic = \App\Support\StudioFacts::speechToText();
+    // The saved pronunciations' rows, once the studio's «النطق» button is on for everyone.
+    $pronunciationsPublic = \App\Support\Pronunciations::enabled();
     // Options no plan includes are left out of the page (ApiFeatureGate::offered).
     $offered = $docs['offered'];
     $listed = fn (string $list) => \App\Support\Api\ApiDocs::listed($list, $offered, $arabic);
@@ -610,7 +612,7 @@
                     @php
                       [$status, $code, $meaning] = $error;
                     @endphp
-                    @continue(isset($error[3]) && ! ($error[3] === 'speech_to_text' ? $speechToTextPublic : ($offered[$error[3]] ?? false)))
+                    @continue(isset($error[3]) && ! match ($error[3]) { 'speech_to_text' => $speechToTextPublic, 'pronunciations' => $pronunciationsPublic, default => ($offered[$error[3]] ?? false) })
                     <tr><td><span class="docs-status mono {{ str_starts_with($status, '5') ? 's5' : '' }}" data-code>{{ $status }}</span></td><td><code dir="ltr">{{ $code }}</code></td><td>{!! $tx($meaning) !!}</td></tr>
                   @endforeach
                 </tbody>
@@ -645,6 +647,7 @@
           <dl class="docs-params docs-changelog">
             @foreach(__('developers.docs.versioning.changelog') as $entry)
               @continue(($entry[2] ?? null) === 'speech_to_text' && ! $speechToTextPublic)
+              @continue(($entry[2] ?? null) === 'pronunciations' && ! $pronunciationsPublic)
               <div class="docs-param"><dt><time datetime="{{ $entry[0] }}" dir="ltr">{{ $entry[0] }}</time></dt><dd>{!! $tx($entry[1]) !!}</dd></div>
             @endforeach
           </dl>

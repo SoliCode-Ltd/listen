@@ -18,6 +18,8 @@ return [
         'history_write' => 'Delete history',
         'user_read' => 'Read account and usage',
         'speech_to_text' => 'Speech to text',
+        'pronunciations_read' => 'Read saved pronunciations',
+        'pronunciations_write' => 'Save and delete pronunciations',
     ],
 
     'keys' => [
@@ -170,6 +172,8 @@ return [
         'resources' => [
             'speech' => ['title' => 'Text to speech', 'body' => 'Turn text into audio, straight away or in the background.'],
             'voices' => ['title' => 'Voices and models', 'body' => 'The voices you can use, the options they take, and the model behind them.'],
+            // Shown once the studio's Pronunciation button is on for everyone.
+            'pronunciations' => ['title' => 'Saved pronunciations', 'body' => 'How a word is said in every new voice you make, however you make it: here, in the studio and in AI apps. The same list as the studio\'s Pronunciation button.'],
             'history' => ['title' => 'History', 'body' => 'What you have made in the API, the studio and the extension: find it, download its audio again, or delete it.'],
             'transcriptions' => ['title' => 'Speech to text', 'body' => 'Turn a recording into text, with who said what and when.'],
             'account' => ['title' => 'Account', 'body' => 'Your plan, what you have used this month, and your limits.'],
@@ -229,6 +233,9 @@ return [
                 'transcribe_audio' => 'Turns a recording into text, from a link to the file.',
                 'get_transcription' => 'Gives the text of a transcription, or its subtitles, in its language or translated.',
                 'list_transcriptions' => 'Lists your recent transcriptions.',
+                'list_pronunciations' => 'Lists the words you saved a pronunciation for.',
+                'save_pronunciation' => 'Saves how a word is said in every new voice you make.',
+                'delete_pronunciation' => 'Deletes one of your saved pronunciations. Only for an app that connects with your API key.',
                 'get_account' => 'Shows your plan and the credits you have left.',
                 'get_account_speech_to_text' => 'Shows your plan, the credits you have left and your speech to text minutes.',
             ],
@@ -421,6 +428,18 @@ return [
                 'title' => 'List models',
                 'summary' => 'One model: `listen_tts_premium_v1`, the studio\'s expressive voices with :options. `supports` says which options your plan includes. The version in its id means a future model will sit beside it and never change what this one does.',
             ],
+            'pron_list' => [
+                'title' => 'List saved pronunciations',
+                'summary' => 'The words you saved a pronunciation for, newest first, with how many you have and how many you can keep (`limit`). A text to speech request needs nothing extra: a saved word in its text is said the way you saved it.',
+            ],
+            'pron_save' => [
+                'title' => 'Save a pronunciation',
+                'summary' => 'Saves how a word is said in your new voices. For an Arabic word, send it with its vowel marks, on every letter for the most exact result; for an English word or a name, spell it the way it sounds. A new word answers `201`. A word already on your list takes the new pronunciation and answers `200` with `created` false. A full list answers `409` and `pronunciation_limit_reached`.',
+            ],
+            'pron_delete' => [
+                'title' => 'Delete a saved pronunciation',
+                'summary' => 'Deletes one saved word for good. New voices then say it the usual way. Voices you already made stay as they are.',
+            ],
             'history_list' => [
                 'title' => 'List history',
                 'summary' => 'Your generations from the developer API, the studio and the extension, newest first. `request_source` says where each came from. Pass `next_cursor` as `before` to get the next page.',
@@ -470,6 +489,10 @@ return [
             'output_format' => 'File type: `mp3` (default) or another type your plan includes (see Audio formats).',
             'text' => 'The text to read, up to the characters one request may carry (see Long texts).',
             'model_id' => 'Always `listen_tts_premium_v1`, the only model. It may be left out.',
+            'pron_word' => 'The word as it is written in your texts, without vowel marks: a word, a name or a brand, up to three words.',
+            'pron_spoken' => 'How it is said: the word with its vowel marks (`عِلْم` for `علم`), or spelled the way it sounds (`Win` for `Nguyen`).',
+            'pron_joined' => 'Arabic only: `true` to say it this way also when a letter is joined to its front (`ومحمد`). Default `false`.',
+            'pronunciation_id' => 'The id of a saved word, from `GET /v1/pronunciations`.',
             'language_code' => '`ar` or `en`. Defaults to the voice\'s language.',
             'dialect' => 'Arabic dialect (such as `ar-EG`, `ar-SA`, `ar-LB`) or English accent (such as `en-US`, `en-GB`).',
             'style' => 'Delivery style, such as `narrative`, `news`, `assistant` or `podcast`.',
@@ -547,6 +570,9 @@ return [
                 ['404', 'not_found', 'No endpoint has this address.'],
                 ['405', 'method_not_allowed', 'The endpoint does not take this method (`GET` on one that takes `POST`, for example).'],
                 ['409', 'audio_not_ready', 'The generation is still running: wait, then ask again.'],
+                ['403', 'pronunciations_not_available', 'Saved pronunciations are not available on this account yet.', 'pronunciations'],
+                ['404', 'pronunciation_not_found', 'No saved pronunciation has this id.', 'pronunciations'],
+                ['409', 'pronunciation_limit_reached', 'Your list of saved pronunciations is full: delete a word to add another.', 'pronunciations'],
                 ['409', 'transcription_not_ready', 'The transcription is still running: wait, then ask again.', 'speech_to_text'],
                 ['409', 'history_item_in_progress', 'The generation is still running, so it cannot be deleted yet.'],
                 ['409', 'idempotent_request_in_progress', 'A request with this `Idempotency-Key` is still running.'],
@@ -616,6 +642,8 @@ return [
             'openapi' => 'The full description of the API, for your tools and code generators, is at `/v1/openapi.json`.',
             'changelog_title' => 'Changes',
             'changelog' => [
+                // A third value: the entry shows once that feature is public.
+                ['2026-12-22', 'New: your saved pronunciations at `/v1/pronunciations` (list, save, delete), with two new key permissions. A saved word in a text is said the way you saved it, with no change to your requests.', 'pronunciations'],
                 ['2026-11-26', 'Downloading the audio of a generation that failed answers `422` and `audio_failed` (it was `409` and `audio_not_ready`), so code that waits for the audio stops waiting. `Retry-After` now comes with `feature_unavailable` and `output_format_unavailable`.'],
                 // A third value: the entry shows once speech to text is public.
                 ['2026-11-26', '`Retry-After` now comes with `too_many_transcriptions` and `service_busy`.', 'speech_to_text'],

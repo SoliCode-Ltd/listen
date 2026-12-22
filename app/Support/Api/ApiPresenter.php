@@ -4,6 +4,7 @@ namespace App\Support\Api;
 
 use App\Models\AudioGeneration;
 use App\Models\ClonedVoice;
+use App\Models\Pronunciation;
 use App\Models\Voice;
 use App\Services\Api\ApiSpeechService;
 use App\Services\Api\ApiUsageMeter;
@@ -87,6 +88,22 @@ final class ApiPresenter
      * Credits the generation cost: the real audio once it is done, the
      * reserved estimate while it runs, nothing when it failed.
      */
+    /**
+     * One of the member's saved pronunciations, as /v1/pronunciations describes it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function pronunciation(Pronunciation $entry): array
+    {
+        return [
+            'pronunciation_id' => (int) $entry->id,
+            'word' => (string) $entry->word,
+            'spoken' => (string) $entry->spoken,
+            'joined_letters' => (bool) $entry->with_prefixes,
+            'updated_at' => $entry->updated_at?->toIso8601String(),
+        ];
+    }
+
     public static function creditsUsed(AudioGeneration $generation): int
     {
         return match (self::status($generation->status)) {
