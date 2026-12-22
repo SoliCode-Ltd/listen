@@ -1618,6 +1618,7 @@
     var svgBack = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
     var svgEdit = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
     var svgDelete = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10 11v5M14 11v5"/></svg>';
+    var svgMore = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
     // Hear the difference: the same letters read differently, from recordings made once.
     var examples = cfg.examples || {};
     modal.innerHTML = '<div class="vs-modal-backdrop" data-vs-close></div>'
@@ -1645,22 +1646,24 @@
       // Step 2: how it is said. One tile per letter, the marks for the chosen letter, or one field to write it as it sounds.
       + '<form class="vs-pron-view" data-view="word" id="vsPronForm" novalidate hidden>'
       + '<button type="button" class="vs-pron-link vs-pron-back">' + svgBack + '<span>' + escAttr(tr('back')) + '</span></button>'
-      + '<p class="vs-pron-said"><bdi class="vs-pron-from" dir="auto"></bdi><span class="vs-pron-sr"> ' + escAttr(tr('said_as')) + ' </span><bdi class="vs-pron-to" dir="auto" aria-live="polite"></bdi></p>'
+      // The word as written is named once, in the question; the large word under it is how it will be said.
+      + '<h3 class="vs-pron-q" id="vsPronSaidQ">' + escAttr(tr('said_title', { word: '\u0001' })).replace('\u0001', '<bdi class="vs-pron-from" dir="auto"></bdi>') + '</h3>'
+      + '<p class="vs-pron-said"><span class="vs-pron-sr">' + escAttr(tr('said_as')) + ' </span><bdi class="vs-pron-to" dir="auto" aria-live="polite"></bdi></p>'
       + '<p class="vs-pron-field-error" id="vsPronWordError" data-error="word" role="alert" hidden></p>'
-      + '<h3 class="vs-pron-q" id="vsPronSaidQ">' + escAttr(tr('said_title')) + '</h3>'
       + '<div class="vs-pron-by-marks">'
       + '<div class="vs-pron-letters" role="group" aria-label="' + escAttr(tr('letters_label')) + '" dir="rtl"></div>'
       + '<div class="vs-pron-marks" role="group" aria-label="' + escAttr(tr('marks_label')) + '">' + markButtons(PRON_MARKS[0]) + '</div>'
-      + '<div class="vs-pron-fold vs-pron-more is-folded" id="vsPronMore" inert><div class="vs-pron-fold-in">'
-      + '<div class="vs-pron-marks is-three" role="group" aria-label="' + escAttr(tr('more_marks')) + '">' + markButtons(PRON_MARKS[1]) + '</div>'
-      + '<div class="vs-pron-marks is-four">' + markButtons(PRON_MARKS[2]) + '</div></div></div>'
       + '</div>'
       + '<div class="vs-pron-by-ear" hidden><input name="spoken" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" enterkeyhint="done" aria-label="' + escAttr(tr('spoken_label')) + '"></div>'
       + '<p class="vs-pron-field-error" id="vsPronSpokenError" data-error="spoken" role="alert" hidden></p>'
       // Right under the marks, where the eye is; the letters, the marks and the save button stay where they are.
       + '<p class="vs-pron-lastnote" role="status" hidden></p>'
       + '<div class="vs-pron-links"><button type="button" class="vs-pron-link vs-pron-mode"></button>'
-      + '<button type="button" class="vs-pron-link vs-pron-more-btn" aria-expanded="false" aria-controls="vsPronMore">' + escAttr(tr('more_marks')) + '</button></div>'
+      + '<button type="button" class="vs-pron-link vs-pron-more-btn" aria-expanded="false" aria-controls="vsPronMore">' + '<span>' + escAttr(tr('more_marks')) + '</span>' + svgMore + '</button></div>'
+      // Under the link that opens them, so the link stays where it was tapped.
+      + '<div class="vs-pron-fold vs-pron-more is-folded" id="vsPronMore" inert><div class="vs-pron-fold-in">'
+      + '<div class="vs-pron-marks is-three" role="group" aria-label="' + escAttr(tr('more_marks')) + '">' + markButtons(PRON_MARKS[1]) + '</div>'
+      + '<div class="vs-pron-marks is-four">' + markButtons(PRON_MARKS[2]) + '</div></div></div>'
       // Joined letters («والعلم»): a tick, there only when the text holds such forms (or the word already has it on).
       + '<label class="vs-pron-also" hidden><input type="checkbox" name="with_prefixes"><span class="vs-pron-also-text"></span></label>'
       + '</form>'
@@ -1867,7 +1870,7 @@
     function drawLimit() {
       limitNote.hidden = !(items.length >= limit && view !== 'list' && !(view === 'word' && cur && cur.editing));
     }
-    function drawTotal() { total.textContent = String(items.length); }
+    function drawTotal() { total.textContent = String(items.length); total.hidden = !items.length; }
 
     // ---------- Step 1: which word ----------
     function findSaved(list, word) {
@@ -2052,6 +2055,8 @@
     // A long word takes two even rows (five and four, never seven and two).
     function fitLetters() {
       var groups = lettersBox.querySelectorAll('.vs-pron-letter-word');
+      // A name of several words takes smaller tiles, so its marks stay in view beside them.
+      wordForm.classList.toggle('is-name', groups.length > 1);
       if (!groups.length || !lettersBox.clientWidth) return;
       var first = groups[0].firstChild;
       var style = window.getComputedStyle(groups[0]);
@@ -2128,6 +2133,7 @@
       byMarks.hidden = ear;
       byEar.hidden = !ear;
       moreBtn.hidden = ear;
+      moreBox.hidden = ear;
       modeBtn.textContent = tr(ear ? 'by_marks' : 'by_ear');
       // Latin letters take no vowel marks: the way back to the letters is there only for Arabic ones.
       modeBtn.hidden = ear && !pronHasArabic(cur.spoken) && !pronHasArabic(cur.base);
@@ -2157,7 +2163,7 @@
       setFold(moreBox, folded);
       moreBtn.setAttribute('aria-expanded', folded ? 'false' : 'true');
       // Opened below the fold on a small screen: brought into view once it has its height.
-      if (!folded) setTimeout(function () { moreBox.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, calm() ? 0 : 240);
+      if (!folded) setTimeout(function () { moreBox.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, calm() ? 0 : 260);
     });
     var alsoTimer = null;
     spokenIn.addEventListener('input', function () {
@@ -2260,7 +2266,7 @@
       if (/[<>\[\]]/.test(spoken)) return ['spoken', 'error_tags'];
       if (!/\p{L}/u.test(spoken)) return ['spoken', 'error_spoken'];
       if (P.tokenCount(spoken) > 5) return ['spoken', 'error_spoken_words'];
-      if (word === spoken) return ['spoken', 'error_same'];
+      if (word === spoken) return ['spoken', cur && cur.mode === 'marks' ? 'error_same_marks' : 'error_same'];
       if (chars(spoken) > 80) return ['spoken', 'error_long_spoken'];
       return null;
     }
