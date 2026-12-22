@@ -1724,6 +1724,8 @@
     function setFold(box, folded) {
       box.classList.toggle('is-folded', folded);
       if (folded) box.setAttribute('inert', ''); else box.removeAttribute('inert');
+      // The room given to the step for the other marks (seeMore) goes with them.
+      if (folded && box === moreBox) wordForm.style.paddingBottom = '';
     }
     // Said by a screen reader: the text arrives a frame after the line is emptied, so the same
     // news twice is said twice.
@@ -2295,7 +2297,23 @@
     // browser that opens it at once, with no transition to end.
     var moreTimer = null, moreOpening = false;
     function seeMore() {
-      if (moreOpening && !moreBox.classList.contains('is-folded')) moreBox.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+      if (!moreOpening || moreBox.classList.contains('is-folded')) return;
+      var how = calm() ? 'auto' : 'smooth';
+      var frame = body.getBoundingClientRect();
+      var placeOf = function (el, edge) { return el.getBoundingClientRect()[edge] - frame.top + body.scrollTop; };
+      var end = placeOf(moreBox, 'bottom');
+      if (end <= body.scrollTop + body.clientHeight - 8) return;
+      // The letters become the first row in view when they and every mark then fit together: the
+      // word over them is never left cut in half under the tabs. The step is given the room that
+      // scroll needs, until the marks are folded again.
+      var first = placeOf(lettersBox, 'top') - 16;
+      if (end - first <= body.clientHeight - 8) {
+        var short = first + body.clientHeight - body.scrollHeight;
+        if (short > 0) wordForm.style.paddingBottom = Math.ceil(short) + 'px';
+        body.scrollTo({ top: first, behavior: how });
+      } else {
+        moreBox.scrollIntoView({ block: 'nearest', behavior: how });
+      }
     }
     moreBox.addEventListener('transitionend', function (e) {
       if (e.target !== moreBox || e.propertyName !== 'grid-template-rows') return;
