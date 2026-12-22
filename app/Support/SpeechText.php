@@ -20,17 +20,70 @@ final class SpeechText
     private const TAG = '/(<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\])/u';
 
     /**
-     * What a voice reads for a member: abbreviations written out, then the member's own
-     * pronunciations (App\Support\Pronunciations), last so nothing changes their spelling.
+     * What a voice reads for a member: the member's own pronunciations
+     * (App\Support\Pronunciations) on the text as they wrote it, as the panel underlines
+     * them (so a saved «Dr.» or «٢٠٢٤م» is found before smoothing changes it), then
+     * abbreviations written out.
      *
      * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
      * @return array{text: string, keep: list<string>} keep: the member's spellings in the text, to be read exactly
      */
     public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = []): array
     {
-        $pronounced = Pronunciations::apply(self::smooth($text, $language), $userId, $speakers);
+        // A full stop after a replaced word stays only where smoothing would keep it after the word as written.
+        $keepsDot = fn (string $word, string $after): bool => str_starts_with(self::smooth($word.'.'.$after, $language), $word.'.');
+        $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot);
 
-        return ['text' => $pronounced['text'], 'keep' => $pronounced['spoken']];
+        return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
+    }
+
+    /**
+     * The variety's own fixed spellings (App\Support\ArabicDialects::SPELLINGS) written into what
+     * the voice reads: «جهال» in an Iraqi voice becomes «جُهال». For every member, with the same
+     * whole-word matching as their own pronunciations, after those (a word the member wrote or
+     * saved with its marks keeps them). Not a setting: it is how the variety says the word.
+     * In a dialogue each speaker's lines take that speaker's own variety, or else the script's.
+     *
+     * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
+     * @param  array<string, string|null>  $speakerDialects  each speaker's own variety, by name
+     * @return array{text: string, keep: list<string>} keep: the spellings now in the text, to be read exactly
+     */
+    public static function forDialect(string $text, ?string $dialect, array $speakers = [], array $speakerDialects = []): array
+    {
+        $speakerDialects = array_filter(array_map(fn ($code): string => trim((string) $code), $speakerDialects), fn (string $code): bool => $code !== '');
+        $any = ArabicDialects::spellings($dialect) !== []
+            || array_filter($speakerDialects, fn (string $code): bool => ArabicDialects::spellings($code) !== []) !== [];
+        if (! $any || trim($text) === '') {
+            return ['text' => $text, 'keep' => []];
+        }
+        if ($speakerDialects === []) {
+            $written = Pronunciations::applyEntries($text, ArabicDialects::spellings($dialect), $speakers);
+
+            return ['text' => $written['text'], 'keep' => $written['spoken']];
+        }
+
+        // Line by line: a line belongs to the speaker named at its start (any speaker, with a
+        // variety of their own or not), or to the one before it.
+        $known = array_values(array_unique(array_filter(array_map(fn ($name): string => trim((string) $name), array_merge($speakers, array_keys($speakerDialects))), fn (string $name): bool => $name !== '')));
+        usort($known, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        $names = implode('|', array_map(fn (string $name): string => preg_quote($name, '/'), $known));
+        $lines = explode("\n", $text);
+        $keep = [];
+        $own = null;
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^[ \t]*('.$names.')[ \t]*:/u', $line, $m) === 1) {
+                $own = $speakerDialects[$m[1]] ?? null;
+            }
+            $spellings = ArabicDialects::spellings($own ?? $dialect);
+            if ($spellings === []) {
+                continue;
+            }
+            $written = Pronunciations::applyEntries($line, $spellings, $speakers);
+            $lines[$i] = $written['text'];
+            $keep = array_merge($keep, $written['spoken']);
+        }
+
+        return ['text' => implode("\n", $lines), 'keep' => array_values(array_unique($keep))];
     }
 
     public static function enabled(): bool
@@ -66,20 +119,23 @@ final class SpeechText
     private static function arabic(string $text): string
     {
         $d = '[0-9٠-٩]';
+        // A word's own characters: letters, and the vowel marks and joiners inside it. «مُحَمَّد. أحمد»
+        // ends in a shadda and a vowel, not in «د», and «صَباحاً» goes on after its «ص».
+        $w = '\p{L}\p{M}\x{200C}\x{200D}';
         $replace = [
             // «د. أحمد»: a doctor before a name (never after a number: «٥ د.» is minutes).
-            '/(?<![\p{L}\p{N}])(?<!'.$d.' )([وف]?)د\.\s*(?=\p{Arabic})/u' => '$1دكتور ',
+            '/(?<![\p{N}'.$w.'])(?<!'.$d.' )([وف]?)د\.\s*(?=\p{Arabic})/u' => '$1دكتور ',
             // The rest are said in full; a full stop after them stays, as it may end the sentence.
             // Times: «الساعة ٩ م» or «٩:٣٠ م» is the evening, «ص» the morning.
-            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*م(?![\p{L}])/u' => '$1 مساءً',
-            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*ص(?![\p{L}])/u' => '$1 صباحاً',
+            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*م(?!['.$w.'])/u' => '$1 مساءً',
+            '/((?:الساعة|الساعه)\s*'.$d.'{1,2}(?:[:٫.]'.$d.'{2})?|'.$d.'{1,2}[:]'.$d.'{2})\s*ص(?!['.$w.'])/u' => '$1 صباحاً',
             // Years: «٢٠٢٤م» or «١٤٤٦ هـ».
-            '/(?<!'.$d.')('.$d.'{4})\s*م(?![\p{L}])/u' => '$1 ميلادي',
-            '/(?<!'.$d.')('.$d.'{3,4})\s*هـ(?![\p{L}])/u' => '$1 هجري',
+            '/(?<!'.$d.')('.$d.'{4})\s*م(?!['.$w.'])/u' => '$1 ميلادي',
+            '/(?<!'.$d.')('.$d.'{3,4})\s*هـ(?!['.$w.'])/u' => '$1 هجري',
             // «و» or «ف» may be joined to the front: «وص.ب».
-            '/(?<![\p{L}])([وف]?)ق\.\s?م(?![\p{L}])/u' => '$1قبل الميلاد',
-            '/(?<![\p{L}])([وف]?)ص\.\s?ب(?![\p{L}])/u' => '$1صندوق بريد',
-            '/(?<![\p{L}])(?:إلخ|الخ)(?=\.)/u' => 'إلى آخره',
+            '/(?<!['.$w.'])([وف]?)ق\.\s?م(?!['.$w.'])/u' => '$1قبل الميلاد',
+            '/(?<!['.$w.'])([وف]?)ص\.\s?ب(?!['.$w.'])/u' => '$1صندوق بريد',
+            '/(?<!['.$w.'])(?:إلخ|الخ)(?=\.)/u' => 'إلى آخره',
         ];
 
         return (string) preg_replace(array_keys($replace), array_values($replace), $text);

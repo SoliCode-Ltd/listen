@@ -23,7 +23,9 @@ use App\Services\Agents\SiteReader;
 use App\Services\Agents\WordPressPlugin;
 use App\Support\Agents\AgentVoices;
 use App\Support\ArabicDialects;
+use App\Support\TtsStudioConfig;
 use App\Support\CreditPeriod;
+use App\Support\WhatsApp\AgentWhatsApp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,8 +48,8 @@ class AgentController extends Controller
         $since = CreditPeriod::current((int) $request->user()->id)['starts_at'];
         $calls = AgentConversation::query()->where('user_id', $request->user()->id)->where('started_at', '>=', $since)
             // Calls only: a written chat (AgentChats) is not a call and has no minutes.
-            ->whereNotIn('channel', ['test', 'chat', 'chat_link'])->selectRaw('agent_id, count(*) as n, sum(billed_seconds) as s')->groupBy('agent_id')->get()->keyBy('agent_id');
-        $lastCalls = AgentConversation::query()->where('user_id', $request->user()->id)->whereNotIn('channel', ['test', 'chat', 'chat_link'])
+            ->whereNotIn('channel', ['test', ...AgentChats::CHANNELS])->selectRaw('agent_id, count(*) as n, sum(billed_seconds) as s')->groupBy('agent_id')->get()->keyBy('agent_id');
+        $lastCalls = AgentConversation::query()->where('user_id', $request->user()->id)->whereNotIn('channel', ['test', ...AgentChats::CHANNELS])
             ->selectRaw('agent_id, max(started_at) as last')->groupBy('agent_id')->pluck('last', 'agent_id');
         $customers = AgentContact::query()->where('user_id', $request->user()->id)->where('created_at', '>=', $since)
             ->selectRaw('agent_id, count(*) as n')->groupBy('agent_id')->pluck('n', 'agent_id');
@@ -139,7 +141,7 @@ class AgentController extends Controller
             'contacts' => $agent->contacts()->latest('last_contact_at')->limit(100)->get(),
             'stats' => [
                 // Calls and their minutes; the credits are everything customers used, written chats included.
-                'calls' => (clone $month)->whereNotIn('channel', ['chat', 'chat_link'])->count(),
+                'calls' => (clone $month)->whereNotIn('channel', AgentChats::CHANNELS)->count(),
                 'seconds' => (int) (clone $month)->sum('billed_seconds'),
                 'credits' => (int) (clone $month)->sum('credits'),
                 'contacts' => $agent->contacts()->count(),
@@ -161,6 +163,9 @@ class AgentController extends Controller
             ],
             'missed' => AgentCalls::missedToday($agent),
             'refused' => $widget->lastRefused(),
+            // WhatsApp on Go live and in Conversations, for whom it is shown (admins, and members
+            // once "Who can use it" says all members): null for everyone else.
+            'whatsapp' => AgentWhatsApp::forPage($agent, $conversations, $request->user()),
         ]);
     }
 
@@ -468,6 +473,8 @@ class AgentController extends Controller
         return [
             'agent' => $agent,
             'dialects' => $dialects,
+            // A new agent starts on its owner's own country's dialect, as the studio does.
+            'startingDialect' => TtsStudioConfig::startingDialect('ar', $request->user(), $request),
             'voicesAr' => AgentVoices::all('ar', $arabic),
             'voicesEn' => AgentVoices::all('en', $arabic),
             'widget' => $agent?->mainWidget(),

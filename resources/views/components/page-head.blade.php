@@ -9,7 +9,10 @@
 <html lang="{{ $htmlLocale }}" dir="{{ $htmlLocale === 'ar' ? 'rtl' : 'ltr' }}" data-theme="{{ $theme }}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  {{-- In the iPhone app a page never zooms in when a text box, a search or a list is tapped: an
+       iPhone zooms into any box whose lettering is under 16px, and the page then slides sideways
+       (seen in the speech to text search). The app's pages are laid out for the phone already. --}}
+  <meta name="viewport" content="width=device-width, initial-scale=1{{ \App\Support\InApp\InApp::onIphone() ? ', maximum-scale=1' : '' }}" />
   {{-- The language this visitor last read the site in: the plain address sends them back to it
        (App\Support\HomeRedirect). A cookie the page sets itself, so the public pages Cloudflare
        keeps (App\Support\PublicPageCache) need no session for it. --}}
@@ -23,7 +26,7 @@
   @if($clarityProject !== null)
   @include('components.clarity', ['projectId' => $clarityProject])
   @endif
-  @include('components.seo', ['pageTitle' => $pageTitle, 'page' => $page, 'faqItems' => $faqItems])
+  @include('components.seo', ['pageTitle' => $pageTitle, 'page' => $page, 'faqItems' => $faqItems, 'shareSeo' => $shareSeo ?? null])
   @include('components.site-fonts')
   @include('components.styles')
   @include('components.in-app-head')

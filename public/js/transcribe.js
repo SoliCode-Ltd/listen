@@ -790,36 +790,67 @@
   // Menus: one open at a time, as the studio's dropdowns behave: opened by click, Enter, Space
   // or the down arrow; moved through with the arrows, Home and End; closed by a click
   // elsewhere, Escape (back to its button) or Tab. One near the bottom of the screen opens upwards.
-  function menuItems(m) { return $$('a, button', $('.tr-menu-list', m)).filter(function (item) { return !item.hidden; }); }
+  // A menu's list, and the menu a node belongs to: on a phone the list is in a sheet at the foot of
+  // the screen (components/scripts: ListenSheet), outside its menu while it is open.
+  function listOf(m) {
+    if (!m.__trList) { m.__trList = $('.tr-menu-list', m); if (m.__trList) m.__trList.__trMenu = m; }
+    return m.__trList;
+  }
+  function menuOf(node) {
+    if (!node || !node.closest) return null;
+    var list = node.closest('.tr-menu-list');
+    if (list && list.__trMenu) return list.__trMenu;
+    return node.closest('[data-tr-menu]');
+  }
+  $$('[data-tr-menu]').forEach(listOf);
+  function menuItems(m) { return $$('a, button', listOf(m)).filter(function (item) { return !item.hidden; }); }
   // A menu with a search box (the languages): what is typed narrows it, by either name or code.
   function fold(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, '').replace(/[أإآ]/g, 'ا').trim(); }
   function filterMenu(m, query) {
     var q = fold(query), any = false;
-    $$('[data-search]', $('.tr-menu-list', m)).forEach(function (item) {
+    $$('[data-search]', listOf(m)).forEach(function (item) {
       var on = q === '' || fold(item.getAttribute('data-search')).indexOf(q) !== -1;
       item.hidden = !on;
       any = any || on;
     });
-    var none = $('[data-tr-language-none]', m);
+    var none = $('[data-tr-language-none]', listOf(m));
     if (none) none.hidden = any;
   }
   function setMenu(m, open, focusFirst) {
-    var list = $('.tr-menu-list', m);
+    var list = listOf(m);
     var button = $('[data-tr-menu-button]', m);
     if (open) {
       $$('[data-tr-menu].is-open').forEach(function (other) { if (other !== m) setMenu(other, false); });
-      var search = $('input[type=search]', m);
+      var search = $('input[type=search]', list);
       if (search) { search.value = ''; filterMenu(m, ''); }
       list.hidden = false;
+      // A phone: the sheet from the foot of the screen that every list to choose from opens in there.
+      // Its search box waits for a tap, so no keyboard covers the list.
+      if (window.ListenSheet && window.ListenSheet.isPhone()) {
+        m.classList.remove('is-up');
+        m.__trSheet = window.ListenSheet.open({
+          content: list,
+          label: button.getAttribute('aria-label') || button.getAttribute('title') || '',
+          returnFocus: button,
+          onClose: function () { m.__trSheet = null; if (m.classList.contains('is-open')) setMenu(m, false); }
+        });
+        var picked = $('[aria-checked="true"]', list);
+        if (picked) { var body = m.__trSheet.body; body.scrollTop = Math.max(0, picked.offsetTop - body.offsetTop - body.clientHeight / 2); }
+        if (focusFirst && !search) { var firstItem = menuItems(m)[0]; if (firstItem) firstItem.focus({ preventScroll: true }); }
+        m.classList.add('is-open');
+        button.setAttribute('aria-expanded', 'true');
+        return;
+      }
       var room = window.innerHeight - button.getBoundingClientRect().bottom;
       m.classList.toggle('is-up', room < list.offsetHeight + 16 && button.getBoundingClientRect().top > list.offsetHeight + 16);
       if (search) {
         // Straight into the search box, the chosen language in view below it.
-        var chosen = $('[aria-checked="true"]', m);
+        var chosen = $('[aria-checked="true"]', list);
         if (chosen) chosen.scrollIntoView({ block: 'nearest' });
         search.focus();
       } else if (focusFirst) { var first = menuItems(m)[0]; if (first) first.focus(); }
     } else {
+      if (m.__trSheet) { var sheet = m.__trSheet; m.__trSheet = null; m.classList.remove('is-open'); sheet.close(); }
       list.hidden = true;
       m.classList.remove('is-up');
     }
@@ -828,7 +859,7 @@
   }
   document.addEventListener('click', function (e) {
     var button = e.target.closest && e.target.closest('[data-tr-menu-button]');
-    var inMenu = e.target.closest && e.target.closest('[data-tr-menu]');
+    var inMenu = menuOf(e.target);
     if (button) {
       var m = button.closest('[data-tr-menu]');
       // A click (e.detail > 0) opens it as it is; Enter or Space also moves into it.
@@ -841,9 +872,9 @@
     if (inMenu && !(e.target.closest('a, button'))) return;
     $$('[data-tr-menu].is-open').forEach(function (m) { if (!inMenu || m === inMenu) setMenu(m, false); });
   });
-  root.addEventListener('keydown', function (e) {
-    var m = e.target.closest && e.target.closest('[data-tr-menu]');
-    if (!m) return;
+  document.addEventListener('keydown', function (e) {
+    var m = menuOf(e.target);
+    if (!m || !root.contains(m)) return;
     var items = menuItems(m);
     var onButton = e.target.matches('[data-tr-menu-button]');
     var at = items.indexOf(e.target);
@@ -867,7 +898,7 @@
     } else if (!onButton && at !== -1) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        var search = $('input[type=search]', m);
+        var search = $('input[type=search]', listOf(m));
         if (search && at === 0 && e.key === 'ArrowUp') { search.focus(); return; }
         items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
       } else if (e.key === 'Home' || e.key === 'End') {
@@ -1490,9 +1521,11 @@
     if (choice.badge) return '<span class="vs-flag tr-flag tr-flag-letter" lang="' + esc(choice.value) + '">' + esc(choice.badge) + '</span>';
     return '<span class="vs-flag tr-flag tr-flag-none">' + GLOBE + '</span>';
   }
+  // Held from the start: on a phone the list is in a sheet outside the page's section while it is open.
+  var languageItems = $('[data-tr-language-items]');
   function languageMenu(chosen) {
     var choices = [{ value: '', label: t.original }].concat((c.targets || []).filter(function (target) { return target.value !== current.language; }));
-    $('[data-tr-language-items]').innerHTML = choices.map(function (choice) {
+    languageItems.innerHTML = choices.map(function (choice) {
       return '<button type="button" role="menuitemradio" aria-checked="' + (choice.value === chosen ? 'true' : 'false') + '" data-tr-language="' + esc(choice.value) + '" data-search="' + esc(choice.search || choice.label) + '">'
         + flagHtml(choice) + '<span class="tr-language-name">' + esc(choice.label) + '</span>' + TICK + '</button>';
     }).join('');
@@ -1502,8 +1535,8 @@
     $('[data-tr-language-current]').textContent = label;
     $('[data-tr-language-button]').setAttribute('aria-label', t.translate_to + ': ' + label);
   }
-  $('[data-tr-language-search]').addEventListener('input', function (e) { filterMenu(e.target.closest('[data-tr-menu]'), e.target.value); });
-  $('[data-tr-language-items]').addEventListener('click', function (e) {
+  $('[data-tr-language-search]').addEventListener('input', function (e) { filterMenu(menuOf(e.target), e.target.value); });
+  languageItems.addEventListener('click', function (e) {
     var choice = e.target.closest('[data-tr-language]');
     if (choice) showIn(choice.getAttribute('data-tr-language'));
   });

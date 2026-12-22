@@ -116,7 +116,8 @@ class MessageReaderController extends Controller
                             'ar' => [
                                 'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                                 'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                                'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                                // The member's own country's dialect, as the studio opens on it.
+                                'dialect' => TtsStudioConfig::startingDialect('ar', $user, $request),
                             ],
                             'en' => [
                                 'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -197,8 +198,8 @@ class MessageReaderController extends Controller
             );
             $voiceProvider = VoiceCatalog::providerForName($voiceName);
         }
-        // No dialect chosen: the site's default for the language, as the dashboard preselects it.
-        $dialect = trim((string) ($validated['dialect'] ?? '')) ?: TtsStudioConfig::defaultDialect((string) $validated['target_language']);
+        // No dialect chosen: the one the studio would open on for this member (their country's).
+        $dialect = trim((string) ($validated['dialect'] ?? '')) ?: TtsStudioConfig::startingDialect((string) $validated['target_language'], $user, $request);
         $studioOptions = $this->sanitizeStudioOptionsForTier($requestedTier, [
             'dialect' => $dialect,
             'emotion' => $validated['emotion'] ?? 'neutral',

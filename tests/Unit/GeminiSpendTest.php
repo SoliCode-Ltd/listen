@@ -106,14 +106,53 @@ class GeminiSpendTest extends TestCase
 
     public function test_the_counts_are_read_from_either_api(): void
     {
-        $this->assertSame(['input' => 12, 'output' => 70, 'cached' => 2, 'model' => 'gemini-3.6-flash'], GeminiSpend::usageFromArray([
+        $none = ['audio_input' => 0, 'audio_output' => 0, 'image_output' => 0];
+        $this->assertSame(['input' => 12, 'output' => 70, 'cached' => 2, 'model' => 'gemini-3.6-flash'] + $none, GeminiSpend::usageFromArray([
             'usageMetadata' => ['promptTokenCount' => 10, 'toolUsePromptTokenCount' => 2, 'candidatesTokenCount' => 50, 'thoughtsTokenCount' => 20, 'cachedContentTokenCount' => 2],
             'modelVersion' => 'models/gemini-3.6-flash',
         ]));
-        $this->assertSame(['input' => 7, 'output' => 42, 'cached' => 0, 'model' => null], GeminiSpend::usageFromArray([
+        $this->assertSame(['input' => 7, 'output' => 42, 'cached' => 0, 'model' => null] + $none, GeminiSpend::usageFromArray([
             'usage' => ['total_input_tokens' => 7, 'total_output_tokens' => 20, 'total_thought_tokens' => 22, 'total_cached_tokens' => 0, 'total_tokens' => 49],
         ]));
         $this->assertNull(GeminiSpend::usageFromArray(['candidates' => []]));
         $this->assertNull(GeminiSpend::usageFrom('not json'));
+
+        // What kind the tokens were: audio listened to, audio and pictures made.
+        $heard = GeminiSpend::usageFromArray(['usageMetadata' => [
+            'promptTokenCount' => 1300, 'candidatesTokenCount' => 200,
+            'promptTokensDetails' => [['modality' => 'TEXT', 'tokenCount' => 300], ['modality' => 'AUDIO', 'tokenCount' => 1000]],
+            'candidatesTokensDetails' => [['modality' => 'TEXT', 'tokenCount' => 200]],
+        ]]);
+        $this->assertSame([1000, 0, 0], [$heard['audio_input'], $heard['audio_output'], $heard['image_output']]);
+        $drawn = GeminiSpend::usageFromArray(['usage' => [
+            'total_input_tokens' => 50, 'total_output_tokens' => 1300,
+            'output_tokens_by_modality' => [['modality' => 'image', 'tokens' => 1290], ['modality' => 'text', 'tokens' => 10]],
+        ]]);
+        $this->assertSame([0, 0, 1290], [$drawn['audio_input'], $drawn['audio_output'], $drawn['image_output']]);
+    }
+
+    public function test_audio_and_pictures_are_priced_apart_where_the_price_list_sets_them_apart(): void
+    {
+        $day = Carbon::parse('2026-12-09 12:00:00', 'UTC');
+        // The older text model listens to audio at its own price; its text stays at the text price.
+        $this->assertEqualsWithDelta((300 * 0.50 + 1000 * 1.00 + 200 * 3.00) / 1e6,
+            GeminiSpend::price('gemini-3.5-flash', 1300, 200, 0, $day, ['audio_input' => 1000]), 1e-12);
+        // Today's text models have one price for all they read.
+        $this->assertEqualsWithDelta((1300 * 0.75 + 200 * 3.75) / 1e6,
+            GeminiSpend::price('gemini-3.8-flash', 1300, 200, 0, $day, ['audio_input' => 1000]), 1e-12);
+        // A speech model's output is all audio, at its one output price.
+        $this->assertEqualsWithDelta((40 * 0.50 + 2500 * 9.00) / 1e6,
+            GeminiSpend::price('gemini-3.8-flash-tts', 40, 2500, 0, $day, ['audio_output' => 2500]), 1e-12);
+        // The picture model: its pictures at their price, its words at theirs.
+        $this->assertEqualsWithDelta((50 * 0.50 + 10 * 3.00 + 1290 * 60.00) / 1e6,
+            GeminiSpend::price('gemini-3.1-flash-image', 50, 1300, 0, $day, ['image_output' => 1290]), 1e-12);
+        // The real-time voice.
+        $this->assertEqualsWithDelta((100 * 0.75 + 900 * 3.00 + 20 * 4.50 + 800 * 12.00) / 1e6,
+            GeminiSpend::price('gemini-3.8-live', 1000, 820, 0, $day, ['audio_input' => 900, 'audio_output' => 800]), 1e-12);
+        // More parts than the whole are never charged.
+        $this->assertEqualsWithDelta((100 * 1.00) / 1e6, GeminiSpend::price('gemini-3.5-flash', 100, 0, 0, $day, ['audio_input' => 5000]), 1e-12);
+
+        $this->assertTrue(GeminiSpend::isPriced('models/gemini-3.8-flash-tts-preview'));
+        $this->assertFalse(GeminiSpend::isPriced('gemini-2.5-flash'));
     }
 }

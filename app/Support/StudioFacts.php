@@ -145,6 +145,25 @@ final class StudioFacts
     }
 
     /**
+     * The plans on sale whose members may connect an AI app by signing in (App\Mcp\McpAccess),
+     * cheapest first.
+     *
+     * @return array<int, string>
+     */
+    public static function aiAppPlans(string $locale): array
+    {
+        return AiAppPlans::plans()->map(fn (Plan $plan): string => self::planName($plan, $locale))->values()->all();
+    }
+
+    /** Whether every monthly plan on sale may connect an AI app: then the plans need no naming. */
+    public static function everyPlanConnectsAiApps(): bool
+    {
+        $plans = self::onSale()->reject(fn (Plan $plan): bool => $plan->isPack());
+
+        return $plans->isNotEmpty() && $plans->count() === AiAppPlans::plans()->count();
+    }
+
+    /**
      * Plans by name, as a sentence says them: "the Pro plan", "the Pro and Studio Max
      * plans"; in Arabic «باقة احترافي», «باقتي احترافي وستوديو ماكس», «باقات …».
      *

@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Filament\Resources\ApiKeyResource\Pages\ListApiKeys;
+use App\Filament\Resources\ApiKeyResource\Pages\ViewApiKey;
 use App\Filament\Resources\AudioGenerationResource;
+use App\Mcp\SignInWithListen;
 use App\Models\ApiKey;
 use App\Models\ApiRequestLog;
 use App\Models\AudioGeneration;
@@ -14,6 +17,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\Feature\Api\InteractsWithDeveloperApi;
 use Tests\TestCase;
 
@@ -152,6 +156,40 @@ class SignInWithListenTest extends TestCase
         $this->assertSame(2, ApiKey::query()->connectedApps()->active()->count());
     }
 
+    public function test_an_admin_revoking_an_apps_key_disconnects_the_app(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $admin = User::factory()->create(['is_admin' => true]);
+        $user = $this->member();
+        $listed = $this->connect($user, $this->registerApp('Example AI'));
+        $viewed = $this->connect($user, $this->registerApp('Another app'));
+        $plain = ApiKey::issue($user, 'Plain key')['key'];
+        $this->mcp($listed['access_token'], 'tools/list')->assertOk();
+        $this->mcp($viewed['access_token'], 'tools/list')->assertOk();
+        $fromList = ApiKey::query()->where('name', 'Example AI')->sole();
+        $fromPage = ApiKey::query()->where('name', 'Another app')->sole();
+
+        // Revoke in the keys list: the app's old token is refused and no new key is made for it.
+        Livewire::actingAs($admin)->test(ListApiKeys::class)->callTableAction('revoke', $fromList)->assertHasNoTableActionErrors();
+        $this->assertTrue($fromList->fresh()->isRevoked());
+        $this->mcp($listed['access_token'], 'tools/list')->assertStatus(401)->assertJsonPath('error.data.code', 'invalid_token');
+        $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'refresh_token' => $listed['refresh_token'], 'client_id' => $fromList->oauth_client_id])->assertStatus(400);
+        $this->assertSame(1, ApiKey::query()->where('oauth_client_id', $fromList->oauth_client_id)->count());
+        // The other app is not touched.
+        $this->mcp($viewed['access_token'], 'tools/list')->assertOk();
+
+        // Revoke on the key's own page: the same.
+        Livewire::actingAs($admin)->test(ViewApiKey::class, ['record' => $fromPage->getRouteKey()])->callAction('revoke')->assertHasNoActionErrors();
+        $this->assertTrue($fromPage->fresh()->isRevoked());
+        $this->mcp($viewed['access_token'], 'tools/list')->assertStatus(401)->assertJsonPath('error.data.code', 'invalid_token');
+        $this->assertSame(1, ApiKey::query()->where('oauth_client_id', $fromPage->oauth_client_id)->count());
+        $this->assertSame(0, ApiKey::query()->connectedApps()->active()->count());
+
+        // A plain key is only revoked, as before.
+        Livewire::actingAs($admin)->test(ListApiKeys::class)->callTableAction('revoke', $plain)->assertHasNoTableActionErrors();
+        $this->assertTrue($plain->fresh()->isRevoked());
+    }
+
     public function test_only_paid_plans_with_the_premium_voices_can_connect_apps(): void
     {
         $free = $this->apiMember($this->apiPlan(['slug' => 'free-test', 'price_cents' => 0, 'api_access_enabled' => false]));
@@ -182,6 +220,72 @@ class SignInWithListenTest extends TestCase
         $page = $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk();
         $page->assertSee('Connected AI apps')->assertSee('Example AI')->assertSee('Disconnect');
         $this->assertSame(1, ApiKey::query()->issued()->active()->count());
+    }
+
+    /** Claude's own mark shows only when the access really goes to Claude; a name alone gets the app's letter. */
+    public function test_only_the_real_claude_gets_its_mark_on_the_allow_page(): void
+    {
+        $user = $this->member();
+        $page = function (string $name, string $redirect) use ($user): TestResponse {
+            $clientId = (string) $this->postJson('/oauth/register', ['client_name' => $name, 'redirect_uris' => [$redirect]])->assertCreated()->json('client_id');
+            $url = '/oauth/authorize?'.http_build_query(['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => $redirect,
+                'code_challenge' => $this->challenge('v'), 'code_challenge_method' => 'S256', 'state' => 's', 'scope' => 'mcp:use', 'resource' => url('/mcp')]);
+
+            return $this->actingAs($user)->get($url)->assertOk();
+        };
+
+        $page('Claude', 'https://claude.ai/api/mcp/auth_callback')->assertSee('images/partners/claude-mark.svg', false);
+        $page('Claude Code (listen)', 'http://localhost:3118/callback')->assertSee('images/partners/claude-mark.svg', false);
+        // Another app calling itself Claude, or one on the computer with another name: its first letter.
+        $page('Claude', 'https://claude.example.com/callback')->assertDontSee('claude-mark.svg', false);
+        $page('Claude Code', 'https://example.com/callback')->assertDontSee('claude-mark.svg', false);
+        $page('Some tool', 'http://localhost:3118/callback')->assertDontSee('claude-mark.svg', false);
+
+        // Claude's file as Claude publishes it: its own colour, nothing redrawn.
+        $svg = (string) file_get_contents(public_path('images/partners/claude-mark.svg'));
+        $this->assertStringContainsString('fill="#D97757"', $svg);
+        $this->assertStringStartsWith('b150888bc7257af8', hash('sha256', $svg));
+    }
+
+    /** ChatGPT's own mark shows only when the access really goes back to ChatGPT; a name or a look-alike address gets the app's letter. */
+    public function test_only_the_real_chatgpt_gets_its_mark_on_the_allow_page(): void
+    {
+        $user = $this->member();
+        $page = function (string $name, string $redirect) use ($user): TestResponse {
+            $clientId = (string) $this->postJson('/oauth/register', ['client_name' => $name, 'redirect_uris' => [$redirect]])->assertCreated()->json('client_id');
+            $url = '/oauth/authorize?'.http_build_query(['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => $redirect,
+                'code_challenge' => $this->challenge('v'), 'code_challenge_method' => 'S256', 'state' => 's', 'scope' => 'mcp:use', 'resource' => url('/mcp')]);
+
+            return $this->actingAs($user)->get($url)->assertOk();
+        };
+
+        // Both addresses ChatGPT sends members back to, whatever the app calls itself; its two files, one for each theme, and never Claude's.
+        foreach (['ChatGPT' => 'https://chatgpt.com/connector/oauth/abc123', 'My connector' => 'https://chatgpt.com/connector_platform_oauth_redirect'] as $name => $redirect) {
+            $page($name, $redirect)
+                ->assertSee('images/partners/chatgpt-mark-black.svg', false)
+                ->assertSee('images/partners/chatgpt-mark-white.svg', false)
+                ->assertDontSee('claude-mark.svg', false);
+        }
+
+        // Another app calling itself ChatGPT, on an address that only looks like ChatGPT's: its first letter.
+        foreach (['https://chatgpt.com.example.com/connector/oauth/abc', 'https://app.chatgpt.com/connector/oauth/abc'] as $redirect) {
+            $page('ChatGPT', $redirect)->assertDontSee('chatgpt-mark', false);
+        }
+        foreach (['https://chatgpt.com@example.com/connector/oauth/abc', 'https://example.com/chatgpt.com/callback', 'http://chatgpt.com/connector/oauth/abc', 'http://localhost:3118/callback', 'chatgpt.com', ''] as $redirect) {
+            $this->assertFalse(SignInWithListen::isChatGpt($redirect), $redirect);
+        }
+        $this->assertTrue(SignInWithListen::isChatGpt('HTTPS://ChatGPT.com/connector/oauth/abc'));
+        // Claude keeps its own mark and gets none of ChatGPT's.
+        $page('Claude', 'https://claude.ai/api/mcp/auth_callback')->assertSee('claude-mark.svg', false)->assertDontSee('chatgpt-mark', false);
+
+        // The files as their maker publishes them: one path, black or white, nothing redrawn.
+        foreach (['black', 'white'] as $tone) {
+            $svg = (string) file_get_contents(public_path('images/partners/chatgpt-mark-'.$tone.'.svg'));
+            $this->assertSame(1, substr_count($svg, '<path'), $tone);
+            $this->assertStringContainsString('fill="'.$tone.'"', $svg);
+        }
+        $this->assertStringStartsWith('75c1e9fffa5e8c43', hash_file('sha256', public_path('images/partners/chatgpt-mark-black.svg')));
+        $this->assertStringStartsWith('01d158767c4eec0e', hash_file('sha256', public_path('images/partners/chatgpt-mark-white.svg')));
     }
 
     private function member(): User

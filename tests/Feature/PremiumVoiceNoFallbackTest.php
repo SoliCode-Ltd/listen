@@ -134,6 +134,36 @@ class PremiumVoiceNoFallbackTest extends TestCase
         $this->assertNothingCharged($user);
     }
 
+    public function test_two_such_failures_are_what_the_apology_email_answers_once_the_voices_work_again(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->geminiKeys(1);
+        $user = $this->paidMember();
+        $apology = app(\App\Services\Newsletter\ApologyEmail::class);
+        $apology->save(['enabled' => true]);
+
+        $this->generate($user)->assertStatus(422);
+        $this->assertSame([], $apology->cases(), 'one failure is not enough');
+        $this->generate($user)->assertStatus(422);
+
+        // Found from the failed voices themselves, and held back for half an hour.
+        $case = $apology->cases()[0];
+        $this->assertSame([$user->id, 2, ['premium'], 'waiting'], [$case['user_id'], $case['failures'], $case['kinds'], $case['state']]);
+        $this->assertSame(1, $apology->run()['waiting']);
+
+        // Half an hour on, with nobody's premium voice made since: still not known to work.
+        $this->travel(31)->minutes();
+        $this->assertSame(1, $apology->run()['waiting']);
+        \Illuminate\Support\Facades\Mail::assertNotSent(\App\Mail\ApologyMail::class);
+
+        // Another member's premium voice is made: it works again, and the apology goes.
+        $made = AudioGeneration::query()->where('user_id', $user->id)->firstOrFail()->replicate();
+        $made->forceFill(['user_id' => User::factory()->create()->id, 'status' => 'done', 'error_message' => null])->save();
+        $this->assertSame(1, $apology->run()['sent']);
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\ApologyMail::class, fn ($mail): bool => $mail->hasTo($user->email));
+        $this->assertNothingCharged($user);
+    }
+
     private function generate(User $user): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($user)->postJsonLocalizedRoute('dashboard.queue', [

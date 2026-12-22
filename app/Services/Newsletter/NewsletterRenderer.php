@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\URL;
 
 class NewsletterRenderer
 {
+    /** On a line of its own in the opening or body: the apps' store badges (storeBadges()). */
+    public const STORE_BADGES = '{store_badges}';
+
     /** The person's plan, read once for both languages of one email. @var array<string, Plan|null> */
     private array $plans = [];
 
@@ -101,8 +104,9 @@ class NewsletterRenderer
     public function subject(Newsletter $newsletter, string $locale): string
     {
         $locale = $this->normalizeLocale($locale);
-        $english = trim((string) $newsletter->subject_en);
-        $arabic = trim((string) $newsletter->subject_ar);
+        // The subject is the same for everyone: only the site's own figures are filled in.
+        $english = trim(strtr((string) $newsletter->subject_en, self::siteFill('en')));
+        $arabic = trim(strtr((string) $newsletter->subject_ar, self::siteFill('ar')));
 
         if ($locale === Newsletter::LANGUAGE_AR) {
             return $arabic !== '' ? $arabic : $english;
@@ -189,7 +193,7 @@ class NewsletterRenderer
             'greeting' => ! empty($recipient['no_greeting']) ? '' : ($arabic
                 ? ('مرحباً'.($name !== '' ? ' '.$name : '').'،')
                 : ('Hi '.($name !== '' ? $name : 'there').',')),
-            'blocks' => array_merge(...array_map(fn (string $paragraph): array => $this->blocks($paragraph), $paragraphsText ?: [''])),
+            'blocks' => array_merge(...array_map(fn (string $paragraph): array => $this->blocks($paragraph, $lang), $paragraphsText ?: [''])),
             'highlights' => $this->highlightLines(
                 $arabic ? $newsletter->highlights_ar : $newsletter->highlights_en,
                 $fill
@@ -203,24 +207,43 @@ class NewsletterRenderer
     /**
      * One paragraph of the opening or body, as written in the admin: a line starting "## " is
      * a subheading (the lines after it a paragraph), lines that all start "- " a list, any
-     * other a paragraph. **Words** between two pairs of stars are bold.
+     * other a paragraph. **Words** between two pairs of stars are bold, and [words](https://...)
+     * a link: only a full http(s) address becomes one; anything else stays as written. In the
+     * plain-text version a link reads "words (https://...)".
      *
      * @return list<array{type: string, html: string, items: list<string>, text: string}>
      */
-    private function blocks(string $paragraph): array
+    private function blocks(string $paragraph, string $lang = 'en'): array
     {
         if (trim($paragraph) === '') {
             return [];
         }
+        if (trim($paragraph) === self::STORE_BADGES) {
+            return [$this->storeBadges($lang)];
+        }
         $lines = preg_split("/\r\n|\n|\r/", $paragraph) ?: [];
-        $bold = fn (string $text): string => preg_replace('/\*\*(.+?)\*\*/u', '<strong style="font-weight:600;color:#16161D;">$1</strong>', e($text)) ?? e($text);
-        $plain = fn (string $text): string => preg_replace('/\*\*(.+?)\*\*/u', '$1', $text) ?? $text;
+        $link = '/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)/u';
+        $bold = function (string $text) use ($link): string {
+            $html = preg_replace('/\*\*(.+?)\*\*/u', '<strong style="font-weight:600;color:#16161D;">$1</strong>', e($text)) ?? e($text);
+
+            return preg_replace_callback($link, function (array $m): string {
+                $url = $this->safeUrl(html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+                return $url === '' ? $m[0]
+                    : '<a href="'.e($url).'" style="color:#5B3FE0;font-weight:600;text-decoration:underline;">'.$m[1].'</a>';
+            }, $html) ?? $html;
+        };
+        $plain = function (string $text) use ($link): string {
+            $text = preg_replace('/\*\*(.+?)\*\*/u', '$1', $text) ?? $text;
+
+            return preg_replace_callback($link, fn (array $m): string => $this->safeUrl($m[2]) === '' ? $m[0] : $m[1].' ('.$m[2].')', $text) ?? $text;
+        };
 
         if (str_starts_with($lines[0] ?? '', '## ')) {
             $heading = trim(substr((string) array_shift($lines), 3));
             $rest = trim(implode("\n", $lines));
 
-            return [['type' => 'heading', 'html' => e($plain($heading)), 'items' => [], 'text' => $plain($heading)], ...$this->blocks($rest)];
+            return [['type' => 'heading', 'html' => e($plain($heading)), 'items' => [], 'text' => $plain($heading)], ...$this->blocks($rest, $lang)];
         }
 
         if ($lines !== [] && array_filter($lines, fn (string $line): bool => ! preg_match('/^\s*-\s+/', $line)) === []) {
@@ -263,6 +286,47 @@ class NewsletterRenderer
             '{name}' => $name,
             '{plan}' => $plan ? ((string) ($plan->getLocalizedName($lang) ?: $plan->name)) : ($lang === 'ar' ? 'إسمع' : 'Listen'),
             '{stt_minutes}' => $plan ? number_format(TranscriptionAccess::monthlyMinutes($plan)) : '',
+        ] + self::siteFill($lang);
+    }
+
+    /**
+     * What the site's own figures become, the same for everyone, from the yearly discount set
+     * in Billing when the email is written out, as what a member really saves by paying yearly
+     * (Plan::yearlySavingPercent(): less than the discount itself while plans are sold with a
+     * standing offer, since a year has no offer on top):
+     * - {yearly_discount}: "50%";
+     * - {yearly_saving}: what yearly saves, in months when that is a whole number ("6 months",
+     *   "6 أشهر"), otherwise the percentage ("20%");
+     * - {yearly_year_for}: "a full year for the price of 6 months" in whole months, otherwise
+     *   "compared with paying every month", so the sentence stays true at any discount.
+     *
+     * @return array<string, string>
+     */
+    public static function siteFill(string $lang = 'en'): array
+    {
+        $arabic = $lang === 'ar';
+        $percent = Plan::yearlySavingPercent();
+        $saved = 12 * $percent / 100;
+        $whole = $percent > 0 && abs($saved - round($saved)) < 1e-9 && $saved >= 1 && $saved <= 11;
+        $months = function (int $n) use ($arabic): string {
+            if (! $arabic) {
+                return $n === 1 ? '1 month' : $n.' months';
+            }
+
+            return match (true) {
+                $n === 1 => 'شهر واحد',
+                $n === 2 => 'شهرين',
+                $n <= 10 => $n.' أشهر',
+                default => $n.' شهراً',
+            };
+        };
+
+        return [
+            '{yearly_discount}' => $percent.'%',
+            '{yearly_saving}' => $whole ? $months((int) round($saved)) : $percent.'%',
+            '{yearly_year_for}' => $whole
+                ? ($arabic ? 'سنة كاملة بسعر '.$months(12 - (int) round($saved)) : 'a full year for the price of '.$months(12 - (int) round($saved)))
+                : ($arabic ? 'مقارنةً بالدفع الشهري' : 'compared with paying every month'),
         ];
     }
 
@@ -359,6 +423,30 @@ class NewsletterRenderer
     }
 
     /** @param  array<string, string>  $fill */
+    /**
+     * The apps' store badges, as in the site's footer (CLAUDE.md: the owner approved them in
+     * newsletters too): the stores' own pictures, unchanged and in this language, Google Play's
+     * first, each leading to the app's page through the site's short links (/android, /ios).
+     * Pictures, not SVG: Gmail and Outlook show no SVG. Google's carries its own clear space,
+     * so Apple's is drawn smaller to look the same height.
+     *
+     * @return array{type: string, html: string, items: list<string>, text: string, badges: list<array{url: string, src: string, alt: string, width: int, height: int}>}
+     */
+    private function storeBadges(string $lang): array
+    {
+        $lang = $lang === 'ar' ? 'ar' : 'en';
+        $base = rtrim((string) config('app.url'), '/');
+        $badges = [
+            ['url' => $base.'/android', 'src' => asset('images/partners/google-play-badge-'.$lang.'.png'), 'alt' => (string) __('ui.footer.play_badge', [], $lang), 'width' => 160, 'height' => 62],
+            ['url' => $base.'/ios', 'src' => asset('images/partners/app-store-badge-'.$lang.'.png'), 'alt' => (string) __('ui.footer.app_store_badge', [], $lang), 'width' => 129, 'height' => 43],
+        ];
+        $text = $lang === 'ar'
+            ? "الأندرويد: {$base}/android\nالآيفون: {$base}/ios"
+            : "Android: {$base}/android\niPhone: {$base}/ios";
+
+        return ['type' => 'badges', 'html' => '', 'items' => [], 'text' => $text, 'badges' => $badges];
+    }
+
     private function personalize(string $text, array $fill): string
     {
         $replaced = strtr($text, $fill);

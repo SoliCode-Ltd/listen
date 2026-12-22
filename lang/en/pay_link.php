@@ -1,0 +1,77 @@
+<?php
+
+/*
+ * The page a "Pay now" link opens (/{locale}/pay/{token}) and the words Listen's own agent
+ * sends with it (App\Services\Billing\PayLinks). It names no other company: the card and the
+ * phone's wallet are drawn by their own buttons, never named in a sentence.
+ */
+
+return [
+    'title' => 'Pay for :plan · Listen',
+    // A chat button's words: at most 20 characters.
+    'button' => 'Pay now',
+    'plan_monthly' => ':plan · monthly',
+    'plan_yearly' => ':plan · yearly',
+    'price_month' => 'a month',
+    'price_year' => 'a year',
+    'charged_as' => 'Charged as :usd',
+    'renews_monthly' => 'Renews every month until you cancel. You can cancel anytime from your account.',
+    'renews_yearly' => 'Renews every year until you cancel. You can cancel anytime from your account.',
+    'email_label' => 'Your email',
+    'email_hint' => 'Your Listen account is made with this email once you pay.',
+    'continue' => 'Continue',
+    'change' => 'Change',
+    'cancel' => 'Cancel',
+    'pay' => 'Pay :amount',
+    'paying' => 'Paying…',
+    'bank_check' => 'Confirm the payment with your bank…',
+    'bank_not_done' => 'Your bank has not confirmed the payment yet. Nothing was charged.',
+    'confirm_bank' => 'Confirm with your bank',
+    'secure_note' => 'Your card details go straight to our payment provider and never reach Listen.',
+    'existing_title' => 'This email already has a Listen account',
+    'existing_body' => 'Sign in to continue. The plan you chose waits on the next page.',
+    'existing_button' => 'Sign in to continue',
+    'other_email' => 'Use another email',
+    'price_changed' => 'The price changed since this link was sent. It is now :amount. Nothing was charged.',
+    'price_unconfirmed' => 'We could not confirm the price, so nothing was charged. Please try again in a few minutes.',
+    'busy' => 'This link is being used to pay in another browser. Try again in a few minutes.',
+    'busy_email' => 'A payment for this email is already going through. Wait a few minutes.',
+    'another_card' => 'Use another card',
+    'pending' => 'Your payment went through. We are finishing your account…',
+    'pending_long' => 'This takes a little longer. You can close this page: your account is ready in a few minutes, and a link to confirm your email is on its way.',
+    'success_title' => "You're all set",
+    'success_body' => 'Your :plan plan is active.',
+    'your_account' => 'Your account',
+    'confirm_sent' => 'We sent a link to :email to confirm your email.',
+    'next_sign_in' => 'Next time, sign in with this email. To set a password, choose "Forgot your password?" on the sign-in page.',
+    'open_studio' => 'Open the studio',
+    'change_save' => 'Save',
+    'change_done' => 'Done. We sent a new confirmation link to :email.',
+    'change_taken' => 'This email already has a Listen account.',
+    'change_closed' => 'The email can no longer be changed here.',
+    'unclaimed_title' => 'Your payment went through',
+    'unclaimed_body' => 'But we could not add the plan to an account for this email. Our team will refund you within a few days; you do not need to do anything.',
+    'contact' => 'Contact us',
+    'used_title' => 'This link was already used',
+    'used_body' => 'The plan it was for is paid. Sign in to use it.',
+    'expired_title' => 'This link has expired',
+    'expired_body' => 'Links to pay last 7 days. You can still choose your plan on the plans page.',
+    'locked_title' => 'This link was stopped',
+    'locked_body' => 'After several declined payments this link stopped working. Nothing more was charged.',
+    'unavailable_title' => "This plan can't be bought from this link now",
+    'unavailable_body' => "See today's plans and prices on the plans page.",
+    'missing_title' => "This link doesn't work",
+    'see_plans' => 'See plans',
+    'sign_in' => 'Sign in',
+    // Egypt's own ways to pay that are switched on, by the checkout's names for them.
+    'egypt' => 'Or pay by :methods',
+    'or' => 'or',
+    'card_again' => 'For your safety, enter your card to pay this time.',
+    'whatsapp_paid' => 'Your payment went through and your Listen plan is active. Thank you!',
+    // The chat's record of the button (the admin and the owner's agent page): never its address.
+    'transcript' => 'Pay now · :plan, :cycle',
+    'errors' => [
+        'generic' => 'Something went wrong, so nothing was charged. Please try again.',
+        'email' => 'Enter a valid email address.',
+    ],
+];

@@ -217,6 +217,141 @@
       opacity: .82;
       pointer-events: none;
     }
+    /* The cancel dialog, in the same quiet style as the extra-credits dialog. */
+    .cx {
+      width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; margin: auto;
+      border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--text);
+      box-shadow: 0 24px 60px rgba(17, 15, 26, .22); overflow: hidden auto; overscroll-behavior: contain;
+    }
+    html[data-theme="dark"] .cx, html:not([data-theme]) .cx { box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .7); }
+    .cx::backdrop { background: rgba(17, 15, 26, .46); }
+    .cx[open] { animation: cx-in .26s cubic-bezier(.2, .8, .2, 1); }
+    .cx[open]::backdrop { animation: cx-fade .22s ease; }
+    .cx.is-closing { animation: cx-out .2s ease forwards; }
+    .cx.is-closing::backdrop { animation: cx-fade .2s ease reverse forwards; }
+    @keyframes cx-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+    @keyframes cx-out { to { opacity: 0; transform: scale(.98); } }
+    @keyframes cx-fade { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .cx[open], .cx[open]::backdrop, .cx.is-closing, .cx.is-closing::backdrop { animation: none; } }
+    .cx-body { padding: 22px 22px 20px; margin: 0; }
+    .cx-title { margin: 0; font-size: 1.19rem; font-weight: 700; line-height: 1.4; }
+    .cx-lead { margin: 8px 0 0; font-size: .92rem; line-height: 1.75; color: var(--muted); }
+    .cx-reasons { margin: 18px 0 0; padding: 0; border: 0; display: grid; gap: 6px; }
+    .cx-reasons legend, .cx-note > span { padding: 0; margin: 0 0 8px; font-size: .92rem; font-weight: 600; color: var(--text); }
+    .cx-reasons legend span, .cx-note em { margin-inline-start: 6px; font-size: .8rem; font-weight: 500; font-style: normal; color: var(--muted); }
+    .cx-reason {
+      display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 14px;
+      border: 1px solid var(--line-strong, var(--line)); border-radius: 11px; cursor: pointer;
+      font-size: .94rem; line-height: 1.45; -webkit-tap-highlight-color: transparent;
+      transition: border-color .2s ease-out, background-color .15s ease-out;
+    }
+    .cx-reason input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--brand-accent, #7659FA); }
+    .cx-reason:has(input:checked) { border-color: var(--brand-accent, #7659FA); background: color-mix(in oklab, var(--brand-accent, #7659FA) 9%, transparent); }
+    .cx-reason:has(input:focus-visible) { outline: 2px solid var(--brand-accent, #7659FA); outline-offset: 2px; }
+    @media (hover: hover) { .cx-reason:not(:has(input:checked)):hover { background: var(--surface2); } }
+    /* "Choose a reason": the space opens smoothly (no jump in the dialog's height), the words
+       fade in, and the choices are outlined and nudged once so the eye goes to them. */
+    .cx-error-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .24s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
+    .cx-error-wrap > .cx-error { overflow: hidden; min-height: 0; }
+    .cx-reasons.is-missing .cx-error-wrap { grid-template-rows: 1fr; opacity: 1; }
+    .cx-error { margin: 0; padding-top: 4px; font-size: .86rem; font-weight: 600; color: color-mix(in oklab, var(--danger) 85%, var(--text)); }
+    .cx-reasons.is-missing .cx-reason { border-color: color-mix(in oklab, var(--danger) 55%, var(--line)); }
+    .cx-reasons.is-nudged { animation: cx-nudge .36s cubic-bezier(.36, .07, .19, .97); }
+    @keyframes cx-nudge { 20% { transform: translateX(-5px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } 100% { transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .cx-error-wrap { transition: none; } .cx-reasons.is-nudged { animation: none; } }
+
+    .cx-note { display: block; margin-top: 16px; }
+    .cx-note > span { display: block; }
+    .cx-note textarea {
+      display: block; width: 100%; box-sizing: border-box; min-height: 76px; padding: 10px 12px; resize: vertical;
+      border: 1px solid var(--line-strong, var(--line)); border-radius: 11px; background: transparent; color: var(--text);
+      font: inherit; font-size: .94rem; line-height: 1.6;
+    }
+    .cx-note textarea:focus { outline: 2px solid var(--brand-accent, #7659FA); outline-offset: 1px; border-color: transparent; }
+    /* The dialog's two steps (one offer to stay, then the reason): one leaves, the other comes in,
+       and the dialog's height follows them without a jump. --cx-way is the side they move to. */
+    .cx-steps { transition: height .28s cubic-bezier(.2, .8, .2, 1); }
+    .cx-step { transition: opacity .16s ease, transform .24s cubic-bezier(.2, .8, .2, 1); }
+    .cx-step[hidden] { display: none; }
+    .cx-step.is-leaving { opacity: 0; transform: translateX(calc(var(--cx-way, 1) * -14px)); }
+    .cx-step.is-entering { opacity: 0; transform: translateX(calc(var(--cx-way, 1) * 14px)); transition: none; }
+    @media (prefers-reduced-motion: reduce) { .cx-steps, .cx-step { transition: none; } }
+    .cx-title:focus { outline: none; }
+    /* The offer: the plan's orb with the share as a small tag, then staying next to cancelling. */
+    /* The offer to stay: the price, then what staying keeps, in the dialog's own plain style. */
+    .cx-offer .cx-title { font-size: 1.3rem; font-weight: 750; line-height: 1.35; text-align: center; text-wrap: balance; }
+    .cx-price { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 8px; margin: 8px 0 0; }
+    .cx-price s { font-size: 1.15rem; font-weight: 600; color: var(--muted); text-decoration: line-through 2px var(--danger); font-variant-numeric: tabular-nums; }
+    .cx-price strong { font-size: 2.4rem; font-weight: 800; line-height: 1.1; color: var(--accent-text, var(--brand-accent, #7659FA)); font-variant-numeric: tabular-nums; }
+    .cx-offer .cx-lead { margin-top: 6px; text-align: center; text-wrap: balance; }
+    .cx-offer { padding-top: 28px; }
+    /* Three columns: what it is, staying (in one frame from top to bottom), cancelling (quiet). */
+    .cx-compare { width: 100%; margin-top: 16px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: .88rem; line-height: 1.5; }
+    .cx-compare th, .cx-compare td { padding: 9px 14px; text-align: start; vertical-align: middle; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .cx-compare thead td { width: 31%; border-bottom: 0; }
+    .cx-compare thead .is-stay { width: 30%; }
+    .cx-compare .is-leave { padding-inline-end: 0; }
+    .cx-compare thead th { padding-block: 10px 8px; font-size: .84rem; font-weight: 700; border-bottom: 0; }
+    .cx-compare tbody th { padding-inline-start: 0; font-weight: 500; color: var(--muted); }
+    .cx-compare tbody tr:last-child > * { border-bottom: 0; }
+    .cx-compare .is-stay {
+      background: color-mix(in oklab, var(--brand-accent, #7659FA) 6%, var(--surface));
+      border-inline: 1.5px solid var(--brand-accent, #7659FA); border-bottom-color: color-mix(in oklab, var(--brand-accent, #7659FA) 14%, var(--line));
+      font-weight: 650; color: var(--text);
+    }
+    .cx-compare thead .is-stay { border-top: 1.5px solid var(--brand-accent, #7659FA); border-radius: 12px 12px 0 0; color: var(--accent-text, var(--brand-accent, #7659FA)); }
+    .cx-compare tbody tr:last-child .is-stay { border-bottom: 1.5px solid var(--brand-accent, #7659FA); border-radius: 0 0 12px 12px; }
+    .cx-compare tbody .is-leave { color: color-mix(in oklab, var(--danger) 72%, var(--text)); }
+    .cx-compare thead .is-leave { font-weight: 600; color: var(--muted); }
+    .cx-compare td > span { display: flex; align-items: flex-start; gap: 7px; }
+    .cx-compare svg { flex: none; width: 15px; height: 15px; margin-top: .2em; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .cx-yes { color: var(--ok); }
+    /* The offer's buttons: staying is the button; cancelling all the same is plain words under it. */
+    .cx-offer .cx-btns { flex-direction: column; gap: 2px; }
+    .cx-quiet, .cx-quiet:hover { min-height: 40px; border-color: transparent; background: transparent; box-shadow: none; font-size: .9rem; font-weight: 600; color: var(--muted); }
+    .cx-quiet:focus-visible { outline: 2px solid var(--brand-accent, #7659FA); outline-offset: 2px; }
+    @media (hover: hover) { .cx-quiet:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; } }
+    .cx-offer { padding-bottom: 12px; }
+    /* Wide enough on a desktop that no line of it breaks in two. */
+    .cx.has-offer { width: min(540px, calc(100vw - 32px)); }
+    /* On a phone, two columns: what each thing is sits over its value inside the frame, so
+       both sides have half the width and nothing breaks in two. */
+    @media (max-width: 520px) {
+      .cx-compare, .cx-compare thead, .cx-compare tbody { display: block; }
+      .cx-compare tr { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+      .cx-compare thead td { display: none; }
+      .cx-compare thead .is-stay { width: auto; }
+      .cx-compare th, .cx-compare td { padding-inline: 12px; }
+      .cx-compare tbody th {
+        grid-column: 1; grid-row: 1; padding: 9px 12px 0; border-bottom: 0; font-size: .78rem;
+        background: color-mix(in oklab, var(--brand-accent, #7659FA) 6%, var(--surface)); border-inline: 1.5px solid var(--brand-accent, #7659FA);
+      }
+      .cx-compare tbody .is-stay { grid-column: 1; grid-row: 2; padding-top: 1px; }
+      .cx-compare tbody .is-leave { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: flex-end; padding-inline-end: 0; }
+      .cx-offer .cx-title { font-size: 1.2rem; }
+      .cx-price strong { font-size: 2.1rem; }
+    }
+    /* Taken: a tick, and what the next renewal costs. */
+    .cx-done-mark {
+      display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 14px; border-radius: 50%;
+      background: color-mix(in oklab, var(--ok) 15%, transparent); color: var(--ok);
+    }
+    .cx-done-mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .cx-error-wrap.is-open { grid-template-rows: 1fr; opacity: 1; }
+    .cx-error-wrap.is-open > .cx-error { padding-top: 10px; }
+    .cx-back {
+      display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 10px; padding: 4px 0; border: 0; background: none;
+      color: var(--muted); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .cx-back svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    html[dir="rtl"] .cx-back svg { transform: scaleX(-1); }
+    .cx-back:focus-visible { outline: 2px solid var(--brand-accent, #7659FA); outline-offset: 3px; border-radius: 6px; }
+    @media (hover: hover) { .cx-back:hover { color: var(--text); } }
+    .cx-btns { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; }
+    /* Side by side when both labels fit on one line, one above the other when not. */
+    .cx-btns .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+    .cx-btns .btn[hidden] { display: none; }
+    @media (max-width: 420px) { .cx-btns { flex-direction: column; } }
     .message {
       margin-top: .85rem;
       padding: .85rem 1rem;
@@ -745,6 +880,113 @@
     </div>
   </main>
 
+  @if($hasCancelableSubscription)
+    {{-- Cancelling. For a member it is for, one offer to stay comes first (CancelOffers), with
+         "Cancel anyway" beside it. Then what happens and why (Billing → Cancellations): a reason
+         is required to cancel, the note is optional. "Keep my plan" is always one tap away. --}}
+    @php
+      $cancelOffer = $cancelOffer ?? null;
+      // A renewal still unpaid in its grace days: the share comes off what is owed, paid now,
+      // and cancelling ends the plan today (UnpaidRenewalOffers).
+      $cxUnpaid = ($cancelOffer['kind'] ?? null) === \App\Models\CancelOffer::KIND_UNPAID;
+    @endphp
+    <dialog @class(['cx', 'has-offer' => $cancelOffer]) id="cancelDialog" aria-labelledby="{{ $cancelOffer ? 'cancelOfferTitle' : 'cancelDialogTitle' }}">
+     <div class="cx-steps" id="cancelSteps">
+      @if($cancelOffer)
+        <section class="cx-body cx-step cx-offer" data-cx-step="offer">
+          <h2 class="cx-title" id="cancelOfferTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_offer_title', ['plan' => $activePlanName]) }}</h2>
+          {{-- The price, under the title: what the month cost, struck through in red, then what it costs now. --}}
+          <p class="cx-price"><s><bdi>{{ $cancelOffer['price'] }}</bdi></s><strong><bdi>{{ $cancelOffer['pay'] }}</bdi></strong></p>
+          <p class="cx-lead">{{ __($cxUnpaid ? 'ui.manage_subscription.cancel_offer_unpaid_lead' : 'ui.manage_subscription.cancel_offer_lead', ['percent' => $cancelOffer['percent']]) }}</p>
+          {{-- Staying, next to cancelling: only what this plan has and the free plan has not, so a
+               member is never told they would lose what their plan never had. A tick for what
+               stays; a cross for what goes on the renewal day, or for the less the free plan gives. --}}
+          @if($cancelOffer['keeps'])
+            @php
+              $cxYes = '<svg class="cx-yes" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+              $cxNo = '<svg class="cx-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+            @endphp
+            <table class="cx-compare">
+              <thead>
+                <tr>
+                  <td></td>
+                  <th scope="col" class="is-stay">{{ $activePlanName }}</th>
+                  <th scope="col" class="is-leave">{{ __('ui.manage_subscription.cancel_offer_col_leave') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @foreach($cancelOffer['keeps'] as $row)
+                  <tr>
+                    <th scope="row">{{ $row['label'] }}</th>
+                    <td class="is-stay"><span>{!! $cxYes !!}{{ $row['stay'] }}</span></td>
+                    <td class="is-leave"><span>{!! $cxNo !!}{{ $row['leave'] ?? ($cxUnpaid ? __('ui.manage_subscription.cancel_offer_ends_today') : __('ui.manage_subscription.cancel_offer_lost', ['date' => $cancelOffer['day']])) }}</span></td>
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+          @endif
+          <div class="cx-error-wrap" id="cancelOfferErrorWrap"><p class="cx-error" id="cancelOfferError" role="alert"></p></div>
+          <div class="cx-btns">
+            <button class="btn btn-primary" type="button" id="cancelOfferAccept" autofocus
+              data-url="{{ $cxUnpaid ? route('billing.cancel-offer.pay') : route('billing.cancel-offer.accept') }}"
+              data-busy="{{ $cxUnpaid ? __('ui.manage_subscription.cancel_offer_paying') : __('ui.manage_subscription.cancel_offer_saving') }}">{{ $cxUnpaid
+                ? __('ui.manage_subscription.cancel_offer_unpaid_accept', ['pay' => "\u{2066}".$cancelOffer['pay']."\u{2069}"])
+                : __('ui.manage_subscription.cancel_offer_accept', ['percent' => $cancelOffer['percent']]) }}</button>
+            @if($cxUnpaid)
+              {{-- Declined again: the renewal's own payment page, at the lower amount, for another card. --}}
+              <a class="btn btn-primary" id="cancelOfferPayLink" href="#" target="_blank" rel="noopener" hidden>{{ __('ui.manage_subscription.cancel_offer_another_card') }}</a>
+            @endif
+            <button class="btn cx-quiet" type="button" id="cancelOfferDecline">{{ __('ui.manage_subscription.cancel_offer_decline') }}</button>
+          </div>
+        </section>
+        {{-- Taken: said here, in the dialog, before the page shows the lower charge. --}}
+        <section class="cx-body cx-step cx-done" data-cx-step="done" hidden>
+          <span class="cx-done-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <h2 class="cx-title" id="cancelOfferDoneTitle" tabindex="-1">{{ __($cxUnpaid ? 'ui.manage_subscription.cancel_offer_unpaid_done_title' : 'ui.manage_subscription.cancel_offer_done_title') }}</h2>
+          <p class="cx-lead" id="cancelOfferDoneText" role="status"></p>
+          <div class="cx-btns">
+            <button class="btn btn-primary" type="button" id="cancelOfferDoneBtn">{{ __('ui.manage_subscription.cancel_offer_done_btn') }}</button>
+          </div>
+        </section>
+      @endif
+      <form method="dialog" class="cx-body cx-step" id="cancelForm" data-cx-step="reason"@if($cancelOffer) hidden @endif>
+        @if($cancelOffer)
+          <button type="button" class="cx-back" id="cancelBackBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>{{ __('ui.manage_subscription.cancel_back') }}</button>
+        @endif
+        <h2 class="cx-title" id="cancelDialogTitle" tabindex="-1">{{ __('ui.manage_subscription.cancel_dialog_title') }}</h2>
+        <p class="cx-lead">{{ !empty($cancelEndsNow)
+            ? __('ui.manage_subscription.confirm_cancel_unpaid_prompt')
+            : ($subscriptionRenewsAt
+                ? __('ui.manage_subscription.cancel_dialog_lead', ['date' => $subscriptionRenewsAt])
+                : __('ui.manage_subscription.cancel_dialog_lead_no_date')) }}</p>
+
+        <fieldset class="cx-reasons">
+          <legend>{{ __('ui.manage_subscription.cancel_reason_question') }}</legend>
+          @foreach(\App\Models\SubscriptionCancellation::REASONS as $reason)
+            <label class="cx-reason">
+              <input type="radio" name="reason" value="{{ $reason }}" required aria-describedby="cancelReasonError">
+              <span>{{ __('ui.manage_subscription.cancel_reasons.'.$reason) }}</span>
+            </label>
+          @endforeach
+          {{-- Opens smoothly when Cancel is pressed without a reason; its words are put in then, so it is read out. --}}
+          <div class="cx-error-wrap"><p class="cx-error" id="cancelReasonError" role="alert" data-text="{{ __('ui.manage_subscription.cancel_reason_required') }}"></p></div>
+        </fieldset>
+
+        <label class="cx-note">
+          {{-- The question follows the reason: which dialect, or what happened. --}}
+          <span><span id="cancelNoteLabel" data-default="{{ __('ui.manage_subscription.cancel_note_label') }}" data-quality="{{ __('ui.manage_subscription.cancel_note_label_quality') }}" data-technical="{{ __('ui.manage_subscription.cancel_note_label_technical') }}">{{ __('ui.manage_subscription.cancel_note_label') }}</span> <em>{{ __('ui.manage_subscription.cancel_reason_optional') }}</em></span>
+          <textarea name="note" rows="3" maxlength="{{ \App\Models\SubscriptionCancellation::NOTE_MAX }}" placeholder="{{ __('ui.manage_subscription.cancel_note_placeholder') }}"></textarea>
+        </label>
+
+        <div class="cx-btns">
+          <button class="btn btn-primary" type="submit" value="keep" formnovalidate autofocus>{{ __('ui.manage_subscription.cancel_keep') }}</button>
+          <button class="btn btn-danger" type="button" id="cancelConfirmBtn">{{ __('ui.manage_subscription.cancel_confirm') }}</button>
+        </div>
+      </form>
+     </div>
+    </dialog>
+  @endif
+
   @include('components.footer')
   @include('components.scripts')
   @php
@@ -759,6 +1001,8 @@
       'card_update_failed' => __('ui.manage_subscription.card_update_failed'),
       'card_updated_successfully' => __('ui.manage_subscription.card_updated_successfully'),
       'canceling' => __('ui.manage_subscription.canceling'),
+      'cancel_offer_saving' => __('ui.manage_subscription.cancel_offer_saving'),
+      'cancel_offer_failed' => __('ui.backend.billing_cancel_offer_failed'),
       'confirm_cancel_prompt' => __('ui.manage_subscription.confirm_cancel_prompt'),
       'cancellation_failed' => __('ui.manage_subscription.cancellation_failed'),
       'subscription_canceled_success' => __('ui.manage_subscription.subscription_canceled_success'),
@@ -982,14 +1226,196 @@
       : null;
     cardWallet?.show(true);
 
-    cancelBtn?.addEventListener('click', async () => {
-      // In a failed renewal's grace days the button has its own prompt: the plan ends now.
-      if (!window.confirm(cancelBtn.dataset.confirm || i18n.confirm_cancel_prompt)) return;
+    // The cancel dialog: what happens and, if they want to say, why. "Keep my plan", Escape or a
+    // click outside closes it with nothing changed.
+    const cancelDialog = document.getElementById('cancelDialog');
+    const cancelForm = document.getElementById('cancelForm');
+    const cancelConfirmBtn = document.getElementById('cancelConfirmBtn');
+    let cancelCloseTimer = null;
+    const finishClose = () => {
+      cancelCloseTimer = null;
+      cancelDialog.classList.remove('is-closing');
+      if (cancelDialog.open) cancelDialog.close();
+    };
+    const closeCancelDialog = () => {
+      if (!cancelDialog?.open || cancelCloseTimer) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finishClose(); return; }
+      cancelDialog.classList.add('is-closing');
+      cancelCloseTimer = setTimeout(finishClose, 190);
+    };
+    // The dialog's steps: the offer to stay (when there is one), then the reason. One leaves and
+    // the other comes in from the side the member is going to, while the dialog's height follows.
+    const cancelSteps = document.getElementById('cancelSteps');
+    const cancelOfferStep = cancelSteps?.querySelector('[data-cx-step="offer"]');
+    const cancelOfferAccept = document.getElementById('cancelOfferAccept');
+    const cancelOfferErrorWrap = document.getElementById('cancelOfferErrorWrap');
+    const cancelOfferError = document.getElementById('cancelOfferError');
+    let cancelStepTimer = null;
+    const showCancelStep = (name, animate = true) => {
+      const steps = Array.from(cancelSteps?.querySelectorAll('.cx-step') || []);
+      const to = steps.find((step) => step.dataset.cxStep === name);
+      const from = steps.find((step) => !step.hidden && step !== to);
+      if (!to) return;
+      const title = to.querySelector('.cx-title');
+      const arrive = () => {
+        if (title?.id) cancelDialog.setAttribute('aria-labelledby', title.id);
+        if (animate) title?.focus({ preventScroll: true });
+      };
+      if (cancelStepTimer) { clearTimeout(cancelStepTimer); cancelStepTimer = null; }
+      const settle = () => {
+        steps.forEach((step) => { step.hidden = step !== to; step.classList.remove('is-leaving', 'is-entering'); });
+        cancelSteps.style.height = '';
+        cancelSteps.style.overflow = '';
+      };
+      if (!from || !animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        settle();
+        arrive();
+        return;
+      }
+      const forward = name !== 'offer';
+      const rtl = document.documentElement.dir === 'rtl';
+      cancelSteps.style.setProperty('--cx-way', String((forward ? 1 : -1) * (rtl ? -1 : 1)));
+      cancelSteps.style.height = cancelSteps.offsetHeight + 'px';
+      cancelSteps.style.overflow = 'hidden';
+      from.classList.add('is-leaving');
+      cancelStepTimer = setTimeout(() => {
+        from.hidden = true;
+        from.classList.remove('is-leaving');
+        to.classList.add('is-entering');
+        to.hidden = false;
+        cancelSteps.style.height = to.offsetHeight + 'px';
+        void to.offsetWidth;
+        to.classList.remove('is-entering');
+        arrive();
+        cancelStepTimer = setTimeout(() => { cancelStepTimer = null; settle(); }, 300);
+      }, 160);
+    };
+    const showOfferError = (text) => {
+      if (!cancelOfferErrorWrap || !cancelOfferError) return;
+      cancelOfferErrorWrap.classList.toggle('is-open', Boolean(text));
+      // Written a frame later, so a screen reader reads it out each time.
+      if (text) { cancelOfferError.textContent = ''; requestAnimationFrame(() => { cancelOfferError.textContent = text; }); }
+    };
+
+    let cancelOfferNoted = false;
+    const openCancelDialog = () => {
+      // Opened again while it was still closing: finish that first, so the old timer cannot shut the new one.
+      if (cancelCloseTimer) { clearTimeout(cancelCloseTimer); finishClose(); }
+      // Always from its first step.
+      showCancelStep(cancelOfferStep ? 'offer' : 'reason', false);
+      showOfferError('');
+      if (typeof cancelDialog.showModal === 'function') cancelDialog.showModal();
+      else cancelDialog.setAttribute('open', '');
+      // The offer was seen: noted once (Billing → Cancel offers).
+      if (cancelOfferStep && !cancelOfferNoted) {
+        cancelOfferNoted = true;
+        post('{{ route('billing.cancel-offer.shown') }}').catch(() => {});
+      }
+    };
+
+    document.getElementById('cancelOfferDecline')?.addEventListener('click', () => { showOfferError(''); showCancelStep('reason'); });
+    document.getElementById('cancelBackBtn')?.addEventListener('click', () => showCancelStep('offer'));
+
+    // "Keep my plan with 30% off": the next renewal is lowered; nothing is charged or cancelled.
+    // One request per press. If it cannot be done, the member is told and can still cancel.
+    let offerInFlight = false;
+    let offerTaken = false;
+    document.getElementById('cancelOfferDoneBtn')?.addEventListener('click', () => closeCancelDialog());
+    cancelDialog?.addEventListener('close', () => { if (offerTaken) window.location.reload(); });
+    cancelOfferAccept?.addEventListener('click', async () => {
+      if (offerInFlight) return;
+      offerInFlight = true;
+      const acceptText = cancelOfferAccept.textContent.trim();
+      setButtonBusy(cancelOfferAccept, true, cancelOfferAccept.dataset.busy || i18n.cancel_offer_saving, acceptText);
+      showOfferError('');
+      try {
+        const response = await post(cancelOfferAccept.dataset.url);
+        // An unpaid renewal declined again: nothing was charged. Its payment page, at the lower
+        // amount, takes another card; pressing the button again only tries the card once more.
+        const payLink = document.getElementById('cancelOfferPayLink');
+        if (response.data?.declined && payLink && response.data?.pay_url) {
+          payLink.href = response.data.pay_url;
+          payLink.hidden = false;
+          cancelOfferAccept.classList.remove('btn-primary');
+          cancelOfferAccept.classList.add('cx-quiet');
+        }
+        if (!response.ok || response.data?.ok === false) {
+          throw new Error(response.data?.message || i18n.cancel_offer_failed);
+        }
+        // Said in the dialog; closing it, by any way, reloads so the next charge shows its lower price.
+        offerTaken = true;
+        const doneText = document.getElementById('cancelOfferDoneText');
+        if (doneText) doneText.textContent = response.data?.message || '';
+        showCancelStep('done');
+      } catch (error) {
+        setButtonBusy(cancelOfferAccept, false, '', acceptText);
+        showOfferError(error?.message || i18n.cancel_offer_failed);
+        offerInFlight = false;
+      }
+    });
+
+    cancelForm?.addEventListener('submit', (event) => { event.preventDefault(); closeCancelDialog(); });
+    cancelDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeCancelDialog(); });
+    cancelDialog?.addEventListener('click', (event) => { if (event.target === cancelDialog) closeCancelDialog(); });
+
+    const cancelReasons = cancelForm?.querySelector('.cx-reasons');
+    const cancelReasonError = document.getElementById('cancelReasonError');
+    const showReasonMissing = (missing) => {
+      cancelReasons?.classList.toggle('is-missing', missing);
+      // The words stay while the space eases shut (taking them out at once would snap it closed);
+      // they are written again each time it opens, so a screen reader reads them out again.
+      if (missing && cancelReasonError) {
+        cancelReasonError.textContent = '';
+        requestAnimationFrame(() => { cancelReasonError.textContent = cancelReasonError.dataset.text; });
+      }
+      if (missing && cancelReasons) {
+        // The nudge plays again on each press.
+        cancelReasons.classList.remove('is-nudged');
+        void cancelReasons.offsetWidth;
+        cancelReasons.classList.add('is-nudged');
+      }
+    };
+    cancelReasons?.addEventListener('animationend', () => cancelReasons.classList.remove('is-nudged'));
+    cancelForm?.addEventListener('change', (event) => { if (event.target?.name === 'reason') showReasonMissing(false); });
+    // The note asks what the reason calls for: which dialect, or what happened.
+    const cancelNoteLabel = document.getElementById('cancelNoteLabel');
+    cancelForm?.addEventListener('change', (event) => {
+      if (event.target?.name !== 'reason' || !cancelNoteLabel) return;
+      cancelNoteLabel.textContent = cancelNoteLabel.dataset[event.target.value] || cancelNoteLabel.dataset.default;
+    });
+
+    cancelBtn?.addEventListener('click', () => {
+      if (!cancelDialog) return;
+      showReasonMissing(false);
+      openCancelDialog();
+    });
+
+    // One cancellation per press: a second click while it is on its way (or while the dialog is
+    // still closing) does nothing. An error lets them try again.
+    let cancelInFlight = false;
+    cancelConfirmBtn?.addEventListener('click', () => {
+      if (cancelInFlight) return;
+      const data = new FormData(cancelForm);
+      const reason = data.get('reason');
+      // A reason is required: say so, and take them to the first choice.
+      if (!reason) {
+        showReasonMissing(true);
+        cancelForm.querySelector('input[name="reason"]')?.focus();
+        return;
+      }
+      const answer = { reason, note: String(data.get('note') || '').trim() || null };
+      cancelInFlight = true;
+      cancelConfirmBtn.disabled = true;
+      closeCancelDialog();
+      cancelSubscription(answer);
+    });
+
+    async function cancelSubscription(answer) {
       setButtonBusy(cancelBtn, true, i18n.canceling, cancelBtnDefaultText);
       setMessage(subscriptionMessageBox, '', '');
 
       try {
-        const response = await post('{{ route('billing.cancel') }}');
+        const response = await post('{{ route('billing.cancel') }}', answer);
         if (!response.ok || response.data?.ok === false) {
           throw new Error(response.data?.message || i18n.cancellation_failed);
         }
@@ -1010,10 +1436,12 @@
         setTimeout(() => window.location.reload(), 1500);
       } catch (error) {
         setMessage(subscriptionMessageBox, 'error', normalizeStripeMessage(error?.message, i18n.cancellation_failed));
+        cancelInFlight = false;
+        if (cancelConfirmBtn) cancelConfirmBtn.disabled = false;
       } finally {
         setButtonBusy(cancelBtn, false, '', cancelBtnDefaultText);
       }
-    });
+    }
 
     // "Keep my plan": the lower plan waiting for the renewal is called off.
     const keepPlanBtn = document.getElementById('keepPlanBtn');

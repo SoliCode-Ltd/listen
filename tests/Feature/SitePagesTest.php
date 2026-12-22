@@ -70,7 +70,9 @@ class SitePagesTest extends TestCase
             ->assertOk()
             ->assertSee('class="auth-split-body"', false)
             ->assertSee('action="'.route('register.submit').'"', false)
-            ->assertSee('id="password_confirmation"', false)
+            // The password is asked for once, with an eye to see it (SignUpAsksForThePasswordOnceTest).
+            ->assertSee('data-password-eye', false)
+            ->assertDontSee('id="password_confirmation"', false)
             ->assertDontSee(__('design.auth.register_headline'), false)
             ->assertDontSee(__('design.auth.perk_extension'), false)
             ->assertDontSee('auth-facts', false);

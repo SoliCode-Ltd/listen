@@ -38,7 +38,7 @@ class CreditsEndedEmailPage extends Page implements HasForms
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-battery-0';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Newsletter';
+    protected static string|\UnitEnum|null $navigationGroup = 'Emails';
 
     protected static ?string $navigationLabel = 'Credits ended';
 

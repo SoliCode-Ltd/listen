@@ -8,6 +8,7 @@ use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\TrialEligibilityService;
 use App\Services\LocalizedPricingService;
 use App\Services\StripeProductSyncService;
+use App\Support\OfferRollover;
 use App\Support\YearlyOfferBanner;
 use Carbon\Carbon;
 use Filament\Forms\Components\CheckboxList;
@@ -87,6 +88,9 @@ class BillingSettings extends Page implements HasForms
                 ->map(fn (int $cents, int $minutes): array => ['minutes' => $minutes, 'price_usd' => intdiv($cents, 100)])
                 ->values()
                 ->all(),
+            'offer_auto_extend' => OfferRollover::enabled(),
+            'offer_auto_extend_days' => OfferRollover::monthlyDays(),
+            'offer_auto_extend_yearly_days' => OfferRollover::yearlyDays(),
             'offer_banner_enabled' => YearlyOfferBanner::enabled(),
             'offer_banner_ends_on' => (string) SiteSetting::get(YearlyOfferBanner::ENDS_ON, '') ?: null,
             'offer_banner_label_en' => (string) SiteSetting::get(YearlyOfferBanner::LABEL_EN, ''),
@@ -174,6 +178,23 @@ class BillingSettings extends Page implements HasForms
                         Toggle::make('webhook_emails_enabled')
                             ->label('Webhook Email Notifications')
                             ->helperText('Send email notifications on subscription lifecycle events.'),
+                    ]),
+
+                Section::make('Offer dates')
+                    ->description('Keeps the offers running until you end them. When the plans\' offer for as long as the member stays ("30% off every month") reaches its last day, that day moves on by itself, and so does the last day of the yearly offer bar below. Switch this off to let both end on their dates: while it is on, an earlier last day you set yourself moves on again. Once the plans\' offer has ended, members who bought under it keep it, but the yearly invite and the cancellation email no longer name a yearly saving for them, and the agents margin table counts the plans\' full prices.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make('offer_auto_extend')
+                            ->label('Move the offers\' last day on by itself')
+                            ->columnSpanFull(),
+                        TextInput::make('offer_auto_extend_days')
+                            ->label('Plans\' offer: days added each time')
+                            ->numeric()->minValue(1)->maxValue(365)->required()
+                            ->helperText('5: an offer until 10 December becomes until 15 December, then 20 December.'),
+                        TextInput::make('offer_auto_extend_yearly_days')
+                            ->label('Yearly offer bar: days added each time')
+                            ->numeric()->minValue(1)->maxValue(365)->required()
+                            ->helperText('10: a bar ending 15 December then ends 25 December.'),
                     ]),
 
                 Section::make('Yearly offer banner')
@@ -454,6 +475,15 @@ class BillingSettings extends Page implements HasForms
         // Save yearly discount
         if (array_key_exists('yearly_discount_percentage', $data)) {
             SiteSetting::set('billing_yearly_discount_percentage', (string) max(0, min(99, (int) $data['yearly_discount_percentage'])), $group);
+        }
+        // Offers that move on by themselves
+        if (array_key_exists('offer_auto_extend', $data)) {
+            SiteSetting::set(OfferRollover::ENABLED, $data['offer_auto_extend'] ? '1' : '0', OfferRollover::GROUP);
+        }
+        foreach ([OfferRollover::MONTHLY_DAYS, OfferRollover::YEARLY_DAYS] as $key) {
+            if (array_key_exists($key, $data)) {
+                SiteSetting::set($key, (string) max(1, min(365, (int) $data[$key])), OfferRollover::GROUP);
+            }
         }
         // The yearly offer bar
         if (array_key_exists('offer_banner_enabled', $data)) {

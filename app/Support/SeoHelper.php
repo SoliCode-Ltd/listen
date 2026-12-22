@@ -6,6 +6,8 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
+use App\Support\InApp\InApp;
+use App\Support\WhatsApp\WhatsAppAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -27,9 +29,21 @@ class SeoHelper
     /**
      * Canonical page registry used by SEO settings, sitemap generation, and fallback metadata.
      *
+     * Built once for each web request and kept for the rest of it (PageDefinitionsMemo, which
+     * also says when it is built again): the layout, the meta tags, the footer and the links ask
+     * for it 15 to 21 times on one page.
+     *
      * @return array<string, array<string, mixed>>
      */
     public static function pageDefinitions(): array
+    {
+        return PageDefinitionsMemo::remember(fn (): array => self::buildPageDefinitions());
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function buildPageDefinitions(): array
     {
         return [
             'home' => [
@@ -355,7 +369,11 @@ class SeoHelper
             ],
         ] + SeoDialectPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
           + SeoEnglishPages::pageDefinitions(self::DEFAULT_META_ROBOTS)
-          + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS);
+          + SeoFeaturePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoComparePages::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoClaudePage::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoWhatsAppPage::pageDefinitions(self::DEFAULT_META_ROBOTS)
+          + SeoGuides::pageDefinitions(self::DEFAULT_META_ROBOTS);
     }
 
     /**
@@ -549,7 +567,7 @@ class SeoHelper
                     'use_cases_title' => 'استخدامات تحويل النص العربي إلى صوت',
                     'use_cases_intro' => 'من المحتوى التعليمي إلى الإعلانات.',
                     'use_cases' => [
-                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي عربي لفيديوهات يوتيوب وتيك توك وإنستغرام والإعلانات.'],
+                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي عربي لفيديوهات التواصل الاجتماعي والإعلانات.'],
                         ['title' => 'الكتب الصوتية والمقالات', 'body' => 'حوّل الكتب والمقالات والقصص العربية إلى محتوى مسموع.'],
                         ['title' => 'التعليم والدورات', 'body' => 'دروس مسموعة بالفصحى أو باللهجة القريبة من الطلاب.'],
                         ['title' => 'إمكانية الوصول', 'body' => 'قراءة صفحات الويب والنصوص بصوت عالٍ لضعاف البصر ومن يفضّلون الاستماع، عبر إضافة المتصفح.'],
@@ -581,7 +599,7 @@ class SeoHelper
                     'use_cases_title' => 'What people use it for',
                     'use_cases_intro' => 'From quick listening to finished voiceovers.',
                     'use_cases' => [
-                        ['title' => 'Video voiceovers', 'body' => 'Narration for YouTube, TikTok, Reels, ads and product videos.'],
+                        ['title' => 'Video voiceovers', 'body' => 'Narration for social media videos, ads and product videos.'],
                         ['title' => 'Listening instead of reading', 'body' => 'Have articles, documents and web pages read aloud, including with the Chrome extension.'],
                         ['title' => 'E-learning and training', 'body' => 'Turn lessons and training scripts into clear spoken audio.'],
                         ['title' => 'Apps and customer service', 'body' => 'Voice prompts, IVR menus and announcements in English and Arabic.'],
@@ -611,7 +629,7 @@ class SeoHelper
                     'use_cases_title' => 'فيم يُستخدم',
                     'use_cases_intro' => 'من الاستماع السريع إلى التعليق الصوتي الجاهز للنشر.',
                     'use_cases' => [
-                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي لفيديوهات يوتيوب وتيك توك والريلز والإعلانات وفيديوهات المنتجات.'],
+                        ['title' => 'التعليق الصوتي للفيديو', 'body' => 'تعليق صوتي لفيديوهات التواصل الاجتماعي والإعلانات وفيديوهات المنتجات.'],
                         ['title' => 'الاستماع بدل القراءة', 'body' => 'استمع إلى المقالات والمستندات وصفحات الويب، مع إضافة كروم للقراءة بصوت عالٍ.'],
                         ['title' => 'التعليم والتدريب', 'body' => 'حوّل الدروس ونصوص التدريب إلى صوت واضح.'],
                         ['title' => 'التطبيقات وخدمة العملاء', 'body' => 'رسائل صوتية وقوائم رد آلي وإعلانات بالعربية والإنجليزية.'],
@@ -812,7 +830,7 @@ class SeoHelper
      */
     public const SITEMAP_CACHE = 'seo.sitemap_xml';
 
-    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing'];
+    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing', 'agents', 'whatsapp'];
 
     /** Crawlers that only collect pages to train AI models: kept out. */
     public const AI_TRAINING_CRAWLERS = [
@@ -924,11 +942,21 @@ class SeoHelper
             "- [AI voice generator]({$base}/en/ai-voice-generator)",
             "- [Voice samples]({$base}/en/voice-samples): samples of English accents, moods, conversations and sound environments, ready to play; the Arabic page ({$base}/ar/voice-samples) has samples of Arabic dialects",
             "- [Pricing]({$base}/en/pricing): monthly plans; new members can try the voices once in the demo first",
+            SeoComparePages::available()
+                ? "- [Compare prices]({$base}/en/".SeoComparePages::SLUG."): Listen's monthly plans and minutes beside another voice platform's, with the source and date of each number · [Arabic version]({$base}/ar/".SeoComparePages::SLUG.')'
+                : null,
             "- [Developers]({$base}/en/developers): ".($speechToText ? 'the text to speech and speech to text APIs and their documentation' : 'the text to speech API and its documentation'),
+            // The one line that names Claude (CLAUDE.md): how to use Listen in it.
+            SeoClaudePage::available()
+                ? '- [Text to speech in '.SeoClaudePage::NAME."]({$base}/en/".SeoClaudePage::SLUG.'): connect Listen to '.SeoClaudePage::NAME." as a custom connector and ask for speech in plain words · [Arabic version]({$base}/ar/".SeoClaudePage::SLUG.')'
+                : null,
             $speechToText ? "- [Speech to text]({$base}/en/speech-to-text): recordings and videos into text with speakers, times, translation and subtitles · [Arabic version]({$base}/ar/speech-to-text)" : null,
             "- [Chrome extension]({$base}/en/browsers-extension): reads selected text on any web page",
             StudioFacts::dubbing() ? "- [Dub my video]({$base}/en/dub-my-video): a video dubbed into the Arabic dialect or English accent you choose · [Arabic version]({$base}/ar/dub-my-video)" : null,
             self::voiceAgentsPublic() ? "- [Voice agents]({$base}/en/voice-agents): AI voice agents that answer a business's callers in their dialect, on its website, a link or a QR code · [Arabic version]({$base}/ar/voice-agents)" : null,
+            SeoWhatsAppPage::available()
+                ? '- [AI agent for WhatsApp]('.$base.'/en/'.SeoWhatsAppPage::SLUG.'): a Listen agent answers the messages customers send to a business\'s WhatsApp Business number, day and night, in Arabic dialects and English · [Arabic version]('.$base.'/ar/'.SeoWhatsAppPage::SLUG.')'
+                : null,
             "- [Contact]({$base}/en/contact-us)",
             '',
             '## Arabic dialects',
@@ -947,6 +975,12 @@ class SeoHelper
         $lines[] = '## Studio features';
         foreach (SeoFeaturePages::links('en') as $link) {
             $lines[] = '- ['.$link['label']."]({$base}/en/{$link['slug']}): ".SeoFeaturePages::description($link['slug'], 'en')." · [Arabic version]({$base}/ar/{$link['slug']})";
+        }
+
+        $lines[] = '';
+        $lines[] = '## Guides';
+        foreach (SeoGuides::links('en') as $link) {
+            $lines[] = '- ['.$link['label']."]({$base}/en/guides/{$link['slug']}): ".$link['summary']." · [Arabic version]({$base}/ar/guides/{$link['slug']})";
         }
 
         $lines[] = '';
@@ -996,6 +1030,12 @@ class SeoHelper
         }
         $lines[] = '- Callers always know it is an AI assistant'.(AgentAccess::reviewOn() ? ', every agent is checked before it answers anyone,' : '').' and callers can report an agent in a tap.';
         $lines[] = '- Price: calls use the plan\'s credits, the same credits as voice-overs: one call minute uses '.number_format(AgentAccess::creditsPerMinute()).' credits. The owner always sees the minutes left, and can set the most minutes a day for each agent.';
+        if (SeoWhatsAppPage::available()) {
+            $hours = WhatsAppAccess::pauseHours();
+            $lines[] = '- WhatsApp: the same agent answers the messages customers send to the business\'s WhatsApp Business number. The owner connects the number from the agent\'s page in three steps, without a developer. '
+                .'Each reply uses from '.number_format(AgentAccess::chatCreditsPerReply()).' credits of the plan. It never writes first, understands photos and voice messages (up to 2 minutes) and answers in writing, '
+                .'and stays quiet with a customer for '.$hours.($hours === 1 ? ' hour' : ' hours').' after the owner writes to them. Details: '.$base.'/en/'.SeoWhatsAppPage::SLUG;
+        }
         $free = AgentAccess::freeTestSeconds();
         if ($free > 0) {
             $lines[] = '- Free test calls: every account gets '.($free % 60 === 0 ? ($free / 60).' minute'.($free === 60 ? '' : 's') : $free.' seconds').' of test calls free, to build and try one agent before choosing a plan.';
@@ -1042,6 +1082,9 @@ class SeoHelper
         $content = trim((string) SiteSetting::get('llms_txt', ''));
         if ($content === '') {
             return self::defaultLlmsTxt();
+        }
+        if (! SeoWhatsAppPage::available()) {
+            $content = implode("\n", array_filter(explode("\n", $content), fn (string $line): bool => ! SeoWhatsAppPage::isOurLlmsLine($line)));
         }
 
         return $content;
@@ -1103,6 +1146,15 @@ class SeoHelper
             return '';
         }
 
+        if (in_array($field, ['title', 'description'], true) && ($page === SeoGuides::HUB_PAGE || SeoGuides::slugForPageKey($page) !== null)) {
+            $guide = SeoGuides::slugForPageKey($page);
+
+            return match (true) {
+                $guide === null => $field === 'title' ? SeoGuides::hubTitle($locale) : SeoGuides::hubDescription($locale),
+                default => $field === 'title' ? SeoGuides::title($guide, $locale) : SeoGuides::description($guide, $locale),
+            };
+        }
+
         $dialectSlug = SeoDialectPages::slugForPageKey($page);
         if ($dialectSlug !== null && in_array($field, ['title', 'description'], true)) {
             return $field === 'title'
@@ -1122,6 +1174,18 @@ class SeoHelper
             return $field === 'title'
                 ? SeoDialectPages::regionTitle($regionSlug, $locale)
                 : SeoDialectPages::regionDescription($regionSlug, $locale);
+        }
+
+        if ($page === SeoComparePages::PAGE && in_array($field, ['title', 'description'], true)) {
+            return $field === 'title' ? SeoComparePages::title($locale) : SeoComparePages::description($locale);
+        }
+
+        if ($page === SeoClaudePage::PAGE && in_array($field, ['title', 'description'], true)) {
+            return $field === 'title' ? SeoClaudePage::title($locale) : SeoClaudePage::description($locale);
+        }
+
+        if ($page === SeoWhatsAppPage::PAGE && in_array($field, ['title', 'description'], true)) {
+            return $field === 'title' ? SeoWhatsAppPage::title($locale) : SeoWhatsAppPage::description($locale);
         }
 
         $featureSlug = SeoFeaturePages::slugForPageKey($page);
@@ -1469,7 +1533,20 @@ class SeoHelper
         $isPublicProductPage = ($definition['indexable'] ?? false) && ! in_array($page, ['privacy', 'terms', 'cookies', 'contact'], true);
         if ($isPublicProductPage) {
             $webPage['about'] = ['@id' => $appId];
-            $graph[] = self::softwareApplicationNode($appId, $organizationId, $homeUrl, $locale);
+            $app = self::softwareApplicationNode($appId, $organizationId, $homeUrl, $locale);
+            // Members' rating of Listen, on the home page only and only while its last section
+            // shows the same figures to visitors (App\Support\Ratings\ListenRatings): a rating a
+            // visitor cannot see on the page is against the search engines' rules.
+            $rating = $page === 'home' && ! InApp::active() ? \App\Support\Ratings\ListenRatings::forSearchEngines($locale) : null;
+            if ($rating !== null) {
+                $app['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $rating['ratingValue'], 'ratingCount' => $rating['ratingCount'], 'bestRating' => '5', 'worstRating' => '1'];
+            }
+            $graph[] = $app;
+            // The iPhone and Android apps, on the home page only and never inside the apps
+            // (CLAUDE.md: the owner approved naming them in the structured data, 6 December 2026).
+            if ($page === 'home' && ! InApp::active()) {
+                array_push($graph, ...self::mobileApplicationNodes($appId, $organizationId, $locale));
+            }
             // The voice agents page is about the agents, a product of the studio's own.
             if ($page === 'agents_landing') {
                 $agentsId = $homeUrl.'#voice-agents';
@@ -1477,10 +1554,40 @@ class SeoHelper
                 $webPage['mainEntity'] = ['@id' => $agentsId];
                 $graph[] = self::voiceAgentNode($agentsId, $appId, $organizationId, $locale);
             }
+            if ($page === SeoWhatsAppPage::PAGE) {
+                $agentsId = $homeUrl.'#voice-agents';
+                $whatsappId = $homeUrl.'#whatsapp-agent';
+                $webPage['about'] = ['@id' => $whatsappId];
+                $webPage['mainEntity'] = ['@id' => $whatsappId];
+                $graph[] = self::voiceAgentNode($agentsId, $appId, $organizationId, $locale);
+                $graph[] = SeoWhatsAppPage::structuredData($whatsappId, $agentsId, $organizationId, $locale);
+            }
             $image = self::shareImageUrl($locale, $page);
             if ($image !== '') {
                 $webPage['primaryImageOfPage'] = ['@type' => 'ImageObject', 'url' => $image];
             }
+        }
+        // A guide is an article of Listen's own, about the studio.
+        $guide = SeoGuides::slugForPageKey($page);
+        if ($guide !== null) {
+            $article = [
+                '@type' => 'Article',
+                '@id' => $url.'#article',
+                'headline' => SeoGuides::title($guide, $locale),
+                'description' => $description,
+                'inLanguage' => $language,
+                'datePublished' => SeoGuides::PAGES[$guide]['published'],
+                'dateModified' => SeoGuides::PAGES[$guide]['updated'],
+                'author' => ['@id' => $organizationId],
+                'publisher' => ['@id' => $organizationId],
+                'mainEntityOfPage' => ['@id' => $url.'#webpage'],
+                'about' => ['@id' => $appId],
+            ];
+            $image = self::shareImageUrl($locale, $page);
+            if ($image !== '') {
+                $article['image'] = $image;
+            }
+            $graph[] = $article;
         }
         $graph[] = $webPage;
 
@@ -1526,10 +1633,12 @@ class SeoHelper
             }
         }
 
+        // JSON_HEX_TAG writes < and > as \u003C and \u003E, so a name such as
+        // "</script>" cannot end this script tag early. The data reads the same.
         return '<script type="application/ld+json">'.json_encode([
             '@context' => 'https://schema.org',
             '@graph' => $graph,
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE).'</script>';
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG).'</script>';
     }
 
     /**
@@ -1559,7 +1668,25 @@ class SeoHelper
             ];
         }
 
-        $name = self::localizedOverride("seo_{$page}_title", $locale, $locale === 'ar') ?: self::localizedDefault('title', $page, $locale);
+        if (SeoGuides::slugForPageKey($page) !== null) {
+            $trail[] = [
+                'name' => $locale === 'ar' ? 'الأدلة' : 'Guides',
+                'url' => self::pageUrl(SeoGuides::HUB_PAGE, $locale),
+            ];
+        }
+
+        if ($page === SeoWhatsAppPage::PAGE && self::voiceAgentsPublic()) {
+            $trail[] = [
+                'name' => $locale === 'ar' ? 'الوكلاء الصوتيون' : 'Voice agents',
+                'url' => self::pageUrl('agents_landing', $locale),
+            ];
+        }
+
+        $name = match (true) {
+            $page === SeoGuides::HUB_PAGE => $locale === 'ar' ? 'الأدلة' : 'Guides',
+            $page === SeoWhatsAppPage::PAGE => SeoWhatsAppPage::linkLabel($locale),
+            default => self::localizedOverride("seo_{$page}_title", $locale, $locale === 'ar') ?: self::localizedDefault('title', $page, $locale),
+        };
         $trail[] = ['name' => $name, 'url' => self::pageUrl($page, $locale)];
 
         return $trail;
@@ -1597,6 +1724,40 @@ class SeoHelper
         }
 
         return $node;
+    }
+
+    /**
+     * The Listen apps for iPhone and Android, each with its page on its store, for search
+     * engines only: the structured data names them, the page's text does not. No rating and no
+     * price: the apps show no plans. An app with no store address set is left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function mobileApplicationNodes(string $appId, string $organizationId, string $locale): array
+    {
+        $nodes = [];
+        foreach (['ios' => ['services.ios_app.store_url', 'iOS', 'iPhone'], 'android' => ['services.android_app.store_url', 'Android', 'Android']] as $key => [$config, $system, $device]) {
+            $store = trim((string) config($config, ''));
+            if (! Str::startsWith($store, 'https://')) {
+                continue;
+            }
+            $nodes[] = [
+                '@type' => 'MobileApplication',
+                '@id' => self::domainHomeUrl().'#app-'.$key,
+                'name' => self::siteName($locale),
+                'alternateName' => $locale === 'ar' ? 'تطبيق إسمع لـ'.($key === 'ios' ? 'الآيفون' : 'الأندرويد') : 'Listen for '.$device,
+                'url' => $store,
+                'installUrl' => $store,
+                'operatingSystem' => $system,
+                'applicationCategory' => 'MultimediaApplication',
+                'applicationSubCategory' => 'Text to speech',
+                'inLanguage' => ['ar', 'en'],
+                'isRelatedTo' => ['@id' => $appId],
+                'publisher' => ['@id' => $organizationId],
+            ];
+        }
+
+        return $nodes;
     }
 
     /**
@@ -1665,7 +1826,7 @@ class SeoHelper
         $spoken = StudioFacts::arabicDialects();
         $accents = StudioFacts::englishAccents();
 
-        return $locale === 'ar' ? [
+        $features = $locale === 'ar' ? [
             'يرد على المتصلين بالصوت ليلًا ونهارًا في أقل من ثانية، ويسمح لهم بمقاطعته',
             'يتحدث '.$spoken.' لهجة عربية والعربية الفصحى و'.$accents.' لكنة إنجليزية، وتختار أنت لهجته',
             'يرد عبر زر اتصال في موقعك، ورابطه الخاص، ورمز استجابة سريعة تطبعه',
@@ -1694,6 +1855,11 @@ class SeoHelper
             'Limits you choose: the longest call, the minutes a day and the calls at the same time',
             'A ready plugin for website builders, or one line pasted once, without a developer',
         ];
+        if (SeoWhatsAppPage::available()) {
+            $features[] = SeoWhatsAppPage::FEATURE[$locale === 'ar' ? 'ar' : 'en'];
+        }
+
+        return $features;
     }
 
     /**
@@ -1704,11 +1870,17 @@ class SeoHelper
     public static function voiceAgentFaq(?string $locale = null): array
     {
         $rate = number_format(AgentAccess::creditsPerMinute());
+        $faq = array_filter((array) __('agents_landing.faq', [], $locale), static fn ($qa): bool => is_array($qa) && count($qa) >= 2);
+        // Whether it answers WhatsApp, asked only while members can connect a number, and never
+        // inside the apps: the page prints these same questions.
+        if (SeoWhatsAppPage::mentioned()) {
+            $faq[] = (array) __('agents_landing.faq_whatsapp', ['credits' => number_format(AgentAccess::chatCreditsPerReply())], $locale);
+        }
 
         return array_values(array_map(static fn (array $qa): array => [
             'question' => (string) $qa[0],
             'answer' => str_replace(':rate', $rate, (string) $qa[1]),
-        ], array_filter((array) __('agents_landing.faq', [], $locale), static fn ($qa): bool => is_array($qa) && count($qa) >= 2)));
+        ], $faq));
     }
 
     /**
@@ -1720,7 +1892,8 @@ class SeoHelper
             // Paid monthly plans only: a $0 plan is the demo account, and a one-off pack is not a plan.
             $prices = Plan::query()->where('is_active', true)->where('price_cents', '>', 0)
                 ->where(fn ($query) => $query->whereNull('kind')->orWhere('kind', 'subscription'))
-                ->pluck('price_cents')->map(fn ($cents) => (int) $cents)->all();
+                // What a month costs a buyer: a standing offer is the plan's price.
+                ->get()->map(fn (Plan $plan): int => $plan->getStandingPriceCents())->all();
         } catch (\Throwable) {
             return null;
         }
@@ -1782,6 +1955,9 @@ class SeoHelper
         }
         if (self::voiceAgentsPublic()) {
             $list[] = $ar ? 'وكلاء صوتيون بالذكاء الاصطناعي يردون على عملاء نشاطك بلهجتهم، في موقعك أو عبر رابط أو رمز استجابة سريعة' : 'AI voice agents that answer a business\'s callers in their dialect, on its website, a link or a QR code';
+        }
+        if (SeoWhatsAppPage::available()) {
+            $list[] = $ar ? 'وكيل ذكي يرد على رسائل واتساب لنشاطك باللهجات العربية وبالإنجليزية' : 'An AI agent that answers a business\'s WhatsApp messages in Arabic dialects and English';
         }
 
         return array_merge($list, $ar ? [
@@ -2570,6 +2746,10 @@ HTML;
             'upgrade' => ['resources/views/upgrade.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             default => match (true) {
                 SeoFeaturePages::slugForPageKey($page) !== null => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoFeaturePages.php', 'app/Support/StudioFacts.php'],
+                $page === SeoComparePages::PAGE => ['resources/views/seo/compare.blade.php', 'app/Support/SeoComparePages.php', 'app/Support/StudioFacts.php'],
+                $page === SeoWhatsAppPage::PAGE => ['resources/views/seo/whatsapp.blade.php', 'app/Support/SeoWhatsAppPage.php', 'app/Support/StudioFacts.php'],
+                $page === SeoClaudePage::PAGE => ['resources/views/seo/claude.blade.php', 'app/Support/SeoClaudePage.php', 'app/Support/StudioFacts.php', 'lang/en/developers.php', 'lang/ar/developers.php'],
+                SeoGuides::slugForPageKey($page) !== null, $page === SeoGuides::HUB_PAGE => ['resources/views/seo/guide.blade.php', 'resources/views/seo/guides.blade.php', 'app/Support/SeoGuides.php', 'app/Support/StudioFacts.php'],
                 SeoDialectPages::slugForPageKey($page) !== null, SeoDialectPages::regionSlugForPageKey($page) !== null, $page === SeoDialectPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoDialectPages.php', 'app/Support/ArabicDialects.php'],
                 SeoEnglishPages::slugForPageKey($page) !== null, $page === SeoEnglishPages::HUB_PAGE => ['resources/views/seo/landing-page.blade.php', 'app/Support/SeoEnglishPages.php', 'app/Support/EnglishAccents.php'],
                 default => [],
@@ -2650,9 +2830,10 @@ HTML;
 
     /**
      * The version in an icon's or share picture's address: a number from the file's content, not its
-     * date. Every deploy uploads every file again, so a date changed the address each time although the
-     * picture had not, and Google, which wants a site icon's address to stay the same, kept its old copy.
-     * Now the address changes only when the picture does. Worked out once a file (by path, date and size).
+     * date. A deploy that writes every file again (as all of them did once, and as one still does when it
+     * falls back) changes every date, so a date changed the address although the picture had not, and
+     * Google, which wants a site icon's address to stay the same, kept its old copy. Now the address
+     * changes only when the picture does. Worked out once a file (by path, date and size).
      */
     private static function contentVersion(string $file): string
     {

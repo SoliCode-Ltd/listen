@@ -164,6 +164,22 @@ class SeoProductClaimsTest extends TestCase
         $this->assertStringContainsString('"offerCount":2', $html);
     }
 
+    public function test_a_standing_offer_is_the_price_search_engines_are_told(): void
+    {
+        Plan::factory()->create(['price_cents' => 0, 'is_active' => true]);
+        // 30% off for as long as the buyer stays subscribed: a month costs $9.00.
+        Plan::factory()->create(['price_cents' => 1286, 'is_active' => true, 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FOREVER, 'discount_ends_at' => now()->addDays(5)]);
+        // 30% off the first month only: the price is still $70.00.
+        Plan::factory()->create(['price_cents' => 7000, 'is_active' => true, 'discount_percentage' => 30,
+            'discount_duration' => Plan::DISCOUNT_FIRST_PAYMENT, 'discount_ends_at' => now()->addDays(5)]);
+
+        $html = $this->page('en', 'pricing')->assertOk()->getContent();
+
+        $this->assertStringContainsString('"lowPrice":"9.00"', $html);
+        $this->assertStringContainsString('"highPrice":"70.00"', $html);
+    }
+
     private function page(string $locale, string $route, array $params = []): \Illuminate\Testing\TestResponse
     {
         app()->setLocale($locale);

@@ -6,7 +6,8 @@
      the agent's own voice from the voice library, women and men. Each page has its own language's
      calls only: Saudi, Emirati, Egyptian and Lebanese on the Arabic pages; American, British and
      Irish on the English pages. --}}
-@props(['size' => 'home', 'visual' => 'orb'])
+{{-- footnote: the line under the call, when a page words it in its own way (the homepage's is shorter). --}}
+@props(['size' => 'home', 'visual' => 'orb', 'footnote' => null])
 @php
   $english = app()->getLocale() === 'en';
   $calls = (array) __('agents_landing.real_calls');
@@ -35,7 +36,7 @@
       'result' => ['title' => $title, 'name' => $name, 'phone' => $phone, 'note' => $show($note)],
     ];
   }
-  $labels = ['play' => __('agents_landing.real_play'), 'again' => __('agents_landing.real_again'), 'note' => __('agents_landing.real_note')];
+  $labels = ['play' => __('agents_landing.real_play'), 'again' => __('agents_landing.real_again'), 'note' => filled($footnote) ? $footnote : __('agents_landing.real_note')];
   $svg = [
     'check' => '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     'person' => '<circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/>',
@@ -48,10 +49,11 @@
 @endphp
 {{-- visual "face": the agent's photo with rings that follow the voice, for a page that already has its one orb. --}}
 <div {{ $attributes->merge(['class' => 'agl-real is-'.$size.($visual === 'face' ? ' has-face' : '')]) }} data-agl-real data-vs-cast>
-  {{-- Which call: one tab each, a row of its own so every name has room. --}}
+  {{-- Which call: one tab each, a row of its own so every name has room (on the homepage, small pills
+       with the country's flag). --}}
   <div class="agl-real-switch" role="radiogroup" aria-label="{{ __('agents_landing.real_switch') }}">
     @foreach($order as $key)
-      <button type="button" role="radio" aria-checked="{{ $loop->first ? 'true' : 'false' }}" data-agl-real-pick="{{ $key }}">{{ $data[$key]['label'] }}</button>
+      <button type="button" role="radio" aria-checked="{{ $loop->first ? 'true' : 'false' }}" data-agl-real-pick="{{ $key }}">@if($size === 'wide' && $data[$key]['flag'])<img src="{{ $data[$key]['flag'] }}" alt="" width="18" height="18" loading="lazy">@endif<span>{{ $data[$key]['label'] }}</span></button>
     @endforeach
   </div>
 

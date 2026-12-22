@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\PaymentResource\Pages\ListPayments;
+use App\Filament\Resources\PaymentResource\Pages\MemberPayments;
 use App\Filament\Resources\PaymentResource\Pages\ViewPayment;
 use App\Filament\Resources\SubscriptionResource\Pages\ListSubscriptions;
 use App\Filament\Widgets\BusinessPaymentMethods;
@@ -234,7 +235,9 @@ class PaymentMethodsTest extends TestCase
         Payment::query()->create(['user_id' => $admin->id, 'reference' => 'charge:ch_admin', 'method' => Payment::METHOD_GOOGLE_PAY,
             'amount_minor' => 100, 'currency' => 'USD', 'paid_at' => now()]);
 
-        Livewire::test(ListPayments::class)->assertOk()->assertSee('Apple Pay')->assertSee('Visa •••• 6753 · SA')->assertSee('15.40 USD');
+        // One row per member, then each of the member's payments with its card.
+        Livewire::test(ListPayments::class)->assertOk()->assertSee('Apple Member')->assertSee('Apple Pay')->assertSee('15.40 USD');
+        Livewire::test(MemberPayments::class, ['user' => $apple->id])->assertOk()->assertSee('Apple Pay')->assertSee('Visa •••• 6753 · SA')->assertSee('15.40 USD');
         // Payments takes the place of the old "Saved cards" page (the cards stay kept for renewals).
         $this->get('/admin/payments')->assertOk();
         $this->get('/admin/saved-payment-methods')->assertNotFound();

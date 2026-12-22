@@ -2,6 +2,7 @@
 
 namespace App\Services\Analytics;
 
+use App\Models\Expense;
 use App\Services\Acquisition\SourceReport;
 use App\Support\Countries;
 use Dompdf\Dompdf;
@@ -75,6 +76,9 @@ class BusinessReportPdf
         $complete = array_values(array_filter($monthly, fn (array $row) => ! $row['partial']));
 
         $mrr = (float) ($unit['mrr_usd'] ?? (($revenue['mrr_cents'] ?? 0) / 100));
+        $lastMonth = $unit['last_month'] ?? null;
+        // Shown only on the provider's own bill: the platform's count, at list prices, is not what was charged.
+        $marginAfterAi = ($lastMonth['providers_billed'] ?? false) ? ($lastMonth['margin_after_providers'] ?? null) : null;
         $newPrev = (int) ($members['new_prev_30d'] ?? 0);
         $new30 = (int) ($members['new_30d'] ?? 0);
 
@@ -101,7 +105,12 @@ class BusinessReportPdf
                 ['label' => 'Audio created', 'value' => $this->num($generations['audio_minutes_30d'] ?? 0).' min', 'note' => $this->num($generations['last_30d'] ?? 0).' generations'],
                 ['label' => 'Monthly revenue (MRR)', 'value' => $this->money($mrr), 'note' => $this->money($mrr * 12).' annual run rate'],
                 ['label' => 'Paying members', 'value' => $this->num($revenue['members_on_paid_plans'] ?? 0), 'note' => $this->pct($revenue['paid_conversion'] ?? 0, 2).' of members'],
-                ['label' => 'Gross margin', 'value' => isset($unit['gross_margin_rate']) && $unit['gross_margin_rate'] !== null ? $this->pct($unit['gross_margin_rate']) : '—', 'note' => 'Revenue after voice API costs'],
+                ['label' => 'Margin after AI costs', 'value' => $marginAfterAi === null ? '—' : $this->pct($marginAfterAi),
+                    'note' => match (true) {
+                        ! $lastMonth => 'No complete month yet',
+                        $marginAfterAi === null && ($lastMonth['income_usd'] ?? 0) > 0 => $this->monthName($lastMonth['month']).': provider bill not recorded yet',
+                        default => $this->monthName($lastMonth['month']).': income after AI provider costs',
+                    }],
             ],
 
             'highlights' => $this->highlights($s, $complete, $languages, $languageTotal),
@@ -151,9 +160,58 @@ class BusinessReportPdf
             'trials' => $s['trials'] ?? [],
             'manual' => $s['manual_payments'] ?? [],
             'unit' => $unit,
+            'lastMonth' => $lastMonth ? ['label' => $this->monthName($lastMonth['month']), 'margin_after_providers' => $marginAfterAi] + $lastMonth : null,
+            'profit' => $this->profit($s['profit'] ?? []),
             'api' => $apiTotals,
             'channels' => $s['growth_channels'] ?? [],
             'sources' => $this->sources($s['sources'] ?? []),
+        ];
+    }
+
+    /**
+     * Money in and out by month (App\Support\Billing\MonthlyProfit), oldest month first,
+     * ready for the Income and spending page. Everything stays in whole cents: a row's
+     * income less its four kinds of spending is its profit, and each column adds up to
+     * its total, exactly.
+     *
+     * @return array{available: bool, rows: list<array<string, mixed>>, totals: array<string, int>, counted: bool, fees_known: bool, unconverted: list<string>, rates: array<string, float>}
+     */
+    private function profit(array $profit): array
+    {
+        $months = array_reverse($profit['period']['months'] ?? []);
+        $rows = [];
+        foreach ($months as $row) {
+            $ads = (int) ($row['spending'][Expense::ADS] ?? 0);
+            $rows[] = [
+                'label' => $this->monthName($row['month']),
+                'partial' => (bool) $row['current'],
+                'income' => (int) $row['income_usd_minor'],
+                'fees' => (int) $row['fees_usd_minor'],
+                // Not read in full from the payment processor: shown as unknown, never as nothing.
+                'fees_known' => (bool) $row['fees_known'],
+                'providers' => (int) $row['providers_usd_minor'],
+                // Counted by the platform: the provider's own bill for the month is not recorded.
+                'counted' => $row['providers_basis'] !== 'bill' && (int) $row['providers_usd_minor'] > 0,
+                'ads' => $ads,
+                'other' => array_sum($row['spending']) - $ads,
+                'profit' => (int) $row['profit_usd_minor'],
+            ];
+        }
+        $totals = ['income' => 0, 'fees' => 0, 'providers' => 0, 'ads' => 0, 'other' => 0, 'profit' => 0];
+        foreach ($rows as $row) {
+            foreach ($totals as $key => $sum) {
+                $totals[$key] = $sum + $row[$key];
+            }
+        }
+
+        return [
+            'available' => $rows !== [],
+            'rows' => $rows,
+            'totals' => $totals,
+            'counted' => collect($rows)->contains('counted', true),
+            'fees_known' => collect($rows)->every(fn (array $row): bool => $row['fees_known']),
+            'unconverted' => array_values($profit['unconverted'] ?? []),
+            'rates' => $profit['rates'] ?? [],
         ];
     }
 
@@ -433,11 +491,26 @@ class BusinessReportPdf
         return ($ratio >= 0 ? '+' : '−').number_format(abs($ratio) * 100, 0).'%';
     }
 
+    /**
+     * Dollars. An amount with cents always shows them, whatever its size: a figure
+     * rounded to the dollar would stop the rows of a table adding up to its total.
+     */
     public function money(int|float|null $usd, int $decimals = 0): string
     {
-        $usd = (float) ($usd ?? 0);
-        $decimals = $decimals === 0 && abs($usd) < 100 && floor($usd) !== $usd ? 2 : $decimals;
+        $usd = round((float) ($usd ?? 0), max(2, $decimals));
+        $decimals = $decimals === 0 && floor($usd) !== $usd ? 2 : $decimals;
 
         return ($usd < 0 ? '−' : '').'$'.number_format(abs($usd), $decimals);
+    }
+
+    /** Whole cents as dollars, always with the cents. */
+    public function cents(int $minor): string
+    {
+        return ($minor < 0 ? '−' : '').'$'.number_format(abs($minor) / 100, 2);
+    }
+
+    public function monthName(string $ym): string
+    {
+        return Carbon::createFromFormat('Y-m-d', $ym.'-01')->format('F Y');
     }
 }

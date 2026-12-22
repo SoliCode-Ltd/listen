@@ -229,9 +229,14 @@ class PricingPageLinesTest extends TestCase
         };
 
         $html = $table();
-        // Every value on each card is in the table, and each plan's credits a month.
+        // Every value on each card is in the table, and each plan's credits a month. The lines every
+        // plan shares (premium voices, full control) are said once under the cards instead.
+        $saidOnce = array_map(fn (string $key): string => __('ui.pricing.lines.label_'.$key, [], $locale), PlanPricingLines::SAID_ONCE);
         foreach ([$starter, $creator] as $plan) {
-            foreach ($this->lines($plan, $locale) as $value) {
+            foreach ($this->lines($plan, $locale) as $label => $value) {
+                if (in_array($label, $saidOnce, true)) {
+                    continue;
+                }
                 $this->assertStringContainsString(e($value), $html);
             }
             $this->assertStringContainsString('>'.number_format($plan->monthly_chars).'<', str_replace(["\n", ' '], '', $html));
@@ -267,14 +272,15 @@ class PricingPageLinesTest extends TestCase
             $this->assertNotFalse($usage, $locale);
             $this->assertNotFalse($voices, $locale);
             $minutes = strpos($html, __('ui.pricing.lines.label_voice_minutes'), $usage);
-            $quality = strpos($html, __('ui.pricing.lines.label_voice_quality'), $voices);
-            $this->assertTrue($usage < $minutes && $minutes < $voices && $voices < $quality, $locale);
+            $commercial = strpos($html, __('ui.pricing.lines.label_commercial_use'), $voices);
+            $this->assertTrue($usage < $minutes && $minutes < $voices && $voices < $commercial, $locale);
             $this->assertSame(2, substr_count($html, 'class="compare-group"'), $locale);
 
-            // The trust line under the cards is gone; a quiet band offers more minutes or a team plan instead.
+            // The trust line under the cards is gone; a quiet band speaks to companies and developers
+            // and leads to the developer docs, so a company can start on its own.
             $page->assertDontSee('plans-trust', false);
             $page->assertSee(__('ui.pricing.team_title'));
-            $page->assertSee('contact-us?topic=billing', false);
+            $page->assertSee('href="'.route('developers').'"', false);
             // The closing panel carries the Listen orb.
             $page->assertSee('class="orb closing-orb is-live"', false);
         }

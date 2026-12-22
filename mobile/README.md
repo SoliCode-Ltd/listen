@@ -170,7 +170,7 @@ No other company or product is named, and no price.
 
 | | Arabic (`ar`) | English (`en-US`) |
 |---|---|---|
-| App name (30 max) | `إسمع: استوديو الصوت العربي` | `Listen: Arabic AI Voice Studio` |
+| App name (30 max) | `Listen \| إسمع` | `Listen \| إسمع` |
 | Short description (80 max) | `حوّل النص إلى صوت طبيعي بالعربية والإنجليزية، باللهجة التي تختارها.` | `Turn text into natural Arabic and English speech, in the dialect you choose.` |
 
 **Full description, Arabic**

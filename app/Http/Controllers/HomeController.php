@@ -14,6 +14,8 @@ use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\TrialEligibilityService;
+use App\Services\BlockedGenerationLogger;
+use App\Services\ContentSafety\TextContentCheck;
 use App\Services\DemoFraudService;
 use App\Services\DemoLinkedAccounts;
 use App\Services\DemoSamePerson;
@@ -40,12 +42,18 @@ use App\Support\FreeAllowance;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
+use App\Support\InApp\InApp;
+use App\Support\KeepWords;
 use App\Support\LongFormSamples;
 use App\Support\PlanPricingLines;
+use App\Support\SeoClaudePage;
+use App\Support\SeoComparePages;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoFeaturePages;
+use App\Support\SeoGuides;
 use App\Support\SeoHelper;
+use App\Support\SeoWhatsAppPage;
 use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
 use App\Support\SpeechLanguages;
@@ -261,12 +269,35 @@ class HomeController extends Controller
      */
     public function samplesPage()
     {
-        $isArabicLocale = app()->getLocale() === 'ar';
-        $language = $isArabicLocale ? 'ar' : 'en';
+        $language = app()->getLocale() === 'ar' ? 'ar' : 'en';
+        $data = $this->samplesPageData($language);
+
+        return view('samples', $data + [
+            'environments' => $this->environmentSamples($language),
+            'longReads' => LongFormSamples::forPage($language),
+            'designedVoices' => $this->designedVoices($language),
+        ]);
+    }
+
+    /**
+     * The samples page's voices in one language (each speaker once, in their own dialect or
+     * accent), for the page a shared voice's link opens ("More voices").
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function sampleVoices(string $language): array
+    {
+        return $this->samplesPageData($language === 'ar' ? 'ar' : 'en')['voices'];
+    }
+
+    /** @return array{voices: array, moodVoices: array, dialogues: array, stageCast: array} */
+    private function samplesPageData(string $language): array
+    {
+        $isArabicLocale = $language === 'ar';
 
         // Each page holds its own language: Arabic samples on the Arabic page, English on the English one.
         // The key names the data's shape, so a deploy never reads a copy cached by older code.
-        $data = Cache::remember('samples_page:v4:'.$language, 300, function () use ($isArabicLocale, $language): array {
+        return Cache::remember('samples_page:v4:'.$language, 300, function () use ($isArabicLocale, $language): array {
             $cards = VoiceSample::query()
                 ->active()
                 ->whereIn('category', ['hero', 'dialogue'])
@@ -288,12 +319,6 @@ class HomeController extends Controller
                 'stageCast' => $this->samplesStageCast($showcase, $language),
             ];
         });
-
-        return view('samples', $data + [
-            'environments' => $this->environmentSamples($language),
-            'longReads' => LongFormSamples::forPage($language),
-            'designedVoices' => $this->designedVoices($language),
-        ]);
     }
 
     /**
@@ -652,6 +677,99 @@ class HomeController extends Controller
         ]);
     }
 
+    /**
+     * Listen's plans beside another company's (App\Support\SeoComparePages): shown only
+     * while that company's figures were read recently.
+     */
+    public function comparePage(Request $request)
+    {
+        abort_unless(SeoComparePages::available(), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoComparePages::content($locale);
+
+        return view('seo.compare', [
+            'page' => SeoComparePages::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /**
+     * Text to speech in Claude (App\Support\SeoClaudePage): shown only while the MCP server
+     * runs here.
+     */
+    public function claudePage(Request $request)
+    {
+        abort_unless(SeoClaudePage::available(), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoClaudePage::content($locale);
+
+        return view('seo.claude', [
+            'page' => SeoClaudePage::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /**
+     * An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): shown only while any member can
+     * connect a number of their own; otherwise it is not there.
+     */
+    public function whatsappPage(Request $request)
+    {
+        abort_unless(SeoWhatsAppPage::available(), 404);
+        // Never inside the apps (CLAUDE.md), also where the app shows the site's other pages.
+        if (InApp::active($request)) {
+            return redirect()->to(InApp::homeUrl());
+        }
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoWhatsAppPage::content($locale);
+
+        return view('seo.whatsapp', [
+            'page' => SeoWhatsAppPage::PAGE,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'],
+            'ctaPrimaryUrl' => $request->user() ? route('voice-agents.index') : route('register', ['next' => 'agents']),
+        ]);
+    }
+
+    /** The list of guides (/guides). */
+    public function guidesPage(Request $request)
+    {
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+
+        return view('seo.guides', [
+            'page' => SeoGuides::HUB_PAGE,
+            'guides' => SeoGuides::links($locale),
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+        ]);
+    }
+
+    /** One guide (/guides/{guide}): an article with steps, the studio's own recordings and a FAQ. */
+    public function guidePage(Request $request, string $guide)
+    {
+        abort_unless(SeoGuides::exists($guide), 404);
+        $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
+        $content = SeoGuides::content($guide, $locale);
+        $dialect = SeoGuides::PAGES[$guide]['dialect'] ?? null;
+        $kind = SeoGuides::PAGES[$guide]['samples'][0];
+
+        return view('seo.guide', [
+            'page' => SeoGuides::pageKey($guide),
+            'guide' => $guide,
+            'pageContent' => $content,
+            'faqItems' => $content['faqs'] ?? [],
+            'ctaPrimaryUrl' => $request->user() ? route('dashboard') : route('register'),
+            'samples' => $this->seoSamples($kind, $locale, $kind === 'codes' && $dialect
+                ? ['language' => 'ar', 'codes' => array_column(SeoDialectPages::accents($dialect), 'code')]
+                : []),
+            'dialect' => $dialect,
+            'otherGuides' => array_values(array_filter(SeoGuides::links($locale), fn (array $l): bool => $l['slug'] !== $guide)),
+        ]);
+    }
+
     public function dialectPage(Request $request, string $dialect)
     {
         $locale = str_starts_with(strtolower((string) app()->getLocale()), 'ar') ? 'ar' : 'en';
@@ -717,7 +835,8 @@ class HomeController extends Controller
                 'ar' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                     'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
+                    'dialect' => TtsStudioConfig::startingDialect('ar', $member, $request),
                 ],
                 'en' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -914,6 +1033,7 @@ class HomeController extends Controller
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -971,6 +1091,9 @@ class HomeController extends Controller
                 'pitch' => $validated['pitch'] ?? 0.0,
             ], $demoPlan);
             $studioOptions['on_default'] = $onDefault;
+            // "Keep my words exactly", as in the studio (App\Support\KeepWords): not with a translation.
+            $keepWords = KeepWords::asked($validated['keep_words'] ?? null, $tier) && ! ($validated['translate'] ?? false);
+            $studioOptions[KeepWords::KEY] = $keepWords;
             $voiceMeta = VoiceCatalog::voiceMeta($voiceName);
 
             $voiceOptions = [
@@ -985,7 +1108,7 @@ class HomeController extends Controller
                 'emotion' => $studioOptions['emotion'],
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
-            ];
+            ] + ($keepWords ? [KeepWords::KEY => true] : []);
             if ($isDialogue) {
                 $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
                     $validated['dialogue_speakers'] ?? [],
@@ -1001,10 +1124,21 @@ class HomeController extends Controller
                 (int) $request->user()->id,
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
             );
-            $voiceOptions['pronounce'] = $forVoice['keep'];
+            // The member's own words changed what the voice reads: that text is read too, like the typed one.
+            if ($forVoice['keep'] !== []) {
+                $this->checkSpokenDemoText($forVoice['text'], $textForSpeech, $validated['style_prompt'] ?? null);
+            }
+            // As in the studio: the variety's own fixed spellings («جهال» in an Iraqi voice is written «جُهال»).
+            $inDialect = SpeechText::forDialect(
+                $forVoice['text'],
+                $studioOptions['dialect'] ?? null,
+                $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
+                $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'dialect', 'name') : [],
+            );
+            $voiceOptions['pronounce'] = array_values(array_unique(array_merge($forVoice['keep'], $inDialect['keep'])));
 
             $audio = $ttsService->synthesizeAdvanced(
-                $forVoice['text'],
+                $inDialect['text'],
                 $validated['target_language'],
                 $voiceOptions,
                 $demoRoutingPlan,
@@ -1098,6 +1232,8 @@ class HomeController extends Controller
                 'voice_tier' => $tier,
                 'voice_tier_label' => VoiceTier::label($tier),
                 'audio_url' => AudioUrl::fromPath($audio['audio_path']),
+                // The voice the member can rate ("Did this sound right?"), when it was kept.
+                'rating_id' => $generation?->id ? (int) $generation->id : null,
                 'duration_seconds' => $audio['duration_seconds'] ?? $speechEstimate['seconds'],
                 'estimated_chars' => $estimate['chars'],
                 'quota' => $quota,
@@ -1160,6 +1296,38 @@ class HomeController extends Controller
         } finally {
             $spend->stop();
         }
+    }
+
+    /**
+     * The demo's text as the voice reads it, with the member's saved pronunciations
+     * (App\Support\Pronunciations): refused like a typed text, by the word list
+     * (DoesNotContainProfanity: a saved spelling joined to a letter can build a listed word,
+     * whether or not the reader is on) and by the reader (PassesContentCheck), and thrown
+     * inside the preview's try, so the demo's characters are given back.
+     */
+    private function checkSpokenDemoText(string $spokenText, string $textForSpeech, ?string $direction): void
+    {
+        $words = app(ProfanityFilter::class);
+        $match = $words->firstMatch($spokenText);
+        if ($match !== null && ! $words->containsProfanity($textForSpeech)) {
+            app(BlockedGenerationLogger::class)->logFromValidation($spokenText, $match, 'text');
+
+            throw ValidationException::withMessages(['text' => __('ui.backend.generation_text_prohibited')]);
+        }
+        if (! TextContentCheck::enabled()) {
+            return;
+        }
+        $ruling = app(TextContentCheck::class)->check($spokenText, $direction, 8);
+        if ($ruling['verdict'] !== TextContentCheck::REFUSED) {
+            return;
+        }
+        app(BlockedGenerationLogger::class)->logFromValidation(
+            $spokenText,
+            ['language' => '', 'term' => BlockedGenerationLogger::CHECK_LABEL.': '.$ruling['category']],
+            'text',
+        );
+
+        throw ValidationException::withMessages(['text' => __('ui.backend.generation_text_prohibited')]);
     }
 
     /**
@@ -1776,6 +1944,8 @@ class HomeController extends Controller
                 'free_try_chars' => ! $plan->isPack() && (int) $plan->price_cents <= 0 ? $freeTryChars : null,
             ];
         })->values();
+        // What every plan shares (premium voices, full control) is said once, under "Also on every plan".
+        $mapped = collect(PlanPricingLines::withoutShared($mapped->all(), $locale));
 
         $featuredSlug = (string) ($mapped->firstWhere('is_featured', true)['slug'] ?? '');
         $popularSlug = $featuredSlug !== ''
@@ -2050,7 +2220,11 @@ class HomeController extends Controller
                 'quota_limit_chars' => isset($quota['limit_chars']) ? (int) $quota['limit_chars'] : null,
                 'quota_remaining_chars' => isset($quota['remaining_chars']) ? (int) $quota['remaining_chars'] : null,
                 'metadata' => [
+                    // The website, the Android app or the iPhone app (GenerationSource).
+                    'made_in' => \App\Support\GenerationSource::studio($request),
                     'on_default' => is_array($studioOptions['on_default'] ?? null) ? $studioOptions['on_default'] : null,
+                    // "Keep my words exactly": saved only when it was on, as on a studio voice.
+                    ...(($studioOptions[KeepWords::KEY] ?? false) === true ? [KeepWords::KEY => true] : []),
                     'voice_meta' => is_array($voiceMeta) ? [
                         'gender' => $voiceMeta['gender'] ?? null,
                         'language' => $voiceMeta['language'] ?? null,

@@ -6,6 +6,7 @@ use App\Filament\Resources\AgentResource;
 use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Services\Agents\AgentCalls;
+use App\Services\WhatsApp\WhatsAppReplies;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -44,6 +45,9 @@ final class AgentPurge
                     CallRecordings::forget($row);
                 }
             });
+        // Its WhatsApp replies still waiting to go out never will: their credits go back while its
+        // conversations are still there to give them back from.
+        rescue(fn () => app(WhatsAppReplies::class)->agentGone($agent), null, false);
         DB::transaction(function () use ($agent): void {
             // Its calls, call buttons and websites go with it (the database's own links).
             $agent->forceDelete();

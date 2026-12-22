@@ -3,25 +3,33 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Http\Middleware\CaptureAdClickId;
 use App\Services\Acquisition\VisitSources;
 use App\Services\PlanAccessService;
+use App\Services\Sharing\VoiceShares;
 use App\Support\MailboxKey;
 use Database\Factories\UserFactory;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Cashier\Billable;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\HasApiTokens;
 
-class User extends Authenticatable implements FilamentUser, OAuthenticatable
+class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
     use Billable, HasApiTokens, HasFactory, Notifiable;
@@ -57,6 +65,20 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             // How the member found the site, when they made the account themselves (every way of
             // signing up passes here: email, Google, Apple, phone, the app). Never fails the sign-up.
             app(VisitSources::class)->recordSignUp($user);
+
+            // Made after opening a shared voice's link: its page among the visits kept above (only where
+            // the visitor may be followed; read from this request, whose cookie is still there).
+            try {
+                $request = request();
+                if ($request->route() !== null && ! Auth::guard('web')->check() && CaptureAdClickId::mayTrack($request)) {
+                    $token = VoiceShares::tokenFromVisits(app(VisitSources::class)->read($request));
+                    if ($token !== null) {
+                        app(VoiceShares::class)->signedUp($token, $user);
+                    }
+                }
+            } catch (\Throwable) {
+                // Counting never stands in the way of an account.
+            }
         });
     }
 
@@ -101,7 +123,54 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
         'remember_token',
         'api_key_hash',
         'apple_refresh_token',
+        // The admin's authenticator app (App\Support\Admin\AdminAuthenticator): never in any output.
+        'app_authentication_secret',
+        'app_authentication_recovery_codes',
+        'app_authentication_failures',
+        'app_authentication_failures_total',
+        'app_authentication_failed_at',
+        'app_authentication_enrol_code',
+        'app_authentication_enrol_expires_at',
     ];
+
+    /** The longest picture address kept, once the column takes long ones (its migration); 255 until then. */
+    public const AVATAR_MAX = 2048;
+
+    public const AVATAR_LIMIT_CACHE = 'users.google_avatar.limit';
+
+    /**
+     * The member's Google picture: an address Google gives, which can be far
+     * longer than most. One the column cannot hold is left out (the member
+     * gets their initial) instead of failing the sign-up.
+     */
+    protected function googleAvatar(): Attribute
+    {
+        return Attribute::make(set: static fn (mixed $value): ?string => self::avatarThatFits($value));
+    }
+
+    /** The address as it can be stored, or null when it is empty or too long for the column. */
+    public static function avatarThatFits(mixed $value): ?string
+    {
+        if (! is_string($value) || ($value = trim($value)) === '') {
+            return null;
+        }
+
+        return mb_strlen($value) <= self::avatarLimit() ? $value : null;
+    }
+
+    /** What the column holds on this server: read once a day, and again when its migration runs. */
+    private static function avatarLimit(): int
+    {
+        try {
+            return (int) Cache::remember(self::AVATAR_LIMIT_CACHE, now()->addDay(), static function (): int {
+                $type = strtolower((string) Schema::getColumnType('users', 'google_avatar'));
+
+                return str_contains($type, 'text') ? self::AVATAR_MAX : 255;
+            });
+        } catch (\Throwable) {
+            return 255;
+        }
+    }
 
     public function planSubscriptions(): HasMany
     {
@@ -115,6 +184,12 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
     public function latestActiveSubscription(): HasOne
     {
         return $this->hasOne(Subscription::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('status', 'active'));
+    }
+
+    /** Every payment the member made (App\Services\Billing\PaymentLedger). */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 
     public function usageCounters(): HasMany
@@ -204,7 +279,56 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             'favorite_voices' => 'array',
             // Lets the site tell Apple to forget the member's link (App\Services\Auth\AppleSignIn).
             'apple_refresh_token' => 'encrypted',
+            // The admin's authenticator app: its secret, and the recovery codes (as hashes).
+            'app_authentication_secret' => 'encrypted',
+            'app_authentication_recovery_codes' => 'encrypted:array',
+            'app_authentication_failures' => 'integer',
+            'app_authentication_failures_total' => 'integer',
+            'app_authentication_failed_at' => 'datetime',
+            'app_authentication_enrol_expires_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The secret of the admin's authenticator app (App\Support\Admin\AdminAuthenticator), or
+     * null when none is set up yet (and for every member).
+     */
+    public function getAppAuthenticationSecret(): ?string
+    {
+        $secret = $this->getAttribute('app_authentication_secret');
+
+        return is_string($secret) && $secret !== '' ? $secret : null;
+    }
+
+    public function saveAppAuthenticationSecret(#[\SensitiveParameter] ?string $secret): void
+    {
+        $this->forceFill(['app_authentication_secret' => $secret])->save();
+    }
+
+    /** The name the authenticator app shows beside the codes: the admin's email (or phone). */
+    public function getAppAuthenticationHolderName(): string
+    {
+        return $this->displayContact();
+    }
+
+    /**
+     * The recovery codes still unused, as hashes (each works once).
+     *
+     * @return ?array<string>
+     */
+    public function getAppAuthenticationRecoveryCodes(): ?array
+    {
+        $codes = $this->getAttribute('app_authentication_recovery_codes');
+
+        return is_array($codes) ? array_values(array_filter($codes, 'is_string')) : null;
+    }
+
+    /**
+     * @param  ?array<string>  $codes
+     */
+    public function saveAppAuthenticationRecoveryCodes(#[\SensitiveParameter] ?array $codes): void
+    {
+        $this->forceFill(['app_authentication_recovery_codes' => $codes])->save();
     }
 
     public function canAccessPanel(Panel $panel): bool
@@ -263,5 +387,11 @@ class User extends Authenticatable implements FilamentUser, OAuthenticatable
             'api_key_last4' => null,
             'api_key_created_at' => null,
         ])->save();
+    }
+
+    /** The member's "Did this sound right?" ratings, one per voice they rated. Content → Voice ratings. */
+    public function voiceRatings(): HasMany
+    {
+        return $this->hasMany(VoiceRating::class);
     }
 }

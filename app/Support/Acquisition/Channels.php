@@ -32,6 +32,8 @@ final class Channels
 
     public const INVITE = 'invite';
 
+    public const SHARED_VOICE = 'shared_voice';
+
     public const APP_STORE = 'app_store';
 
     public const APP = 'app';
@@ -56,6 +58,7 @@ final class Channels
         self::SOCIAL => 'Social media',
         self::EMAIL => 'Email',
         self::INVITE => 'Invite links',
+        self::SHARED_VOICE => 'Shared voices',
         self::APP_STORE => 'App stores',
         self::APP => 'Phone app',
         self::WEBSITE => 'Other websites',
@@ -76,6 +79,7 @@ final class Channels
         self::SOCIAL => 'A link on a social network or in a chat app that shows it: Facebook, Instagram, YouTube, TikTok, X, Telegram… A Facebook or Instagram ad without a paid tag lands here too.',
         self::EMAIL => 'A link in an email (a webmail, or a link tagged utm_medium=email).',
         self::INVITE => 'A member\'s invite link.',
+        self::SHARED_VOICE => 'A voice a member shared (its link, /s/…), from wherever it was passed on: WhatsApp, a social network, a message.',
         self::APP_STORE => 'The app stores\' pages.',
         self::APP => 'Signed up in the Android or iPhone app, with no visit to the website before.',
         self::WEBSITE => 'A link on another website.',
@@ -196,6 +200,10 @@ final class Channels
             if (in_array($marker, $clicks, true)) {
                 return [self::OTHER_ADS, $name];
             }
+        }
+        // A member's shared voice: wherever it was passed on (Facebook adds its marker to every link).
+        if ($touch->isSharedVoice()) {
+            return [self::SHARED_VOICE, $site[1] ?? ($touch->host !== '' ? $touch->host : 'Shared voice')];
         }
         if (in_array('fbclid', $clicks, true)) {
             // Facebook and Instagram mark ad clicks and ordinary links alike: only a paid tag tells them apart.

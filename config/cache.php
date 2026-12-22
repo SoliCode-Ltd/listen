@@ -53,6 +53,15 @@ return [
             'lock_path' => storage_path('framework/cache/data'),
         ],
 
+        // The server's copies of the public pages (App\Support\PageCopies), in a folder of
+        // their own: clearing them never touches the app cache.
+        'page_copies' => [
+            'driver' => env('PAGE_COPIES_DRIVER', 'file'),
+            'path' => storage_path('framework/cache/page-copies'),
+            'lock_path' => storage_path('framework/cache/page-copies'),
+            'serialize' => false,
+        ],
+
         'memcached' => [
             'driver' => 'memcached',
             'persistent_id' => env('MEMCACHED_PERSISTENT_ID'),

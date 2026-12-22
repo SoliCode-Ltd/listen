@@ -101,6 +101,63 @@ class PaidGenerationResilienceTest extends TestCase
         $this->assertSame(0, $calls->google, 'never read by a standard voice instead');
     }
 
+    public function test_a_connection_that_never_opened_is_tried_again(): void
+    {
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent';
+        foreach ([
+            "cURL error 28: SSL connection timeout (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+            "cURL error 28: Connection timed out after 10001 milliseconds (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+            "cURL error 28: Resolving timed out after 10000 milliseconds (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+            "cURL error 7: Failed to connect to generativelanguage.googleapis.com port 443 (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+            "cURL error 6: Could not resolve host: generativelanguage.googleapis.com (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+            "cURL error 35: SSL connect error (see https://curl.se/libcurl/c/libcurl-errors.html) for $url",
+        ] as $n => $message) {
+            $calls = $this->fakeGemini([Http::failedConnection($message), $this->geminiAudio()]);
+
+            $result = app(TtsService::class)->synthesizeAdvanced('Hello there '.$n, 'en', $this->hdOptions(), $this->starterPlan('never-opened-'.$n));
+
+            $this->assertSame('gemini', $result['provider'], $message);
+            $this->assertFalse($result['fallback_used'], $message);
+            $this->assertSame(2, $calls->gemini, $message);
+            $this->assertSame(0, $calls->google, $message);
+        }
+    }
+
+    public function test_a_connection_that_keeps_failing_stops_after_its_retries(): void
+    {
+        $calls = $this->fakeGemini([Http::failedConnection('cURL error 28: SSL connection timeout (see https://curl.se/libcurl/c/libcurl-errors.html) for https://generativelanguage.googleapis.com/')]);
+
+        $error = $this->assertPremiumFails(fn () => app(TtsService::class)->synthesizeAdvanced('Hello there', 'en', $this->hdOptions(), $this->starterPlan()));
+
+        $this->assertStringContainsString('SSL connection timeout', $error->getMessage());
+        $this->assertSame(3, $calls->gemini, 'the first try and the two retries');
+        $this->assertSame(0, $calls->google, 'never read by a standard voice instead');
+    }
+
+    public function test_a_slow_connection_failure_is_not_tried_again_past_the_time_allowed(): void
+    {
+        config(['services.gemini_tts.retry_budget_seconds' => 0]);
+        $calls = $this->fakeGemini([Http::failedConnection('cURL error 28: SSL connection timeout (see https://curl.se/libcurl/c/libcurl-errors.html) for https://generativelanguage.googleapis.com/'), $this->geminiAudio()]);
+
+        $this->assertPremiumFails(fn () => app(TtsService::class)->synthesizeAdvanced('Hello there', 'en', $this->hdOptions(), $this->starterPlan()));
+
+        $this->assertSame(1, $calls->gemini);
+    }
+
+    public function test_a_request_that_was_sent_and_timed_out_waiting_is_never_sent_again(): void
+    {
+        // The engine may already be making the audio: a second request could make it twice.
+        $calls = $this->fakeGemini([
+            Http::failedConnection('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received (see https://curl.se/libcurl/c/libcurl-errors.html) for https://generativelanguage.googleapis.com/'),
+            $this->geminiAudio(),
+        ]);
+
+        $this->assertPremiumFails(fn () => app(TtsService::class)->synthesizeAdvanced('Hello there', 'en', $this->hdOptions(), $this->starterPlan()));
+
+        $this->assertSame(1, $calls->gemini);
+        $this->assertSame(0, $calls->google);
+    }
+
     public function test_bad_request_is_not_retried(): void
     {
         $calls = $this->fakeGemini([Http::response(['error' => ['message' => 'bad']], 400)]);
@@ -451,7 +508,8 @@ class PaidGenerationResilienceTest extends TestCase
             $calls->gemini++;
             $calls->geminiTexts[] = $request->data()['contents'][0]['parts'][0]['text'] ?? '';
 
-            return $response;
+            // Http::failedConnection() hands back a closure that refuses the request.
+            return $response instanceof \Closure ? $response($request) : $response;
         });
 
         return $calls;
@@ -468,10 +526,10 @@ class PaidGenerationResilienceTest extends TestCase
         ]);
     }
 
-    private function starterPlan(): Plan
+    private function starterPlan(string $slug = 'starter-resilience'): Plan
     {
         return Plan::factory()->create([
-            'slug' => 'starter-resilience',
+            'slug' => $slug,
             'price_cents' => 900,
             'tts_provider_policy' => 'gemini',
             'voice_tier' => 'hd',

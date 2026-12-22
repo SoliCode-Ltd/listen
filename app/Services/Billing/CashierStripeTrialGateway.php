@@ -85,7 +85,7 @@ class CashierStripeTrialGateway implements StripeTrialGateway
         ]);
     }
 
-    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata): array
+    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata, ?string $couponId = null): array
     {
         // Never start a trial next to a subscription Stripe still charges for,
         // whatever our own copy says.
@@ -117,7 +117,7 @@ class CashierStripeTrialGateway implements StripeTrialGateway
                 ],
             ],
             'metadata' => $metadata,
-        ]);
+        ] + ($couponId !== null && $couponId !== '' ? ['discounts' => [['coupon' => $couponId]]] : []));
 
         $item = $subscription->items->data[0] ?? null;
 
@@ -140,6 +140,8 @@ class CashierStripeTrialGateway implements StripeTrialGateway
             return;
         }
 
+        // Ended by the site (an admin, a blocked or deleted account): not a member cancelling.
+        CancellationLog::siteEnds($subscriptionId);
         Cashier::stripe()->subscriptions->cancel($subscriptionId, []);
     }
 

@@ -34,8 +34,9 @@
 
     /* ── Contents ── */
     .docs-rail { position: sticky; top: calc(var(--docs-top) + 20px); }
-    .docs-rail > .docs-nav { max-height: calc(100vh - var(--docs-top) - 36px); overflow-y: auto; padding: .25rem .5rem 2.5rem 0; scrollbar-width: thin; }
-    html[dir="rtl"] .docs-rail > .docs-nav { padding: .25rem 0 2.5rem .5rem; }
+    /* Room at the end for the floating help buttons, so the last entries can scroll clear of them. */
+    .docs-rail > .docs-nav { max-height: calc(100vh - var(--docs-top) - 36px); overflow-y: auto; padding: .25rem .5rem 6rem 0; scrollbar-width: thin; }
+    html[dir="rtl"] .docs-rail > .docs-nav { padding: .25rem 0 6rem .5rem; }
     .docs-search { position: relative; margin-bottom: 1.5rem; }
     .docs-search input {
       width: 100%; height: 40px; padding: 0 .85rem 0 2.2rem; border-radius: 10px; border: 1px solid var(--line);
@@ -71,7 +72,8 @@
     .docs-bar-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 500; text-align: start; }
     .docs-bar-current:not(:empty)::before { content: "/"; margin-inline-end: .55rem; color: var(--line); }
     .docs-bar-chevron { color: var(--muted); }
-    .docs-sheet { position: fixed; inset: 0; z-index: 90; display: flex; background: rgba(10, 8, 24, .5); }
+    /* Over everything while open: the site's top bar (100) and its menu (130) included. */
+    .docs-sheet { position: fixed; inset: 0; z-index: 140; display: flex; background: rgba(10, 8, 24, .5); }
     .docs-sheet[hidden] { display: none; }
     .docs-sheet-card { display: flex; flex-direction: column; width: min(380px, 90vw); height: 100%; background: var(--bg); border-inline-end: 1px solid var(--line); box-shadow: 0 0 60px -10px rgba(0, 0, 0, .45); animation: docs-sheet-in .22s cubic-bezier(.2, .7, .2, 1) both; }
     .docs-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem .75rem .5rem 1.1rem; font-size: 1.02rem; font-weight: 700; color: var(--text); }
@@ -84,6 +86,8 @@
     .docs-sheet .docs-nav a { padding-block: .5rem; font-size: .95rem; }
     .docs-sheet .docs-nav .docs-nav-endpoint { font-size: .92rem; }
     html.docs-sheet-open, html.docs-sheet-open body { overflow: hidden; }
+    /* The floating WhatsApp and call buttons step aside while the contents are open. */
+    html.docs-sheet-open :is(.wa-widget, .lva) { visibility: hidden; }
     @keyframes docs-sheet-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
     html[dir="rtl"] .docs-sheet-card { animation-name: docs-sheet-in-rtl; }
     @keyframes docs-sheet-in-rtl { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
@@ -168,6 +172,17 @@
     .docs-code { min-width: 0; position: sticky; top: calc(var(--docs-top) + 28px); display: grid; gap: 1rem; }
     .docs-section h3, .docs-resource h3 { margin: 0 0 .9rem; font-size: 1.6rem; font-weight: 720; letter-spacing: -.022em; line-height: 1.25; color: var(--text); }
     .docs-text h4 { margin: 2rem 0 .5rem; font-size: 1.06rem; font-weight: 680; color: var(--text); }
+    /* A second part of a section (the steps for one app, the tools): its own row under the first, a line between. */
+    .docs-subrow { margin-top: 2.5rem; padding-top: 2.25rem; border-top: 1px solid var(--line); }
+    .docs-subrow > .docs-text > h4:first-child, .docs-subrow > h4:first-child { margin-top: 0; font-size: 1.22rem; }
+    /* A part within a section's part: a smaller heading, and a row that follows without a line. */
+    .docs-sub { margin: 1.75rem 0 .7rem; font-size: 1rem; font-weight: 650; color: var(--text); letter-spacing: 0; }
+    .docs-follows { margin-top: 1.9rem; }
+    .docs-follows .docs-sub { margin-top: 0; }
+    .docs-follows .docs-code { position: static; }
+    /* The name of a button or menu in another app's own screen. */
+    .docs-ui { font-weight: 620; color: var(--text); white-space: nowrap; }
+    .docs-ui-as { font-size: .86em; color: var(--muted); white-space: nowrap; unicode-bidi: isolate; }
     html[dir="rtl"] :is(.docs-section h3, .docs-resource h3, .docs-text h4) { letter-spacing: 0; }
     .docs-section p, .docs-section li, .docs-resource > p { color: var(--muted); line-height: 1.75; font-size: 1.04rem; }
     .docs-section p { margin: 0 0 1rem; }
@@ -177,7 +192,7 @@
     .docs-section li { margin: .4rem 0; }
     .docs-section a:not(.docs-btn):not(.docs-flag), .docs-resource > p a { color: var(--text); text-decoration-color: color-mix(in oklab, var(--violet) 55%, transparent); text-underline-offset: 3px; }
     .docs-anchor { margin-inline-start: .45rem; color: var(--muted) !important; text-decoration: none !important; opacity: 0; font-weight: 400; transition: opacity .15s ease; }
-    :is(h3, h4):hover > .docs-anchor, .docs-anchor:focus-visible { opacity: 1; }
+    :is(h3, h4, h5):hover > .docs-anchor, .docs-anchor:focus-visible { opacity: 1; }
 
     .docs-text code, .docs-table code, .docs-index code, .docs-resource code {
       font-size: .86em; padding: .1rem .38rem; border-radius: 6px; white-space: nowrap;
@@ -240,6 +255,7 @@
     .docs-plans thead th:first-child { position: sticky; inset-inline-start: 0; z-index: 2; }
     .docs-plans thead th:not(:first-child), .docs-plans td { text-align: center; }
     .docs-plans td { color: var(--text) !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .docs-plans-sub { display: block; margin-top: .1rem; font-size: .78rem; font-weight: 400; color: var(--muted); }
     .docs-plans .docs-plans-group th { padding-top: 1.1rem; font-weight: 650; color: var(--text); background: color-mix(in oklab, var(--text) 3%, var(--surface)); }
     .docs-yes, .docs-no { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
     .docs-yes { background: color-mix(in oklab, var(--violet) 15%, transparent); color: var(--accent-text, var(--violet)); }

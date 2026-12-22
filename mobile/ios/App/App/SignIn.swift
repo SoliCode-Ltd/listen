@@ -21,13 +21,13 @@ final class SignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
               let start = URL(string: urls.signInStartUrl(challenge: Pkce.challenge(verifier), locale: locale)) else {
             return false
         }
-        session?.cancel()
+        // A second tap while the sheet is up: that sheet is the answer.
+        if session != nil { return true }
         anchor = window
 
         var opened: ASWebAuthenticationSession?
         let session = ASWebAuthenticationSession(url: start, callbackURLScheme: AppConfig.callbackScheme) { [weak self] callback, _ in
-            // Only this sheet's own end forgets it: an older sheet that was closed to make
-            // room for this one must not take this one away.
+            // Only this sheet's own end forgets it.
             if let self = self, self.session === opened { self.session = nil }
             opened = nil
             // Closed without signing in: nothing to do. The verifier is forgotten with this closure.
@@ -39,7 +39,11 @@ final class SignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
         session.prefersEphemeralWebBrowserSession = false
         opened = session
         self.session = session
-        return session.start()
+        if session.start() { return true }
+        // It never opened, so it will never end by itself: forget it, or no later tap could open one.
+        opened = nil
+        self.session = nil
+        return false
     }
 
     /// The code from `studio.listenai.app://signin?code=...`, or nil for any other link.

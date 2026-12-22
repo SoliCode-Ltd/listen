@@ -108,6 +108,9 @@ $open = function (?User $who, string $uri, array $expected, string $as) use ($ap
     } else {
         $guard->forgetUser();
     }
+    // A fresh session for each page: the site signs a member out when the session carries another
+    // member's password stamp (AuthenticateSession), which is what one shared session would do.
+    $app['session']->driver()->flush();
     $request = Request::create($uri, 'GET', [], [], [], ['HTTP_ACCEPT' => 'text/html']);
     $started = microtime(true);
     try {
@@ -157,6 +160,7 @@ $noFormCheck = new class($app, $app['encrypter']) extends Illuminate\Foundation\
 $app->instance(Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, $noFormCheck);
 $app->instance('Illuminate\Foundation\Http\Middleware\PreventRequestForgery', $noFormCheck);
 $guard = $app['auth']->guard('web');
+$app['session']->driver()->flush();
 $guard->setUser($free);
 $request = Request::create('/'.$locale.'/demo', 'POST', ['text' => ''], [], [], ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
 try {
@@ -191,6 +195,7 @@ $free->forceFill(['email_verified_at' => null])->save();
 // made-up fingerprint for this test member only; nothing is generated.
 if (App\Services\DemoLinkedAccounts::available()) {
     $device = hash('sha256', 'staging-page-check-device');
+    $app['session']->driver()->flush();
     $guard->setUser($free);
     $request = Request::create('/'.$locale.'/demo/quota', 'POST', [], [], [], [
         'HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
@@ -225,6 +230,10 @@ if ($admin === null) {
         'usage-counters', 'subscriptions', 'video-dubs', 'contacts', 'generation-errors', 'text-items',
         'api-request-logs', 'cloned-voices', 'designed-voices', 'manual-payment-requests', 'referral-conversions',
         'social-share-logs', 'voices', 'voice-samples', 'demo-fraud-signals', 'transcriptions'];
+    // The admin's authenticator code is asked of browsers: this check runs on the server's command line.
+    if (method_exists(App\Support\Admin\AdminAuthenticator::class, 'openForServerChecks')) {
+        App\Support\Admin\AdminAuthenticator::openForServerChecks();
+    }
     foreach ($lists as $list) {
         $open($admin, '/admin/'.$list, [200], 'admin');
     }

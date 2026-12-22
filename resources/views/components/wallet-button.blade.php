@@ -7,7 +7,11 @@
      ListenWalletButton(stripe, id, { mode, amount, billingDetails, onConfirm, onOpen, onCancel, sideBySide, amountDelay }) and
      shows it with .show(true) when paying by card is the choice. In 'setup' mode it only
      hands over a card for later (a free trial, the card that renews a plan), with no
-     amount; .setMode(mode, amount) moves it between paying today and that. --}}
+     amount; .setMode(mode, amount) moves it between paying today and that.
+     Two options for a page with no account behind it (the pay link page): emailRequired asks
+     the wallet for the payer's email, and billingDetails may be a function, given what the
+     wallet handed over ({ email, name }), that returns the card's details; onConfirm is then
+     also given that email and name. The checkout and the extra-credits dialog pass neither. --}}
 @props(['id' => 'wallet', 'mode' => 'subscription'])
 <div class="wallet-pay" id="{{ $id }}" hidden>
   {{-- Where the wallet showed before on this device, its place is kept while Stripe gets it
@@ -165,7 +169,14 @@
         // No wallet could load (a blocked frame, a domain Stripe does not know yet): the card boxes stay.
         button.on('loaderror', function () { part.count = 0; part.settled = true; settle(); });
         // Optional: the page is told when the wallet's sheet opens and when it is dismissed.
-        if (typeof options.onOpen === 'function') button.on('click', function (event) { options.onOpen(); event.resolve(); });
+        if (typeof options.onOpen === 'function' && !options.emailRequired) button.on('click', function (event) { options.onOpen(); event.resolve(); });
+        // emailRequired: the wallet's sheet asks for the payer's email (a page with no account to take it from).
+        if (options.emailRequired) {
+          button.on('click', function (event) {
+            if (typeof options.onOpen === 'function') options.onOpen();
+            event.resolve({ emailRequired: true });
+          });
+        }
         if (typeof options.onCancel === 'function') button.on('cancel', function () { options.onCancel(); });
         // The wallet's own sheet closes on a failure; the page then says what went wrong.
         button.on('confirm', function (event) {
@@ -173,13 +184,18 @@
             event.paymentFailed({ reason: 'fail' });
             return options.onConfirm(null, error);
           };
+          // What the wallet handed over (with emailRequired, the payer's email).
+          var wallet = event.billingDetails || {};
           elements.submit().then(function (submitted) {
             if (submitted.error) return fail(submitted.error);
             return stripe.createPaymentMethod({
               elements: elements,
-              params: { billing_details: options.billingDetails || {} },
+              params: { billing_details: typeof options.billingDetails === 'function' ? options.billingDetails(wallet) : (options.billingDetails || {}) },
             }).then(function (result) {
               if (result.error) return fail(result.error);
+              if (typeof options.billingDetails === 'function') {
+                return options.onConfirm(String(result.paymentMethod.id || ''), null, { email: String(wallet.email || ''), name: String(wallet.name || '') });
+              }
               return options.onConfirm(String(result.paymentMethod.id || ''), null);
             });
           }).catch(function (error) { return fail(error); });

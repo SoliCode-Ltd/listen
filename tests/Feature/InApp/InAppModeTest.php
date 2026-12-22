@@ -310,8 +310,8 @@ class InAppModeTest extends InAppTestCase
         foreach ([InApp::PLANS_HIDDEN, InApp::PLANS_ON_WEB] as $setting) {
             config(['services.android_app.plans' => $setting]);
             foreach (['samples', 'contact', 'legal.privacy'] as $route) {
-                $this->inApp($member)->page($route)->assertOk()->assertDontSee('class="app-footer', false);
-                $this->inApp(null, 'ar')->page($route)->assertOk()->assertDontSee('class="app-footer', false);
+                $this->inApp($member)->page($route)->assertOk()->assertDontSee('class="app-footer', false)->assertDontSee('app-store-badge', false);
+                $this->inApp(null, 'ar')->page($route)->assertOk()->assertDontSee('class="app-footer', false)->assertDontSee('app-store-badge', false);
             }
         }
         // A browser keeps it.

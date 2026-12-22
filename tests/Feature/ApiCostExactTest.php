@@ -152,7 +152,7 @@ class ApiCostExactTest extends TestCase
         $this->assertSame('estimated + exact', $models['Gemini · gemini-3.8-flash-tts']['cost_basis']);
         $this->assertSame(0.91, $models['Gemini · gemini-2.5-flash-preview-tts']['cost_usd']);
 
-        // The gross margin card takes the same figure.
+        // With nothing but voices made, the whole site's cost is the same figure.
         $this->assertSame(round($total, 2), $build['unit_economics']['api_cost_30d']);
     }
 

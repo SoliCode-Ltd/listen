@@ -78,7 +78,13 @@ class PaymentLedger
                 $manual += $this->recordManualPayment($request)?->wasRecentlyCreated ? 1 : 0;
             });
 
-        return ['stripe' => $this->importStripe(), 'manual' => $manual];
+        $stripe = $this->importStripe();
+        if ($stripe > 0) {
+            // Older card payments now count: Billing → Income reads Stripe's fees afresh.
+            \App\Support\Billing\StripeFeesByMonth::forget();
+        }
+
+        return ['stripe' => $stripe, 'manual' => $manual];
     }
 
     public function recordManualPayment(ManualPaymentRequest $request): ?Payment

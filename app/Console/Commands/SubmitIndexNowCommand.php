@@ -16,16 +16,28 @@ use Illuminate\Support\Str;
  */
 class SubmitIndexNowCommand extends Command
 {
-    protected $signature = 'seo:indexnow {--dry-run : List the URLs without sending them}';
+    protected $signature = 'seo:indexnow
+        {--dry-run : List the URLs without sending them}
+        {--url=* : Send only these pages (each a full address on this site) instead of the whole sitemap; a page that was removed may be sent too, so the engines see it is gone}';
 
     protected $description = 'Send every public page in the sitemap to IndexNow (Bing, Yandex, Naver, Seznam).';
 
     public function handle(): int
     {
-        $urls = array_values(array_unique(array_map(
+        $only = array_values(array_unique(array_filter(array_map(fn ($url): string => trim((string) $url), (array) $this->option('url')))));
+        $urls = $only !== [] ? $only : array_values(array_unique(array_map(
             fn (array $entry): string => (string) $entry['url'],
             SeoHelper::publicSitemapEntries(),
         )));
+        // Only this site's own pages: IndexNow refuses a list with another host in it.
+        $siteHost = (string) parse_url(SeoHelper::canonicalUrl('/'), PHP_URL_HOST);
+        foreach ($only as $url) {
+            if (! in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true) || parse_url($url, PHP_URL_HOST) !== $siteHost) {
+                $this->error('Not a page of this site: '.$url);
+
+                return self::FAILURE;
+            }
+        }
         $host = (string) parse_url((string) ($urls[0] ?? config('app.url')), PHP_URL_HOST);
 
         if ($this->option('dry-run')) {

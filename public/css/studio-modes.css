@@ -83,7 +83,8 @@
   .studio-modes { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; padding: .4rem; }
   .studio-mode { padding: .75rem .8rem; border: 1px solid transparent; }
   .studio-mode[aria-selected="true"] { border-color: color-mix(in oklab, var(--a) 42%, transparent); }
-  .studio-mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* Tiles only: js/glide.js puts its highlight (a span) first in the row, which nth-child would count. */
+  .studio-mode:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 640px) {
   .studio-modes { border-radius: 16px; }
@@ -96,7 +97,7 @@
   /* No word left alone on a hint's last line. */
   .studio-mode-text small { display: block; font-size: .78rem; line-height: 1.45; overflow-wrap: normal; text-wrap: pretty; }
   /* The full-width last tile reads as a row: icon beside its words. */
-  .studio-mode:last-child:nth-child(odd) { flex-direction: row; align-items: center; gap: .7rem; }
+  .studio-mode:last-of-type:nth-of-type(odd) { flex-direction: row; align-items: center; gap: .7rem; }
 }
 
 /*

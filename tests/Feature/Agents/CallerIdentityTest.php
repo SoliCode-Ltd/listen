@@ -119,6 +119,19 @@ class CallerIdentityTest extends TestCase
         $this->page('en', 'home')->assertOk()->assertSee('data-agent="'.HouseAgent::for('en')['key'].'"', false)->assertDontSee('data-caller-', false);
     }
 
+    /** Listen's own agent answers on the developers page too, in each language, as on the other public pages. */
+    public function test_listens_own_agent_answers_on_the_developers_page(): void
+    {
+        User::factory()->create(['is_admin' => true]);
+        $this->artisan('agents:house')->assertSuccessful();
+
+        foreach (['en', 'ar'] as $locale) {
+            $this->page($locale, 'developers')->assertOk()
+                ->assertSee('listen-agent.js', false)
+                ->assertSee('data-agent="'.HouseAgent::for($locale)['key'].'"', false);
+        }
+    }
+
     public function test_a_business_website_that_signs_its_visitor_shows_who_called(): void
     {
         $agent = $this->businessAgent();

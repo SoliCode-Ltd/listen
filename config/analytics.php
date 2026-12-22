@@ -42,7 +42,8 @@ return [
 
     /*
     | Gemini API paid-tier list prices, USD per 1M tokens, from
-    | https://ai.google.dev/gemini-api/docs/pricing (read 2026-11-01). Each model
+    | https://ai.google.dev/gemini-api/docs/pricing (read 2026-11-01, checked again
+    | 2026-12-09). Each model
     | lists its prices from the date they start ('from', a day in Google's
     | billing time, America/Los_Angeles); the latest one on or before the day of
     | the call applies. 'output' includes thinking tokens; 'cached' is the price
@@ -84,9 +85,54 @@ return [
         'gemini-3.5-flash' => [
             ['from' => null,
                 'input' => (float) env('ANALYTICS_GEMINI_35_FLASH_INPUT_PER_M', 0.50),
+                // Audio it listens to (speech to text, dubbing): the same figure as listen.dubbing.prices.
+                'audio_input' => (float) env('ANALYTICS_GEMINI_35_FLASH_AUDIO_INPUT_PER_M', 1.00),
                 'cached' => (float) env('ANALYTICS_GEMINI_35_FLASH_CACHED_PER_M', 0.05),
                 'output' => (float) env('ANALYTICS_GEMINI_35_FLASH_OUTPUT_PER_M', 3.00)],
         ],
+        // The real-time voice of an agent call. The caller's browser talks to it, so the site
+        // only prices it here if it ever asks itself. From the pricing page, read 2026-12-09.
+        'gemini-3.8-live' => [
+            ['from' => null, 'input' => 0.75, 'audio_input' => 3.00, 'output' => 4.50, 'audio_output' => 12.00],
+        ],
+        // The speakers' pictures (tts:speaker-avatars). From the pricing page, read 2026-12-09.
+        'gemini-3.1-flash-image' => [
+            ['from' => null, 'input' => 0.50, 'output' => 3.00, 'image_output' => 60.00],
+        ],
+    ],
+
+    /*
+    | The name the dashboard gives each part of the site that asks a provider for
+    | something (App\Support\ProviderSpendLedger): the first pattern that matches,
+    | in order. A part no pattern names is shown as "Other", with its own name
+    | in the list of sources, so nothing is hidden.
+    */
+    'spend_features' => [
+        'job:GenerateAudioJob' => 'Member voices',
+        'route:demo.voice-design' => 'Free demo',
+        'route:demo.agent*' => 'Voice agents',
+        'route:demo.*' => 'Free demo',
+        'route:voice-design.*' => 'Voice design and cloning',
+        'route:voice-cloning.*' => 'Voice design and cloning',
+        'job:ProcessVoiceCloningJob' => 'Voice design and cloning',
+        'job:TranscribeJob' => 'Speech to text',
+        'route:transcribe.*' => 'Speech to text',
+        'route:v1.transcri*' => 'Speech to text',
+        '*Dub*' => 'Video dubbing',
+        'route:dub.*' => 'Video dubbing',
+        'route:agent-api.*' => 'Voice agents',
+        'route:agent-talk' => 'Voice agents',
+        'route:voice-agents.*' => 'Voice agents',
+        'job:ReadAgent*' => 'Voice agents',
+        'job:ReviewAgent' => 'Voice agents',
+        'job:SummarizeAgentCall' => 'Voice agents',
+        'route:v1.*' => 'Member voices',
+        'route:mcp*' => 'Member voices',
+        'route:api.*' => 'Member voices',
+        'route:filament.*' => 'The team (admin, commands and tests)',
+        'route:admin.*' => 'The team (admin, commands and tests)',
+        'command:*' => 'The team (admin, commands and tests)',
+        'script:*' => 'The team (admin, commands and tests)',
     ],
 
 ];

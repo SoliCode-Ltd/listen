@@ -38,6 +38,25 @@ class SpeechTextTest extends TestCase
         }
     }
 
+    public function test_a_word_with_vowel_marks_is_one_word(): void
+    {
+        // The marks and joiners are part of the word: no «ص», «م» or «د» is read alone inside it.
+        foreach ([
+            'الساعة ٩ صَباحاً',
+            'الساعة ٩ مَساءً',
+            'عام ٢٠٢٤ مُحَمَّد',
+            'عام ١٤٤٦ هـِجري',
+            'قال مُحَمَّد. أحمد جاء',
+            'قال أحمد'."\u{200C}".'د. سمير',
+            'مَق.م',
+        ] as $text) {
+            $this->assertSame($text, SpeechText::smooth($text));
+        }
+        // A mark on the abbreviation itself still lets it be read in full.
+        $this->assertSame('قال دكتور أحمد', SpeechText::smooth('قال د. أحمد'));
+        $this->assertSame('عام ٢٠٢٤ ميلادي.', SpeechText::smooth('عام ٢٠٢٤م.'));
+    }
+
     public function test_english_abbreviations_and_doubled_marks(): void
     {
         $this->assertSame(

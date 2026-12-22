@@ -10,14 +10,21 @@ name: Server deploy
 #   inspect: lists the files that differ from what would be deployed, and the
 #            files the server has in the code folders that the code does not
 #            (nothing changes).
-#   deploy:  copies main over the app, moves aside the files removed_files.txt
-#            lists, then clears and rebuilds caches (never
+#   deploy:  copies main over the app (only the files that differ, so the others
+#            keep their dates and ?v= numbers; every file once if one still
+#            differs, and the run fails at the end if one differs after that), moves aside
+#            the files removed_files.txt lists, then clears and rebuilds caches (never
 #            the app cache; routes only with route:trans:cache). Any failing
 #            step fails the run, and so does /en or /ar not answering 200.
 #   ffmpeg:  puts a static ffmpeg in storage/app/bin (for the sound
 #            environments and download formats) when the host has none.
 #   migrate: lists the pending migrations, then runs them (php artisan
 #            migrate --force). Only when the owner asks; deploy first.
+#   cancellations-preview: read-only. Which past cancellations (before the cancel
+#            dialog asked why) would be added to Billing → Cancellations, read from
+#            Stripe one subscription at a time (php artisan cancellations:import).
+#   cancellations-import: adds them (live only; reads Stripe, writes that table
+#            only, skips any already there, so it can run again).
 #   composer: installs the packages composer.lock lists (composer install;
 #            without the development tools unless the server already has them),
 #            makes the "Sign in with Listen" keys once (passport:keys, never
@@ -26,6 +33,15 @@ name: Server deploy
 #            composer.lock changed.
 #   indexnow: tells Bing, Yandex, Naver and Seznam about every public page
 #            (php artisan seo:indexnow). Run on live after a deploy that adds pages.
+#   page-copies-on / page-copies-off: the server's copies of the public pages
+#            (php artisan pages:copies on|off, App\Support\PageCopies), the same
+#            switch as the admin's SEO Settings → Fast public pages. deploy clears
+#            the copies last.
+#   apology-on / apology-off / apology-status: the apology email for a voice
+#            that failed twice (php artisan listen:apology-switch), the same
+#            switch as the admin's Emails → Apology. Sends nothing itself: the
+#            five-minute pass does, on live only. Prints counts, never a member.
+#            On only when the owner asks.
 #   queue:   shows how the queue workers run, then makes sure a job is never
 #            handed to a second worker while the first is still on it: sets
 #            DB_QUEUE_RETRY_AFTER=180 in .env (above the 150 s job limit; the
@@ -117,6 +133,16 @@ name: Server deploy
 #            would take; the longest voices made, the long ones that failed,
 #            and how often a piece was sent again. Totals and voice ids only
 #            (scripts/support/speed_check.php).
+#   admin-lists-check: read-only (READ ONLY database session). Billing →
+#            Monthly usage and Billing → Payments show one row per member and
+#            a page for each member: checks that the rows add up to every
+#            period and payment, and opens the lists (each sort, search and
+#            filter), a sample of members' pages and a period's and a
+#            payment's page as the first admin, with the time each took.
+#            Before the deploy (the site still has the old lists) it runs the
+#            new lists' queries on the site's data instead.
+#            Member ids, counts and times only
+#            (scripts/support/admin_lists_check.php).
 #   email-check: read-only (READ ONLY database session). Whether the site's
 #            email goes out (the mailer in use, never a password), the sign-ups
 #            since confirmation links began and how many confirmed, log lines
@@ -136,6 +162,12 @@ name: Server deploy
 #            added, what it took the texts to be written in, and how many texts
 #            taken for Fusha use a common colloquial word. Counts and member
 #            ids only, never a text (scripts/support/auto_readings_check.php).
+#   ratings-check: read-only. What members said with "Did this sound right?"
+#            over the last days (input "member": empty for 7, or a number of
+#            days): how many sounded right, each dialect and voice from the worst,
+#            what was off, where the voices were made, paid against free, and
+#            every voice rated down by id. Counts and ids only, never a member's
+#            note or text (scripts/support/voice_ratings_check.php).
 #   content-check: makes no audio and changes nothing. Asks the reading of a
 #            text's meaning (the content check that refuses sexual content before
 #            a voice is made) for real, on the server's own text model. Input
@@ -165,6 +197,20 @@ name: Server deploy
 #            fails on an error, a wrong status or text shown as its key
 #            (scripts/support/staging_page_check.php). Billing pages are left
 #            out: staging runs the live Stripe keys.
+#   keep-words-test: a voice a member rated down, made again with "Keep my
+#            words exactly" on, for the owner to listen to both. Input
+#            "member": dry:<voice ids> (nothing made: settings, the test
+#            member's credits, and how many words the dialect rewrite changes,
+#            a count only), make:<voice ids> (MAKES AUDIO: ask first), or
+#            clean (deletes the takes). The takes belong to the test member
+#            (8215 on live), never to the member; no text is printed
+#            (scripts/support/keep_words_test.php).
+#   share-check: staging only. Makes (or reuses) a "Share this voice" link for a
+#            staging test member's newest finished voice (@example.com only),
+#            then opens its page as WhatsApp and Facebook do, its card picture
+#            and its audio, from outside the server, and prints the link
+#            (scripts/support/staging_share_check.php). No speech is made.
+#            Input "member" set to stop: stops that member's links instead.
 #   extra-credits-test: staging only, and only with Stripe TEST keys: the
 #            ones in use, or sandbox keys kept beside live ones in .env, used
 #            for the run only (it prints which kind, never a secret key, and
@@ -176,6 +222,15 @@ name: Server deploy
 #            for a browser check; input "extra_credits" is empty, a bcrypt hash
 #            for that member's password, or clean to remove it. Needs mode
 #            migrate first.
+#   unpaid-offer-test: staging only, and only with Stripe TEST keys (the ones in
+#            use, or sandbox keys kept beside live ones in .env, used for the run
+#            only). The cancel dialog's offer for a renewal that did not go
+#            through, through the app's own code: a sandbox test clock makes a
+#            $22 renewal fail, then the invoice is lowered by 30% and paid with a
+#            declined card, a card whose bank asks to confirm, and a card that
+#            works (scripts/support/unpaid_offer_stripe_test.php). Staging keeps
+#            no trace: what it writes is rolled back, and the test clock is
+#            deleted at Stripe. Needs mode migrate first.
 #   stt-test: staging only. Speech to text from start to end with the branch's
 #            code, for a throwaway member made for the run and removed after it:
 #            two short recordings of the studio's voice samples written out the
@@ -242,6 +297,19 @@ name: Server deploy
 #            tokens (input "calls": some of the calls by id, all by default).
 #            About 15 minutes of calls on the speech account staging shares
 #            with live: only when the owner has said yes.
+#   chat-cache-check: staging only. The written chat's instructions as they
+#            were (date and time near the top) and as they are now (date and
+#            time last), each sent with the same customer messages to the chat
+#            model (Listen's own agents and the demo's dental clinic): what each
+#            reply read from the model's cache, its cost and its words
+#            (scripts/support/chat_cache_check.php). Text only, no audio; about
+#            30 short chat replies. Writes nothing.
+#   house-answers-check: staging only. Listen's own two agents asked in their
+#            written chat what they may name (the AI model, the voices' maker,
+#            Apple Pay, the iPhone app, WhatsApp for agents, a competitor), as
+#            built and with the WhatsApp part in (scripts/support/
+#            house_answers_check.php). Text only, no audio; about 28 short chat
+#            replies. Writes nothing.
 #   plan-price: read-only. One plan's price as it is and what a new price
 #            would change (input "price": slug=dollars, such as
 #            studio_max=120), with its Stripe ids and subscriptions as counts
@@ -249,12 +317,75 @@ name: Server deploy
 #            Admin → Plans → Save does: the price, then new Stripe monthly and
 #            yearly prices (the old ones archived; members on them keep them).
 #            Live only, and only when the owner has said yes.
+#   price-offer: read-only. Every plan on sale with a higher main price and a
+#            standing offer (kept for as long as the buyer stays subscribed)
+#            that brings a month back to today's price, the yearly discount and
+#            the yearly offer bar (input "price":
+#            off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15): each
+#            plan as it is and as it would be (scripts/support/price_offer.php).
+#            price-offer-apply sets it all in one step, reads every new Stripe
+#            price and coupon back, and puts everything back if one is not as
+#            meant. A plan already under the offer keeps its main price, so the
+#            same run with later days is how the offer is extended. Live only,
+#            and only when the owner has said yes.
+#   price-offer-rehearse: staging only. The whole of price-offer-apply against
+#            the Stripe SANDBOX (sandbox keys kept in .env, used for that run
+#            only): the offer set, its last day moved on, the offer run out and
+#            on again, and everything put back, each read back from Stripe. The
+#            site's own writes are in one transaction that is rolled back.
+#   price-offer-test: staging only, and only with Stripe TEST keys (the ones in
+#            use, or sandbox keys kept in .env, used for that run only). A
+#            standing offer charged in the Stripe sandbox through the app's own
+#            code (scripts/support/standing_offer_stripe_test.php): Stripe's
+#            rounding of each planned price, a free trial, a move down, a move
+#            to yearly, and the coupon deleted and made again. Staging keeps no
+#            trace.
 #   newsletter-draft: read-only. The speech to text announcement for paid
 #            members, with the site's own figures (plans, minutes, languages),
 #            who it would reach as counts, and the whole email as text
 #            (scripts/support/newsletter_draft.php). newsletter-draft-save
 #            saves it in Admin -> Newsletter as a draft. Neither sends anything:
 #            the owner sends it from the admin.
+#   yearly-invite-draft: read-only. The one-time email inviting members who pay
+#            monthly by card (and have paid at least twice) to pay yearly, who it
+#            would reach as a count, and the whole email as text
+#            (scripts/support/yearly_invite_draft.php). yearly-invite-draft-save
+#            saves it in Admin -> Newsletter as a draft. Neither sends anything.
+#   apple-keys: puts the iPhone app's Apple key ("Listen server": notifications and
+#            Sign in with Apple) into .env from three repository secrets:
+#            APPLE_TEAM_ID, APPLE_SERVER_KEY_ID and APPLE_SERVER_KEY_P8 (the .p8 file
+#            pasted as it is, or as base64 on one line). Writes APNS_TEAM_ID,
+#            APNS_KEY_ID, APNS_PRIVATE_KEY (base64, one line) and IOS_APP_BUNDLE_ID,
+#            removes APNS_SANDBOX, keeps the old .env in storage/app/listen-deploy,
+#            rebuilds the config cache, then checks the key is read, the links file
+#            names the Team ID and the server reaches Apple over HTTP/2. The key is
+#            never printed. Staging first, then live.
+#   saudi-draft: read-only. The two emails to Saudi companies (a first email
+#            with links to the site's Saudi voice samples, and one follow-up),
+#            with the site's own figures, as text
+#            (scripts/support/newsletter_draft_saudi.php). saudi-draft-save makes
+#            each sample's page on the site (a share link with no end date, kept
+#            under the first admin; a sample that has one keeps it) and saves the
+#            first email as a new draft for the next list of companies ("Saudi
+#            companies 1, list 2"); the email already sent and a follow-up already
+#            saved are left as they are. Neither sends anything.
+#   apps-draft: read-only. The email announcing the iPhone and Android apps to every
+#            member, with the site's own figures, as text
+#            (scripts/support/newsletter_draft_apps.php). apps-draft-save saves it
+#            in Admin -> Newsletter as a draft. Neither sends anything.
+#   admin-mfa-enrol: for the owner only, the first time after the migration
+#            that adds the admin's authenticator step. Prints a one-time set-up
+#            code (input "member": the admin's email) that the admin types on
+#            /admin before setting up the app; it works for 30 minutes, once
+#            (php artisan admin:mfa-enrol). Refuses when an app is already set up.
+#   admin-mfa-reset: for the owner only, when the admin has lost both the phone
+#            with the authenticator app and the recovery codes, or the app can
+#            no longer be checked. Clears that admin's authenticator app (input
+#            "member": the admin's email) and prints a new set-up code, so the
+#            next visit to /admin asks for it and to set the app up again
+#            (php artisan admin:mfa-reset). Both refuse an account that is not
+#            an admin, and leave a line in the logs. The code shows in the run's
+#            log: it ends after 30 minutes or once used.
 # New migrations and composer.lock changes are reported, not run (see migrate and composer).
 # The "Run over SSH" script must stay under GitHub's 21,000-character limit for one
 # step (tests/Feature/ServerDeployWorkflowTest.php): longer remote work goes in
@@ -269,7 +400,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, composer, house-agent, house-agent-off, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, extra-credits-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, plan-price, plan-price-apply, newsletter-draft, newsletter-draft-save]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -280,7 +411,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. join-check also: empty (every member's newest long voices) or spread (two minutes or more, at most four of one voice). readings-check: empty, or a number of days. content-check: empty, a member id, or sample:300"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. join-check also: empty (every member's newest long voices) or spread (two minutes or more, at most four of one voice). readings-check and ratings-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300. admin-mfa-enrol and admin-mfa-reset (owner only): the admin's email"
         type: string
         default: ""
       dub:
@@ -296,7 +427,7 @@ on:
         type: string
         default: ""
       price:
-        description: "plan-price and plan-price-apply only: the plan and its monthly price in dollars (studio_max=120)"
+        description: "plan-price and plan-price-apply: the plan and its monthly price in dollars (studio_max=120). price-offer, price-offer-apply and price-offer-rehearse: off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15"
         type: string
         default: ""
 
@@ -327,6 +458,8 @@ jobs:
             | grep -v -E '(^|/)\.git(ignore|attributes)$|^public/extensions/[^/]+/config\.js$' > files.txt
           tar -czf bundle.tgz -T files.txt
           xargs -d '\n' md5sum < files.txt > manifest.md5
+          # Each file's type and mode as the bundle holds it (stat %f, hex): the deploy also writes a file whose mode would change.
+          xargs -d '\n' stat -c '%f %n' -- < files.txt > modes.txt
           echo "${{ inputs.target == 'live' && 'main' || github.ref_name }}: $(git log -1 --format='%h %s')"; wc -l < files.txt
       - name: Node for the test calls
         if: inputs.mode == 'agent-redteam'
@@ -355,6 +488,9 @@ jobs:
           STAGING_USER: ${{ secrets.STAGING_SSH_USER }}
           STAGING_KEY: ${{ secrets.STAGING_SSH_KEY }}
           STAGING_PATH: ${{ secrets.STAGING_APP_PATH }}
+          APPLE_TEAM: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_KEY_ID: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_SERVER_KEY_ID || '' }}
+          APPLE_KEY_P8: ${{ inputs.mode == 'apple-keys' && secrets.APPLE_SERVER_KEY_P8 || '' }}
         run: |
           set -euo pipefail
           if [ "$TARGET" = live ]; then H="$LIVE_HOST"; U="$LIVE_USER"; K="$LIVE_KEY"; P="$LIVE_PATH"; else H="$STAGING_HOST"; U="$STAGING_USER"; K="$STAGING_KEY"; P="$STAGING_PATH"; fi
@@ -362,8 +498,15 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$K" | tr -d '\r' > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -T 15 -H "$H" >> ~/.ssh/known_hosts 2>/dev/null
-          S="ssh -i $HOME/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=20 $U@$H"
+          # The server's key, asked for up to three times: a first try can go unanswered.
+          for try in 1 2 3; do ssh-keyscan -T 15 -H "$H" >> ~/.ssh/known_hosts 2>/dev/null; [ -s ~/.ssh/known_hosts ] && break; sleep 5; done
+          # One connection for the whole run, opened here and shared by every step below (each "$S"
+          # opened its own before, a dozen in a deploy), and one that goes quiet ends within a minute
+          # instead of holding the run to its time limit. If it cannot be opened, each step connects
+          # by itself as before.
+          SSHO="-i $HOME/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlPath=$HOME/.ssh/cm-%C"
+          ssh $SSHO -o ControlMaster=yes -o ControlPersist=300 -N -f "$U@$H" < /dev/null > /dev/null 2>&1 || true
+          S="ssh $SSHO $U@$H"
           FIND="for d in ${P:+'$P'} ~/public_html ~; do [ -f \"\$d/artisan\" ] && cd \"\$d\" && break; done"
           # A support script as it is in the commit this run was started from (live checks out main, which may not have it yet).
           tool() { git fetch -q --depth=1 origin "$GITHUB_SHA" && git show "$GITHUB_SHA:scripts/support/$1"; }
@@ -404,9 +547,36 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
+          if [ "$MODE" = cancellations-preview ] || [ "$MODE" = cancellations-import ]; then
+            if [ "$MODE" = cancellations-import ] && [ "$TARGET" != live ]; then echo "cancellations-import runs on live only"; exit 1; fi
+            $S "$FIND; php artisan cancellations:import $([ "$MODE" = cancellations-import ] && echo --write)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
           if [ "$MODE" = house-agent ] || [ "$MODE" = house-agent-off ]; then
             # Listen's own agents on its public pages (php artisan agents:house), or off them.
             $S "$FIND; php artisan agents:house $([ "$MODE" = house-agent-off ] && echo --off)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = house-agent-print ] || [ "$MODE" = house-agent-check ] || [ "$MODE" = house-agent-knowledge ]; then
+            # print: the guide Listen's own agents would be given now (read-only). check: a one-use call key made
+            # with each one's whole setup, never used: no call, no audio. knowledge: rewrite only what they know
+            # (the hourly job, now), keeping the owner's corrections, voice, name and state.
+            FLAG=--print; [ "$MODE" = house-agent-check ] && FLAG=--check; [ "$MODE" = house-agent-knowledge ] && FLAG=--knowledge
+            $S "$FIND; php artisan agents:house $FLAG"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = page-copies-on ] || [ "$MODE" = page-copies-off ]; then
+            # The server's copies of the public pages (php artisan pages:copies), on or off.
+            $S "$FIND; php artisan pages:copies $([ "$MODE" = page-copies-off ] && echo off || echo on)"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = apology-on ] || [ "$MODE" = apology-off ] || [ "$MODE" = apology-status ]; then
+            # The apology email's switch (php artisan listen:apology-switch): counts only, sends nothing itself.
+            $S "$FIND; php artisan listen:apology-switch ${MODE#apology-}"
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
@@ -511,6 +681,71 @@ jobs:
           php artisan config:show queue.connections.database 2>/dev/null | grep -iE 'retry_after' || echo "  (could not read the config)"
           REMOTE
             rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = apple-keys ]; then
+            # Checked here first, so nothing on the server changes for a wrong or missing value.
+            team="$(printf '%s' "$APPLE_TEAM" | tr -d '[:space:]')"; kid="$(printf '%s' "$APPLE_KEY_ID" | tr -d '[:space:]')"
+            missing=""
+            [ -n "$team" ] || missing="$missing APPLE_TEAM_ID"
+            [ -n "$kid" ] || missing="$missing APPLE_SERVER_KEY_ID"
+            [ -n "$APPLE_KEY_P8" ] || missing="$missing APPLE_SERVER_KEY_P8"
+            [ -z "$missing" ] || { echo "::error::Missing repository secret(s):$missing (mobile/ios/START-HERE.md, step 4)."; exit 1; }
+            printf '%s' "$team" | grep -qE '^[A-Z0-9]{10}$' || { echo "::error::APPLE_TEAM_ID is not ten capital letters and digits."; exit 1; }
+            printf '%s' "$kid" | grep -qE '^[A-Z0-9]{10}$' || { echo "::error::APPLE_SERVER_KEY_ID is not ten capital letters and digits."; exit 1; }
+            # The key as pasted (the file's text) or as base64 on one line: both become the file's text here.
+            umask 077
+            if printf '%s' "$APPLE_KEY_P8" | grep -q 'BEGIN PRIVATE KEY'; then
+              printf '%s\n' "$APPLE_KEY_P8" | tr -d '\r' > "$RUNNER_TEMP/apple.p8"
+            else
+              printf '%s' "$APPLE_KEY_P8" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/apple.p8" 2>/dev/null || true
+            fi
+            if ! openssl pkey -in "$RUNNER_TEMP/apple.p8" -noout 2>/dev/null || ! openssl pkey -in "$RUNNER_TEMP/apple.p8" -text_pub -noout 2>/dev/null | grep -q 'prime256v1\|P-256'; then
+              rm -f "$RUNNER_TEMP/apple.p8"
+              echo "::error::APPLE_SERVER_KEY_P8 is not an Apple key file. Open the AuthKey_....p8 file of the \"Listen server\" key in Notepad, select all, copy, and paste it as the secret's value."
+              exit 1
+            fi
+            one_line="$(base64 -w0 < "$RUNNER_TEMP/apple.p8")"; rm -f "$RUNNER_TEMP/apple.p8"
+            echo "::add-mask::$one_line"
+            echo "Team ID $team, key $kid: the key file is a valid Apple key."
+            # Handed over on its own, into a file only this account can read; the script below takes it and removes it.
+            printf '%s\n' "$one_line" | $S "$FIND; umask 077; cat > storage/app/listen-deploy/apple-key.tmp"
+            $S "$FIND; TEAM='$team' KEYID='$kid' bash -s" <<'REMOTE'
+          set -euo pipefail
+          k="$(tr -d '[:space:]' < storage/app/listen-deploy/apple-key.tmp)"; rm -f storage/app/listen-deploy/apple-key.tmp
+          [ -n "$k" ] || { echo "::error::The key did not reach the server."; exit 1; }
+          b="storage/app/listen-deploy/env.backup-$(date -u +%Y%m%d%H%M%S)"
+          cp .env "$b" && chmod 600 "$b" && echo "Old .env kept as $b"
+          set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '\n%s=%s\n' "$1" "$2" >> .env; fi; }
+          set_env APNS_TEAM_ID "$TEAM"; echo "APNS_TEAM_ID: set"
+          set_env APNS_KEY_ID "$KEYID"; echo "APNS_KEY_ID: set"
+          set_env APNS_PRIVATE_KEY "$k"; echo "APNS_PRIVATE_KEY: set (one line)"
+          set_env IOS_APP_BUNDLE_ID studio.listenai.app; echo "IOS_APP_BUNDLE_ID: studio.listenai.app"
+          # TestFlight and App Store builds use Apple's real notification service, which is the default.
+          if grep -q '^APNS_SANDBOX=' .env; then sed -i '/^APNS_SANDBOX=/d' .env; echo "APNS_SANDBOX: removed"; fi
+          chmod 640 .env 2>/dev/null || true
+          if [ -f bootstrap/cache/config.php ]; then php artisan config:cache | tail -1; else php artisan config:clear | tail -1; fi
+          echo "== Apple's notification service from this server (must start with HTTP/2) =="
+          curl --http2 -sI --max-time 20 https://api.push.apple.com | head -1 || echo "  no answer"
+          REMOTE
+            $S "$FIND; php" <<'REMOTE'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          echo "== The site reads it ==\n";
+          echo '  Notifications to iPhones ready: '.(app(App\Services\Push\ApnsSender::class)->configured() ? 'yes' : 'NO')."\n";
+          echo '  Sign in with Apple can talk to Apple: '.(app(App\Services\Auth\AppleSignIn::class)->canTalkToApple() ? 'yes' : 'NO')."\n";
+          $links = (string) app(App\Http\Controllers\AppShellController::class)->appleAppSiteAssociation()->getContent();
+          $app_id = config('services.apns.team_id').'.'.config('services.apns.bundle_id');
+          echo '  Links to the site open in the app ('.$app_id.'): '.(str_contains($links, '"'.$app_id.'"') ? 'yes' : 'NO')."\n";
+          REMOTE
+            rm -f ~/.ssh/id_deploy
+            if [ "$TARGET" = live ]; then
+              # The public copy is kept for up to an hour by the site's cache and Apple's, so this is for information.
+              aasa="$(curl -s --max-time 30 https://listenai.studio/.well-known/apple-app-site-association || true)"
+              printf '%s' "$aasa" | grep -q "$team.studio.listenai.app" && echo "Public links file: names the app" || echo "Public links file: not yet (cached for up to an hour; it changes by itself)"
+            fi
             exit 0
           fi
           if [ "$MODE" = settings ]; then
@@ -629,6 +864,12 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
+          if [ "$MODE" = admin-lists-check ]; then
+            failed=0
+            tool admin_lists_check.php | $S "$FIND; nice php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = speed-check ]; then
             printf '%s' "$MEMBER" | grep -qE '^[A-Za-z0-9._%+@-]*$' || { echo "member must be an email or a member id"; exit 1; }
             tool speed_check.php | $S "$FIND; MEMBER='$MEMBER' nice php"
@@ -640,6 +881,20 @@ jobs:
             tool demo_link_check.php | $S "$FIND; MEMBER='$MEMBER' php"
             rm -f ~/.ssh/id_deploy
             exit 0
+          fi
+          if [ "$MODE" = admin-mfa-enrol ] || [ "$MODE" = admin-mfa-reset ]; then
+            # Owner only: a set-up code for the admin's authenticator app (php artisan admin:mfa-enrol),
+            # or clears the app and prints a new set-up code (php artisan admin:mfa-reset).
+            # Started (and re-run) by the owner's GitHub account only: on a re-run GITHUB_ACTOR stays whoever
+            # started the first run, and GITHUB_TRIGGERING_ACTOR is who pressed re-run. The code they print opens
+            # the admin's set-up. (A copy of this file edited on a branch is not held by this line.)
+            [ "$GITHUB_ACTOR" = WalledMahmoud ] && [ "${GITHUB_TRIGGERING_ACTOR:-}" = WalledMahmoud ] || { echo "$MODE may be started by the owner's GitHub account only"; exit 1; }
+            # [[ =~ ]] checks the whole value; a line-by-line match would pass a value with a second line.
+            [[ "$MEMBER" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "member must be the admin's email"; exit 1; }
+            failed=0
+            $S "$FIND; php artisan admin:${MODE#admin-} '$MEMBER'" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
           fi
           if [ "$MODE" = email-check ]; then
             printf '%s' "$MEMBER" | grep -qE '^[A-Za-z0-9._%+@-]*$' || { echo "member must be an email or a member id"; exit 1; }
@@ -669,6 +924,20 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
+          if [ "$MODE" = ratings-check ]; then
+            case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
+            failed=0
+            tool voice_ratings_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = keep-words-test ]; then
+            printf '%s' "$MEMBER" | grep -qE '^(clean|(dry|make):(sample|[0-9]+(,[0-9]+){0,4}))$' || { echo "member must be dry:<voice ids>, make:<voice ids> or clean"; exit 1; }
+            failed=0
+            tool keep_words_test.php | $S "$FIND; KW='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = readings-check ]; then
             case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
             failed=0
@@ -681,6 +950,41 @@ jobs:
             failed=0
             tool member_audio_check.php | $S "$FIND; MEMBER='$MEMBER' php" || failed=1
             rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = share-check ]; then
+            [ "$TARGET" = staging ] || { echo "share-check runs on staging only"; exit 1; }
+            if [ "$MEMBER" = stop ]; then
+              $S "$FIND; SHARE_STOP=1 php" < scripts/support/staging_share_check.php
+              rm -f ~/.ssh/id_deploy
+              exit 0
+            fi
+            $S "$FIND; php" < scripts/support/staging_share_check.php | tee share.txt
+            rm -f ~/.ssh/id_deploy
+            link="$(sed -n 's/^LINK_AR=//p' share.txt)"; token="$(sed -n 's/^TOKEN=//p' share.txt)"; v="$(sed -n 's/^CARD_VERSION=//p' share.txt)"
+            [ -n "$link" ] && [ -n "$token" ] || { echo "::error::No link was made."; exit 1; }
+            base="${link%/ar/s/*}"
+            failed=0
+            for ua in "WhatsApp/2.23.20.0 A" "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)" "TelegramBot (like TwitterBot)"; do
+              page="$(curl -s --retry 3 --retry-all-errors --max-time 30 -A "$ua" -D head.txt "$link" || true)"
+              code="$(head -1 head.txt | awk '{print $2}')"
+              echo "== Page as ${ua%% *}: HTTP $code"
+              printf '%s' "$page" | grep -oE '<meta (property|name)="(og:(title|description|image|image:width|image:height|url)|twitter:card)" content="[^"]*"' | sed 's/^/  /'
+              grep -iE '^(x-robots-tag|cache-control):' head.txt | sort -u | sed 's/^/  /' || true
+              [ "$code" = 200 ] || failed=1
+              grep -q "/s/$token/card" <<< "$page" || { echo "::error::The page does not name its card picture."; failed=1; }
+            done
+            card_code="$(curl -s --retry 3 --retry-all-errors --max-time 60 -A "WhatsApp/2.23.20.0 A" -D card-head.txt -o card.jpg -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/card?l=ar&v=$v" || true)"
+            echo "== Card picture: $card_code bytes; $(grep -i '^x-share-card:' card-head.txt | tr -d '\r')"
+            grep -qi '^x-share-card: built' card-head.txt || { echo "::error::The card picture was not built (the site's own picture was sent instead)."; failed=1; }
+            file card.jpg | sed 's/^/  /' || true
+            audio="$(curl -s --retry 3 --retry-all-errors --max-time 60 -r 0-1023 -o /dev/null -D audio-head.txt -w '%{http_code} %{content_type} %{size_download}' "$base/s/$token/audio" || true)"
+            echo "== Audio (first 1 KB): $audio bytes"
+            grep -iE '^(cache-control|content-range|x-robots-tag):' audio-head.txt | sed 's/^/  /' || true
+            echo "$audio" | grep -qE '^206 audio/' || failed=1
+            gone="$(curl -s --retry 3 --retry-all-errors -o /dev/null --max-time 30 -w '%{http_code}' "$base/ar/s/AAAAAAAAAA" || true)"
+            echo "== An unknown link: HTTP $gone (expected 404)"; [ "$gone" = 404 ] || failed=1
+            echo "Link: $link"
             exit "$failed"
           fi
           if [ "$MODE" = page-check ]; then
@@ -734,6 +1038,13 @@ jobs:
             if [ "$XC" = clean ]; then A=clean; H=; else A=; H="$XC"; fi
             failed=0
             $S "$FIND; ACTION='$A' MEMBER_PASSWORD_HASH='$H' php" < scripts/support/extra_credits_stripe_test.php || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = unpaid-offer-test ]; then
+            [ "$TARGET" = staging ] || { echo "unpaid-offer-test runs on staging only"; exit 1; }
+            failed=0
+            $S "$FIND; php" < scripts/support/unpaid_offer_stripe_test.php || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
@@ -793,6 +1104,20 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
+          if [ "$MODE" = chat-cache-check ]; then
+            [ "$TARGET" = staging ] || { echo "chat-cache-check runs on staging only"; exit 1; }
+            failed=0
+            tool chat_cache_check.php | $S "$FIND; php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = house-answers-check ]; then
+            [ "$TARGET" = staging ] || { echo "house-answers-check runs on staging only"; exit 1; }
+            failed=0
+            tool house_answers_check.php | $S "$FIND; php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = agent-redteam ]; then
             [ "$TARGET" = staging ] || { echo "agent-redteam runs on staging only"; exit 1; }
             case "$RT_ONLY" in *[!a-z0-9,-]*) echo "calls: ids such as clinic-ar,real-house-en"; exit 1;; esac
@@ -811,6 +1136,41 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
+          if [ "$MODE" = price-offer-test ]; then
+            [ "$TARGET" = staging ] || { echo "price-offer-test runs on staging only"; exit 1; }
+            failed=0
+            $S "$FIND; php" < scripts/support/standing_offer_stripe_test.php || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = price-offer ] || [ "$MODE" = price-offer-apply ] || [ "$MODE" = price-offer-rehearse ]; then
+            case "$PLAN_PRICE" in off=[0-9]*) ;; *) echo "price: off=30,until=2026-12-10,yearly=50,yearly_until=2026-12-15"; exit 1;; esac
+            case "$PLAN_PRICE" in *[!a-z0-9_=,-]*) echo "price: letters, digits, _ = , and - only"; exit 1;; esac
+            if [ "$MODE" = price-offer-apply ] && [ "$TARGET" != live ]; then echo "price-offer-apply runs on live only (the site that makes Stripe prices)"; exit 1; fi
+            if [ "$MODE" = price-offer-rehearse ] && [ "$TARGET" != staging ]; then echo "price-offer-rehearse runs on staging only (in the Stripe sandbox)"; exit 1; fi
+            failed=0
+            tool price_offer.php | $S "$FIND; PRICE_OFFER='$PLAN_PRICE' APPLY=$([ "$MODE" = price-offer-apply ] && echo 1 || echo 0) REHEARSE=$([ "$MODE" = price-offer-rehearse ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = saudi-draft ] || [ "$MODE" = saudi-draft-save ]; then
+            failed=0
+            tool newsletter_draft_saudi.php | $S "$FIND; NL_APPLY=$([ "$MODE" = saudi-draft-save ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = yearly-invite-draft ] || [ "$MODE" = yearly-invite-draft-save ]; then
+            failed=0
+            tool yearly_invite_draft.php | $S "$FIND; NL_APPLY=$([ "$MODE" = yearly-invite-draft-save ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = apps-draft ] || [ "$MODE" = apps-draft-save ]; then
+            failed=0
+            tool newsletter_draft_apps.php | $S "$FIND; NL_APPLY=$([ "$MODE" = apps-draft-save ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = newsletter-draft ] || [ "$MODE" = newsletter-draft-save ]; then
             failed=0
             tool newsletter_draft.php | $S "$FIND; NL_APPLY=$([ "$MODE" = newsletter-draft-save ] && echo 1 || echo 0) php" || failed=1
@@ -818,6 +1178,7 @@ jobs:
             exit "$failed"
           fi
           if [ "$MODE" != deploy ]; then exit 0; fi
+          $S "$FIND; cat > storage/app/listen-deploy/modes.txt" < modes.txt
           $S "$FIND; cat > storage/app/listen-deploy/bundle.tgz" < bundle.tgz
           # In bash with pipefail, so anything that fails stops the deploy and fails the run.
           $S "$FIND; DEPLOY_REF='$DEPLOY_REF' bash -s" <<'REMOTE'
@@ -832,7 +1193,49 @@ jobs:
             fi
             printf '%s\n' "$out" | tail -n "$lines"
           }
-          tar -xzf storage/app/listen-deploy/bundle.tgz --no-same-owner --no-overwrite-dir
+          D=storage/app/listen-deploy
+          # Only the files that differ are written, so every other file keeps its date, and with it the
+          # ?v= number in its address (App\Support\VersionedAsset): browsers and Cloudflare keep their copies.
+          # Written: a file whose content differs or is missing (the manifest's checksums), and a file that
+          # writing would change otherwise, as writing every file did: its mode (the bundle's, less the
+          # umask), owner (this user), group (this user's, or a setgid folder's) or type.
+          cut -c35- $D/manifest.md5 > $D/deployed-files.txt
+          { LC_ALL=C md5sum -c --quiet $D/manifest.md5 2>/dev/null || true; } | LC_ALL=C sed -n 's/: FAILED\( open or read\)\{0,1\}$//p' > $D/by-content.txt
+          um="$(umask)"; want=""
+          for m in $(cut -d' ' -f1 $D/modes.txt | LC_ALL=C sort -u); do
+            if [ $((16#$m & 16#f000)) = $((16#8000)) ]; then want="$want $m=$(printf '%x' $((16#8000 | (16#$m & 8#7777 & ~8#$um))))"; else want="$want $m=-"; fi
+          done
+          { sed 's#/[^/]*$##;t;s#.*#.#' $D/deployed-files.txt | LC_ALL=C sort -u | xargs -d '\n' stat -c '%a %g %n' -- 2>/dev/null || true; } > $D/folders.txt
+          { xargs -d '\n' stat -c '%f %u %g %n' -- < $D/deployed-files.txt 2>/dev/null || true; } > $D/server-modes.txt
+          awk -v want="$want" -v u="$(id -u)" -v g="$(id -g)" '
+            BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) { split(w[i], kv, "="); wm[kv[1]] = kv[2] } }
+            FILENAME == ARGV[1] { m = $1; gid = $2; sub(/^[^ ]+ [^ ]+ /, ""); if (length(m) == 4 && substr(m, 1, 1) ~ /[2367]/) sg[$0] = gid; next }
+            FILENAME == ARGV[2] { m = $1; sub(/^[^ ]+ /, ""); bm[$0] = wm[m]; next }
+            { m = $1; uid = $2; gid = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); d = $0; if (!sub(/\/[^\/]*$/, "", d)) d = "."
+              if (($0 in bm) && (bm[$0] == "-" || m != bm[$0] || uid != u || gid != ((d in sg) ? sg[d] : g))) print }
+          ' $D/folders.txt $D/modes.txt $D/server-modes.txt > $D/by-mode.txt
+          LC_ALL=C sort -u $D/by-content.txt $D/by-mode.txt | { LC_ALL=C grep -Fxf - $D/deployed-files.txt || true; } > $D/written-files.txt
+          all=$(wc -l < $D/deployed-files.txt); n=$(wc -l < $D/written-files.txt)
+          # The guard: an empty list writes nothing (tar would read an empty list as "every file").
+          ok=1
+          if [ -s $D/written-files.txt ]; then
+            tar -xzf $D/bundle.tgz --no-same-owner --no-overwrite-dir --no-unquote --verbatim-files-from -T $D/written-files.txt || { ok=0; echo "Writing only the files that differ failed."; }
+          fi
+          # Every file must now match. If one does not (or that tar failed), every file is written, as every
+          # deploy did before, once. One still different is listed, the caches are still rebuilt, and the
+          # check at the end fails the run.
+          matches() { LC_ALL=C md5sum -c --quiet $D/manifest.md5 >/dev/null 2>&1; }
+          if [ "$ok" = 0 ] || ! matches; then
+            echo "Writing every file instead."
+            tar -xzf $D/bundle.tgz --no-same-owner --no-overwrite-dir
+            n=$all
+            if ! matches; then
+              { LC_ALL=C md5sum -c --quiet $D/manifest.md5 2>/dev/null || true; } | head -20
+              echo "These files still differ from $DEPLOY_REF after writing every file: the run will fail."
+            fi
+          fi
+          echo "Files replaced: $n ($(wc -l < $D/by-content.txt) by content), kept as they were (same date and ?v=): $((all - n))"
+          rm -f $D/by-content.txt $D/by-mode.txt $D/folders.txt $D/server-modes.txt
           # Files taken out of the code stay behind (the upload never deletes). Those
           # scripts/support/removed_files.txt lists are moved to storage/app/listen-deploy/removed/
           # (kept), unless the code deployed has them again.
@@ -861,7 +1264,10 @@ jobs:
           if [ "$r" = 1 ]; then step 1 route:trans:cache; fi
           step 1 view:cache
           php artisan queue:restart | tail -1 || true
-          md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || echo 'WARNING: some files still differ'
+          # Last: the server's copies of the public pages, so none is from before this deploy
+          # (App\Support\PageCopies; only that store, never the app cache).
+          php artisan pages:copies clear 2>&1 | tail -1 || true
+          md5sum -c --quiet storage/app/listen-deploy/manifest.md5 >/dev/null 2>&1 && echo "DEPLOYED: every file matches $DEPLOY_REF" || { echo "DEPLOY FAILED: some files differ from $DEPLOY_REF"; exit 1; }
           REMOTE
           rm -f ~/.ssh/id_deploy
       - name: Keep the test dub with the run
@@ -889,6 +1295,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Check the public footer
+        # Runs even when the step above failed (for example a file that still differs after a deploy),
+        # so the run always says whether /ar and /en answer.
+        if: ${{ !cancelled() }}
         env:
           BASE: ${{ inputs.target == 'live' && 'https://listenai.studio' || 'https://phplaravel-1516130-6707450.cloudwaysapps.com' }}
         run: |

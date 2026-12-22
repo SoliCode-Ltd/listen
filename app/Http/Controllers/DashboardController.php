@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\VoiceRating;
+use App\Services\Ratings\VoiceRatings;
 use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\ClonedVoice;
@@ -33,6 +35,7 @@ use App\Support\GenerationMessage;
 use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
 use App\Support\InApp\InApp;
+use App\Support\KeepWords;
 use App\Support\PlanFeatures;
 use App\Support\PlanPricingLines;
 use App\Support\PlanUsageGuard;
@@ -81,6 +84,13 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(self::HISTORY_PAGE)
             ->get();
+        // The member's ratings of these voices, read once for the page ("Did this sound right?").
+        $ratings = app(VoiceRatings::class);
+        $jobRatings = $ratings->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
+        $demoRatings = $ratings->forPage(VoiceRating::KIND_DEMO, array_column($demoHistoryJobs, 'id'));
+        foreach ($demoHistoryJobs as $i => $demoJob) {
+            $demoHistoryJobs[$i]['rating'] = $demoRatings[(int) $demoJob['id']] ?? null;
+        }
 
         $reusePreset = null;
         $reuseDisplayNumber = (int) $request->integer('reuse');
@@ -247,6 +257,7 @@ class DashboardController extends Controller
                 fn (array $line): bool => $line['label'] !== __('ui.pricing.lines.label_card_needed'),
             )),
             'jobs' => $jobs,
+            'jobRatings' => $jobRatings,
             // Where "Show older voices" goes on from, while there are older ones.
             'olderJobsBefore' => $stats['total'] > $jobs->count() ? (int) $jobs->min('id') : null,
             'stats' => $stats,
@@ -271,7 +282,8 @@ class DashboardController extends Controller
                 'ar' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                     'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
+                    'dialect' => TtsStudioConfig::startingDialect('ar', $request->user(), $request),
                 ],
                 'en' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -371,6 +383,8 @@ class DashboardController extends Controller
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            // "Keep my words exactly" (App\Support\KeepWords): the dialect changes the accent, never the words.
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -485,6 +499,8 @@ class DashboardController extends Controller
                 'style_prompt' => $studioOptions['style_prompt'],
                 'emotion' => $studioOptions['emotion'],
                 'on_default' => $onDefault,
+                // Not with "Translate before speaking": a translation is never the member's own words.
+                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier) && ! ($validated['translate'] ?? false),
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
                 // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.
@@ -621,6 +637,7 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(5)
             ->get()
+            ->tap(fn ($found) => app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $found->pluck('id')->all()))
             ->map(fn (AudioGeneration $job): array => $this->buildJobPayload($job, $voiceNameMap))
             ->values()
             ->all();
@@ -648,6 +665,7 @@ class DashboardController extends Controller
             ->get();
         $hasMore = $jobs->count() > self::HISTORY_PAGE;
         $jobs = $jobs->take(self::HISTORY_PAGE);
+        app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
 
         return response()->json([
             'ok' => true,
@@ -906,6 +924,7 @@ class DashboardController extends Controller
     private function buildJobPayload(AudioGeneration $job, array $voiceNameMap): array
     {
         $job->loadMissing('textItem:id,title');
+        $canReuse = $job->hasReusableSettings();
 
         return [
             'id' => (int) $job->id,
@@ -926,12 +945,14 @@ class DashboardController extends Controller
             'note' => $this->environmentNote($job),
             'created_human' => $job->created_at?->diffForHumans(),
             'created_at_ts' => $job->created_at?->getTimestamp(),
-            'can_reuse_settings' => $job->hasReusableSettings(),
-            'reuse_url' => $job->hasReusableSettings()
+            'can_reuse_settings' => $canReuse,
+            'reuse_url' => $canReuse
                 ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection'
                 : null,
             'is_demo_history' => false,
             'row_key' => 'audio:'.$job->id,
+            // The member's "Did this sound right?" on it, if any.
+            'rating' => app(VoiceRatings::class)->forClip(VoiceRating::KIND_AUDIO, (int) $job->id),
         ];
     }
 
@@ -1157,7 +1178,7 @@ class DashboardController extends Controller
     {
         $leave = [];
         if ($planTier !== VoiceTier::HD) {
-            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion');
+            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion', KeepWords::KEY);
         }
         if (! $customPrompt) {
             $leave[] = 'style_prompt';

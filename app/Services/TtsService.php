@@ -7,7 +7,9 @@ use App\Services\Tts\ArabicVoiceMapper;
 use App\Services\Tts\TtsRoutingService;
 use App\Support\ArabicDialects;
 use App\Support\GeminiTtsModel;
+use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
+use App\Support\Pronunciations;
 use App\Support\StandardVoiceEngine;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceCatalog;
@@ -164,6 +166,10 @@ class TtsService
         if (($options['auto_readings'] ?? false) === true) {
             $voiceConfig['auto_readings'] = true;
         }
+        // "Keep my words exactly" (App\Support\KeepWords): the dialect rewrite is left out.
+        if (($options[KeepWords::KEY] ?? false) === true) {
+            $voiceConfig[KeepWords::KEY] = true;
+        }
 
         $studio = $this->normalizeStudioStyleOptions($voiceConfig);
         $voiceConfig['performance_style'] = $studio['performance_style'];
@@ -265,11 +271,17 @@ class TtsService
         if (! empty($config['pronounce'])) {
             $pronounce = array_values((array) $config['pronounce']);
             sort($pronounce);
-            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE));
+            // What the voice is told about them is part of the take: after a change of its wording,
+            // a recording made before it is not given back.
+            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE).'|'.Pronunciations::direction($text, $pronounce));
         }
         // A take the automatic pronunciation step may have marked is never the copy of one it did not see.
         if (($config['auto_readings'] ?? false) === true) {
             $parts[] = 'auto-readings';
+        }
+        // A take read as written is never the copy of one read from a rewritten script.
+        if (($config[KeepWords::KEY] ?? false) === true) {
+            $parts[] = 'keep-words';
         }
 
         if ($provider === 'gemini') {

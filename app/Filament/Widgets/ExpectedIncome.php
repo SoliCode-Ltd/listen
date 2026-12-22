@@ -19,7 +19,7 @@ class ExpectedIncome extends BaseWidget
 {
     use UsesBusinessStats;
 
-    protected static ?int $sort = -31;
+    protected static ?int $sort = -32;
 
     protected ?string $pollingInterval = '120s';
 

@@ -19,6 +19,7 @@ use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\ContentRefusedException;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Services\PlanAccessService;
+use App\Services\ProfanityFilter;
 use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeysOutException;
 use App\Services\Tts\PremiumVoiceUnavailableException;
@@ -33,6 +34,7 @@ use App\Support\DialogueSpeakers;
 use App\Support\GeminiSpend;
 use App\Support\GenerationMessage;
 use App\Support\HiddenAudio;
+use App\Support\KeepWords;
 use App\Support\Pronunciations;
 use App\Support\SpeechText;
 use App\Support\Tashkeel\AutoReadings;
@@ -216,6 +218,12 @@ class GenerateAudioJob implements ShouldQueue
             $forVoice = SpeechText::forVoice($textForSpeech, $generation->target_language, $generation->user_id ? (int) $generation->user_id : null, array_map('strval', $speakers));
             $spokenText = $forVoice['text'];
             $keepAsWritten = $forVoice['keep'];
+            // The member's own words changed what the voice reads: that text is read too, by the
+            // word list first (joined letters can build a listed word: «ك» + «س»), then the reader.
+            if ($keepAsWritten !== []) {
+                $this->checkSpokenWords($generation, $spokenText, $textForSpeech);
+                $this->checkSpokenContent($generation, $spokenText);
+            }
 
             // Use advanced synthesis with plan-aware routing
             $planAccessService = app(PlanAccessService::class);
@@ -230,6 +238,21 @@ class GenerateAudioJob implements ShouldQueue
                 'speed' => $generation->speed ?? 1.0,
                 'pitch' => $generation->pitch ?? 0.0,
             ], $plan);
+            // The variety's own fixed spellings, for every member whatever their saved words
+            // (App\Support\SpeechText::forDialect): «جهال» in an Iraqi voice is written «جُهال».
+            $memberWords = $keepAsWritten;
+            $inDialect = SpeechText::forDialect(
+                $spokenText,
+                $studioOptions['dialect'] ?? null,
+                array_map('strval', $speakers),
+                $requestedTier !== VoiceTier::STANDARD && $generation->is_dialogue
+                    ? array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'dialect', 'name')
+                    : [],
+            );
+            $spokenText = $inDialect['text'];
+            $keepAsWritten = array_values(array_unique(array_merge($keepAsWritten, $inDialect['keep'])));
+            // "Keep my words exactly": the script is read as written, in the chosen accent (App\Support\KeepWords).
+            $keepWords = KeepWords::on($generation);
             // === Cloned voice detection ===
             // If voice_name is "cloned_{id}", use VoiceCloningService for synthesis
             // instead of the normal TTS routing pipeline.
@@ -251,7 +274,7 @@ class GenerateAudioJob implements ShouldQueue
                 $voiceCloningService = app(VoiceCloningService::class);
                 $spokenText = $voiceCloningService->speakableText(
                     $spokenText,
-                    $studioOptions['dialect'] ?? null,
+                    KeepWords::rewriteDialect($keepWords, $studioOptions['dialect'] ?? null),
                     $keepAsWritten,
                 );
                 // The accent is part of the design: the direction carries only the delivery.
@@ -265,7 +288,7 @@ class GenerateAudioJob implements ShouldQueue
                         $studioOptions['style_prompt'] ?? null,
                         (float) ($studioOptions['speed'] ?? 1),
                         (float) ($studioOptions['pitch'] ?? 0),
-                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten)),
+                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten).' '.KeepWords::direction($keepWords)),
                 );
             } elseif ($isClonedVoice) {
                 $clonedVoiceId = (int) str_replace('cloned_', '', $generation->voice_name);
@@ -281,7 +304,7 @@ class GenerateAudioJob implements ShouldQueue
                 $voiceCloningService = app(VoiceCloningService::class);
                 $spokenText = $voiceCloningService->speakableText(
                     $spokenText,
-                    $studioOptions['dialect'] ?? null,
+                    KeepWords::rewriteDialect($keepWords, $studioOptions['dialect'] ?? null),
                     $keepAsWritten,
                 );
                 // Any of the site's keys with room today (each keeps its own copy of the voice).
@@ -295,7 +318,7 @@ class GenerateAudioJob implements ShouldQueue
                         $studioOptions['style_prompt'] ?? null,
                         (float) ($studioOptions['speed'] ?? 1),
                         (float) ($studioOptions['pitch'] ?? 0),
-                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten)),
+                    ).' '.Pronunciations::direction($spokenText, $keepAsWritten).' '.KeepWords::direction($keepWords)),
                 );
             } else {
                 $voiceMeta = VoiceCatalog::voiceMeta($generation->voice_name);
@@ -319,7 +342,7 @@ class GenerateAudioJob implements ShouldQueue
                     // The automatic pronunciation step, where it is switched on for this member
                     // (App\Support\Tashkeel\AutoReadings): the premium voice applies it within its scope.
                     'auto_readings' => AutoReadings::allowsMember($generation->user_id ? (int) $generation->user_id : null),
-                ];
+                ] + ($keepWords ? [KeepWords::KEY => true] : []);
 
                 // Add dialogue speakers if applicable
                 if (
@@ -387,7 +410,7 @@ class GenerateAudioJob implements ShouldQueue
             // never charges twice. A generation failed meanwhile (swept as stuck, its
             // credits already given back) is not delivered or charged.
             $spend->stop();
-            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $spend, $autoReadings): bool {
+            $settled = DB::transaction(function () use ($generation, $audio, $actualSeconds, $measuredSeconds, $actualChars, $actualCredits, $reserved, $effect, $effectNotAdded, $spokenText, $textForSpeech, $memberWords, $inDialect, $spend, $autoReadings): bool {
                 $locked = AudioGeneration::query()->whereKey($generation->id)->lockForUpdate()->first();
                 if (! $locked || $locked->status !== 'processing') {
                     return false;
@@ -405,6 +428,14 @@ class GenerateAudioJob implements ShouldQueue
                 if ($spokenText !== $textForSpeech) {
                     // What the voice read when it differs from the text (pronunciations, abbreviations), for support.
                     $snapshot['spoken_text'] = mb_substr($spokenText, 0, 20000);
+                }
+                if ($memberWords !== []) {
+                    // The member's own words were in it: a later reading (listen:recheck-unchecked-texts) reads that text too.
+                    $snapshot['pronounce'] = array_slice($memberWords, 0, 50);
+                }
+                if ($inDialect['keep'] !== []) {
+                    // The variety's own spellings written into it (ArabicDialects::SPELLINGS), for support.
+                    $snapshot['dialect_spellings'] = array_slice($inDialect['keep'], 0, 50);
                 }
                 if ($autoReadings !== null) {
                     // The automatic step on this voice: words marked, what it took the text for, kept result or asked, time.
@@ -544,6 +575,52 @@ class GenerateAudioJob implements ShouldQueue
 
         if ($ruling['verdict'] === TextContentCheck::REFUSED) {
             app(BlockedGenerationLogger::class)->logFromContentCheck($generation, $ruling);
+
+            throw new ContentRefusedException($ruling['category'], $ruling['reason']);
+        }
+    }
+
+    /**
+     * The word list (App\Services\ProfanityFilter) on the text the voice reads, when the
+     * member's saved pronunciations changed it: a saved spelling joined to a letter of the
+     * text can make a refused word the typed text never had. Refused like a typed text that
+     * has one, whether or not the content reader is on. A word already in the text before
+     * the member's words (a translation) is not theirs, and stays as it was.
+     */
+    private function checkSpokenWords(AudioGeneration $generation, string $spokenText, string $textForSpeech): void
+    {
+        $words = app(ProfanityFilter::class);
+        $match = $words->firstMatch($spokenText);
+        if ($match === null || $words->containsProfanity($textForSpeech)) {
+            return;
+        }
+        if (HiddenAudio::ready()) {
+            $generation->forceFill(['content_check' => TextContentCheck::REFUSED])->saveQuietly();
+        }
+        app(BlockedGenerationLogger::class)->logFromContentCheck($generation, ['category' => 'words'], false, $spokenText, $match);
+
+        throw new ContentRefusedException('words', 'A refused word in the text the voice reads.');
+    }
+
+    /**
+     * The text the voice reads, when the member's saved pronunciations changed it
+     * (App\Support\Pronunciations): read like the typed text, even when that one was
+     * already allowed, and refused the same way. An unchecked reading marks the voice
+     * "unchecked", so it is read again within minutes (listen:recheck-unchecked-texts).
+     */
+    private function checkSpokenContent(AudioGeneration $generation, string $spokenText): void
+    {
+        if (! TextContentCheck::enabled()) {
+            return;
+        }
+
+        $ruling = app(TextContentCheck::class)->check($spokenText, $generation->style_prompt);
+        if ($ruling['verdict'] !== TextContentCheck::ALLOWED && HiddenAudio::ready()) {
+            $generation->forceFill(['content_check' => $ruling['verdict']])->saveQuietly();
+        }
+
+        if ($ruling['verdict'] === TextContentCheck::REFUSED) {
+            app(BlockedGenerationLogger::class)->logFromContentCheck($generation, $ruling, false, $spokenText);
 
             throw new ContentRefusedException($ruling['category'], $ruling['reason']);
         }

@@ -5,19 +5,25 @@ namespace App\Http\Controllers;
 use App\Exceptions\SubscriptionStillLiveException;
 use App\Models\BillingSubscription;
 use App\Models\BillingTrial;
+use App\Models\CancelOffer;
 use App\Models\Plan;
 use App\Models\PlanChange;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
+use App\Models\SubscriptionCancellation;
 use App\Models\User;
+use App\Services\Billing\CancelOffers;
 use App\Services\Billing\CardDecline;
+use App\Services\Billing\CheckoutPlans;
 use App\Services\Billing\ExtraCredits;
+use App\Services\Billing\PayLinks;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\RenewalGrace;
 use App\Services\Billing\SavedPaymentMethodRecorder;
 use App\Services\Billing\StripePricePlans;
 use App\Services\Billing\TrialEligibilityService;
 use App\Services\Billing\TrialOutcomeService;
+use App\Services\Billing\UnpaidRenewalOffers;
 use App\Services\Billing\UnusedCredits;
 use App\Services\BillingLifecycleService;
 use App\Services\BillingSyncService;
@@ -25,7 +31,6 @@ use App\Services\DemoHistoryImporter;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
 use App\Services\StripeWebhookEmailService;
-use App\Support\DiscountTerms;
 use App\Support\VoiceTier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -51,6 +56,7 @@ class BillingController extends Controller
         private readonly StripePricePlans $stripePrices,
         private readonly PlanChanges $planChanges,
         private readonly UnusedCredits $unusedCredits,
+        private readonly CheckoutPlans $checkoutPlans,
     ) {}
 
     public function index(Request $request)
@@ -65,7 +71,9 @@ class BillingController extends Controller
         $stripeSecret = (string) config('services.stripe.secret', '');
         $stripeReady = trim($stripeKey) !== '' && trim($stripeSecret) !== '';
 
-        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady);
+        // The card renewals use, as Manage Subscription finds it: the subscription's own card
+        // first, so a member whose card is kept only on the subscription is not asked for it again.
+        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady, $subscription && $subscription->valid() ? $subscription : null);
         $countryContext = $this->localizedPricingService->resolveCountryContext($request);
         $selectedPlan = trim((string) $request->query('plan', ''));
         $validPlanSlugs = Plan::query()->subscriptionPlans()
@@ -106,7 +114,11 @@ class BillingController extends Controller
             'selectedPlan' => in_array($selectedPlan, $validPlanSlugs, true) ? $selectedPlan : '',
             'stripeReady' => $stripeReady,
             'stripeKey' => $stripeKey,
-            'defaultPaymentMethod' => $defaultPaymentMethod,
+            // An account a pay link made types its card again while the saved one may not be its own
+            // (PayLinks::needsCardAgain): the saved card is not offered.
+            'defaultPaymentMethod' => PayLinks::madeByPayLink($user) && PayLinks::needsCardAgain($user, $this->cardIdOf($defaultPaymentMethod))
+                ? null
+                : $defaultPaymentMethod,
             'countryContext' => $countryContext,
             'paymentBrandAssets' => $this->localizedPricingService->paymentBrandAssets(),
             'trialOffer' => $this->trialEligibility->offerFor($user),
@@ -155,7 +167,7 @@ class BillingController extends Controller
         return __('ui.billing.pay_overdue_first', ['date' => $this->formatCarbonDate($plan->billing_grace_ends_at)]);
     }
 
-    public function manage(Request $request)
+    public function manage(Request $request, CancelOffers $cancelOffers, UnpaidRenewalOffers $unpaidOffers)
     {
         $user = $request->user();
         $userId = (int) $user->id;
@@ -231,6 +243,18 @@ class BillingController extends Controller
             'billing' => $this->billingSummary($user, $subscription, $stripeValid, $manual, $stripeInvoices['last_paid'], $upcomingCharge, $locale),
             'hasCancelableSubscription' => ($stripeValid && ! $onGracePeriod) || $cancelEndsNow,
             'cancelEndsNow' => $cancelEndsNow,
+            // The one offer shown before the reason, to a member it is for (CancelOffers). If it
+            // cannot be worked out (its table not there yet, on the day it is deployed), the page
+            // opens all the same, with the dialog as it always was.
+            'cancelOffer' => $stripeReady && $stripeValid && ! $onGracePeriod && ! $cancelEndsNow
+                ? rescue(fn () => $this->cancelOfferForPage($cancelOffers->termsFor($user), $countryContext, $locale,
+                    $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale)))
+                // A renewal still unpaid in its grace days: the share off what is owed, paid now
+                // (UnpaidRenewalOffers). Cancelling ends the plan today, and the page says so.
+                : ($stripeReady && $cancelEndsNow
+                    ? rescue(fn () => $this->cancelOfferForPage($unpaidOffers->termsFor($user), $countryContext, $locale,
+                        $cancelOffers->keeps($accessPlan, $this->planAccessService->freePlan(), $locale), CancelOffer::KIND_UNPAID))
+                    : null),
             'isCancellationScheduled' => $onGracePeriod,
             'billingProfileRemoved' => $billingProfileRemoved,
             'subscriptionStatus' => $manual['status'] ?? $this->subscriptionStatusLabel($subscription, $hasStripeCustomer),
@@ -600,6 +624,18 @@ class BillingController extends Controller
         // Resolve active discount coupon for this plan/cycle.
         $couponId = $this->resolveCheckoutCouponId($planRecord, (string) $validated['billing_cycle']);
 
+        // No card given: a plan change or a new plan charges the saved one. An account a pay link
+        // made is charged that way only once the card can be its own (PayLinks::needsCardAgain).
+        // Stripe is asked for the card for these accounts only.
+        if ($paymentMethod === '' && PayLinks::madeByPayLink($user)) {
+            if (PayLinks::needsCardAgain($user, $this->cardIdOf(rescue(fn () => $user->defaultPaymentMethod(), null, false)))) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => __('pay_link.card_again'),
+                ], 422);
+            }
+        }
+
         try {
             $this->ensureStripeCustomer($user);
 
@@ -913,20 +949,31 @@ class BillingController extends Controller
         return response()->json(['ok' => true, 'message' => $message]);
     }
 
-    public function cancel(Request $request, BillingLifecycleService $billingLifecycle)
+    public function cancel(Request $request, BillingLifecycleService $billingLifecycle, CancelOffers $cancelOffers)
     {
         $user = $request->user();
+        // Why they are leaving, from the cancel dialog: a reason is required, the note is not.
+        $answer = $request->validate([
+            'reason' => ['required', 'string', 'in:'.implode(',', SubscriptionCancellation::REASONS)],
+            'note' => ['nullable', 'string', 'max:'.SubscriptionCancellation::NOTE_MAX],
+        ]);
 
         $subscription = $this->currentDefaultSubscription($user);
         // A renewal still unpaid in its grace days: no paid period is left to run to
         // its end, so the subscription and the plan end now, as when the grace runs out.
         if ($this->cancelEndsNow($user, $subscription)) {
+            $record = $this->recordCancellation($user, $answer, true, (string) $subscription?->stripe_id);
             if (! $billingLifecycle->cancelDuringGrace($user)) {
+                $record->delete();
+
                 return response()->json([
                     'ok' => false,
                     'message' => __('ui.backend.billing_cancel_failed'),
                 ], 422);
             }
+            $record->update(['cancelled_at' => now(), 'ends_at' => now()]);
+            // The offer to pay the renewal for less, if they saw it, is marked as declined.
+            rescue(fn () => app(UnpaidRenewalOffers::class)->declined($user, (string) $subscription?->stripe_id, $record));
 
             return response()->json([
                 'ok' => true,
@@ -942,7 +989,19 @@ class BillingController extends Controller
             ], 422);
         }
 
+        // Already set to end (a second press, or a second tab): nothing more to do, and no
+        // second reason is saved or second request sent to Stripe.
+        if ($subscription->onGracePeriod()) {
+            return response()->json([
+                'ok' => true,
+                'message' => __('ui.backend.billing_cancellation_scheduled'),
+            ]);
+        }
+
         $booked = $this->planChanges->scheduledFor($user);
+        // Saved before Stripe is told, so the email knows the reason whichever way it is sent
+        // (from here, or from Stripe's webhook, which can arrive first).
+        $record = $this->recordCancellation($user, $answer, false, (string) $subscription->stripe_id);
         try {
             // Cancelling ends the plan at the renewal: a lower plan waiting for it is moot.
             $this->planChanges->releaseScheduleFor($subscription, 'cancelled');
@@ -958,8 +1017,15 @@ class BillingController extends Controller
             }
             $this->billingSyncService->syncIfStale($user, true);
             $subscription->refresh();
+            $record->update(['cancelled_at' => now(), 'ends_at' => $subscription->ends_at]);
+            // The offer they saw first, if any, is marked as declined with this cancellation.
+            rescue(fn () => $cancelOffers->declined($user, (string) $subscription->stripe_id, $record));
             $this->stripeWebhookEmailService->sendCancellationScheduledForUser($user, $subscription);
         } catch (\Throwable $exception) {
+            // Not cancelled: nothing to keep (a cancelled one is marked before the email).
+            if ($record->cancelled_at === null) {
+                $record->delete();
+            }
             Log::warning('Unable to cancel Stripe subscription renewal.', [
                 'user_id' => $user->id,
                 'subscription_id' => $subscription->id,
@@ -978,6 +1044,129 @@ class BillingController extends Controller
         ]);
     }
 
+    /** The cancel dialog opened on its offer: noted, so the admin sees how many took it. */
+    public function cancelOfferShown(Request $request, CancelOffers $cancelOffers, UnpaidRenewalOffers $unpaidOffers)
+    {
+        // The offer before the renewal, or, with the renewal unpaid, the one to pay it for less.
+        rescue(fn () => $cancelOffers->shown($request->user()) ?? $unpaidOffers->shown($request->user()));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * "Keep my plan with 30% off" in the cancel dialog: the next renewal is lowered, nothing
+     * is charged today and nothing is cancelled.
+     */
+    public function acceptCancelOffer(Request $request, CancelOffers $cancelOffers)
+    {
+        $user = $request->user();
+        try {
+            $offer = $cancelOffers->accept($user);
+        } catch (\DomainException) {
+            return response()->json(['ok' => false, 'gone' => true, 'message' => __('ui.backend.billing_cancel_offer_gone')], 409);
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to put the cancel offer on the subscription.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['ok' => false, 'message' => __('ui.backend.billing_cancel_offer_failed')], 422);
+        }
+
+        $locale = (string) app()->getLocale();
+        $countryContext = $this->localizedPricingService->resolveCountryContext($request);
+        $currency = strtoupper((string) $offer->currency);
+
+        return response()->json([
+            'ok' => true,
+            'message' => __('ui.backend.billing_cancel_offer_done', [
+                'date' => $offer->applies_at ? $this->formatCarbonDate($offer->applies_at) : '',
+                // Each amount kept in its own order inside an Arabic sentence.
+                'pay' => "\u{2066}".$this->formatLocalizedInvoiceAmount($offer->price_cents - $offer->off_cents, $currency, $countryContext, $locale)."\u{2069}",
+                'price' => "\u{2066}".$this->formatLocalizedInvoiceAmount($offer->price_cents, $currency, $countryContext, $locale)."\u{2069}",
+            ]),
+        ]);
+    }
+
+    /**
+     * "Pay … and keep my plan" in the cancel dialog, with the renewal unpaid in its grace days:
+     * the amount owed is lowered by the share and paid now with the card on file. Declined
+     * again, the member is given the invoice's payment page, at the lower amount.
+     */
+    public function payUnpaidOffer(Request $request, UnpaidRenewalOffers $unpaidOffers)
+    {
+        $user = $request->user();
+        try {
+            $result = $unpaidOffers->pay($user);
+        } catch (\DomainException) {
+            return response()->json(['ok' => false, 'gone' => true, 'message' => __('ui.backend.billing_cancel_offer_gone')], 409);
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to take the unpaid renewal offer.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['ok' => false, 'message' => __('ui.backend.billing_cancel_offer_failed')], 422);
+        }
+
+        $terms = $result['terms'];
+        if (! $result['paid']) {
+            $payUrl = (string) ($result['invoice']->hosted_invoice_url ?? $terms['pay_url'] ?? '');
+
+            return response()->json([
+                'ok' => false,
+                'declined' => true,
+                'message' => __('ui.backend.billing_unpaid_offer_declined'),
+                'pay_url' => str_starts_with($payUrl, 'https://') ? $payUrl : null,
+            ], 402);
+        }
+
+        $locale = (string) app()->getLocale();
+        $countryContext = $this->localizedPricingService->resolveCountryContext($request);
+        $currency = strtoupper((string) $terms['currency']);
+        $plan = $result['offer']->plan_id ? Plan::query()->find($result['offer']->plan_id) : null;
+
+        return response()->json([
+            'ok' => true,
+            'paid' => true,
+            'message' => __('ui.backend.billing_unpaid_offer_done', [
+                'plan' => $plan ? ($plan->getLocalizedName($locale) ?: $plan->name) : (string) $result['offer']->plan_name,
+                'date' => $this->formatCarbonDate($terms['renews_at']),
+                // Each amount kept in its own order inside an Arabic sentence.
+                'pay' => "\u{2066}".$this->formatLocalizedInvoiceAmount((int) $terms['pay_cents'], $currency, $countryContext, $locale)."\u{2069}",
+                'price' => "\u{2066}".$this->formatLocalizedInvoiceAmount((int) $terms['price_cents'], $currency, $countryContext, $locale)."\u{2069}",
+            ]),
+        ]);
+    }
+
+    /**
+     * The cancel offer as the dialog words it: the share, the renewal's date, and the price
+     * before and after, in the money the page shows everything else in. For an unpaid renewal
+     * (KIND_UNPAID), the price is what is owed and the share comes off it now.
+     *
+     * @param  array<string, mixed>|null  $terms
+     * @param  list<array{label:string, stay:string, leave:?string}>  $keeps  what staying keeps (CancelOffers::keeps)
+     * @return array{kind:string, percent:int, day:string, price:string, pay:string, keeps:array}|null
+     */
+    private function cancelOfferForPage(?array $terms, array $countryContext, string $locale, array $keeps = [], string $kind = CancelOffer::KIND_RENEWAL): ?array
+    {
+        if (! $terms) {
+            return null;
+        }
+        $currency = strtoupper((string) $terms['currency']);
+        $unpaid = $kind === CancelOffer::KIND_UNPAID;
+
+        return [
+            'kind' => $kind,
+            'percent' => (int) $terms['percent'],
+            // The renewal's day, without the year: it sits in the comparison's narrow column.
+            'day' => Carbon::parse($terms['renews_at'])->setTimezone('UTC')->locale($locale)->translatedFormat('j M'),
+            'pay' => $this->formatLocalizedInvoiceAmount((int) $terms['pay_cents'], $currency, $countryContext, $locale),
+            'price' => $this->formatLocalizedInvoiceAmount((int) ($unpaid ? $terms['due_cents'] : $terms['price_cents']), $currency, $countryContext, $locale),
+            'keeps' => $keeps,
+        ];
+    }
+
     public function resume(Request $request)
     {
         $user = $request->user();
@@ -993,6 +1182,8 @@ class BillingController extends Controller
         try {
             $subscription->resume();
             $this->billingSyncService->syncIfStale($user, true);
+            // They kept their plan: the cancellation no longer counts (Billing → Cancellations).
+            rescue(fn () => app(\App\Services\Billing\CancellationLog::class)->markResumed((string) $subscription->stripe_id), null, false);
         } catch (\Throwable $exception) {
             Log::warning('Unable to resume Stripe subscription.', [
                 'user_id' => $user->id,
@@ -1094,6 +1285,13 @@ class BillingController extends Controller
         $stripeId = (string) $subscription->stripe_id;
         $stripe = Cashier::stripe();
         $current = $stripe->subscriptions->retrieve($stripeId, []);
+        // The renewal that started this period is still being charged: nothing changes yet,
+        // or it would be charged on top of the new plan with nothing given back for it.
+        if (! $subscription->onTrial() && $this->unusedCredits->renewalBeingCharged($current)) {
+            $charged = false;
+
+            return response()->json(['ok' => false, 'wait' => true, 'message' => __('ui.backend.billing_renewal_in_progress')], 409);
+        }
         // A lower plan waiting for the renewal gives way to this one, and the schedule
         // that carried it lets the subscription go before it is changed.
         $this->planChanges->releaseScheduleOf($current, (int) $user->id, 'upgraded');
@@ -1110,8 +1308,9 @@ class BillingController extends Controller
             'payment_behavior' => 'pending_if_incomplete',
             'expand' => ['latest_invoice.payments'],
         ];
-        if ($couponId) {
-            $payload['discounts'] = [['coupon' => $couponId]];
+        $discounts = $this->planChangeDiscounts($current, $priceId, $couponId);
+        if ($discounts !== null) {
+            $payload['discounts'] = $discounts;
         }
         if ($credit !== null && $credit['minor'] > 0) {
             // The same request as the change itself, so the money back is on this invoice or on none.
@@ -1278,7 +1477,7 @@ class BillingController extends Controller
     /**
      * A lower plan on a free trial: the trial moves to it right away, nothing is
      * charged and the trial ends on the same day; its first payment is the lower
-     * plan's full price (a move down has no offer).
+     * plan's full price (a move down has no welcome offer; a standing one is its price).
      */
     private function moveTrialDown(User $user, BillingSubscription $subscription, Plan $plan, string $cycle, string $priceId, string $paymentMethod): \Illuminate\Http\JsonResponse
     {
@@ -1307,9 +1506,10 @@ class BillingController extends Controller
                 $stripe->subscriptions->update($stripeId, [
                     'items' => [array_filter(['id' => (string) ($item->id ?? ''), 'price' => $priceId])],
                     'proration_behavior' => 'none',
-                    // A move down pays the lower plan's full price: no offer, neither the
-                    // higher plan's nor the lower one's.
-                    'discounts' => '',
+                    // A move down pays the lower plan's full price: no welcome offer, neither
+                    // the higher plan's nor the lower one's. A standing offer on the lower
+                    // plan is its price, and comes with it.
+                    'discounts' => ($standing = $plan->standingCouponId($cycle)) !== null ? [['coupon' => $standing]] : '',
                 ]);
             } catch (\Throwable $exception) {
                 $this->trialOutcomes->followPrice($stripeId, $oldPrice);
@@ -1468,11 +1668,51 @@ class BillingController extends Controller
                 'discountable' => false,
             ]];
         }
-        if ($couponId) {
-            $params['discounts'] = [['coupon' => $couponId]];
+        $discounts = $this->planChangeDiscounts($current, $priceId, $couponId);
+        if ($discounts !== null) {
+            $params['discounts'] = $discounts;
         }
 
         return $params;
+    }
+
+    /**
+     * The discounts a move to another plan leaves on the subscription, as Stripe is sent
+     * them. With the new plan's offer: that coupon, in place of what was there. On a move
+     * to yearly billing: nothing of a plan's own offer, since an offer is for monthly
+     * billing and a standing one (kept for as long as the member stays subscribed) would
+     * otherwise come off every yearly payment too; any other discount stays. Null: the
+     * subscription's discounts are left as they are.
+     *
+     * @return list<array<string, string>>|string|null
+     */
+    private function planChangeDiscounts(object $current, string $priceId, ?string $couponId): array|string|null
+    {
+        if ($couponId) {
+            return [['coupon' => $couponId]];
+        }
+        if (empty($current->discounts) || ! Plan::query()->where('stripe_price_yearly', $priceId)->exists()) {
+            return null;
+        }
+
+        $held = Cashier::stripe()->subscriptions->retrieve((string) $current->id, ['expand' => ['discounts']]);
+        $keep = [];
+        $dropped = false;
+        foreach ($held->discounts ?? [] as $discount) {
+            $coupon = is_object($discount) ? ($discount->source->coupon ?? $discount->coupon ?? null) : null;
+            $coupon = is_object($coupon) ? (string) ($coupon->id ?? '') : (string) $coupon;
+            if ($coupon !== '' && (preg_match('/^listen_[a-z0-9_]+_discount_\d+/', $coupon) === 1
+                || Plan::query()->where('stripe_coupon_id', $coupon)->exists())) {
+                $dropped = true;
+
+                continue;
+            }
+            if (is_object($discount) && (string) ($discount->id ?? '') !== '') {
+                $keep[] = ['discount' => (string) $discount->id];
+            }
+        }
+
+        return $dropped ? ($keep !== [] ? $keep : '') : null;
     }
 
     /**
@@ -1565,6 +1805,9 @@ class BillingController extends Controller
         try {
             $stripe = Cashier::stripe();
             $current = $stripe->subscriptions->retrieve((string) $subscription->stripe_id, []);
+            if (! $subscription->onTrial() && $this->unusedCredits->renewalBeingCharged($current)) {
+                return response()->json(['ok' => false, 'change' => true, 'wait' => true, 'message' => __('ui.backend.billing_renewal_in_progress')], 409);
+            }
             $credit = $this->upgradeCredit($user, $current, $priceId, $prorationDate, true);
             $invoice = $stripe->invoices->createPreview($this->planChangePreviewParams(
                 $user, $current, $priceId, $prorationDate, $credit, $this->resolveCheckoutCouponId($plan, $cycle)
@@ -1768,6 +2011,31 @@ class BillingController extends Controller
     }
 
     /**
+     * The cancellation and the reason the member gave in the dialog (Billing → Cancellations).
+     * Marked cancelled once Stripe has it.
+     *
+     * @param  array{reason?: string|null, note?: string|null}  $answer
+     */
+    private function recordCancellation(User $user, array $answer, bool $endsNow, string $stripeSubscriptionId = ''): SubscriptionCancellation
+    {
+        $plan = Subscription::query()->with('plan')->where('user_id', $user->id)->latest('id')->first()?->plan;
+        $note = trim((string) ($answer['note'] ?? ''));
+
+        return SubscriptionCancellation::create([
+            'user_id' => $user->id,
+            'plan_id' => $plan?->id,
+            'plan_name' => $plan?->name,
+            // Stripe tells the same cancellation a moment later; this keeps it counted once.
+            'stripe_subscription_id' => $stripeSubscriptionId !== '' ? $stripeSubscriptionId : null,
+            'source' => SubscriptionCancellation::SOURCE_SITE,
+            'reason' => ($answer['reason'] ?? null) ?: null,
+            'note' => $note !== '' ? $note : null,
+            'locale' => app()->getLocale(),
+            'ended_now' => $endsNow,
+        ]);
+    }
+
+    /**
      * Whether cancelling ends the plan now: a failed renewal's grace days keep it
      * on while Stripe still has the renewal unpaid, so it has no paid period left.
      */
@@ -1848,6 +2116,8 @@ class BillingController extends Controller
 
         if ($stripeId !== '' && ! in_array($stripeStatus, ['canceled', 'incomplete_expired'], true)) {
             try {
+                // Replaced by the plan bought now: not a cancellation.
+                \App\Services\Billing\CancellationLog::siteEnds($stripeId);
                 Cashier::stripe()->subscriptions->cancel($stripeId, []);
             } catch (ApiErrorException $exception) {
                 Log::warning('Unable to cancel stale Stripe subscription before recreate.', [
@@ -1925,266 +2195,20 @@ class BillingController extends Controller
     }
 
     /**
+     * The plans the checkout sells (CheckoutPlans::plans).
+     *
+     * @param  list<string>  $withoutOffer  plans shown at their full price (PlanChanges::plansWithoutOffer)
      * @return array<int, array<string, mixed>>
      */
-    /** @param  list<string>  $withoutOffer  plans shown at their full price (PlanChanges::plansWithoutOffer) */
     private function resolveCheckoutPlans(bool $stripeReady, array $countryContext, array $withoutOffer = []): array
     {
-        $locale = app()->getLocale();
-
-        return Plan::query()->subscriptionPlans()
-            ->where('is_active', true)
-            ->where('price_cents', '>', 0)
-            ->orderBy('price_cents')
-            ->get()
-            ->filter(function (Plan $plan) {
-                // Only show plans that have at least one Stripe price configured
-                $slug = (string) $plan->slug;
-                $monthlyPriceId = $this->resolveStripePriceId($slug, 'monthly');
-                $yearlyPriceId = $this->resolveStripePriceId($slug, 'yearly');
-                return $monthlyPriceId !== '' || $yearlyPriceId !== '';
-            })
-            ->map(function (Plan $plan) use ($stripeReady, $countryContext, $locale, $withoutOffer) {
-                if (in_array((string) $plan->slug, $withoutOffer, true)) {
-                    $plan = $plan->withoutOffer();
-                }
-                $slug = (string) $plan->slug;
-                $yearlyDiscountPercent = SiteSetting::yearlyDiscountPercent();
-
-                $monthlyPriceId = $this->resolveStripePriceId($slug, 'monthly');
-                $yearlyPriceId = $this->resolveStripePriceId($slug, 'yearly');
-
-                $effectiveMonthlyFallback = max(0, (int) $plan->getEffectivePriceCents());
-                $yearlyFallback = max(0, (int) $plan->getEffectiveYearlyPriceCents($yearlyDiscountPercent));
-
-                $monthly = $this->resolvePriceMeta($monthlyPriceId, $stripeReady, $effectiveMonthlyFallback, 'monthly', $countryContext, $locale);
-                $yearly = $this->resolvePriceMeta($yearlyPriceId, $stripeReady, $yearlyFallback, 'yearly', $countryContext, $locale);
-                $monthly['method'] = 'stripe';
-                $yearly['method'] = 'stripe';
-
-                $paymentMethods = [
-                    'stripe' => [
-                        'key' => 'stripe',
-                        'available' => true,
-                        'label' => $this->localizedPricingService->paymentMethodMeta('stripe')['label'],
-                        'description' => $this->localizedPricingService->paymentMethodMeta('stripe')['description'],
-                        'monthly' => $monthly,
-                        'yearly' => $yearly,
-                    ],
-                ];
-
-                foreach ($this->localizedPricingService->enabledManualMethods((string) ($countryContext['country_code'] ?? '')) as $method) {
-                    // Keep checkout amount identical across payment methods for the same plan/cycle.
-                    $manualMonthlyAmount = max(0, (int) ($monthly['amount_cents'] ?? 0));
-                    $manualYearlyAmount = max(0, (int) ($yearly['amount_cents'] ?? 0));
-                    $manualCurrency = strtoupper((string) ($monthly['currency'] ?? 'USD'));
-
-                    $manualMonthly = $this->localizedPricingService->buildQuote(
-                        $manualMonthlyAmount,
-                        $manualCurrency,
-                        'monthly',
-                        $method,
-                        $locale,
-                    );
-                    $manualYearly = $this->localizedPricingService->buildQuote(
-                        $manualYearlyAmount,
-                        $manualCurrency,
-                        'yearly',
-                        $method,
-                        $locale,
-                    );
-                    $methodMeta = $this->localizedPricingService->paymentMethodMeta($method);
-
-                    $paymentMethods[$method] = [
-                        'key' => $method,
-                        'available' => $manualMonthlyAmount > 0 && $manualYearlyAmount > 0,
-                        'label' => $methodMeta['label'],
-                        'description' => $methodMeta['description'],
-                        'destination' => $this->localizedPricingService->manualPaymentDestination($method, $locale),
-                        'monthly' => $manualMonthly,
-                        'yearly' => $manualYearly,
-                    ];
-                }
-
-                $preferredMethod = $this->localizedPricingService->preferredManualMethodForPlan($plan, $countryContext) ?? 'stripe';
-                if (($paymentMethods[$preferredMethod]['available'] ?? false) !== true) {
-                    $preferredMethod = 'stripe';
-                }
-
-                $checkoutPlan = [
-                    'slug' => $slug,
-                    'name' => (string) $plan->name,
-                    // The name the pricing page shows (the admin's name for this language first).
-                    'localized_name' => $plan->getLocalizedName($locale) ?: (string) $plan->name,
-                    'voice_tier' => VoiceTier::label((string) $plan->voice_tier),
-                    'monthly' => $monthly,
-                    'yearly' => $yearly,
-                    'payment_methods' => $paymentMethods,
-                    'preferred_payment_method' => $preferredMethod,
-                ];
-
-                // Include discount info so the billing page can display it
-                if ($plan->hasActiveDiscount()) {
-                    $checkoutPlan['has_discount'] = true;
-                    $checkoutPlan['discount_percentage'] = (int) $plan->discount_percentage;
-                    $checkoutPlan['discount_ends_at'] = $plan->discount_ends_at?->toIso8601String();
-                    $checkoutPlan['discount_terms'] = $this->checkoutDiscountTerms($plan, $countryContext, $locale);
-                }
-
-                return $checkoutPlan;
-            })
-            ->values()
-            ->all();
+        return $this->checkoutPlans->plans($stripeReady, $countryContext, $withoutOffer);
     }
 
-    /**
-     * Display amount always comes from the local DB (admin-editable).
-     * Stripe API is only used for interval/currency metadata.
-     *
-     * @return array<string, mixed>
-     */
-    private function resolvePriceMeta(
-        string $priceId,
-        bool $stripeReady,
-        int $fallbackAmountCents,
-        string $cycle,
-        array $countryContext,
-        string $locale,
-    ): array
-    {
-        $chargeCurrency = 'USD';
-        $interval = $cycle === 'yearly' ? 'year' : 'month';
-        $intervalCount = 1;
-        // Always use the DB USD amount as the canonical base.
-        $baseUsdAmountCents = $fallbackAmountCents;
-
-        if ($stripeReady && $priceId !== '') {
-            $stripePrice = $this->fetchStripePrice($priceId);
-            if ($stripePrice) {
-                // Only take interval/currency metadata from Stripe, NOT the display amount.
-                $chargeCurrency = (string) $stripePrice['currency'];
-                $interval = (string) $stripePrice['interval'];
-                $intervalCount = (int) $stripePrice['interval_count'];
-            }
-        }
-
-        $displayQuote = $this->localizedPricingService->convertedQuoteFromUsd(
-            $baseUsdAmountCents,
-            $cycle,
-            $countryContext,
-            'stripe',
-            $locale,
-        );
-
-        return [
-            'price_id' => $priceId,
-            'amount_cents' => (int) $displayQuote['amount_minor'],
-            'amount_formatted' => (string) $displayQuote['amount_formatted'],
-            'currency' => (string) $displayQuote['currency'],
-            'interval' => $interval,
-            'interval_count' => $intervalCount,
-            'base_usd_cents' => $baseUsdAmountCents,
-            'base_usd_formatted' => (string) $displayQuote['base_usd_formatted'],
-            'is_converted' => (bool) $displayQuote['is_converted'],
-            'charge_currency' => strtoupper($chargeCurrency),
-        ];
-    }
-
-    /**
-     * At checkout, for monthly billing: what the discount covers and the price after it,
-     * e.g. "30% off your first month, then EGP 450/month." (no date: the line says
-     * how long the discount lasts). An offer is for monthly billing only, so yearly
-     * gets no note.
-     *
-     * InstaPay / Vodafone Cash pay once and never renew by themselves, so their
-     * note ("manual_monthly") says the discount is on this payment.
-     *
-     * @return array<string, string>
-     */
-    private function checkoutDiscountTerms(Plan $plan, array $countryContext, string $locale): array
-    {
-        $promoPercent = max(0, min(99, (int) $plan->discount_percentage));
-        // The price Stripe charges once the discount is used up.
-        $fullCents = (int) $plan->price_cents;
-
-        $price = (string) $this->localizedPricingService->convertedQuoteFromUsd($fullCents, 'monthly', $countryContext, 'stripe', $locale)['amount_formatted'];
-        $egp = $this->localizedPricingService->convertUsdMinorToCurrency($fullCents, 'EGP');
-
-        return [
-            'monthly' => __('ui.billing.discount_quote_hint', ['terms' => DiscountTerms::line($plan, 'monthly', $promoPercent, $price)]),
-            'manual_monthly' => __('ui.billing.discount_quote_hint_manual_month', [
-                'percent' => $promoPercent,
-                'price' => "\u{2066}".$this->localizedPricingService->formatAmount($egp, 'EGP', $locale)."\u{2069}",
-            ]),
-        ];
-    }
-
-    /**
-     * The plan's offer coupon, for monthly billing only: a yearly plan keeps its
-     * usual yearly saving and gets no offer on top.
-     */
+    /** The plan's offer coupon, monthly only (CheckoutPlans::couponId). */
     private function resolveCheckoutCouponId(Plan $plan, string $billingCycle): ?string
     {
-        if (! $plan->hasActiveDiscount() || strtolower(trim($billingCycle)) === 'yearly') {
-            return null;
-        }
-
-        $couponId = trim((string) $plan->stripe_coupon_id);
-
-        return $couponId !== '' ? $couponId : null;
-    }
-
-    /** @var array<string, ?array> This request's Stripe prices (fetchStripePrice). */
-    private array $priceMeta = [];
-
-    /**
-     * @return array{amount_cents:int,currency:string,interval:string,interval_count:int}|null
-     */
-    private function fetchStripePrice(string $priceId): ?array
-    {
-        $cache = &$this->priceMeta;
-
-        $priceId = trim($priceId);
-        if ($priceId === '') {
-            return null;
-        }
-
-        if (array_key_exists($priceId, $cache)) {
-            return $cache[$priceId];
-        }
-
-        // A Stripe price never changes its amount, currency or interval (a new price is
-        // made instead), so it is kept for hours: the billing page asked Stripe for every
-        // plan's monthly and yearly price, one after the other, on each visit.
-        $stored = Cache::get('stripe_price_meta:'.$priceId);
-        if (is_array($stored)) {
-            return $cache[$priceId] = $stored;
-        }
-
-        try {
-            $price = Cashier::stripe()->prices->retrieve($priceId, []);
-        } catch (\Throwable $exception) {
-            Log::warning('Unable to load Stripe price for billing display.', [
-                'stripe_price_id' => $priceId,
-                'error' => $exception->getMessage(),
-            ]);
-
-            $cache[$priceId] = null;
-
-            return null;
-        }
-
-        $currency = strtoupper((string) ($price->currency ?? 'USD'));
-
-        $cache[$priceId] = [
-            'amount_cents' => (int) ($price->unit_amount ?? 0),
-            'currency' => $currency !== '' ? $currency : 'USD',
-            'interval' => (string) ($price->recurring->interval ?? 'month'),
-            'interval_count' => (int) ($price->recurring->interval_count ?? 1),
-        ];
-        Cache::put('stripe_price_meta:'.$priceId, $cache[$priceId], now()->addHours(12));
-
-        return $cache[$priceId];
+        return $this->checkoutPlans->couponId($plan, $billingCycle);
     }
 
     /**
@@ -2242,6 +2266,14 @@ class BillingController extends Controller
 
             return ['rows' => [], 'last_paid' => null];
         }
+    }
+
+    /** A saved card's Stripe id (a Stripe payment method, or Cashier's wrapper of one), or null. */
+    private function cardIdOf(mixed $paymentMethod): ?string
+    {
+        $id = is_object($paymentMethod) ? $paymentMethod->id : null;
+
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     private function loadDefaultPaymentMethod(User $user, bool $stripeReady, ?BillingSubscription $subscription = null): mixed
@@ -2350,8 +2382,7 @@ class BillingController extends Controller
 
     private function isStripeReady(): bool
     {
-        return trim((string) config('services.stripe.key', '')) !== ''
-            && trim((string) config('services.stripe.secret', '')) !== '';
+        return CheckoutPlans::stripeReady();
     }
 
     private function safeDownloadInvoice(Request $request, string $invoiceId)
@@ -2606,28 +2637,10 @@ class BillingController extends Controller
         return $priceId === '' ? null : $this->stripePrices->planFor($priceId, true);
     }
 
-    /**
-     * Resolve Stripe Price ID from Plan model first, then admin dashboard (SiteSetting), then .env config.
-     */
+    /** The plan's Stripe price for a cycle (CheckoutPlans::priceId). */
     private function resolveStripePriceId(string $planSlug, string $cycle): string
     {
-        // 1. Check Plan model (auto-synced from Stripe) - PRIMARY SOURCE
-        $plan = Plan::where('slug', $planSlug)->first();
-        if ($plan) {
-            $priceId = $plan->getStripePriceId($cycle);
-            if ($priceId && trim($priceId) !== '') {
-                return trim($priceId);
-            }
-        }
-
-        // 2. Check admin-editable setting (SiteSetting) - LEGACY FALLBACK
-        $adminPrice = trim((string) SiteSetting::get("stripe_price_{$planSlug}_{$cycle}", ''));
-        if ($adminPrice !== '') {
-            return $adminPrice;
-        }
-
-        // 3. Fall back to .env / config - LEGACY FALLBACK
-        return trim((string) config("services.stripe.prices.{$planSlug}.{$cycle}", ''));
+        return $this->checkoutPlans->priceId($planSlug, $cycle);
     }
 
     private function trialNotice(User $user, string $locale = 'en'): ?string

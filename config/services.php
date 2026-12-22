@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\User;
+
 return [
 
     /*
@@ -87,14 +89,19 @@ return [
         // own sign-in beside any other company's, so the two are offered together or not at
         // all; off, the iPhone app signs in with email (mobile/ios/APPLE-RULES.md, 1.1).
         'social_sign_in' => (bool) env('IOS_APP_SOCIAL_SIGN_IN', true),
+        // The app's page on the App Store, where the footer's badge leads.
+        'store_url' => env('IOS_APP_STORE_URL', 'https://apps.apple.com/app/id6840875093'),
     ],
 
-    // "Sign in with Apple" in the iPhone app (App\Services\Auth\AppleSignIn). Checking a
+    // "Sign in with Apple" in the iPhone app and on the website (App\Services\Auth\AppleSignIn). Checking a
     // sign-in needs only the app's id. The key (from the Apple developer account, with "Sign
     // in with Apple" ticked: the notifications key can be the same one) lets the site tell
     // Apple to forget a member's link when they delete their account.
     'apple_sign_in' => [
         'client_id' => env('IOS_APP_BUNDLE_ID', 'studio.listenai.app'),
+        // The website's own: the Services ID in the Apple developer account, with this site's
+        // domains and return addresses (/auth/apple/callback). Empty switches it off.
+        'web_client_id' => env('APPLE_SIGNIN_WEB_CLIENT_ID', 'studio.listenai.web'),
         'team_id' => env('APPLE_SIGNIN_TEAM_ID', env('APNS_TEAM_ID', '')),
         'key_id' => env('APPLE_SIGNIN_KEY_ID', env('APNS_KEY_ID', '')),
         'private_key' => env('APPLE_SIGNIN_PRIVATE_KEY', env('APNS_PRIVATE_KEY', '')),
@@ -185,7 +192,7 @@ return [
     ],
 
     'stripe' => [
-        'model' => App\Models\User::class,
+        'model' => User::class,
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
@@ -211,6 +218,40 @@ return [
                 'yearly' => env('STRIPE_PRICE_STUDIO_MAX_YEARLY'),
             ],
         ],
+    ],
+
+    // "Did this sound right?" (App\Support\VoiceRatingStats): test members whose ratings are
+    // listed but never counted (admin accounts are left out too). Live's test member is 8215.
+    'voice_ratings' => [
+        'test_members' => env('VOICE_RATINGS_TEST_MEMBERS', '8215'),
+    ],
+
+    // Agents on WhatsApp (App\Services\WhatsApp): Meta's webhook at /api/whatsapp/webhook signs
+    // every delivery with the app's secret and is set up with the verify token; the token sends
+    // the replies (a system user's, that does not expire). Set in the admin's System → Environment Editor.
+    'whatsapp' => [
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'graph_url' => env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v27.0'),
+        // Meta's sign-up, where a member connects their own number from their agent's page
+        // (App\Services\WhatsApp\WhatsAppConnect): the Meta app's id, and the id of the sign-up's
+        // configuration made in that app (Facebook Login for Business → Configurations).
+        'app_id' => env('WHATSAPP_APP_ID'),
+        'signup_config_id' => env('WHATSAPP_SIGNUP_CONFIG_ID'),
+        // Seconds the agent waits for the rest of a burst of messages before it answers them together.
+        'gather_seconds' => (int) env('WHATSAPP_GATHER_SECONDS', 3),
+    ],
+
+    // A second text model for the agents' written chat (App\Services\Agents\ClaudeChat, switched
+    // on in Agents → Settings; its model and prices: listen.agents.claude_chat), also measured by
+    // scripts/support/chat_cache_check.php. One key per server, each with its own spending
+    // limit, set in the admin's System → Environment Editor. Empty: nothing is sent to it.
+    'anthropic' => [
+        'api_key' => env('ANTHROPIC_API_KEY'),
+        'url' => env('ANTHROPIC_API_URL', 'https://api.anthropic.com/v1/messages'),
+        'version' => env('ANTHROPIC_VERSION', '2026-10-21'),
     ],
 
 ];

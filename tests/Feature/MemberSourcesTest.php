@@ -64,6 +64,8 @@ class MemberSourcesTest extends TestCase
             'an Instagram bio link tagged by the owner' => [['r' => 'l.instagram.com', 'q' => ['utm_source' => 'bio']], Channels::SOCIAL, 'Instagram'],
             'a tagged link from nowhere known' => [['q' => ['utm_source' => 'partner-x']], Channels::CAMPAIGN, 'partner-x'],
             'an invite link' => [['k' => ['ref']], Channels::INVITE, 'Invite link'],
+            'a shared voice passed on in a chat app' => [['p' => '/ar/s/AbCdEfGh12'], Channels::SHARED_VOICE, 'Shared voice'],
+            'a shared voice posted on Facebook' => [['r' => 'lm.facebook.com', 'p' => '/en/s/AbCdEfGh12', 'k' => ['fbclid']], Channels::SHARED_VOICE, 'Facebook'],
             'Google Play' => [['r' => 'play.google.com'], Channels::APP_STORE, 'Google Play'],
             'another website' => [['r' => 'blog.example.org'], Channels::WEBSITE, 'blog.example.org'],
             'typed in' => [[], Channels::DIRECT, 'Direct'],

@@ -8,6 +8,7 @@ use App\Models\AgentConversation;
 use App\Models\AgentWidget;
 use App\Services\Billing\MemberUsageMeter;
 use App\Services\PlanAccessService;
+use App\Services\WhatsApp\WhatsAppReplies;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\AgentCost;
 use App\Support\Agents\HouseAgent;
@@ -225,6 +226,11 @@ class AgentCalls
         }
         if (! $house && $agent->setting('suspended')) {
             return $this->refused($agent, $channel, 'suspended');
+        }
+        // An agent whose owner is blocked (Agent::ownerBlocked), never noted as a missed caller:
+        // the owner's page would show it for days after an unblock.
+        if ($agent->ownerBlocked()) {
+            return ['ok' => false, 'error' => 'suspended'];
         }
         $limits = $house ? AgentAccess::limits(null) : AgentAccess::limitsFor($userId);
         $max = max(30, min((int) $agent->max_call_seconds, $limits['call_seconds']));
@@ -649,6 +655,11 @@ class AgentCalls
                 'email' => filter_var(trim((string) ($args['email'] ?? '')), FILTER_VALIDATE_EMAIL) ?: '',
                 'note' => $clean($args['note'] ?? '', 500),
             ], fn ($v) => $v !== '' && $v !== null);
+            // On WhatsApp the customer writes from their own number: it is the one saved, with
+            // the name they show there, unless they gave another (WhatsAppReplies::contactOf).
+            if ($conversation->channel === AgentChats::WHATSAPP) {
+                $lead += WhatsAppReplies::contactOf($conversation);
+            }
             if (($lead['phone'] ?? '') === '' && ($lead['email'] ?? '') === '') {
                 return ['result' => 'missing', 'message' => 'Ask for a phone number or an email first.'];
             }

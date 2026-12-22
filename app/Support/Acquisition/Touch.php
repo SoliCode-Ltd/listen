@@ -75,10 +75,20 @@ final class Touch
         );
     }
 
-    /** Whether it says where the visitor came from: a site, a campaign or an ad's click. Typing the address, a bookmark or an app that hides the link says nothing. */
+    /**
+     * Whether it says where the visitor came from: a site, a campaign, an ad's click, or a member's
+     * shared voice (its page, /ar/s/…, is a source of its own, as chat apps hide the link). Typing the
+     * address, a bookmark or an app that hides the link says nothing.
+     */
     public function hasSource(): bool
     {
-        return $this->host !== '' || $this->campaign !== [] || $this->clicks !== [];
+        return $this->host !== '' || $this->campaign !== [] || $this->clicks !== [] || $this->isSharedVoice();
+    }
+
+    /** Arrived on a member's shared voice (App\Services\Sharing\VoiceShares). */
+    public function isSharedVoice(): bool
+    {
+        return preg_match('#^(?:/(?:ar|en))?/s/[A-Za-z0-9]{10,16}/?$#', $this->path) === 1;
     }
 
     /** @return array{h: string, p: string, u: array<string, string>, k: list<string>, t: int} */

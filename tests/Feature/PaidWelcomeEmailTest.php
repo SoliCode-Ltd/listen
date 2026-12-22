@@ -261,6 +261,6 @@ class PaidWelcomeEmailTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => true]));
 
         $this->get(WelcomePage::getUrl(panel: 'admin'))->assertOk()->assertSee('Welcome email for paid members');
-        $this->assertSame('Newsletter', WelcomePage::getNavigationGroup());
+        $this->assertSame('Emails', WelcomePage::getNavigationGroup());
     }
 }

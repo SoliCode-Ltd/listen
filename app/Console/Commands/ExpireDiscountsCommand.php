@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Plan;
 use App\Services\StripeProductSyncService;
+use App\Support\OfferRollover;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -15,6 +16,16 @@ class ExpireDiscountsCommand extends Command
 
     public function handle(StripeProductSyncService $syncService): int
     {
+        // The standing offer and the yearly bar are moved on first, while the owner keeps that
+        // on (OfferRollover): what is moved on is not ended below.
+        $moved = OfferRollover::roll();
+        foreach ($moved['plans'] as $slug => $until) {
+            $this->info("Offer on {$slug} moved on to {$until}.");
+        }
+        if ($moved['yearly'] !== null) {
+            $this->info("Yearly offer bar moved on to {$moved['yearly']}.");
+        }
+
         $expiredPlans = Plan::query()
             ->whereNotNull('discount_percentage')
             ->where('discount_percentage', '>', 0)
@@ -24,6 +35,7 @@ class ExpireDiscountsCommand extends Command
 
         if ($expiredPlans->isEmpty()) {
             $this->info('No expired discounts found.');
+
             return self::SUCCESS;
         }
 
@@ -61,6 +73,7 @@ class ExpireDiscountsCommand extends Command
         }
 
         $this->info("Expired {$expiredPlans->count()} discount(s).");
+
         return self::SUCCESS;
     }
 }

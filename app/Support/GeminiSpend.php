@@ -20,6 +20,10 @@ use Psr\Http\Message\ResponseInterface;
  * rewrite and the translation are each counted once. A reply without counts
  * (an error Google does not bill) adds nothing. Meters can be open inside one
  * another: a call counts on each open meter.
+ *
+ * With or without an open meter, each reply is also written once to the site's
+ * record of everything it asked a provider for (App\Support\ProviderSpendLedger),
+ * so requests that belong to no voice are not lost.
  */
 final class GeminiSpend
 {
@@ -27,6 +31,9 @@ final class GeminiSpend
     private const WHOLE_BODY_BYTES = 262_144;
 
     private const TAIL_BYTES = 65_536;
+
+    /** A reply read as text (a long audio one) says nothing of what kind its tokens were. */
+    private const NO_PARTS = ['audio_input' => 0, 'audio_output' => 0, 'image_output' => 0];
 
     /** @var list<self> */
     private static array $open = [];
@@ -165,13 +172,14 @@ final class GeminiSpend
     {
         return static fn (callable $handler): callable => static function (RequestInterface $request, array $options) use ($handler) {
             $promise = $handler($request, $options);
-            if (! self::listening() || ! self::isGemini($request)) {
+            $gemini = self::isGemini($request);
+            if (! $gemini && ! ProviderSpendLedger::isCloudTts($request)) {
                 return $promise;
             }
 
-            return $promise->then(static function ($response) use ($request) {
+            return $promise->then(static function ($response) use ($request, $gemini) {
                 if ($response instanceof ResponseInterface) {
-                    self::fromHttp($request, $response);
+                    $gemini ? self::fromHttp($request, $response) : ProviderSpendLedger::cloudTts($request, $response);
                 }
 
                 return $response;
@@ -179,16 +187,26 @@ final class GeminiSpend
         };
     }
 
+    /**
+     * An answered Gemini request: written once to the record of everything asked
+     * (ProviderSpendLedger), and counted on each open meter.
+     */
     public static function fromHttp(RequestInterface $request, ResponseInterface $response): void
     {
-        if (! self::listening() || $response->getStatusCode() !== 200) {
+        if ($response->getStatusCode() !== 200 || (! self::listening() && ! ProviderSpendLedger::ready())) {
             return;
         }
 
         try {
             $usage = self::readUsage($response);
-            if ($usage !== null) {
-                self::record(self::modelOf($request, $usage['model']), $usage['input'], $usage['output'], $usage['cached']);
+            if ($usage === null) {
+                return;
+            }
+            $model = self::normalize(self::modelOf($request, $usage['model']));
+            $cost = self::price($model, $usage['input'], $usage['output'], $usage['cached'], null, $usage);
+            ProviderSpendLedger::add(ProviderSpendLedger::GEMINI, $model, $cost, $usage + ['fallback' => ! self::isPriced($model)]);
+            foreach (self::$open as $meter) {
+                $meter->add($model, $usage['input'], $usage['output'], $cost);
             }
         } catch (\Throwable $e) {
             // The voice is never held up by its bookkeeping.
@@ -197,7 +215,8 @@ final class GeminiSpend
     }
 
     /**
-     * One call's tokens on every open meter.
+     * One call's tokens on every open meter (a call counted by hand; replies
+     * that come through the HTTP client are counted by fromHttp()).
      */
     public static function record(string $model, int $input, int $output, int $cached = 0, ?CarbonInterface $at = null): void
     {
@@ -213,22 +232,42 @@ final class GeminiSpend
 
     /**
      * USD for one call's tokens: $input includes the $cached part of the prompt.
+     * $parts says how many of them were audio or pictures (audio_input, audio_output,
+     * image_output), for the models whose price list sets those apart.
+     *
+     * @param  array<string, mixed>  $parts
      */
-    public static function price(string $model, int $input, int $output, int $cached = 0, ?CarbonInterface $at = null): float
+    public static function price(string $model, int $input, int $output, int $cached = 0, ?CarbonInterface $at = null, array $parts = []): float
     {
         if ((bool) config('analytics.gemini_tts.free_tier', false)) {
             return 0.0;
         }
         $rates = self::rates($model, $at ?? Carbon::now());
-        $cached = min(max(0, $cached), max(0, $input));
+        $input = max(0, $input);
+        $output = max(0, $output);
+        $cached = min(max(0, $cached), $input);
+        $audioIn = min(max(0, (int) ($parts['audio_input'] ?? 0)), $input - $cached);
+        $audioOut = min(max(0, (int) ($parts['audio_output'] ?? 0)), $output);
+        $imageOut = min(max(0, (int) ($parts['image_output'] ?? 0)), $output - $audioOut);
 
-        return (($input - $cached) * $rates['input'] + $cached * $rates['cached'] + max(0, $output) * $rates['output']) / 1_000_000;
+        return (($input - $cached - $audioIn) * $rates['input']
+            + $audioIn * $rates['audio_input']
+            + $cached * $rates['cached']
+            + ($output - $audioOut - $imageOut) * $rates['output']
+            + $audioOut * $rates['audio_output']
+            + $imageOut * $rates['image_output']) / 1_000_000;
+    }
+
+    /** Whether the price list has this model (otherwise it is priced as its nearest). */
+    public static function isPriced(string $model): bool
+    {
+        return is_array(((array) config('analytics.gemini_prices', []))[self::normalize($model)] ?? null);
     }
 
     /**
      * The model's list prices on the day of $at (Google's billing day, Pacific time).
      *
-     * @return array{input: float, output: float, cached: float}
+     * @return array{input: float, output: float, cached: float, audio_input: float, audio_output: float, image_output: float}
      */
     public static function rates(string $model, CarbonInterface $at): array
     {
@@ -255,11 +294,16 @@ final class GeminiSpend
         }
 
         $input = (float) ($rates['input'] ?? 0);
+        $output = (float) ($rates['output'] ?? 0);
 
         return [
             'input' => $input,
-            'output' => (float) ($rates['output'] ?? 0),
+            'output' => $output,
             'cached' => isset($rates['cached']) ? (float) $rates['cached'] : $input,
+            // Only some models price audio or pictures apart from text.
+            'audio_input' => isset($rates['audio_input']) ? (float) $rates['audio_input'] : $input,
+            'audio_output' => isset($rates['audio_output']) ? (float) $rates['audio_output'] : $output,
+            'image_output' => isset($rates['image_output']) ? (float) $rates['image_output'] : $output,
         ];
     }
 
@@ -277,7 +321,7 @@ final class GeminiSpend
      * Token counts from a reply's text: input (with any cached part), output
      * (with thinking), the cached part, and the model it names.
      *
-     * @return array{input: int, output: int, cached: int, model: ?string}|null
+     * @return array{input: int, output: int, cached: int, model: ?string, audio_input: int, audio_output: int, image_output: int}|null
      */
     public static function usageFrom(string $body): ?array
     {
@@ -297,7 +341,7 @@ final class GeminiSpend
                 'output' => (int) $n('candidatesTokenCount') + (int) $n('thoughtsTokenCount'),
                 'cached' => (int) $n('cachedContentTokenCount'),
                 'model' => $model,
-            ];
+            ] + self::NO_PARTS;
         }
         if ($n('total_input_tokens') !== null || $n('total_output_tokens') !== null) {
             return [
@@ -305,7 +349,7 @@ final class GeminiSpend
                 'output' => (int) $n('total_output_tokens') + (int) $n('total_thought_tokens'),
                 'cached' => (int) $n('total_cached_tokens'),
                 'model' => $model,
-            ];
+            ] + self::NO_PARTS;
         }
 
         return null;
@@ -313,7 +357,7 @@ final class GeminiSpend
 
     /**
      * @param  array<string, mixed>  $json
-     * @return array{input: int, output: int, cached: int, model: ?string}|null
+     * @return array{input: int, output: int, cached: int, model: ?string, audio_input: int, audio_output: int, image_output: int}|null
      */
     public static function usageFromArray(array $json): ?array
     {
@@ -327,6 +371,9 @@ final class GeminiSpend
                 'output' => (int) ($meta['candidatesTokenCount'] ?? 0) + (int) ($meta['thoughtsTokenCount'] ?? 0),
                 'cached' => (int) ($meta['cachedContentTokenCount'] ?? 0),
                 'model' => $model,
+                'audio_input' => self::ofKind($meta['promptTokensDetails'] ?? null, 'audio'),
+                'audio_output' => self::ofKind($meta['candidatesTokensDetails'] ?? null, 'audio'),
+                'image_output' => self::ofKind($meta['candidatesTokensDetails'] ?? null, 'image'),
             ];
         }
 
@@ -337,6 +384,9 @@ final class GeminiSpend
                 'output' => (int) ($usage['total_output_tokens'] ?? 0) + (int) ($usage['total_thought_tokens'] ?? 0),
                 'cached' => (int) ($usage['total_cached_tokens'] ?? 0),
                 'model' => $model,
+                'audio_input' => self::ofKind($usage['input_tokens_by_modality'] ?? null, 'audio'),
+                'audio_output' => self::ofKind($usage['output_tokens_by_modality'] ?? null, 'audio'),
+                'image_output' => self::ofKind($usage['output_tokens_by_modality'] ?? null, 'image'),
             ];
         }
 
@@ -344,7 +394,24 @@ final class GeminiSpend
     }
 
     /**
-     * @return array{input: int, output: int, cached: int, model: ?string}|null
+     * The tokens of one kind (audio, image) in a reply's breakdown: a list of
+     * {modality, tokenCount} on generateContent, {modality, tokens} on the
+     * Interactions API.
+     */
+    private static function ofKind(mixed $details, string $kind): int
+    {
+        $sum = 0;
+        foreach (is_array($details) ? $details : [] as $row) {
+            if (is_array($row) && strtolower((string) ($row['modality'] ?? '')) === $kind) {
+                $sum += (int) ($row['tokenCount'] ?? $row['tokens'] ?? 0);
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * @return array{input: int, output: int, cached: int, model: ?string, audio_input: int, audio_output: int, image_output: int}|null
      */
     private static function readUsage(ResponseInterface $response): ?array
     {

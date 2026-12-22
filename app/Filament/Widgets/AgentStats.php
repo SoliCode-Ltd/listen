@@ -2,15 +2,18 @@
 
 namespace App\Filament\Widgets;
 
-use Throwable;
 use App\Filament\Resources\AgentConversationResource;
 use App\Filament\Resources\AgentResource;
 use App\Models\Agent;
 use App\Models\AgentConversation;
 use App\Services\Agents\AgentCalls;
+use App\Services\Agents\AgentChats;
+use App\Support\Agents\AgentAccess;
+use App\Support\Agents\AgentCost;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\Eloquent\Builder;
+use Throwable;
 
 /**
  * Agents at a glance, above the list of agents (Agents → Agents): how many
@@ -52,7 +55,7 @@ class AgentStats extends BaseWidget
     {
         $now = now();
         // Voice calls; the written chats (AgentChats) have their own figures below.
-        $chatChannels = ['chat', 'chat_link'];
+        $chatChannels = AgentChats::CHANNELS;
         $month = fn (): Builder => AgentConversation::query()->where('started_at', '>=', $now->copy()->subDays(30))->whereNotIn('channel', $chatChannels);
         $chats = AgentConversation::query()->where('started_at', '>=', $now->copy()->subDays(30))->whereIn('channel', $chatChannels)
             ->get(['id', 'agent_id', 'started_at', 'free', 'credits', 'cost_usd', 'usage']);
@@ -61,7 +64,7 @@ class AgentStats extends BaseWidget
         $chatCredits = (int) $chats->sum('credits');
         $chatCost = (float) $chats->sum(fn (AgentConversation $c): float => (float) $c->cost_usd);
         $chatPaid = $chats->filter(fn (AgentConversation $c): bool => ! $c->free);
-        $worth = \App\Support\Agents\AgentCost::dollarsPerCredit();
+        $worth = AgentCost::dollarsPerCredit();
         $chatEarned = $worth !== null ? (int) $chatPaid->sum('credits') * $worth : null;
         $chatPaidCost = (float) $chatPaid->sum(fn (AgentConversation $c): float => (float) $c->cost_usd);
 
@@ -155,7 +158,7 @@ class AgentStats extends BaseWidget
                 ->descriptionIcon('heroicon-m-chat-bubble-left-ellipsis')
                 ->color('primary'),
             Stat::make('Chat credits, 30 days', number_format($chatCredits))
-                ->description('From members\' plans, at '.number_format(\App\Support\Agents\AgentAccess::chatCreditsPerReply()).' credits a reply or more')
+                ->description('From members\' plans, at '.number_format(AgentAccess::chatCreditsPerReply()).' credits a reply or more')
                 ->descriptionIcon('heroicon-m-credit-card'),
             Stat::make('Chats\' cost to us, 30 days', '$'.number_format($chatCost, 2))
                 ->description($chatReplies > 0 ? '$'.number_format($chatCost / $chatReplies, 5).' a reply, every model call counted' : 'No replies yet')

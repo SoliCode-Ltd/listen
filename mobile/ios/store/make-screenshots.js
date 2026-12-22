@@ -1,5 +1,5 @@
 // Makes the App Store screenshots: eight for each language, at the two sizes Apple takes for
-// iPhone (1206x2622, the required one, and 1320x2868), in the Play Store pictures' style, but a
+// iPhone (1320x2868, the large display Apple requires, and 1206x2622, the optional medium one), in the Play Store pictures' style, but a
 // mix of the app's two looks: dark and light pictures take turns, starting with dark.
 // Each one is a real page of the site as the iPhone app shows it (the app's user agent, the
 // page area the app gives a page), under a headline. No price, no plan to buy, no other
