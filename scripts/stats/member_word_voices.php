@@ -8,7 +8,8 @@
  * their voices of the last N days: the settings each was made with (voice, dialect, style, speed),
  * what it was charged, whether the automatic readings and "keep my words" applied, and, only for
  * the voices that hold the word (STATS_WORD, matched without its tashkeel), the few words around
- * it. Never a whole text; the email is masked.
+ * it, and what the dialect rewrite made of a short text (up to 120 letters), from the saved copy
+ * the site keeps for 7 days (read only: nothing is asked again). Never a long text; the email is masked.
  * On MySQL the session is switched to READ ONLY before any query runs.
  *
  *   ssh user@host 'cd ~/public_html && STATS_EMAIL_SHA256=<hash> STATS_WORD_HEX=<hex> php' < scripts/stats/member_word_voices.php
@@ -16,9 +17,12 @@
 
 use App\Models\AudioGeneration;
 use App\Models\User;
+use App\Services\VoiceCloningService;
+use App\Support\GeminiVocalTags;
 use App\Support\Tashkeel\AutoReadings;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -68,6 +72,25 @@ $needle = $bare($word);
 $letters = preg_split('//u', $needle, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 $marked = '/[^\s\p{P}]*'.implode('[\x{064B}-\x{0652}\x{0670}\x{0640}]*', array_map(static fn (string $c): string => preg_quote($c, '/'), $letters)).'[^\s\p{P}]*/u';
 
+// What the dialect rewrite made of the text, from its saved copy (VoiceCloningService::speakableText):
+// the voice reads this, not the text kept with the voice.
+$instructionFor = new ReflectionMethod(VoiceCloningService::class, 'rewriteInstruction');
+$rewritten = static function (string $text, ?string $dialect, array $keep) use ($instructionFor): ?string {
+    if (mb_strlen($text) > 120 || trim((string) $dialect) === '') {
+        return null;
+    }
+    try {
+        $text = trim(GeminiVocalTags::normalizeMarkup(trim($text)));
+        $instruction = (string) $instructionFor->invoke(app(VoiceCloningService::class), $dialect);
+        $kept = Cache::get('listen:clone-dialect:v3:'.sha1($instruction.'|'.$text.($keep !== [] ? '|keep:'.json_encode(array_values($keep), JSON_UNESCAPED_UNICODE) : '')));
+
+        return is_string($kept) ? $kept : '(no saved copy)';
+    } catch (Throwable $e) {
+        return '('.get_class($e).')';
+    }
+};
+$out['dialect_rewrite_on'] = (bool) config('services.gemini_tts.dialect_rewrite', true);
+
 $voices = [];
 foreach (AudioGeneration::query()->where('user_id', $user->id)->where('created_at', '>=', Carbon::now()->subDays($days))->orderByDesc('id')->limit(60)->get() as $g) {
     $text = (string) $g->input_text;
@@ -115,6 +138,7 @@ foreach (AudioGeneration::query()->where('user_id', $user->id)->where('created_a
         })();
         $row['saved_words_applied'] = $snapshot['pronounce'] ?? null;
         $row['dialect_spellings'] = $snapshot['dialect_spellings'] ?? null;
+        $row['after_dialect_rewrite'] = $rewritten($spokenText !== '' ? $spokenText : $text, $g->dialect, (array) ($snapshot['pronounce'] ?? []));
     }
     $voices[] = $row;
 }
