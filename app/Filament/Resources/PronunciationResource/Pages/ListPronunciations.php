@@ -4,7 +4,7 @@ namespace App\Filament\Resources\PronunciationResource\Pages;
 
 use App\Filament\Resources\PronunciationResource;
 use App\Filament\Widgets\PronunciationSummary;
-use App\Support\VoiceRatingStats;
+use App\Support\PronunciationStats;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +17,7 @@ class ListPronunciations extends ListRecords
 
     public function getTabs(): array
     {
-        $staff = fn (): array => VoiceRatingStats::staffIds() ?: [0];
+        $staff = fn (): array => PronunciationStats::staffIds() ?: [0];
 
         return [
             'members' => Tab::make('Members')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereNotIn('pronunciations.user_id', $staff())),

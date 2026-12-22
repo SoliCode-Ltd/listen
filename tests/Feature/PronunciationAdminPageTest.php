@@ -99,6 +99,23 @@ class PronunciationAdminPageTest extends TestCase
         ], PronunciationStats::totals());
     }
 
+    public function test_the_buttons_own_test_accounts_are_counted_with_staff(): void
+    {
+        $this->seedUse();
+        SiteSetting::set(Pronunciations::MEMBERS_SETTING, (string) $this->omar->id);
+
+        $totals = PronunciationStats::totals();
+        $this->assertSame(1, $totals['members']);
+        $this->assertSame(2, $totals['words']);
+        $this->assertSame(['today' => 1, 'week' => 2, 'month' => 2], $totals['voices']);
+        $this->assertSame(['words' => 2, 'voices' => 2], $totals['staff']);
+
+        Livewire::actingAs($this->admin)->test(ListPronunciations::class)
+            ->assertCanNotSeeTableRecords(Pronunciation::query()->where('user_id', $this->omar->id)->get())
+            ->set('activeTab', 'staff')
+            ->assertCanSeeTableRecords(Pronunciation::query()->where('user_id', $this->omar->id)->get());
+    }
+
     public function test_with_nothing_saved_every_figure_is_zero(): void
     {
         $this->voice($this->sara, now());

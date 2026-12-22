@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Schema;
  * kept, the words members saved (pronunciations) and, on each voice a saved word was in, those
  * words (audio_generations.settings_snapshot → pronounce, written by GenerateAudioJob).
  *
- * Staff and test members (VoiceRatingStats::staffIds) are left out of the members' figures and
- * counted apart, so the owner's own tries never read as members using it. A word a member removes
+ * Staff and test members (staffIds: admins, the ratings' test members and this feature's own test
+ * accounts) are left out of the members' figures and counted apart, so the owner's own tries
+ * never read as members using it. A word a member removes
  * is gone, so the words counted are the ones saved now.
  */
 class PronunciationStats
@@ -34,7 +35,7 @@ class PronunciationStats
         if (! self::ready()) {
             return $empty;
         }
-        $staff = VoiceRatingStats::staffIds() ?: [0];
+        $staff = self::staffIds() ?: [0];
         $words = fn (): Builder => Pronunciation::query()->whereNotIn('user_id', $staff);
         $today = Carbon::now(self::ZONE)->startOfDay()->utc();
         $week = Carbon::now()->subDays(7);
@@ -74,6 +75,17 @@ class PronunciationStats
                 'voices' => $staffVoices,
             ],
         ];
+    }
+
+    /**
+     * Whose use is the team's own: admins and the ratings' test members, and the accounts the
+     * button is tried on in "Test accounts only" mode (Pronunciations::testMembers).
+     *
+     * @return list<int>
+     */
+    public static function staffIds(): array
+    {
+        return array_values(array_unique(array_merge(VoiceRatingStats::staffIds(), array_map('intval', Pronunciations::testMembers()))));
     }
 
     /** The voices made since then that had one of the member's saved words in their text. */

@@ -12,6 +12,9 @@
  *      sortable column both ways, a search and each filter; the pages of the
  *      members with the most to show; a period's and a payment's own page;
  *      with how long each took and how many database queries it ran.
+ *      Also Content → Pronunciations (the words members saved): the list as
+ *      it opens, its staff tab, a search and a sort, and its summary's figures
+ *      added up on this site's database, with the time that took.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -442,6 +445,28 @@ $both = PaymentResource::members()->whereIn('users.id', UsageCounterResource::me
 if ($both !== null) {
     $open('/admin/usage-counters/member/'.$both, [200], '/admin/payments/member/'.$both);
     $open('/admin/payments/member/'.$both, [200], '/admin/usage-counters/member/'.$both);
+}
+
+echo "\n== Pronunciations page ==\n";
+if (class_exists(App\Support\PronunciationStats::class)) {
+    $open('/admin/pronunciations', [200], 'Pronunciations');
+    $open('/admin/pronunciations?tab=staff');
+    $open('/admin/pronunciations?search=a');
+    $open('/admin/pronunciations?sort=created_at:asc');
+    // The figures above the list are loaded after the page opens: added up here, on this site's database.
+    $started = microtime(true);
+    try {
+        $t = App\Support\PronunciationStats::totals();
+        $ms = (int) round((microtime(true) - $started) * 1000);
+        printf("  ok    the summary's figures: %d members saved %d words (%d in 7 days); voices with a saved word: today %d, 7 days %d, 30 days %d, by %d members; staff: %d words, %d voices; %d ms\n",
+            $t['members'], $t['words'], $t['words_week'], $t['voices']['today'], $t['voices']['week'], $t['voices']['month'], $t['voice_members'], $t['staff']['words'], $t['staff']['voices'], $ms);
+        $check($t['voices']['today'] <= $t['voices']['week'] && $t['voices']['week'] <= $t['voices']['month'], 'the days add up: today is within 7 days, 7 days within 30');
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  the summary's figures: %s: %s\n", get_class($e), mb_substr($e->getMessage(), 0, 300));
+    }
+} else {
+    echo "  --    this site does not have the Pronunciations page yet\n";
 }
 $app['auth']->guard('web')->forgetUser();
 
