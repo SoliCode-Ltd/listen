@@ -1881,36 +1881,45 @@ html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; 
 .vs-pron-fold.is-folded { grid-template-rows: 0fr; opacity: 0; }
 .vs-pron-fold-in { min-height: 0; overflow: hidden; }
 
-/* Behind «؟»: the example to hear, and what saving does. */
-.vs-pron-help-card { display: grid; gap: .6rem; margin-bottom: 1rem; padding: .85rem .9rem .9rem; border: 1px solid color-mix(in oklab, var(--a, #7659FA) 22%, var(--line)); border-radius: 14px; background: var(--pron-soft); }
-.vs-pron-help-text { margin: 0; font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--text); }
-.vs-pron-help-foot { margin: 0; font-size: .82rem; line-height: 1.65; color: var(--text); opacity: .86; }
-.vs-pron-example-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .45rem; }
+/* Behind «؟»: one spelling and its readings to hear, then what saving does. A quiet tray of the
+   tabs' own grey: the only colour in it is the vowel marks and the play buttons. No shadows
+   (the fold clips them). */
+.vs-pron-help-card { display: grid; gap: .7rem; margin-bottom: 1rem; padding: .9rem; border-radius: 16px; background: var(--pron-stage); }
+.vs-pron-help-text { margin: 0; font-size: .95rem; font-weight: 600; line-height: 1.55; color: var(--text); }
+/* Small print, under a hairline. */
+.vs-pron-help-foot { margin: 0; padding-top: .7rem; border-top: 1px solid var(--pron-line); font-size: .8rem; line-height: 1.7; color: color-mix(in oklab, var(--text) 74%, var(--pron-stage)); }
+.vs-pron-example-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
 .vs-pron-example-row[hidden] { display: none; }
-/* Each reading: a small play button, the word and what it means. */
+/* Each reading: the word, large, then a small play button beside what it means. */
 .vs-pron-example-item {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .1rem;
   min-width: 0;
-  min-height: 56px;
-  padding: .35rem .6rem;
+  min-height: 86px;
+  padding: .5rem .35rem .6rem;
   border: 1px solid var(--pron-line);
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  text-align: start;
+  text-align: center;
   cursor: pointer;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .15s ease, background-color .15s ease;
 }
 @media (hover: hover) { .vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
-.vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); box-shadow: inset 0 0 0 1px var(--a, #7659FA); }
-.vs-pron-example-words { display: grid; min-width: 0; }
-.vs-pron-example-word { font-size: 1.15rem; font-weight: 700; line-height: 1.6; }
-.vs-pron-example-gloss { font-size: .76rem; line-height: 1.35; color: var(--muted); }
-.vs-pron-play { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--a, #7659FA); }
-.vs-pron-play svg { width: 13px; height: 13px; fill: #fff; }
+.vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); background: var(--pron-soft); }
+.vs-pron-example-word { display: inline-grid; justify-items: start; max-width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.5; }
+/* The marked word and, over it, its bare letters (js: exampleWord). */
+.vs-pron-example-marks, .vs-pron-example-letters { grid-area: 1 / 1; white-space: nowrap; }
+.vs-pron-example-marks { color: color-mix(in oklab, var(--a, #7659FA) 84%, var(--text)); }
+.vs-pron-example-cap { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; max-width: 100%; }
+.vs-pron-example-gloss { min-width: 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+.vs-pron-play { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in oklab, var(--a, #7659FA) 16%, var(--surface)); color: var(--pron-ink); transition: background-color .15s ease, color .15s ease; }
+.vs-pron-play svg { width: 12px; height: 12px; fill: currentColor; }
+.vs-pron-example-item.is-playing .vs-pron-play { background: var(--a, #7659FA); color: #fff; }
 .vs-pron-play-off { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-on { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-off { display: inline; }
@@ -2234,7 +2243,7 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron .vs-modal-dialog, .vs-pron .vs-modal-backdrop, .vs-pron-view.is-swap, .vs-pron-row.is-new, .vs-pron-chip.is-in,
   .vs-pron.is-closing .vs-modal-dialog, .vs-pron.is-closing .vs-modal-backdrop { animation: none; }
   .vs-pron-fold, .vs-pron-row.is-leaving, .vs-pron-row.is-growing, .vs-pron-icon, .vs-pron-tabs button, .vs-pron-w, .vs-pron-letter,
-  .vs-pron-mark, .vs-pron-mark-name, .vs-pron-example-item, .vs-pron-row button, .vs-pron-save { transition: none; }
+  .vs-pron-mark, .vs-pron-mark-name, .vs-pron-example-item, .vs-pron-play, .vs-pron-row button, .vs-pron-save { transition: none; }
 }
 @media (max-width: 640px) {
   /* The sheet: most of the screen, all of what a keyboard leaves. */
@@ -2245,7 +2254,6 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron-tabs { margin-inline: 1rem; }
   .vs-pron-body { padding: .75rem 1rem 1rem; }
   .vs-pron-view { gap: .6rem; }
-  .vs-pron-help-card { margin-bottom: .85rem; }
   .vs-pron-foot { gap: .45rem; padding: .55rem 1rem calc(.8rem + env(safe-area-inset-bottom)); }
   .vs-pron-letter { width: 46px; height: 58px; font-size: 1.5rem; }
   .vs-pron-letter-word { gap: .36rem; }
@@ -2260,7 +2268,8 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   /* A mark's English name («Damma (u)») stays on one line beside the others. */
   .vs-pron-mark-name { font-size: .68rem; }
   .vs-pron-links { margin: -.6rem 0; }
-  .vs-pron-example-item { padding-inline: .45rem; gap: .4rem; }
+  .vs-pron-help-card { margin-bottom: .85rem; padding: .8rem; }
+  .vs-pron-example-row { gap: .4rem; }
   /* Closing slides the sheet back down, the way it came up. */
   .vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-sheet-out .2s ease-in forwards; }
 }
@@ -2320,8 +2329,11 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron-total { font-size: .85rem; }
   .vs-pron-q { font-size: 1.3rem; }
   .vs-pron-help-text { font-size: 1rem; }
-  .vs-pron-help-foot, .vs-pron-list-foot, .vs-pron-save-note { font-size: .95rem; }
+  .vs-pron-help-foot { font-size: .9rem; }
+  .vs-pron-list-foot, .vs-pron-save-note { font-size: .95rem; }
   .vs-pron-example-gloss { font-size: .88rem; }
+  .vs-pron-example-word { font-size: 1.75rem; }
+  .vs-pron-play { width: 26px; height: 26px; }
   .vs-pron-mark-name { font-size: .86rem; }
   .vs-pron-mark-glyph { font-size: 1.7rem; }
   .vs-pron-also, .vs-pron-also-line, .vs-pron-limit-note, .vs-pron-field-error { font-size: 1rem; }
