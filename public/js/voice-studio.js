@@ -2158,12 +2158,26 @@
       else { var b = tileAt(cur.at); if (b) b.focus({ preventScroll: true }); }
     }
     modeBtn.addEventListener('click', function () { setMode(cur.mode === 'ear' ? 'marks' : 'ear'); });
+    // Opened below the fold on a small screen: brought into view once it has its whole height,
+    // which on a busy phone comes later than the transition's own time. The timer is for a
+    // browser that opens it at once, with no transition to end.
+    var moreTimer = null, moreOpening = false;
+    function seeMore() {
+      if (moreOpening && !moreBox.classList.contains('is-folded')) moreBox.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    }
+    moreBox.addEventListener('transitionend', function (e) {
+      if (e.target !== moreBox || e.propertyName !== 'grid-template-rows') return;
+      clearTimeout(moreTimer);
+      seeMore();
+      moreOpening = false;
+    });
     moreBtn.addEventListener('click', function () {
       var folded = !moreBox.classList.contains('is-folded');
       setFold(moreBox, folded);
       moreBtn.setAttribute('aria-expanded', folded ? 'false' : 'true');
-      // Opened below the fold on a small screen: brought into view once it has its height.
-      if (!folded) setTimeout(function () { moreBox.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, calm() ? 0 : 260);
+      clearTimeout(moreTimer);
+      moreOpening = !folded;
+      if (!folded) moreTimer = setTimeout(seeMore, calm() ? 0 : 400);
     });
     var alsoTimer = null;
     spokenIn.addEventListener('input', function () {
