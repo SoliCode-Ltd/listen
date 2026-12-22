@@ -20,7 +20,7 @@ use App\Models\Voice;
 use App\Models\VoiceSample;
 use App\Services\PlanAccessService;
 use App\Support\VoiceCatalog;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Storage;
@@ -48,7 +48,7 @@ if (str_contains(strtolower((string) config('app.url')), 'listenai.studio')) {
 }
 
 // The test's own requests, one after another: past the form token and the studio's rate limit.
-$app->instance(ValidateCsrfToken::class, new class($app, $app['encrypter']) extends ValidateCsrfToken
+$app->instance(PreventRequestForgery::class, new class($app, $app['encrypter']) extends PreventRequestForgery
 {
     public function handle($request, Closure $next)
     {
