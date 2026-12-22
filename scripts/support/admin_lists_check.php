@@ -15,6 +15,8 @@
  *      Also Content → Pronunciations (the words members saved): the list as
  *      it opens, its staff tab, a search and a sort, and its summary's figures
  *      added up on this site's database, with the time that took.
+ *      And Billing → Sign-up and sales figures, opened for today and for an
+ *      earlier day: whether it opens and how long it took, never its figures.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -479,6 +481,15 @@ if (class_exists(App\Support\PronunciationStats::class)) {
     }
 } else {
     echo "  --    this site does not have the Pronunciations page yet\n";
+}
+
+echo "\n== Sign-up and sales figures page ==\n";
+if (class_exists(App\Filament\Pages\SalesFigures::class)) {
+    // The page adds its figures up as it opens: status, size and time only are printed here, never a figure.
+    $open('/admin/sales-figures', [200], '== 7. Day by day');
+    $open('/admin/sales-figures?to='.now()->subDays(20)->toDateString(), [200], '== Checks ==');
+} else {
+    echo "  --    this site does not have the Sign-up and sales figures page yet\n";
 }
 $app['auth']->guard('web')->forgetUser();
 
