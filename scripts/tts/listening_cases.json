@@ -1,6 +1,6 @@
 [
   {
-    "id": "saudi-marks",
+    "id": "saudi-final",
     "voice": "ar-Gemini-HD-Hamad",
     "exact_voice": true,
     "words": {
@@ -9,118 +9,12 @@
       "حلم": "حِلْم",
       "حلا": "حُلا"
     },
-    "tell_sounds": false,
     "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
     "request": {
       "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
       "target_language": "ar",
       "voice_tier": "hd",
       "dialect": "ar-SA",
-      "emotion": "neutral",
-      "performance_style": "neutral"
-    }
-  },
-  {
-    "id": "saudi-note",
-    "voice": "ar-Gemini-HD-Hamad",
-    "exact_voice": true,
-    "words": {
-      "هتحلك": "هَتْحُلَّك",
-      "سمك": "سُمْك",
-      "حلم": "حِلْم",
-      "حلا": "حُلا"
-    },
-    "tell_sounds": true,
-    "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
-    "request": {
-      "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
-      "target_language": "ar",
-      "voice_tier": "hd",
-      "dialect": "ar-SA",
-      "emotion": "neutral",
-      "performance_style": "neutral"
-    }
-  },
-  {
-    "id": "qatari-marks",
-    "voice": "ar-Gemini-HD-Hamad",
-    "exact_voice": true,
-    "words": {
-      "هتحلك": "هَتْحُلَّك",
-      "سمك": "سُمْك",
-      "حلم": "حِلْم",
-      "حلا": "حُلا"
-    },
-    "tell_sounds": false,
-    "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
-    "request": {
-      "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
-      "target_language": "ar",
-      "voice_tier": "hd",
-      "dialect": "ar-QA-WH",
-      "emotion": "neutral",
-      "performance_style": "neutral"
-    }
-  },
-  {
-    "id": "qatari-note",
-    "voice": "ar-Gemini-HD-Hamad",
-    "exact_voice": true,
-    "words": {
-      "هتحلك": "هَتْحُلَّك",
-      "سمك": "سُمْك",
-      "حلم": "حِلْم",
-      "حلا": "حُلا"
-    },
-    "tell_sounds": true,
-    "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
-    "request": {
-      "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
-      "target_language": "ar",
-      "voice_tier": "hd",
-      "dialect": "ar-QA-WH",
-      "emotion": "neutral",
-      "performance_style": "neutral"
-    }
-  },
-  {
-    "id": "iraqi-marks",
-    "voice": "ar-Gemini-HD-Hamad",
-    "exact_voice": true,
-    "words": {
-      "هتحلك": "هَتْحُلَّك",
-      "سمك": "سُمْك",
-      "حلم": "حِلْم",
-      "حلا": "حُلا"
-    },
-    "tell_sounds": false,
-    "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
-    "request": {
-      "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
-      "target_language": "ar",
-      "voice_tier": "hd",
-      "dialect": "ar-IQ",
-      "emotion": "neutral",
-      "performance_style": "neutral"
-    }
-  },
-  {
-    "id": "iraqi-note",
-    "voice": "ar-Gemini-HD-Hamad",
-    "exact_voice": true,
-    "words": {
-      "هتحلك": "هَتْحُلَّك",
-      "سمك": "سُمْك",
-      "حلم": "حِلْم",
-      "حلا": "حُلا"
-    },
-    "tell_sounds": true,
-    "listen_for": "Sumk, hilm, Hula, hat-hul-lak.",
-    "request": {
-      "content": "كتبت كلمة سمك، وبعدها كلمة حلم، وبعدها اسم حلا، وما فيه شي هتحلك مني.",
-      "target_language": "ar",
-      "voice_tier": "hd",
-      "dialect": "ar-IQ",
       "emotion": "neutral",
       "performance_style": "neutral"
     }
