@@ -8,6 +8,7 @@ use App\Models\ClonedVoice;
 use App\Models\DemoVoiceGeneration;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
+use App\Models\Pronunciation;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
@@ -17,6 +18,7 @@ use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
 use App\Services\VoiceDesignService;
 use App\Support\KeepWords;
+use App\Support\Pronunciations;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceCloningAccess;
 use App\Support\VoiceDesign;
@@ -108,7 +110,31 @@ class KeepWordsTest extends TestCase
         $part = $this->speech[0]['contents'][0]['parts'][0];
         $this->assertSame(self::WORDS, $part['text'], 'the member\'s own words');
         $this->assertStringContainsString('Voice dialect: Saudi Arabic', $part['speech_metadata']['style'], 'the dialect still directs the accent');
-        $this->assertStringContainsString(KeepWords::direction(true), $part['speech_metadata']['style'], 'and the voice is told the words stay');
+        $this->assertStringEndsWith(KeepWords::direction(true), $part['speech_metadata']['style'], 'and the voice is told, last, that the words stay');
+    }
+
+    public function test_a_saved_words_note_comes_first_and_keep_my_words_stays_last(): void
+    {
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
+        $member = $this->member();
+        Pronunciation::query()->create(['user_id' => $member->id, 'word' => 'صاحبي', 'word_key' => Pronunciations::key('صاحبي'), 'spoken' => 'صَاحْبي', 'with_prefixes' => false]);
+        $this->actingAs($member);
+        [$a, $b] = $this->twoPremiumVoices();
+
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request(['keep_words' => '1']))->assertSuccessful();
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request([
+            'content' => "سلطان: إزيك يا صاحبي.\nنورة: تمام.", 'keep_words' => '1', 'is_dialogue' => true, 'dialect' => 'ar-SA',
+            'dialogue_speakers' => [['name' => 'سلطان', 'voice' => $a['key']], ['name' => 'نورة', 'voice' => $b['key']]],
+        ]))->assertSuccessful();
+
+        $this->assertCount(2, $this->speech);
+        $single = $this->speech[0]['contents'][0]['parts'][0]['speech_metadata']['style'];
+        $this->assertStringStartsWith('Pronounce this word exactly as it is written', $single);
+        $this->assertStringEndsWith(KeepWords::direction(true), $single);
+        $dialogue = json_encode($this->speech[1], JSON_UNESCAPED_UNICODE);
+        $note = strpos($dialogue, 'Pronounce this word exactly as it is written');
+        $this->assertNotFalse($note);
+        $this->assertGreaterThan(strpos($dialogue, 'Saudi', $note), strpos($dialogue, KeepWords::direction(true), $note), 'after the dialect, as before saved words');
     }
 
     public function test_off_is_as_before_the_script_is_rewritten_and_nothing_is_saved(): void
