@@ -10,10 +10,11 @@
  * pronunciations → On for everyone). The draft may be saved before that, so it is ready: its name
  * and its notes then say that it must wait, and so does this script's own output.
  *
- * It shows the film that announces the button (App\Support\SiteVideos, "pronunciation"): in the Arabic
- * part its picture, which opens the film on this site, and in the English part a link that says the
- * film is in Arabic. Mail apps play no video inside an email. The script stops if this site has no
- * such film, so a draft never carries a picture that is not there.
+ * It shows the film that announces the button (App\Support\SiteVideos, "pronunciation") as a picture
+ * that opens the film on this site: mail apps play no video inside an email. The picture comes last
+ * in the Arabic part, after everything there is to read, and once: the film is in Arabic, so the
+ * English part does not repeat it. The script stops if this site has no such film, so a draft never
+ * carries a picture that is not there.
  *
  * What it says is the panel's own: the names of the button and of its list are read from the site
  * when it runs. NL_APPLY=0 prints them, who the email would
@@ -58,8 +59,6 @@ foreach (['en', 'ar'] as $lang) {
 if (! class_exists(SiteVideos::class) || SiteVideos::find('pronunciation') === null) {
     $fail('this site has no pronunciation video yet (App\Support\SiteVideos): deploy it first.');
 }
-// The English part links to the film in words: the film is in Arabic, and its picture is shown once.
-$watchEn = '['.SiteVideos::watchLabel('pronunciation', 'en').']('.SiteVideos::url('pronunciation', 'en').')';
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
 // Through the demo's address: it is a free member's studio, and a paying member is sent on from it to
@@ -94,7 +93,6 @@ $content = [
     'highlights_en' => [],
     'highlights_ar' => [],
     'body_en' => implode("\n\n", [
-        $watchEn,
         "## How it works\n".implode("\n", [
             '- **Choose the word.** Select it in your text, or type it in.',
             '- **Define how it is said.** For Arabic, select a letter and choose its vowel mark: «علم» becomes «عِلْم», «عَلَم» or «عَلِمَ». For English words and names, write the word the way it sounds.',
@@ -111,7 +109,6 @@ $content = [
         "Should you have any questions, simply reply to this email and our team will be glad to help.\n\nKind regards,\nThe Listen Team",
     ]),
     'body_ar' => implode("\n\n", [
-        '{video:pronunciation}',
         "## كيف تعمل\n".implode("\n", [
             '- **اختر الكلمة.** حدّدها في نصّك، أو اكتبها.',
             '- **حدّد نُطقها.** في العربية، اختر الحرف ثم حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الكلمات الإنجليزية والأسماء، اكتب الكلمة كما تُسمع.',
@@ -126,6 +123,8 @@ $content = [
         'الأصوات التي أنشأتها سابقاً تبقى كما هي تماماً.',
         'للبدء، افتح الاستوديو واختر «'.$names['ar']['button'].'» أعلى النص.',
         "إن كان لديك أي استفسار، يكفي أن ترد على هذه الرسالة وسيسعد فريقنا بمساعدتك.\n\nمع خالص التحية،\nفريق منصة إسمع",
+        // Last, so the member has read the whole email before the film: its picture, which opens it.
+        '{video:pronunciation}',
     ]),
     'cta_label_en' => 'Open the studio',
     'cta_label_ar' => 'افتح الاستوديو',

@@ -93,16 +93,13 @@
                                             </tr>
                                         </table>
                                     @elseif ($block['type'] === 'video')
-                                        {{-- One of Listen's own films, as a picture that opens it on the site (NewsletterRenderer::videoBlock). --}}
+                                        {{-- One of Listen's own films, as a picture that opens it on the site (NewsletterRenderer::videoBlock).
+                                             The picture is the link, with no words under it; where a mail app shows no pictures, its
+                                             description shows in its place and is the link. --}}
                                         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin:6px 0 22px 0;">
                                             <tr>
                                                 <td align="center" style="text-align:center;font-size:0;line-height:0;">
-                                                    <a href="{{ $block['video']['url'] }}" target="_blank" style="display:block;text-decoration:none;line-height:0;"><img src="{{ $block['video']['src'] }}" alt="{{ $block['video']['alt'] }}" width="{{ $block['video']['width'] }}" style="display:block;width:100%;max-width:{{ $block['video']['width'] }}px;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none;font-family:{{ $section['font'] }};font-size:15px;line-height:1.5;color:#5B3FE0;"></a>
-                                                </td>
-                                            </tr>
-                                            <tr>
-                                                <td align="center" dir="{{ $section['dir'] }}" style="padding:12px 0 0 0;font-family:{{ $section['font'] }};font-size:15px;line-height:1.5;text-align:center;">
-                                                    <a href="{{ $block['video']['url'] }}" target="_blank" style="color:#5B3FE0;font-weight:600;text-decoration:underline;">{{ $block['video']['label'] }}</a>
+                                                    <a href="{{ $block['video']['url'] }}" target="_blank" style="display:block;text-decoration:none;line-height:0;"><img src="{{ $block['video']['src'] }}" alt="{{ $block['video']['alt'] }}" width="{{ $block['video']['width'] }}" style="display:block;width:100%;max-width:{{ $block['video']['width'] }}px;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none;font-family:{{ $section['font'] }};font-size:15px;line-height:1.5;font-weight:600;color:#5B3FE0;text-decoration:underline;"></a>
                                                 </td>
                                             </tr>
                                         </table>

@@ -36,13 +36,14 @@ class NewsletterVideoTest extends TestCase
         $renderer = app(NewsletterRenderer::class);
         $html = $renderer->html($this->newsletter(['language' => 'ar']), 'ar', [], true);
 
-        // The picture and the words under it both lead to the page that plays the film.
-        $this->assertSame(2, substr_count($html, 'href="https://listenai.studio/ar/watch/pronunciation"'));
+        // The picture is the link, and the only one: no words under it.
+        $this->assertSame(1, substr_count($html, 'href="https://listenai.studio/ar/watch/pronunciation"'));
+        $this->assertMatchesRegularExpression('#<a href="https://listenai\.studio/ar/watch/pronunciation"[^>]*><img src="[^"]*pronunciation-email-ar\.png#', $html);
+        $this->assertStringNotContainsString('شاهد الفيديو (30 ثانية)', $html);
         $this->assertMatchesRegularExpression('#<img src="[^"]*/images/videos/pronunciation-email-ar\.png\?v=\d+"#', $html);
         $this->assertStringContainsString('width="528"', $html);
         $this->assertStringContainsString('alt="'.e(SiteVideos::text('pronunciation', 'alt', 'ar')).'"', $html);
         $this->assertStringContainsString('«'.__('ui.dashboard.pron.button', [], 'ar').'»', SiteVideos::text('pronunciation', 'alt', 'ar'));
-        $this->assertStringContainsString('شاهد الفيديو (30 ثانية)</a>', $html);
         $this->assertStringNotContainsString('{video:', $html);
         // No film inside the email itself: mail apps play none, and it is too heavy to send.
         $this->assertStringNotContainsString('<video', $html);
@@ -62,7 +63,9 @@ class NewsletterVideoTest extends TestCase
         $this->assertStringContainsString('href="https://listenai.studio/en/watch/pronunciation"', $html);
         // The film has no English picture: its own is shown.
         $this->assertStringContainsString('images/videos/pronunciation-email-ar.png', $html);
-        $this->assertStringContainsString('Watch the video (30 seconds, in Arabic)</a>', $html);
+        $this->assertStringContainsString('alt="'.e(SiteVideos::text('pronunciation', 'alt', 'en')).'"', $html);
+        // Only the plain-text email has the link in words: there they say the film is in Arabic.
+        $this->assertStringNotContainsString('Watch the video', $html);
         $this->assertStringContainsString(
             'Watch the video (30 seconds, in Arabic): https://listenai.studio/en/watch/pronunciation',
             $renderer->text($this->newsletter(['language' => 'en']), 'en', [], true)
@@ -155,15 +158,18 @@ class NewsletterVideoTest extends TestCase
         return $this->getLocalizedRoute('watch', ['video' => $video]);
     }
 
-    public function test_the_announcement_draft_shows_the_film_once_and_links_to_it_in_english(): void
+    public function test_the_announcement_draft_shows_the_film_once_as_the_last_thing_in_the_arabic_part(): void
     {
         $script = (string) file_get_contents(base_path('scripts/support/newsletter_draft_pronunciations.php'));
 
-        // The picture in the Arabic part, right after the opening; a link in words in the English part.
+        // Once, and last in the Arabic part: the member reads the whole email before the film.
         $this->assertSame(1, substr_count($script, "'{video:pronunciation}',"));
-        $this->assertMatchesRegularExpression("/'body_ar' => implode\\(\"\\\\n\\\\n\", \\[\\n\\s+'\\{video:pronunciation\\}',/", $script);
-        $this->assertMatchesRegularExpression("/'body_en' => implode\\(\"\\\\n\\\\n\", \\[\\n\\s+\\\$watchEn,/", $script);
-        $this->assertStringContainsString("SiteVideos::watchLabel('pronunciation', 'en')", $script);
+        $this->assertSame(1, preg_match("/'body_ar' => implode\\(.*?\\n    \\]\\),\\n/s", $script, $arabic));
+        $this->assertMatchesRegularExpression("/'\\{video:pronunciation\\}',\\n    \\]\\),\\n\$/", $arabic[0]);
+        // The film is in Arabic: the English part neither repeats it nor links to it in words.
+        $this->assertSame(1, preg_match("/'body_en' => implode\\(.*?\\n    \\]\\),\\n/s", $script, $english));
+        $this->assertStringNotContainsString('video', $english[0]);
+        $this->assertStringNotContainsString('watch', strtolower($english[0]));
         // It never saves a draft whose picture is not on the site.
         $this->assertStringContainsString("SiteVideos::find('pronunciation') === null", $script);
     }

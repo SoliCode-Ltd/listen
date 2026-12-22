@@ -458,10 +458,12 @@ class NewsletterRenderer
     /**
      * One of Listen's own films (App\Support\SiteVideos), as a picture that opens it on the site: mail
      * apps play no video inside an email, and a film is too heavy to send to every member. The
-     * picture carries its own play button; under it the same link in words, for a mail app that
-     * shows no pictures. In a language the film is not in, the words say which language it is in.
+     * picture carries its own play button and is the link: no words under it. Where a mail app
+     * shows no pictures, the picture's description stands in its place and is the link. The
+     * plain-text email has the link in words; in a language the film is not in, they say which
+     * language it is in.
      *
-     * @return array{type: string, html: string, items: list<string>, text: string, video: array{url: string, src: string, alt: string, label: string, width: int}}|null
+     * @return array{type: string, html: string, items: list<string>, text: string, video: array{url: string, src: string, alt: string, width: int}}|null
      */
     private function videoBlock(string $name, string $lang): ?array
     {
@@ -471,13 +473,11 @@ class NewsletterRenderer
             return null;
         }
         $url = SiteVideos::url($name, $lang);
-        $label = SiteVideos::watchLabel($name, $lang);
 
-        return ['type' => 'video', 'html' => '', 'items' => [], 'text' => $label.': '.$url, 'video' => [
+        return ['type' => 'video', 'html' => '', 'items' => [], 'text' => SiteVideos::watchLabel($name, $lang).': '.$url, 'video' => [
             'url' => $url,
             'src' => SiteVideos::asset(SiteVideos::emailPicture($film, $lang)),
             'alt' => SiteVideos::text($name, 'alt', $lang),
-            'label' => $label,
             'width' => (int) $film['email_width'],
         ]];
     }

@@ -93,7 +93,7 @@ class SiteVideos
         return (string) __('ui.watch.'.$name.'.'.$key, $fill, $lang);
     }
 
-    /** "Watch the video (30 seconds)"; in a language the film is not in, "(30 seconds, in Arabic)". */
+    /** For the plain-text email: "Watch the video (30 seconds)"; in a language the film is not in, "(30 seconds, in Arabic)". */
     public static function watchLabel(string $name, string $lang): string
     {
         $lang = self::lang($lang);
