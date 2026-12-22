@@ -1869,7 +1869,7 @@ html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; 
 .vs-pron-total { min-width: 1.5rem; padding: .05rem .4rem; border-radius: 999px; background: var(--pron-soft); color: var(--pron-ink); font-size: .75rem; font-variant-numeric: tabular-nums; line-height: 1.5; text-align: center; }
 
 /* What scrolls up under the tabs fades out over the body's own top padding, so nothing is seen cut in half there. */
-.vs-pron-body { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.25rem 1.25rem; scrollbar-width: thin; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 .9rem); mask-image: linear-gradient(to bottom, transparent 0, #000 .9rem); }
+.vs-pron-body { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.25rem 1.25rem; scrollbar-width: thin; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 .35rem); mask-image: linear-gradient(to bottom, transparent 0, #000 .35rem); }
 .vs-pron-view { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .85rem; }
 .vs-pron-view[hidden] { display: none; }
 /* A step or a tab changes: only what is inside the body fades in, the panel itself stays put. */
@@ -2027,7 +2027,7 @@ html[dir="rtl"] .vs-pron-back svg { transform: scaleX(-1); }
 .vs-pron-said { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 .9rem; margin: 0; text-align: center; }
 .vs-pron-from { overflow-wrap: anywhere; }
 /* Tall enough for a shadda with its vowel over a tall letter. */
-.vs-pron-to { min-width: 0; color: var(--text); font-size: 2.4rem; font-weight: 700; line-height: 1.75; overflow-wrap: anywhere; transform-origin: 50% 100%; }
+.vs-pron-to { min-width: 0; color: var(--text); font-size: 2.4rem; font-weight: 700; line-height: 1.75; overflow-wrap: anywhere; }
 .vs-pron-by-marks { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .vs-pron-by-marks[hidden], .vs-pron-by-ear[hidden] { display: none; }
 /* One tile per letter; a name of several words keeps each word together. */

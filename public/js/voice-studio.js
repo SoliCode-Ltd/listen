@@ -2108,7 +2108,7 @@
         var gr = g.getBoundingClientRect();
         // The baseline, from the glyph's own top: the glyph is made smaller about this line.
         origin = (gr.height - (ink.lineUp + ink.lineDown)) / 2 + ink.lineUp;
-        rows.push({ base: gr.top - br.top + origin, up: ink.up, down: ink.down, floor: name.getBoundingClientRect().top - br.top - 1 });
+        rows.push({ base: gr.top - br.top + origin, up: ink.up, down: ink.down, floor: name.getBoundingClientRect().top - br.top - 2 });
       });
       if (!rows.length) return;
       // At size k: the distances down that keep every glyph off its button's edge, and off its name.
@@ -2129,10 +2129,12 @@
       if (k < 1) wordForm.style.setProperty('--pron-glyph-scale', String(k));
       if (shift) wordForm.style.setProperty('--pron-glyph-shift', shift.toFixed(2) + 'px');
     }
-    // The word as it will be said: marks stacked on a tall letter would reach the question over it.
-    // The word is then drawn a little smaller from its foot, so nothing under it moves.
+    // The word as it will be said: marks stacked on a tall letter would reach the question over it,
+    // and a mark under a deep one the letters below. The word is then moved a little, or drawn a
+    // little smaller about its own line, with a transform: nothing around it moves.
     function fitSaid() {
       toEl.style.transform = '';
+      toEl.style.transformOrigin = '';
       var text = toEl.textContent;
       var cs = toEl.clientHeight && text ? window.getComputedStyle(toEl) : null;
       var ink = cs ? inkOf(toEl, text) : null;
@@ -2140,9 +2142,15 @@
       // One line only: a name that wraps has its own, smaller size.
       if (!ink || !line || toEl.clientHeight > line * 1.5) return;
       var base = (line - (ink.lineUp + ink.lineDown)) / 2 + ink.lineUp;
-      var over = ink.up - base;
-      var room = 8;
-      if (over > room) toEl.style.transform = 'scale(' + Math.max(0.72, (line + room) / (line - base + ink.up)).toFixed(3) + ')';
+      // How far the marks may reach past the word's own line: toward the question, toward the letters.
+      var over = 8, under = 3;
+      var k = Math.max(0.72, Math.min(1, (line + over + under) / (ink.up + ink.down)));
+      var least = k * ink.up - base - over;
+      var most = line + under - base - k * ink.down;
+      var shift = least > most ? (least + most) / 2 : least > 0 ? least : most < 0 ? most : 0;
+      if (k === 1 && !shift) return;
+      toEl.style.transformOrigin = '50% ' + base.toFixed(2) + 'px';
+      toEl.style.transform = 'translateY(' + shift.toFixed(2) + 'px) scale(' + k.toFixed(3) + ')';
     }
     function fitGlyphs() {
       Array.prototype.forEach.call(lettersBox.querySelectorAll('.vs-pron-letter'), fitTile);
@@ -2264,6 +2272,8 @@
     // The letters with their marks, or one field to write the word as it sounds; a link swaps them.
     function drawMode() {
       var ear = cur.mode === 'ear';
+      // Another word or another way to write it: the room given for the other marks (seeMore) goes.
+      wordForm.style.paddingBottom = '';
       byMarks.hidden = ear;
       byEar.hidden = !ear;
       moreBtn.hidden = ear;
@@ -2306,8 +2316,8 @@
       // The letters become the first row in view when they and every mark then fit together: the
       // word over them is never left cut in half under the tabs. The step is given the room that
       // scroll needs, until the marks are folded again.
-      var first = placeOf(lettersBox, 'top') - 16;
-      if (end - first <= body.clientHeight - 8) {
+      var first = placeOf(toEl, 'bottom') + 3.5;
+      if (end - first <= body.clientHeight - 2) {
         var short = first + body.clientHeight - body.scrollHeight;
         if (short > 0) wordForm.style.paddingBottom = Math.ceil(short) + 'px';
         body.scrollTo({ top: first, behavior: how });
@@ -2764,7 +2774,7 @@
       if (on && here && body.contains(here) && here.tagName === 'INPUT') here.scrollIntoView({ block: 'nearest' });
     }
     if (vv) { vv.addEventListener('resize', fitScreen); vv.addEventListener('scroll', fitScreen); }
-    window.addEventListener('resize', function () { if (!modal.hidden && cur && cur.mode === 'marks') fitLetters(); });
+    window.addEventListener('resize', function () { wordForm.style.paddingBottom = ''; if (!modal.hidden && cur && cur.mode === 'marks') fitLetters(); });
 
     // The word of step 2 as it stands, to bring back later; null when nothing was changed in it.
     function snapshot() {
