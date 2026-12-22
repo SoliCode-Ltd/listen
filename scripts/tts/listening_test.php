@@ -41,6 +41,7 @@ require $root.'/vendor/autoload.php';
 // The third way ("sound"): each marked letter's sound told in the direction, for this run only.
 // The site's own class is loaded with that one line changed; no file on the site is touched.
 $GLOBALS['tell_sounds'] = false;
+$GLOBALS['directions'] = [];
 $source = (string) file_get_contents($root.'/app/Support/Pronunciations.php');
 $from = "'even where the dialect or accent asked for would say '";
 if (substr_count($source, $from) !== 1) {
@@ -51,6 +52,8 @@ eval('?>'.str_replace($from, "wordtest_sounds(\$here).".$from, $source));
 function wordtest_sounds(array $words): string
 {
     if (! $GLOBALS['tell_sounds']) {
+        $GLOBALS['directions'][] = 'marks: '.implode(' ', $words);
+
         return '';
     }
     $names = ["\u{064E}" => 'a short "a" (fatha)', "\u{064F}" => 'a short "u" (damma)', "\u{0650}" => 'a short "i" (kasra)', "\u{0652}" => 'no vowel (sukun)', "\u{0651}" => 'doubled (shadda)'];
@@ -66,6 +69,8 @@ function wordtest_sounds(array $words): string
         }
         $told[] = "in «{$word}» ".implode(', ', $of);
     }
+
+    $GLOBALS['directions'][] = 'sounds: '.implode(' ', $words);
 
     return 'that is, '.implode('; ', $told).'; ';
 }
@@ -186,6 +191,7 @@ foreach ($cases as $case) {
     $line = ['id' => $case['id'], 'listen_for' => $case['listen_for'] ?? ''];
     try {
         $useWords($case['words']);
+        $GLOBALS['directions'] = [];
         $GLOBALS['tell_sounds'] = ! empty($case['tell_sounds']);
         $payload = $case['request'];
         $payload['voice_key'] = $voiceKey((string) ($case['voice'] ?? ''), (string) $payload['target_language'], (string) ($payload['voice_tier'] ?? 'hd'), ! empty($case['exact_voice']));
@@ -236,6 +242,8 @@ foreach ($cases as $case) {
             $text = trim(App\Support\GeminiVocalTags::normalizeMarkup(trim((string) ($snapshot['spoken_text'] ?? ''))));
             $keep = array_values((array) ($snapshot['pronounce'] ?? []));
             $line['voice_was_given'] = Illuminate\Support\Facades\Cache::get('listen:clone-dialect:v3:'.sha1($instruction.'|'.$text.($keep !== [] ? '|keep:'.json_encode($keep, JSON_UNESCAPED_UNICODE) : '')));
+            // Which direction was really written while this voice was made, in this very process.
+            $line['directions'] = array_values(array_unique($GLOBALS['directions']));
             $line['rewrite_on'] = config('services.gemini_tts.dialect_rewrite', true);
             $path = (string) $generation->audio_path;
             if ($generation->status === 'done' && $path !== '' && Storage::disk('public')->exists($path)) {
