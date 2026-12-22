@@ -113,6 +113,43 @@ $voiceSample = function (string $internal): ?array {
     return null;
 };
 
+// The saved word under test, for the test member only, and taken away again at the end, however the run ends.
+$listed = (string) App\Models\SiteSetting::get(App\Support\Pronunciations::MEMBERS_SETTING, '');
+$had = App\Models\SiteSetting::query()->where('key', App\Support\Pronunciations::MEMBERS_SETTING)->exists();
+if (! App\Support\Pronunciations::allowsMember((int) $member->id)) {
+    if (App\Support\Pronunciations::mode() !== App\Support\Pronunciations::TEST || ! $had) {
+        fwrite(STDERR, 'Saved words are not on for test accounts here ('.App\Support\Pronunciations::mode()."): no voice made.\n");
+        exit(1);
+    }
+    $group = (string) App\Models\SiteSetting::query()->where('key', App\Support\Pronunciations::MEMBERS_SETTING)->value('group');
+    App\Models\SiteSetting::set(App\Support\Pronunciations::MEMBERS_SETTING, trim($listed.' '.$member->id), $group);
+    $undo = function () use ($member, $listed, $group): void {
+        App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
+        App\Models\SiteSetting::set(App\Support\Pronunciations::MEMBERS_SETTING, $listed, $group);
+    };
+} else {
+    $undo = function () use ($member): void {
+        App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
+    };
+}
+$undone = false;
+$undoOnce = function () use (&$undone, $undo): void {
+    if (! $undone) {
+        $undone = true;
+        $undo();
+        fwrite(STDERR, "The saved word and the test list are as they were.\n");
+    }
+};
+register_shutdown_function($undoOnce);
+App\Models\Pronunciation::query()->updateOrCreate(
+    ['user_id' => $member->id, 'word_key' => App\Support\Pronunciations::key('هتحلك')],
+    ['word' => 'هتحلك', 'spoken' => 'هتحُولّك', 'with_prefixes' => false],
+);
+if (! App\Support\Pronunciations::allowsMember((int) $member->id)) {
+    fwrite(STDERR, "The test member's words are not used: no voice made.\n");
+    exit(1);
+}
+
 $guard = $app['auth']->guard('web');
 foreach ($cases as $case) {
     $line = ['id' => $case['id'], 'listen_for' => $case['listen_for'] ?? ''];
@@ -156,6 +193,17 @@ foreach ($cases as $case) {
                 // A long voice's pieces: how many were taken again, why, and how far the kept ones stray (PieceCheck).
                 'pieces_check' => ($generation->settings_snapshot ?? [])['pieces_check'] ?? null,
             ];
+            // What the voice was really given: the member's word, and the text after the dialect rewrite (its saved copy).
+            $snapshot = (array) ($generation->settings_snapshot ?? []);
+            $line['generation'] = $generation->id;
+            $line['spoken_text'] = $snapshot['spoken_text'] ?? null;
+            $line['pronounce'] = $snapshot['pronounce'] ?? null;
+            $service = app(App\Services\VoiceCloningService::class);
+            $instruction = (string) (new ReflectionMethod($service, 'rewriteInstruction'))->invoke($service, (string) $generation->dialect);
+            $text = trim(App\Support\GeminiVocalTags::normalizeMarkup(trim((string) ($snapshot['spoken_text'] ?? ''))));
+            $keep = array_values((array) ($snapshot['pronounce'] ?? []));
+            $line['voice_was_given'] = Illuminate\Support\Facades\Cache::get('listen:clone-dialect:v3:'.sha1($instruction.'|'.$text.($keep !== [] ? '|keep:'.json_encode($keep, JSON_UNESCAPED_UNICODE) : '')));
+            $line['rewrite_on'] = config('services.gemini_tts.dialect_rewrite', true);
             $path = (string) $generation->audio_path;
             if ($generation->status === 'done' && $path !== '' && Storage::disk('public')->exists($path)) {
                 $line['file'] = basename($path);

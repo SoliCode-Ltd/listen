@@ -83,6 +83,15 @@ jobs:
           rm -f ~/.ssh/id_listen
           echo "$(grep -c '^{' result.jsonl) case(s) back"
 
+      - name: What the voice was given
+        run: |
+          python3 - <<'PY'
+          import json
+          for l in open('result.jsonl', encoding='utf-8'):
+              if l.startswith('{'):
+                  d = json.loads(l); print({k: v for k, v in d.items() if not k.endswith('base64')})
+          PY
+
       - name: Measure
         run: python3 scripts/tts/listening_measure.py result.jsonl recordings "$LABEL"
 
@@ -92,4 +101,4 @@ jobs:
           name: listening-test-${{ env.LABEL }}-${{ github.run_number }}
           path: recordings/
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 1
