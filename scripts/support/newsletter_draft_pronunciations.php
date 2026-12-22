@@ -10,6 +10,11 @@
  * pronunciations → On for everyone). The draft may be saved before that, so it is ready: its name
  * and its notes then say that it must wait, and so does this script's own output.
  *
+ * It shows the film that announces the button (App\Support\SiteVideos, "pronunciation"): in the Arabic
+ * part its picture, which opens the film on this site, and in the English part a link that says the
+ * film is in Arabic. Mail apps play no video inside an email. The script stops if this site has no
+ * such film, so a draft never carries a picture that is not there.
+ *
  * What it says is the panel's own: the names of the button and of its list are read from the site
  * when it runs. NL_APPLY=0 prints them, who the email would
  * reach (as a count) and the whole email as text, and changes nothing. NL_APPLY=1 saves the draft:
@@ -23,6 +28,7 @@ use App\Models\Newsletter;
 use App\Services\Newsletter\NewsletterAudience;
 use App\Services\Newsletter\NewsletterRenderer;
 use App\Support\Pronunciations;
+use App\Support\SiteVideos;
 use Illuminate\Contracts\Console\Kernel;
 
 require 'vendor/autoload.php';
@@ -49,6 +55,11 @@ foreach (['en', 'ar'] as $lang) {
         }
     }
 }
+if (! class_exists(SiteVideos::class) || SiteVideos::find('pronunciation') === null) {
+    $fail('this site has no pronunciation video yet (App\Support\SiteVideos): deploy it first.');
+}
+// The English part links to the film in words: the film is in Arabic, and its picture is shown once.
+$watchEn = '['.SiteVideos::watchLabel('pronunciation', 'en').']('.SiteVideos::url('pronunciation', 'en').')';
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
 // Through the demo's address: it is a free member's studio, and a paying member is sent on from it to
@@ -83,6 +94,7 @@ $content = [
     'highlights_en' => [],
     'highlights_ar' => [],
     'body_en' => implode("\n\n", [
+        $watchEn,
         "## How it works\n".implode("\n", [
             '- **Choose the word.** Select it in your text, or type it in.',
             '- **Define how it is said.** For Arabic, select a letter and choose its vowel mark: «علم» becomes «عِلْم», «عَلَم» or «عَلِمَ». For English words and names, write the word the way it sounds.',
@@ -99,6 +111,7 @@ $content = [
         "Should you have any questions, simply reply to this email and our team will be glad to help.\n\nKind regards,\nThe Listen Team",
     ]),
     'body_ar' => implode("\n\n", [
+        '{video:pronunciation}',
         "## كيف تعمل\n".implode("\n", [
             '- **اختر الكلمة.** حدّدها في نصّك، أو اكتبها.',
             '- **حدّد نُطقها.** في العربية، اختر الحرف ثم حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الكلمات الإنجليزية والأسماء، اكتب الكلمة كما تُسمع.',
@@ -133,6 +146,7 @@ echo "== On this site ==\n";
 echo '  the button: "'.$names['en']['button'].'" / «'.$names['ar']['button'].'»; the list: "'.$names['en']['list'].'" / «'.$names['ar']['list']."»\n";
 echo '  on for: '.($open ? 'everyone' : "\"{$mode}\" (NOT everyone: the email must wait)")."\n";
 echo '  button leads to: '.$studio('ar')."\n";
+echo '  the video: '.SiteVideos::url('pronunciation', 'ar')."\n";
 
 $renderer = app(NewsletterRenderer::class);
 $probe = new Newsletter($content);

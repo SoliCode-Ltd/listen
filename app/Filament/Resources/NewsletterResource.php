@@ -310,7 +310,7 @@ class NewsletterResource extends Resource
                 ->label('Body')
                 ->rows(5)
                 ->default($defaults['body_'.$locale])
-                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. A line with only {store_badges} shows the Google Play and App Store badges, each leading to the app. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
+                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. A line with only {store_badges} shows the Google Play and App Store badges, each leading to the app. A line with only {video:pronunciation} shows the Pronunciation video as a picture that opens it on the site. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
                 ->columnSpanFull(),
             Repeater::make('highlights_'.$locale)
                 ->label('Highlights')

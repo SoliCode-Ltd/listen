@@ -6,6 +6,7 @@ use App\Models\Newsletter;
 use App\Models\Plan;
 use App\Models\User;
 use App\Support\SiteFont;
+use App\Support\SiteVideos;
 use App\Support\Transcription\TranscriptionAccess;
 use Illuminate\Support\Facades\URL;
 
@@ -13,6 +14,9 @@ class NewsletterRenderer
 {
     /** On a line of its own in the opening or body: the apps' store badges (storeBadges()). */
     public const STORE_BADGES = '{store_badges}';
+
+    /** On a line of its own in the opening or body: one of Listen's own films, as {video:pronunciation} (videoBlock()). */
+    public const VIDEO = '/^\{video:([a-z0-9-]{1,60})\}$/';
 
     /** The person's plan, read once for both languages of one email. @var array<string, Plan|null> */
     private array $plans = [];
@@ -220,6 +224,10 @@ class NewsletterRenderer
         }
         if (trim($paragraph) === self::STORE_BADGES) {
             return [$this->storeBadges($lang)];
+        }
+        if (preg_match(self::VIDEO, trim($paragraph), $film)) {
+            // A film this site does not have shows nothing: its line never reaches a reader.
+            return array_filter([$this->videoBlock($film[1], $lang)]);
         }
         $lines = preg_split("/\r\n|\n|\r/", $paragraph) ?: [];
         $link = '/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)/u';
@@ -445,6 +453,33 @@ class NewsletterRenderer
             : "Android: {$base}/android\niPhone: {$base}/ios";
 
         return ['type' => 'badges', 'html' => '', 'items' => [], 'text' => $text, 'badges' => $badges];
+    }
+
+    /**
+     * One of Listen's own films (App\Support\SiteVideos), as a picture that opens it on the site: mail
+     * apps play no video inside an email, and a film is too heavy to send to every member. The
+     * picture carries its own play button; under it the same link in words, for a mail app that
+     * shows no pictures. In a language the film is not in, the words say which language it is in.
+     *
+     * @return array{type: string, html: string, items: list<string>, text: string, video: array{url: string, src: string, alt: string, label: string, width: int}}|null
+     */
+    private function videoBlock(string $name, string $lang): ?array
+    {
+        $lang = $lang === 'ar' ? 'ar' : 'en';
+        $film = SiteVideos::find($name);
+        if ($film === null) {
+            return null;
+        }
+        $url = SiteVideos::url($name, $lang);
+        $label = SiteVideos::watchLabel($name, $lang);
+
+        return ['type' => 'video', 'html' => '', 'items' => [], 'text' => $label.': '.$url, 'video' => [
+            'url' => $url,
+            'src' => SiteVideos::asset(SiteVideos::emailPicture($film, $lang)),
+            'alt' => SiteVideos::text($name, 'alt', $lang),
+            'label' => $label,
+            'width' => (int) $film['email_width'],
+        ]];
     }
 
     private function personalize(string $text, array $fill): string
