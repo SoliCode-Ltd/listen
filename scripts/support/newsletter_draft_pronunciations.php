@@ -10,8 +10,8 @@
  * pronunciations → On for everyone). The draft may be saved before that, so it is ready: its name
  * and its notes then say that it must wait, and so does this script's own output.
  *
- * What it says is the panel's own: the name of the button, of its list and the number of words a
- * member can keep are read from the site when it runs. NL_APPLY=0 prints them, who the email would
+ * What it says is the panel's own: the names of the button and of its list are read from the site
+ * when it runs. NL_APPLY=0 prints them, who the email would
  * reach (as a count) and the whole email as text, and changes nothing. NL_APPLY=1 saves the draft:
  * a new one, or the same draft again while it is still a draft with nothing sent. Prints no member
  * data.
@@ -39,7 +39,6 @@ if (! class_exists(Pronunciations::class) || ! defined(Pronunciations::class.'::
     $fail('this site has no members\' pronunciations yet.');
 }
 $base = rtrim((string) config('app.url'), '/');
-$limit = (int) Pronunciations::LIMIT;
 // The panel's own names, so the email calls things what the member will see.
 $names = [];
 foreach (['en', 'ar'] as $lang) {
@@ -49,9 +48,6 @@ foreach (['en', 'ar'] as $lang) {
             $fail("the panel's text \"{$key}\" could not be read in {$lang}.");
         }
     }
-}
-if ($limit < 1) {
-    $fail('the number of words a member can keep could not be read.');
 }
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
@@ -74,47 +70,49 @@ $content = [
     'exclude_admins' => true,
     'language' => Newsletter::LANGUAGE_BOTH,
     'bilingual_order' => 'ar_en',
-    'subject_en' => 'New in Listen: show it once how a word is said',
-    'subject_ar' => 'جديد في إسمع: حدّد نطق الكلمة مرة واحدة',
-    'preheader_en' => 'Mark a word\'s vowels, or write it the way it sounds. Every new voice you make uses it.',
-    'preheader_ar' => 'شكّل الكلمة أو اكتبها كما تُسمع، وتُستخدم في كل صوت جديد تنشئه.',
-    'eyebrow_en' => 'New',
-    'eyebrow_ar' => 'جديد',
-    'headline_en' => 'Your words, said your way',
-    'headline_ar' => 'كلماتك، بنطقك أنت',
-    'intro_en' => 'Names, brands and words with more than one reading no longer need fixing in every text. Open **'.$names['en']['button'].'** in the studio, show Listen once how a word is said, and every new voice you make uses it.',
-    'intro_ar' => 'الأسماء والعلامات التجارية والكلمات التي لها أكثر من قراءة لم تعد تحتاج إلى تصحيح في كل نص. افتح «'.$names['ar']['button'].'» في الاستوديو، وحدّد مرة واحدة كيف تُقال الكلمة، وتُستخدم في كل صوت جديد تنشئه.',
+    'subject_en' => 'Introducing '.$names['en']['button'].': your words, said your way',
+    'subject_ar' => 'نقدّم لك «'.$names['ar']['button'].'»: كلماتك كما تريد أن تُقال',
+    'preheader_en' => 'Define once how a name, a brand or a term is said, and Listen applies it to every new voice you create.',
+    'preheader_ar' => 'حدّد مرة واحدة كيف يُنطق اسم أو علامة تجارية أو مصطلح، وتطبّقه إسمع على كل صوت جديد تنشئه.',
+    'eyebrow_en' => 'New feature',
+    'eyebrow_ar' => 'ميزة جديدة',
+    'headline_en' => 'Introducing '.$names['en']['button'],
+    'headline_ar' => 'نقدّم لك ميزة «'.$names['ar']['button'].'»',
+    'intro_en' => 'We are pleased to introduce **'.$names['en']['button'].'**, a new tool in the Listen studio that puts you in control of how your words are said. Define the pronunciation of a name, a brand or a term once, and Listen applies it automatically to every new voice you create.',
+    'intro_ar' => 'يسرّنا أن نقدّم لك «'.$names['ar']['button'].'»، أداة جديدة في استوديو إسمع تمنحك التحكم في طريقة نطق كلماتك. حدّد نطق اسم أو علامة تجارية أو مصطلح مرة واحدة، وتطبّقه إسمع تلقائياً على كل صوت جديد تنشئه.',
     'highlights_en' => [],
     'highlights_ar' => [],
     'body_en' => implode("\n\n", [
         "## How it works\n".implode("\n", [
-            '- **Pick the word.** Tap it in your text, or type it.',
-            '- **Show how it is said.** In Arabic, tap a letter and choose its vowel mark: «علم» becomes «عِلْم», «عَلَم» or «عَلِمَ». In English, or for a name, write it the way it sounds.',
-            '- **Save it.** It joins **'.$names['en']['list'].'**, where you can change or remove it at any time.',
+            '- **Choose the word.** Select it in your text, or type it in.',
+            '- **Define how it is said.** For Arabic, select a letter and choose its vowel mark: «علم» becomes «عِلْم», «عَلَم» or «عَلِمَ». For English words and names, write the word the way it sounds.',
+            '- **Save it.** The word is added to **'.$names['en']['list'].'**, where you can edit or remove it at any time.',
         ]),
-        "## Good to know\n".implode("\n", [
-            '- For the most exact result, mark every letter of the word.',
-            '- Your saved words are used in every new voice: in the studio, the browser extension and the developer API.',
-            '- Saving is free, and you can keep up to '.$limit.' words.',
-            '- Your words are yours alone: they never change how a word is said for anyone else.',
-            '- Voices you already made stay as they are.',
+        "## What it brings you\n".implode("\n", [
+            '- **Consistency.** Each saved word is applied to every new voice: in the studio, the browser extension and the developer API.',
+            '- **Precision.** For the most exact result, mark every letter of the word.',
+            '- **Privacy.** Your saved words belong to your account alone and never affect anyone else\'s voices.',
+            '- **No extra cost.** '.$names['en']['button'].' is included in your account.',
         ]),
-        "If you have any questions, just reply to this email. We are happy to help.\n\nBest regards,\nThe Listen team",
+        'Voices you have already created remain exactly as they are.',
+        'To get started, open the studio and select **'.$names['en']['button'].'** above your text.',
+        "Should you have any questions, simply reply to this email and our team will be glad to help.\n\nKind regards,\nThe Listen Team",
     ]),
     'body_ar' => implode("\n\n", [
         "## كيف تعمل\n".implode("\n", [
-            '- **اختر الكلمة.** اضغط عليها في نصّك، أو اكتبها.',
-            '- **حدّد نطقها.** في العربية، اضغط على الحرف واختر حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الإنجليزية أو في الأسماء، اكتبها كما تُسمع.',
-            '- **احفظها.** تنضم إلى **'.$names['ar']['list'].'**، ويمكنك تعديلها أو حذفها في أي وقت.',
+            '- **اختر الكلمة.** حدّدها في نصّك، أو اكتبها.',
+            '- **حدّد نطقها.** في العربية، اختر الحرف ثم حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الكلمات الإنجليزية والأسماء، اكتب الكلمة كما تُسمع.',
+            '- **احفظها.** تُضاف الكلمة إلى **'.$names['ar']['list'].'**، ويمكنك تعديلها أو حذفها في أي وقت.',
         ]),
-        "## من المفيد أن تعرف\n".implode("\n", [
-            '- لأدق نتيجة، شكّل كل حروف الكلمة.',
-            '- كلماتك المحفوظة تُستخدم في كل صوت جديد: في الاستوديو وإضافة المتصفح وواجهة المطورين.',
-            '- الحفظ مجاني، ويمكنك حفظ حتى '.$limit.' كلمة.',
-            '- كلماتك لك وحدك: لا تغيّر نطق أي كلمة عند غيرك.',
-            '- أصواتك السابقة تبقى كما هي.',
+        "## ما الذي تضيفه لك\n".implode("\n", [
+            '- **الاتساق.** تُطبَّق كل كلمة محفوظة على كل صوت جديد: في الاستوديو وإضافة المتصفح وواجهة المطورين.',
+            '- **الدقة.** لأدق نتيجة، شكّل جميع حروف الكلمة.',
+            '- **الخصوصية.** كلماتك المحفوظة خاصة بحسابك وحده، ولا تؤثر في أصوات أي مستخدم آخر.',
+            '- **بلا تكلفة إضافية.** الميزة متاحة ضمن حسابك.',
         ]),
-        "إن كان لديك أي سؤال، يكفي أن ترد على هذه الرسالة، ويسعدنا مساعدتك.\n\nمع أطيب التحيات،\nفريق منصة إسمع",
+        'الأصوات التي أنشأتها سابقاً تبقى كما هي تماماً.',
+        'للبدء، افتح الاستوديو واختر «'.$names['ar']['button'].'» أعلى النص.',
+        "إن كان لديك أي استفسار، يكفي أن ترد على هذه الرسالة وسيسعد فريقنا بمساعدتك.\n\nمع خالص التحية،\nفريق منصة إسمع",
     ]),
     'cta_label_en' => 'Open the studio',
     'cta_label_ar' => 'افتح الاستوديو',
@@ -128,11 +126,11 @@ $content = [
     'internal_notes' => ($open
         ? 'The «النطق» button is on for everyone.'
         : 'DO NOT SEND YET: the «النطق» button is not on for everyone (it is "'.$mode.'"). First set Admin → TTS Settings → Members\' pronunciations to "On for everyone", then save this draft again (Server deploy → pron-draft-save) so its name loses "(wait…)".')
-        .' Announces members\' own pronunciations to every member. Prepared from the site\'s own names and figures on '.now()->toDateString().'. Nothing has been sent.',
+        .' Announces members\' own pronunciations to every member. Prepared from the site\'s own names on '.now()->toDateString().'. Nothing has been sent.',
 ];
 
 echo "== On this site ==\n";
-echo '  the button: "'.$names['en']['button'].'" / «'.$names['ar']['button'].'»; the list: "'.$names['en']['list'].'" / «'.$names['ar']['list']."»; words a member can keep: {$limit}\n";
+echo '  the button: "'.$names['en']['button'].'" / «'.$names['ar']['button'].'»; the list: "'.$names['en']['list'].'" / «'.$names['ar']['list']."»\n";
 echo '  on for: '.($open ? 'everyone' : "\"{$mode}\" (NOT everyone: the email must wait)")."\n";
 echo '  button leads to: '.$studio('ar')."\n";
 
