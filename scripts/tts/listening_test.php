@@ -37,6 +37,38 @@ if (! is_file($root.'/artisan')) {
 $cases = json_decode(base64_decode('__CASES__'), true, 512, JSON_THROW_ON_ERROR);
 
 require $root.'/vendor/autoload.php';
+
+// The third way ("sound"): each marked letter's sound told in the direction, for this run only.
+// The site's own class is loaded with that one line changed; no file on the site is touched.
+$GLOBALS['tell_sounds'] = false;
+$source = (string) file_get_contents($root.'/app/Support/Pronunciations.php');
+$from = "'even where the dialect or accent asked for would say '";
+if (substr_count($source, $from) !== 1) {
+    fwrite(STDERR, "The direction's wording has changed: no voice made.\n");
+    exit(1);
+}
+eval('?>'.str_replace($from, "wordtest_sounds(\$here).".$from, $source));
+function wordtest_sounds(array $words): string
+{
+    if (! $GLOBALS['tell_sounds']) {
+        return '';
+    }
+    $names = ["\u{064E}" => 'a short "a" (fatha)', "\u{064F}" => 'a short "u" (damma)', "\u{0650}" => 'a short "i" (kasra)', "\u{0652}" => 'no vowel (sukun)', "\u{0651}" => 'doubled (shadda)'];
+    $told = [];
+    foreach ($words as $word) {
+        preg_match_all('/(\p{L})(\p{Mn}*)/u', $word, $letters, PREG_SET_ORDER);
+        $of = [];
+        foreach ($letters as [, $letter, $marks]) {
+            $said = array_map(fn (string $m): ?string => $names[$m] ?? null, mb_str_split($marks));
+            if (array_filter($said)) {
+                $of[] = "its {$letter} is ".implode(' and ', array_map(fn (string $x): string => str_starts_with($x, 'doubled') ? $x : 'said with '.$x, array_filter($said)));
+            }
+        }
+        $told[] = "in «{$word}» ".implode(', ', $of);
+    }
+
+    return 'that is, '.implode('; ', $told).'; ';
+}
 $app = require $root.'/bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
 $app->instance('request', Request::create('/en'));
@@ -124,7 +156,7 @@ $undo = function () use (&$undone, $member, $keys, $was): void {
         return;
     }
     $undone = true;
-    App\Models\Pronunciation::query()->where('user_id', $member->id)->where('word', 'هتحلك')->delete();
+    App\Models\Pronunciation::query()->where('user_id', $member->id)->delete();
     foreach ($keys as $key) {
         if (isset($was[$key])) {
             App\Models\SiteSetting::set($key, $was[$key]->value, (string) $was[$key]->group);
@@ -138,20 +170,23 @@ $undo = function () use (&$undone, $member, $keys, $was): void {
 register_shutdown_function($undo);
 App\Models\SiteSetting::set($words::SETTING, $words::TEST, isset($was[$words::SETTING]) ? (string) $was[$words::SETTING]->group : 'tts');
 App\Models\SiteSetting::set($words::MEMBERS_SETTING, (string) $member->id, isset($was[$words::MEMBERS_SETTING]) ? (string) $was[$words::MEMBERS_SETTING]->group : 'tts');
-App\Models\Pronunciation::query()->updateOrCreate(
-    ['user_id' => $member->id, 'word_key' => $words::key('هتحلك')],
-    ['word' => 'هتحلك', 'spoken' => 'هتحُولّك', 'with_prefixes' => false],
-);
-$ready = $words::apply('هتحلك', (int) $member->id);
-if (! $words::allowsMember((int) $member->id) || ($ready['text'] ?? '') !== 'هتحُولّك') {
-    fwrite(STDERR, "The test member's word is not used: no voice made.\n");
-    exit(1);
-}
+// The test member's words, as the case has them ("marks", "spelled" or "sound"): all used, or no voice is made.
+$useWords = function (array $list) use ($member, $words): void {
+    App\Models\Pronunciation::query()->where('user_id', $member->id)->delete();
+    foreach ($list as $word => $spoken) {
+        App\Models\Pronunciation::query()->create(['user_id' => $member->id, 'word' => $word, 'word_key' => $words::key($word), 'spoken' => $spoken, 'with_prefixes' => false]);
+        if (! $words::allowsMember((int) $member->id) || ($words::apply($word, (int) $member->id)['text'] ?? '') !== $spoken) {
+            throw new RuntimeException("The saved word {$word} is not used.");
+        }
+    }
+};
 
 $guard = $app['auth']->guard('web');
 foreach ($cases as $case) {
     $line = ['id' => $case['id'], 'listen_for' => $case['listen_for'] ?? ''];
     try {
+        $useWords($case['words']);
+        $GLOBALS['tell_sounds'] = ! empty($case['tell_sounds']);
         $payload = $case['request'];
         $payload['voice_key'] = $voiceKey((string) ($case['voice'] ?? ''), (string) $payload['target_language'], (string) ($payload['voice_tier'] ?? 'hd'), ! empty($case['exact_voice']));
         if (! empty($case['compare_sample']) && ($sample = $voiceSample((string) $case['voice'])) !== null) {

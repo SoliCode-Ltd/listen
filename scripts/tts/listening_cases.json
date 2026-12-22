@@ -1,29 +1,397 @@
 [
  {
-  "id": "01-qatari",
-  "listen_for": "The damma on the ح.",
+  "id": "saudi-marks",
   "voice": "ar-Gemini-HD-Hamad",
   "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
   "request": {
-   "content": "كل حاجة تحت السيطرة ومفيش حاجة هتحلك منى",
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
    "target_language": "ar",
    "voice_tier": "hd",
-   "dialect": "ar-QA-WH",
-   "emotion": "confident",
+   "dialect": "ar-SA",
+   "emotion": "neutral",
    "performance_style": "neutral"
   }
  },
  {
-  "id": "02-saudi",
-  "listen_for": "The damma on the ح.",
+  "id": "saudi-spelled",
   "voice": "ar-Gemini-HD-Hamad",
   "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
   "request": {
-   "content": "كل حاجة تحت السيطرة ومفيش حاجة هتحلك منى",
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
    "target_language": "ar",
    "voice_tier": "hd",
    "dialect": "ar-SA",
-   "emotion": "confident",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "saudi-sound",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-SA",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "qatari-marks",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-QA-WH",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "qatari-spelled",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-QA-WH",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "qatari-sound",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-QA-WH",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "egyptian-marks",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-EG",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "egyptian-spelled",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-EG",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "egyptian-sound",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-EG",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "levantine-marks",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-LB",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "levantine-spelled",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-LB",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "levantine-sound",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-LB",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "iraqi-marks",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-IQ",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "iraqi-spelled",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-IQ",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "iraqi-sound",
+  "voice": "ar-Gemini-HD-Hamad",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-IQ",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "moroccan-marks",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-MA",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "moroccan-spelled",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُولك",
+   "حسن": "حُوسن",
+   "ملك": "مِيلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": false,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-MA",
+   "emotion": "neutral",
+   "performance_style": "neutral"
+  }
+ },
+ {
+  "id": "moroccan-sound",
+  "voice": "ar-Gemini-HD-Ghada",
+  "exact_voice": true,
+  "words": {
+   "هتحلك": "هتحُلك",
+   "حسن": "حُسن",
+   "ملك": "مِلك",
+   "علم": "عَلَم",
+   "حمام": "حمّام"
+  },
+  "tell_sounds": true,
+  "listen_for": "Hosn, milk, alam, hammam, hat-hu-lak.",
+  "request": {
+   "content": "كتبت كلمة حسن، وبعدها كلمة ملك، وبعدها كلمة علم، وبعدها كلمة حمام، وما فيه شي هتحلك مني.",
+   "target_language": "ar",
+   "voice_tier": "hd",
+   "dialect": "ar-MA",
+   "emotion": "neutral",
    "performance_style": "neutral"
   }
  }
