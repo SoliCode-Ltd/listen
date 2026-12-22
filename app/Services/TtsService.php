@@ -9,6 +9,7 @@ use App\Support\ArabicDialects;
 use App\Support\GeminiTtsModel;
 use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
+use App\Support\Pronunciations;
 use App\Support\StandardVoiceEngine;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceCatalog;
@@ -270,7 +271,9 @@ class TtsService
         if (! empty($config['pronounce'])) {
             $pronounce = array_values((array) $config['pronounce']);
             sort($pronounce);
-            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE));
+            // What the voice is told about them is part of the take: after a change of its wording,
+            // a recording made before it is not given back.
+            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE).'|'.Pronunciations::direction($text, $pronounce));
         }
         // A take the automatic pronunciation step may have marked is never the copy of one it did not see.
         if (($config['auto_readings'] ?? false) === true) {

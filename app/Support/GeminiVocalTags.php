@@ -715,6 +715,29 @@ class GeminiVocalTags
         return $fixed === array_values(array_diff($all, $free));
     }
 
+    /** Whether a text holds a marker in the form protect() uses: [[0]], [[1]] … */
+    public static function hasPlaceholder(string $text): bool
+    {
+        return preg_match('/\[\s*\[\s*\d+\s*\]\s*\]/u', $text) === 1;
+    }
+
+    /**
+     * A rewritten text without the markers that stand for nothing: protect() locked $count
+     * tags and words ([[0]] up to $count - 1), and any other marker is the model's own.
+     */
+    public static function withoutPlaceholders(string $text, int $count = 0): string
+    {
+        if (! self::hasPlaceholder($text)) {
+            return $text;
+        }
+
+        return self::tidy((string) preg_replace_callback(
+            '/\[\s*\[\s*(\d+)\s*\]\s*\]/u',
+            fn (array $m): string => (int) $m[1] < $count ? $m[0] : ' ',
+            $text,
+        ));
+    }
+
     /**
      * @param  array<int, string>  $tags
      */

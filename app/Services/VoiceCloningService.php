@@ -648,14 +648,19 @@ class VoiceCloningService
 
         // The words kept as written are part of the key: the same text without them may be respelled.
         $cacheKey = 'listen:clone-dialect:v3:'.sha1($instruction.'|'.$text.($keep !== [] ? '|keep:'.json_encode(array_values($keep), JSON_UNESCAPED_UNICODE) : ''));
+        // A marker the member did not write is never read aloud: the model sometimes adds one of its own.
+        $ownMarkers = GeminiVocalTags::hasPlaceholder($text);
         $cached = Cache::get($cacheKey);
         if (is_string($cached) && $cached !== '') {
-            return $cached;
+            return $ownMarkers ? $cached : (GeminiVocalTags::withoutPlaceholders($cached) ?: $text);
         }
 
         // Tags are locked as [[0]], [[1]] … so the rewrite cannot drop or translate them.
         $protected = GeminiVocalTags::protect($text, $keep);
         $rewritten = $this->rewriteInPieces($protected['text'], $instruction);
+        if ($rewritten !== null && ! $ownMarkers) {
+            $rewritten = GeminiVocalTags::withoutPlaceholders($rewritten, count($protected['tags']));
+        }
         if ($rewritten === null || $rewritten === '') {
             return $text;
         }
@@ -777,7 +782,9 @@ class VoiceCloningService
             ."- Use the everyday words and grammar of that variety.\n"
             .(preg_match('/\p{Arabic}/u', $text) ? "- Where Arabic letters allow, spell words the way this variety says them, so a speech engine pronounces them right: گ for a g sound written ق, چ for a ch sound, and the variety's own vowels.\n" : '')
             ."- Do not add a title, notes, labels, or quotation marks.\n"
-            ."- Keep every marker like [[0]] or [[1]] exactly as written, once each, in the same place in the sentence.\n"
+            // Only for a text that holds one: told of markers in a text without any, the model
+            // added its own ([[0]] at the end), and the voice was given it to read.
+            .(GeminiVocalTags::hasPlaceholder($text) ? "- Keep every marker like [[0]] or [[1]] exactly as written, once each, in the same place in the sentence.\n" : '')
             ."- Keep the line breaks: one output line for each input line, in the same order.\n"
             ."- If it is already in that variety, return it unchanged.\n"
             ."- Return only the spoken transcript.\n\n"
