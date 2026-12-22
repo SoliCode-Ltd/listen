@@ -124,14 +124,22 @@ class PronunciationSoundsTest extends TestCase
         $this->assertSame(Pronunciations::direction('هتحولك', ['هتحولك']), Pronunciations::direction('هتحولك', ['هتحولك'], ['سُمْك']));
     }
 
-    public function test_only_the_first_words_are_told_letter_by_letter_so_the_direction_stays_short(): void
+    public function test_the_note_never_grows_past_the_longest_one_heard(): void
     {
-        $words = array_map(fn (string $letter): string => $letter.'ُلك', ['ب', 'ت', 'ج', 'ح', 'د', 'ر', 'س', 'ش']);
-        $direction = Pronunciations::direction(implode(' ', $words), $words, $words);
+        // The longest a member can save (five words, 80 characters), every letter marked, and short words after it.
+        $long = mb_substr(implode(' ', array_fill(0, 5, 'بَتَثَجَحَ')), 0, Pronunciations::SPOKEN_MAX);
+        $words = [$long, ...array_map(fn (string $letter): string => $letter.'ُلك', ['ب', 'ت', 'ج', 'ح', 'د', 'ر', 'س', 'ش', 'ص', 'ض', 'ط', 'ع', 'غ', 'ف'])];
+        $text = implode(' ', $words);
+        $direction = Pronunciations::direction($text, $words, $words);
 
-        $this->assertSame(5, substr_count($direction, 'is said with a short "u"'));
+        $heard = ['سُمْك', 'حِلْم', 'حُلا', 'هَتْحُلَّك'];
+        $note = fn (string $said, array $of): int => mb_strlen($said) - mb_strlen(Pronunciations::direction(implode(' ', $of), $of));
+        $longest = $note(Pronunciations::direction(implode(' ', $heard), $heard, $heard), $heard);
+        $this->assertLessThanOrEqual($longest, $note($direction, $words));
+        $this->assertStringNotContainsString("in «{$long}»", $direction, 'too long to spell out');
+        $this->assertStringContainsString('in «بُلك» its ب is said with a short "u" (damma)', $direction, 'a shorter word still is');
         foreach ($words as $word) {
-            $this->assertStringContainsString("«{$word}»", $direction, 'every word is still named');
+            $this->assertStringContainsString("«{$word}»", $direction, 'and every word is still named');
         }
     }
 

@@ -178,8 +178,11 @@ final class Pronunciations
         self::SHADDA => 'doubled (shadda)',
     ];
 
-    /** Most words whose sounds are told one by one: as many as one voice was heard with. */
-    private const SOUNDS_WORDS = 5;
+    /**
+     * Most characters of that note: the longest one heard (four words with every letter marked). A longer direction can pull the rest of the voice off its tone, so a word that does not
+     * fit is named with its marks only.
+     */
+    private const SOUNDS_MAX = 420;
 
     /** Short vowels and tanween: a case ending. */
     private const VOWELS = ["\u{064B}", "\u{064C}", "\u{064D}", "\u{064E}", "\u{064F}", "\u{0650}"];
@@ -379,16 +382,18 @@ final class Pronunciations
 
     /**
      * The sound of each marked letter, in words: «سُمْك» is told that its س has a short "u" and its م no
-     * vowel. A mark alone is sometimes passed over for how the dialect would say the word; told this way
-     * too, it was followed more often (listening tests, 22 December 2026: Egyptian and Saudi put right,
-     * nothing made worse), in a single voice. Cloned and designed voices and dialogues were not
-     * tested and are told as before.
+     * vowel. A mark alone is sometimes passed over for how the dialect would say the word. Told this way
+     * too (listening tests, 22 December 2026, one or two takes each), nothing was said worse, Egyptian
+     * was put right, and Saudi only when every letter was marked («هَتْحُلَّك», not «هتحُلك»); Qatari still
+     * said that word its own way. Heard in a single voice only: cloned and designed voices and
+     * dialogues are told as before.
      *
      * @param  list<string>  $words
      */
     private static function soundsNote(array $words): string
     {
         $told = [];
+        $length = 0;
         foreach ($words as $word) {
             preg_match_all('/(\p{L})(\p{Mn}+)/u', $word, $letters, PREG_SET_ORDER);
             $of = [];
@@ -398,15 +403,14 @@ final class Pronunciations
                     $of[] = "its {$letter} is ".implode(' and ', $said);
                 }
             }
-            if ($of !== []) {
-                $told[] = "in «{$word}» ".implode(', ', $of);
-            }
-            if (count($told) === self::SOUNDS_WORDS) {
-                break;
+            $line = "in «{$word}» ".implode(', ', $of).'; ';
+            if ($of !== [] && $length + mb_strlen($line) <= self::SOUNDS_MAX) {
+                $told[] = $line;
+                $length += mb_strlen($line);
             }
         }
 
-        return $told === [] ? '' : 'that is, '.implode('; ', $told).'; ';
+        return $told === [] ? '' : 'that is, '.implode('', $told);
     }
 
     /**
