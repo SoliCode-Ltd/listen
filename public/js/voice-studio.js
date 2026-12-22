@@ -1484,6 +1484,7 @@
   ];
   // Marks are given one letter at a time. A letter has one vowel (or sukun, or tanween),
   // and may also have a shadda; madda and the hamzas sit only on the letters that carry them.
+  // Madda, the dagger alef and the two hamzas are alternatives: a letter carries one of them.
   var PRON_VOWELS = '\u064B\u064C\u064D\u064E\u064F\u0650\u0652';
   var PRON_SHADDA = '\u0651';
   var PRON_SUKUN = '\u0652';
@@ -2017,6 +2018,7 @@
     function drawSaid() {
       toEl.textContent = cur.spoken || cur.word;
       toEl.classList.toggle('is-same', !cur.spoken || cur.spoken === cur.word);
+      fitSaid();
       var dialect = noteDialect();
       var letters = cur.mode === 'marks' ? cur.letters : pronLetters(cur.spoken);
       lastNote.hidden = voiceLang() !== 'ar' || dialect.fusha || !pronLastOnly(letters);
@@ -2042,6 +2044,108 @@
         }
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+      fitMarkGlyphs();
+    }
+    // ---------- Marks stay inside their boxes ----------
+    // A tall letter with marks stacked on it («أُّ», «لَّ») can reach past the tile or the button that
+    // shows it. The ink is measured in the box's own font, and only what would leave its box is
+    // moved or made smaller: every other tile and button stays exactly as it is.
+    var inkCtx = null;
+    var INK_EDGE = 5;
+    var MARK_EDGE = 6;
+    function inkOf(el, text) {
+      if (!inkCtx) inkCtx = document.createElement('canvas').getContext('2d');
+      var cs = window.getComputedStyle(el);
+      inkCtx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      inkCtx.direction = 'rtl';
+      var m = inkCtx.measureText(text);
+      var ink = { up: m.actualBoundingBoxAscent, down: m.actualBoundingBoxDescent, lineUp: m.fontBoundingBoxAscent, lineDown: m.fontBoundingBoxDescent, size: parseFloat(cs.fontSize) };
+      return isFinite(ink.up + ink.down + ink.lineUp + ink.lineDown + ink.size) ? ink : null;
+    }
+    // A letter's tile: its text line is centred in the tile (line-height 1).
+    function fitTile(b) {
+      b.style.fontSize = '';
+      b.style.paddingTop = '';
+      b.style.paddingBottom = '';
+      var h = b.clientHeight;
+      var text = b.textContent;
+      var ink = h && text ? inkOf(b, text) : null;
+      if (!ink) return;
+      var cs = window.getComputedStyle(b);
+      var pt = parseFloat(cs.paddingTop) || 0;
+      var pb = parseFloat(cs.paddingBottom) || 0;
+      var place = function (scale) {
+        var base = pt + (h - pt - pb) / 2 + (ink.lineUp - ink.lineDown) * scale / 2;
+        return { top: base - ink.up * scale, bottom: base + ink.down * scale };
+      };
+      var at = place(1);
+      if (at.top >= INK_EDGE && at.bottom <= h - INK_EDGE) return;
+      var scale = Math.max(0.6, Math.min(1, (h - INK_EDGE * 2) / (ink.up + ink.down)));
+      at = place(scale);
+      if (scale < 1) b.style.fontSize = (ink.size * scale).toFixed(2) + 'px';
+      // The line is centred between the paddings: twice the distance on one side moves it by that distance.
+      if (at.top < INK_EDGE) b.style.paddingTop = (pt + (INK_EDGE - at.top) * 2).toFixed(2) + 'px';
+      else if (at.bottom > h - INK_EDGE) b.style.paddingBottom = (pb + (at.bottom - (h - INK_EDGE)) * 2).toFixed(2) + 'px';
+    }
+    // The mark buttons, all together. Each shows the chosen letter with one mark: on a tall letter a
+    // mark above reaches for the button's edge, and under a deep one a kasra reaches for the mark's
+    // name. One distance for the whole set (and, only if no distance clears both, one size) keeps
+    // every glyph inside, and the letters on the buttons on one line with each other. Drawn with a
+    // transform, so no button changes its size.
+    function fitMarkGlyphs() {
+      ['--pron-glyph-scale', '--pron-glyph-shift', '--pron-glyph-base'].forEach(function (name) { wordForm.style.removeProperty(name); });
+      var rows = [];
+      var origin = 0;
+      marks.forEach(function (b) {
+        var g = b.firstChild;
+        var name = b.lastChild;
+        if (!b.clientHeight || !g || !name || !g.getBoundingClientRect) return;
+        var ink = inkOf(g, g.textContent);
+        if (!ink) return;
+        var br = b.getBoundingClientRect();
+        var gr = g.getBoundingClientRect();
+        // The baseline, from the glyph's own top: the glyph is made smaller about this line.
+        origin = (gr.height - (ink.lineUp + ink.lineDown)) / 2 + ink.lineUp;
+        rows.push({ base: gr.top - br.top + origin, up: ink.up, down: ink.down, floor: name.getBoundingClientRect().top - br.top - 1 });
+      });
+      if (!rows.length) return;
+      // At size k: the distances down that keep every glyph off its button's edge, and off its name.
+      var range = function (k) {
+        var least = -Infinity, most = Infinity;
+        rows.forEach(function (r) {
+          least = Math.max(least, MARK_EDGE - r.base + k * r.up);
+          most = Math.min(most, r.floor - r.base - k * r.down);
+        });
+        return [least, most];
+      };
+      var k = 1;
+      var at = range(k);
+      while (at[0] > at[1] && k > 0.7) { k = Math.round((k - 0.02) * 100) / 100; at = range(k); }
+      var shift = at[0] > at[1] ? (at[0] + at[1]) / 2 : at[0] > 0 ? at[0] : at[1] < 0 ? at[1] : 0;
+      if (k === 1 && !shift) return;
+      wordForm.style.setProperty('--pron-glyph-base', origin.toFixed(2) + 'px');
+      if (k < 1) wordForm.style.setProperty('--pron-glyph-scale', String(k));
+      if (shift) wordForm.style.setProperty('--pron-glyph-shift', shift.toFixed(2) + 'px');
+    }
+    // The word as it will be said: marks stacked on a tall letter would reach the question over it.
+    // The word is then drawn a little smaller from its foot, so nothing under it moves.
+    function fitSaid() {
+      toEl.style.transform = '';
+      var text = toEl.textContent;
+      var cs = toEl.clientHeight && text ? window.getComputedStyle(toEl) : null;
+      var ink = cs ? inkOf(toEl, text) : null;
+      var line = cs ? parseFloat(cs.lineHeight) : 0;
+      // One line only: a name that wraps has its own, smaller size.
+      if (!ink || !line || toEl.clientHeight > line * 1.5) return;
+      var base = (line - (ink.lineUp + ink.lineDown)) / 2 + ink.lineUp;
+      var over = ink.up - base;
+      var room = 8;
+      if (over > room) toEl.style.transform = 'scale(' + Math.max(0.72, (line + room) / (line - base + ink.up)).toFixed(3) + ')';
+    }
+    function fitGlyphs() {
+      Array.prototype.forEach.call(lettersBox.querySelectorAll('.vs-pron-letter'), fitTile);
+      fitMarkGlyphs();
+      fitSaid();
     }
     // One tile per letter, made once for the word: a tap on a letter or a mark only changes what
     // the tiles say, never the tiles themselves. A name of several words keeps each word whole.
@@ -2072,6 +2176,7 @@
       if (!b) return;
       var text = pronJoin([cur.letters[i]]);
       if (b.textContent !== text) b.textContent = text;
+      fitTile(b);
       b.tabIndex = i === cur.at ? 0 : -1;
       b.setAttribute('aria-pressed', i === cur.at ? 'true' : 'false');
       b.setAttribute('aria-label', tr('letter', { letter: text }));
@@ -2093,6 +2198,8 @@
         var perRow = Math.ceil(n / rows);
         g.style.maxWidth = rows > 1 ? (perRow * tile + (perRow - 1) * gap) + 'px' : '';
       });
+      // The tiles have their size now (a name's are smaller): what they hold is fitted to it.
+      fitGlyphs();
     }
     function selectLetter(i, focus) {
       var before = cur.at;
@@ -2118,7 +2225,8 @@
         without(function (m) { return m === PRON_SUKUN; });
         l.marks.push(mark);
       } else {
-        without(function (m) { return (mark === '\u0654' && m === '\u0655') || (mark === '\u0655' && m === '\u0654'); });
+        // Madda, dagger alef, hamza above or below: the new one takes the other's place.
+        without(function (m) { return pronKind(m) === 'other'; });
         l.marks.push(mark);
       }
       cur.spoken = pronJoin(cur.letters);
@@ -2682,6 +2790,8 @@
       document.addEventListener('keydown', onKey, true);
       fitScreen();
       if (view === 'word' && cur.mode === 'marks') fitLetters();
+      // Measured again once the site's font has come: the first measure may have used another face.
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (!modal.hidden && cur && cur.mode === 'marks') fitGlyphs(); });
       setTimeout(focusStep, 30);
     }
     function close() {
