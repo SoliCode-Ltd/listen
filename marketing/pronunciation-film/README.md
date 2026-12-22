@@ -34,10 +34,11 @@ The film is rendered with the motion-reel kit's scripts (not kept here): from th
     node <kit>/scripts/render.mjs --film nutq --format 16x9 --video-only   # then 1x1, 9x16
     node <kit>/scripts/mix.mjs nutq                                         # out/nutq/final*.mp4
 
-The files on the site are web-sized copies of the finished cuts:
+The files on the site are web-sized copies of the finished cuts, at 30 frames a second and H.264
+level 4.0 so that older phones decode them too (the finished cuts are 60 frames a second):
 
-    ffmpeg -i final.mp4 -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart \
-           -c:a aac -b:a 128k public/videos/pronunciation-wide.mp4
+    ffmpeg -i final.mp4 -r 30 -c:v libx264 -preset slow -crf 23 -profile:v high -level:v 4.0 -refs 4 -g 60 \
+           -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k public/videos/pronunciation-wide.mp4
 
 ## The recorded words
 

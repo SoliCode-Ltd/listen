@@ -115,6 +115,8 @@ class NewsletterVideoTest extends TestCase
                 $this->assertNotFalse(strpos($start, 'moov'), $cut);
                 $this->assertLessThan(strpos($start, 'mdat'), strpos($start, 'moov'), $cut);
                 $this->assertLessThan(8 * 1024 * 1024, filesize(public_path($film[$cut]['file'])), $cut.' is a web-sized file');
+                // H.264 High at level 4.0 (the two bytes after "avcC" and its version): what older phones decode.
+                $this->assertSame(1, preg_match('/avcC\x01\x64.\x28/s', $start), $cut.' is encoded at level 4.0');
             }
         }
     }
