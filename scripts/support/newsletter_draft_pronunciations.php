@@ -55,7 +55,9 @@ if ($limit < 1) {
 }
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
-$studio = fn (string $lang): string => $base.'/'.$lang.'/dashboard#generateVoiceSection';
+// Through the demo's address: it is a free member's studio, and a paying member is sent on from it to
+// their own, where the browser keeps the #part and opens the studio.
+$studio = fn (string $lang): string => $base.'/'.$lang.'/demo#generateVoiceSection';
 $title = 'Pronunciation: your words, said your way';
 
 $content = [
@@ -91,6 +93,7 @@ $content = [
             '- **Save it.** It joins **'.$names['en']['list'].'**, where you can change or remove it at any time.',
         ]),
         "## Good to know\n".implode("\n", [
+            '- For the most exact result, mark every letter of the word.',
             '- Your saved words are used in every new voice: in the studio, the browser extension and the developer API.',
             '- Saving is free, and you can keep up to '.$limit.' words.',
             '- Your words are yours alone: they never change how a word is said for anyone else.',
@@ -105,6 +108,7 @@ $content = [
             '- **احفظها.** تنضم إلى **'.$names['ar']['list'].'**، ويمكنك تعديلها أو حذفها في أي وقت.',
         ]),
         "## من المفيد أن تعرف\n".implode("\n", [
+            '- لأدق نتيجة، شكّل كل حروف الكلمة.',
             '- كلماتك المحفوظة تُستخدم في كل صوت جديد: في الاستوديو وإضافة المتصفح وواجهة المطورين.',
             '- الحفظ مجاني، ويمكنك حفظ حتى '.$limit.' كلمة.',
             '- كلماتك لك وحدك: لا تغيّر نطق أي كلمة عند غيرك.',
