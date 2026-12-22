@@ -1930,7 +1930,11 @@
       });
       pickBox.innerHTML = html + esc(text.slice(at));
       pickBox.hidden = !count;
-      pickBox.setAttribute('dir', window.getComputedStyle(textarea).direction === 'rtl' ? 'rtl' : 'ltr');
+      // The words run the way the text itself reads: an English text in the Arabic studio is listed
+      // left to right, as it is read, whatever direction the text box has.
+      var strong = /[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.exec(text);
+      var rtl = strong ? /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(strong[0]) : window.getComputedStyle(textarea).direction === 'rtl';
+      pickBox.setAttribute('dir', rtl ? 'rtl' : 'ltr');
       otherIn.placeholder = tr(count ? 'other_placeholder' : 'other_label');
     }
     function toPick(quiet) {

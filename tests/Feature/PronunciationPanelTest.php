@@ -407,4 +407,14 @@ class PronunciationPanelTest extends TestCase
         }
         $this->assertSame([], $bare);
     }
+
+    public function test_the_texts_words_are_listed_the_way_the_text_reads(): void
+    {
+        // An English text in the Arabic studio: its words left to right, as it is read. The list
+        // takes its direction from the text's first letter, not from the text box.
+        $this->assertSame(1, preg_match('/function drawPick\(\) \{(.*?)\n    \}\n/s', self::script(), $drawPick));
+        $this->assertStringContainsString('.exec(text);', $drawPick[1]);
+        $this->assertStringContainsString("pickBox.setAttribute('dir', rtl ? 'rtl' : 'ltr');", $drawPick[1]);
+        $this->assertStringNotContainsString("pickBox.setAttribute('dir', window.getComputedStyle(textarea).direction", $drawPick[1]);
+    }
 }
