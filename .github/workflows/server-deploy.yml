@@ -373,6 +373,13 @@ name: Server deploy
 #            member, with the site's own figures, as text
 #            (scripts/support/newsletter_draft_apps.php). apps-draft-save saves it
 #            in Admin -> Newsletter as a draft. Neither sends anything.
+#   pron-draft: read-only. The email announcing members' own pronunciations (the
+#            «النطق» button) to every member, with the panel's own names, who it
+#            would reach as a count, and the whole email as text
+#            (scripts/support/newsletter_draft_pronunciations.php). pron-draft-save
+#            saves it in Admin -> Newsletter as a draft. Neither sends anything.
+#            While the button is not on for everyone, the draft's name and notes
+#            say that it must wait.
 #   admin-mfa-enrol: for the owner only, the first time after the migration
 #            that adds the admin's authenticator step. Prints a one-time set-up
 #            code (input "member": the admin's email) that the admin types on
@@ -400,7 +407,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -1167,6 +1174,12 @@ jobs:
           if [ "$MODE" = apps-draft ] || [ "$MODE" = apps-draft-save ]; then
             failed=0
             tool newsletter_draft_apps.php | $S "$FIND; NL_APPLY=$([ "$MODE" = apps-draft-save ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = pron-draft ] || [ "$MODE" = pron-draft-save ]; then
+            failed=0
+            tool newsletter_draft_pronunciations.php | $S "$FIND; NL_APPLY=$([ "$MODE" = pron-draft-save ] && echo 1 || echo 0) php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
