@@ -10,6 +10,12 @@
  * pronunciations → On for everyone). The draft may be saved before that, so it is ready: its name
  * and its notes then say that it must wait, and so does this script's own output.
  *
+ * It shows the film that announces the button (App\Support\SiteVideos, "pronunciation") as a picture
+ * that opens the film on this site: mail apps play no video inside an email. The picture comes last
+ * in the Arabic part, after everything there is to read, and once: the film is in Arabic, so the
+ * English part does not repeat it. The script stops if this site has no such film, so a draft never
+ * carries a picture that is not there.
+ *
  * What it says is the panel's own: the names of the button and of its list are read from the site
  * when it runs. NL_APPLY=0 prints them, who the email would
  * reach (as a count) and the whole email as text, and changes nothing. NL_APPLY=1 saves the draft:
@@ -23,6 +29,7 @@ use App\Models\Newsletter;
 use App\Services\Newsletter\NewsletterAudience;
 use App\Services\Newsletter\NewsletterRenderer;
 use App\Support\Pronunciations;
+use App\Support\SiteVideos;
 use Illuminate\Contracts\Console\Kernel;
 
 require 'vendor/autoload.php';
@@ -48,6 +55,9 @@ foreach (['en', 'ar'] as $lang) {
             $fail("the panel's text \"{$key}\" could not be read in {$lang}.");
         }
     }
+}
+if (! class_exists(SiteVideos::class) || SiteVideos::find('pronunciation') === null) {
+    $fail('this site has no pronunciation video yet (App\Support\SiteVideos): deploy it first.');
 }
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
@@ -113,6 +123,8 @@ $content = [
         'الأصوات التي أنشأتها سابقاً تبقى كما هي تماماً.',
         'للبدء، افتح الاستوديو واختر «'.$names['ar']['button'].'» أعلى النص.',
         "إن كان لديك أي استفسار، يكفي أن ترد على هذه الرسالة وسيسعد فريقنا بمساعدتك.\n\nمع خالص التحية،\nفريق منصة إسمع",
+        // Last, so the member has read the whole email before the film: its picture, which opens it.
+        '{video:pronunciation}',
     ]),
     'cta_label_en' => 'Open the studio',
     'cta_label_ar' => 'افتح الاستوديو',
@@ -133,6 +145,7 @@ echo "== On this site ==\n";
 echo '  the button: "'.$names['en']['button'].'" / «'.$names['ar']['button'].'»; the list: "'.$names['en']['list'].'" / «'.$names['ar']['list']."»\n";
 echo '  on for: '.($open ? 'everyone' : "\"{$mode}\" (NOT everyone: the email must wait)")."\n";
 echo '  button leads to: '.$studio('ar')."\n";
+echo '  the video: '.SiteVideos::url('pronunciation', 'ar')."\n";
 
 $renderer = app(NewsletterRenderer::class);
 $probe = new Newsletter($content);

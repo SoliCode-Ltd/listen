@@ -29,7 +29,7 @@ class IphoneAiConsentTest extends InAppTestCase
         'login', 'login.submit', 'logout', 'manage-subscription.page', 'mcp', 'mcp.*', 'media.file',
         'newsletter.unsubscribe', 'pack.start', 'passport.*', 'password.*', 'pricing', 'referral.*', 'register',
         'register.submit', 'robots', 'samples', 'share.*', 'voice-ratings.store', 'voice-shares.*', 'seo.*', 'site.webmanifest', 'sitemap', 'storage.*', 'trial.start',
-        'v1.*', 'verification.*', 'visit-check',
+        'v1.*', 'verification.*', 'visit-check', 'watch',
     ];
 
     protected function appUserAgent(): string

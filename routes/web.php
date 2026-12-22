@@ -45,6 +45,7 @@ use App\Http\Controllers\VoiceCloningController;
 use App\Http\Controllers\VoiceDesignController;
 use App\Http\Controllers\VoiceRatingController;
 use App\Http\Controllers\VoiceShareController;
+use App\Http\Controllers\WatchVideoController;
 use App\Http\Middleware\CaptureAdClickId;
 use App\Http\Middleware\EnsureAgentsOpen;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
@@ -467,6 +468,8 @@ Route::group([
         ->whereIn('guide', SeoGuides::slugs())
         ->name('seo.guide');
     Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
+    // One of Listen's own films, where the picture in a newsletter leads (App\Support\SiteVideos).
+    Route::get('/watch/{video}', WatchVideoController::class)->where('video', '[a-z0-9-]{1,60}')->name('watch');
     // Text to speech in Claude (App\Support\SeoClaudePage).
     Route::get('/'.SeoClaudePage::SLUG, [HomeController::class, 'claudePage'])->name('seo.claude');
     // An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): there only while members can connect a number.

@@ -2814,4 +2814,20 @@ return [
         'button' => 'Get the offer',
         'aria' => ':percent% off yearly plans',
     ],
+    // Listen's own short films (App\Support\SiteVideos): the page that plays one, and the picture a newsletter shows.
+    'watch' => [
+        'label' => 'Watch the video (:seconds seconds)',
+        'label_other' => 'Watch the video (:seconds seconds, :language)',
+        'in' => ['ar' => 'in Arabic', 'en' => 'in English'],
+        'spoken_note' => ['ar' => 'The video is in Arabic.', 'en' => 'The video is in English.'],
+        'no_video' => 'Your browser cannot play this video.',
+        'play' => 'Play the video',
+        'pronunciation' => [
+            'title' => ':button: your words, said your way',
+            'heading' => 'Introducing :button',
+            'intro' => 'Define once how a name, a brand or a term is said, and every new voice says it that way.',
+            'button' => 'Open the studio',
+            'alt' => 'Video: the new :button feature in the Listen studio. Select to watch it.',
+        ],
+    ],
 ];
