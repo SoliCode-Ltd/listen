@@ -375,6 +375,11 @@ class PronunciationPanelTest extends TestCase
         }
         $this->assertStringContainsString("toEl.style.transform = 'scale('", $body('fitSaid'));
 
+        // Opening the other marks lands on the letters' row, so the word over it is not left cut
+        // in half under the tabs; the room that scroll needs goes when the marks are folded again.
+        $this->assertStringContainsString('body.scrollTo({ top: first, behavior: how });', $body('seeMore'));
+        $this->assertStringContainsString("if (folded && box === moreBox) wordForm.style.paddingBottom = '';", $body('setFold'));
+
         $css = (string) file_get_contents(public_path('css/voice-studio.css'));
         $this->assertSame(1, preg_match('/\n\.vs-pron-letter \{(.*?)\n\}/s', $css, $tile));
         foreach (['flex: none;', 'width: 52px;', 'height: 62px;'] as $fixed) {
