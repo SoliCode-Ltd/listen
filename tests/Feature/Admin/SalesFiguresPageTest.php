@@ -48,6 +48,13 @@ class SalesFiguresPageTest extends TestCase
         return $this->members[$key] = $user;
     }
 
+    /** What the site kept, at sign-up, of where the member came from. */
+    private function cameFrom(User $user, string $channel, ?string $campaign = null, string $at = '2026-11-21 00:00:00'): void
+    {
+        DB::table('member_sources')->insert(['user_id' => $user->id, 'signed_up_in' => 'web', 'channel' => $channel, 'campaign' => $campaign,
+            'landing_path' => '/ar', 'came_at' => $at, 'visits' => 1, 'created_at' => $at, 'updated_at' => $at]);
+    }
+
     private function pay(?User $user, string $reference, string $method, int $minor, string $currency, string $at, string $description, ?string $card = null, int $refunded = 0): void
     {
         DB::table('payments')->insert(['user_id' => $user?->id, 'reference' => $reference, 'method' => $method, 'card_country' => $card, 'amount_minor' => $minor,
@@ -56,12 +63,18 @@ class SalesFiguresPageTest extends TestCase
 
     private function seedSales(): void
     {
-        $saudi = $this->member('saudi', 'SA', '2026-12-05 10:00:00', 'click-a');
-        $kuwait = $this->member('kuwait', 'KW', '2026-12-05 21:30:00');
+        $saudi = $this->member('saudi', 'SA', '2026-12-05 10:00:00');
+        $kuwait = $this->member('kuwait', 'KW', '2026-12-05 21:30:00', 'click-k');
         $egypt = $this->member('egypt', 'EG', '2026-11-25 09:00:00', 'click-b');
-        $this->member('algeria', 'DZ', '2026-12-13 12:00:00', 'click-c');
+        $algeria = $this->member('algeria', 'DZ', '2026-12-13 12:00:00');
         $american = $this->member('american', 'US', '2026-10-02 08:00:00');
         $this->member('nowhere', null, '2026-12-16 23:30:00');
+
+        // The source record decides: an ad for the Saudi and the Algerian, a search for the Kuwaiti
+        // (whose click id was only kept at checkout). The Egyptian has no record, only a click id.
+        $this->cameFrom($saudi, 'google_ads', 'Google Ads campaign 111');
+        $this->cameFrom($kuwait, 'search', null, '2026-12-05 21:30:00');
+        $this->cameFrom($algeria, 'google_ads', 'Google Ads campaign 222', '2026-12-13 12:00:00');
 
         $this->pay($saudi, 'charge:1', 'card', 7500, 'SAR', '2026-12-05 11:00:00', 'Subscription creation', 'SA');             // $20, the same day
         $this->pay($saudi, 'charge:2', 'card', 3750, 'SAR', '2026-12-10 11:00:00', 'Listen Extra Credits (10 minutes)', 'SA'); // $10 of extra credits
@@ -99,10 +112,18 @@ class SalesFiguresPageTest extends TestCase
         // The path to a first payment: accounts, used, paid, and how soon.
         $this->assertContains('SA | 1 | 1 | 100.0% | 1 | 100.0% | 0.0 | 100.0% | 100.0% | 100.0% | 100.0%', $lines);
         $this->assertContains('DZ | 1 | 0 | 0.0% | 0 | 0.0% | - | - | - | - | -', $lines);
-        $this->assertContains('FROM AN AD, Gulf six | 1 | 1 | 100.0% | 1 | 100.0% | 0.0 | 100.0% | 100.0% | 100.0% | 100.0%', $lines);
+
+        // Who came from Google Ads follows the source record, not the click id kept at checkout.
+        $this->assertContains('FROM GOOGLE ADS, Gulf six | 1 | 1 | 100.0% | 1 | 100.0% | 0.0 | 100.0% | 100.0% | 100.0% | 100.0%', $lines);
+        $this->assertContains('NOT FROM GOOGLE ADS, Gulf six | 1 | 0 | 0.0% | 1 | 100.0% | 3.0 | 0.0% | 100.0% | 100.0% | 100.0%', $lines);
+        $this->assertContains('FROM GOOGLE ADS, Egypt | 1 | 0 | 0.0% | 1 | 100.0% | 6.0 | 0.0% | 0.0% | 100.0% | 100.0%', $lines);
+        $this->assertContains('FROM GOOGLE ADS, ALL | 3 | 1 | 33.3% | 2 | 66.7% | 3.0 | 50.0% | 50.0% | 100.0% | 100.0%', $lines);
+        $this->assertContains('Google Ads campaign 111 | 1 | 1 | 100.0% | 1 | 100.0% | 0.0 | 100.0% | 100.0% | 100.0% | 100.0%', $lines);
+        $this->assertContains('Google Ads campaign 222 | 1 | 0 | 0.0% | 0 | 0.0% | - | - | - | - | -', $lines);
+        $this->assertStringContainsString('The accounts made since 21 Nov 2026', $text);
 
         // New accounts in the last 30 days before the last day, and the day-by-day table (Cairo days).
-        $this->assertStringContainsString('Total 22 Nov - 21 Dec 2026: 5 new accounts. Of them: 3 came with a Google ad click kept at sign-up', $text);
+        $this->assertStringContainsString('Total 22 Nov - 21 Dec 2026: 5 new accounts. Of them: 3 came from Google Ads', $text);
         $this->assertContains('2026-12-05 | 2 | 1 | 1 | 1 | $20 | $20 | 0 | 0 | 0 | 0 | $0 | $0', $lines);
         // 23:30 UTC on the 16th is already the 17th in Cairo.
         $this->assertContains('2026-12-17 | 0 | 0 | 0 | 0 | $0 | $0 | 1 | 0 | 0 | 0 | $0 | $0', $lines);
@@ -121,6 +142,19 @@ class SalesFiguresPageTest extends TestCase
         $this->assertContains('NOT CONVERTED, and so missing from the money above: XYZ 1 payments.', $lines);
     }
 
+    public function test_without_a_source_record_the_ad_split_is_left_out_and_a_kept_click_id_still_counts(): void
+    {
+        $this->member('clicked', 'SA', '2026-12-05 10:00:00', 'click-z');
+        $this->member('plain', 'SA', '2026-12-06 10:00:00');
+
+        $lines = SalesFiguresReport::lines('2026-12-22');
+        $text = implode("\n", $lines);
+
+        $this->assertContains('The site has no source record yet, so these accounts cannot be told apart by where they came from.', $lines);
+        $this->assertStringContainsString('2 new accounts. Of them: 1 came from Google Ads', $text);
+        $this->assertStringNotContainsString('FROM GOOGLE ADS,', $text);
+    }
+
     public function test_no_name_email_or_click_id_is_in_the_figures(): void
     {
         $this->seedSales();
@@ -131,7 +165,8 @@ class SalesFiguresPageTest extends TestCase
             $this->assertStringNotContainsString((string) $member->email, $text);
             $this->assertStringNotContainsString((string) $member->name, $text);
         }
-        $this->assertStringNotContainsString('click-a', $text);
+        $this->assertStringNotContainsString('click-k', $text);
+        $this->assertStringNotContainsString('click-b', $text);
         $this->assertStringNotContainsString('members.test', $text);
     }
 
