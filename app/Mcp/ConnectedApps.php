@@ -24,8 +24,8 @@ final class ConnectedApps
     /**
      * Besides, for a member who has saved pronunciations when the app is connected (the page
      * that asks them then says so: connect.can.pronunciations): see the words and save one.
-     * Never delete one: that page promises an app cannot delete anything
-     * (App\Mcp\Tools\DeletePronunciation is not offered to a connected app).
+     * Never delete one: that page promises an app cannot delete anything, so the API refuses a
+     * connected app's delete and the MCP server does not offer it the tool.
      */
     public const PRONUNCIATION_SCOPES = [ApiScopes::PRONUNCIATIONS_READ, ApiScopes::PRONUNCIATIONS_WRITE];
 
@@ -37,6 +37,22 @@ final class ConnectedApps
     public static function scopesFor(User $user): array
     {
         return [...self::SCOPES, ...(Pronunciations::allowsMember((int) $user->id) ? self::PRONUNCIATION_SCOPES : [])];
+    }
+
+    /**
+     * Whether the page that asks the member may say the app will see and save their
+     * pronunciations: only when it really will. An app that is already connected keeps the
+     * permissions it was given then, so for it the page stays silent; the member disconnects it
+     * in the dashboard and connects it again to add them.
+     */
+    public static function willGetPronunciations(User $user, string $clientId): bool
+    {
+        if (! Pronunciations::allowsMember((int) $user->id)) {
+            return false;
+        }
+        $key = ApiKey::query()->where('user_id', $user->id)->where('oauth_client_id', $clientId)->active()->first();
+
+        return ! $key instanceof ApiKey || $key->allows(ApiScopes::PRONUNCIATIONS_WRITE);
     }
 
     /** The app's key for the member, made the first time it is needed. */

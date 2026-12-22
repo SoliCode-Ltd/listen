@@ -5,7 +5,6 @@ namespace App\Mcp\Tools;
 use App\Http\Controllers\Api\V1\PronunciationController;
 use App\Mcp\McpCaller;
 use App\Models\ApiKey;
-use App\Support\Api\ApiError;
 use App\Support\Api\ApiScopes;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -22,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
  * Deletes one saved pronunciation for good (DELETE /v1/pronunciations/{id}). Only for an app
  * that connects with the member's own API key: the page where a member allows an app with
  * "Sign in with Listen" promises it cannot delete anything (lang connect.cannot), so a connected
- * app is never offered this tool and cannot call it.
+ * app is never offered this tool, and the endpoint behind it refuses one too.
  */
 #[Name('delete_pronunciation')]
 #[Title('Delete a saved pronunciation')]
@@ -54,10 +53,6 @@ class DeletePronunciation extends PronunciationTool
 
     protected function run(Request $request, McpCaller $caller): Response|ResponseFactory
     {
-        if ($caller->apiKey->isConnectedApp()) {
-            throw new ApiError(403, ApiError::TYPE_PERMISSION, 'delete_not_allowed',
-                'An app connected with "Sign in with Listen" cannot delete anything. The person can delete the word in the Listen studio.');
-        }
         $input = $request->validate(['pronunciation_id' => ['required', 'integer', 'min:1']]);
         $gone = $caller->call(PronunciationController::class, 'destroy', 'DELETE', '/pronunciations/'.$input['pronunciation_id'], [], [(string) $input['pronunciation_id']]);
 

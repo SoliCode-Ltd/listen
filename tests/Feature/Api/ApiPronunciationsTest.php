@@ -2,14 +2,20 @@
 
 namespace Tests\Feature\Api;
 
+use App\Http\Controllers\Api\V1\PronunciationController;
+use App\Mcp\ConnectedApps;
+use App\Models\ApiKey;
 use App\Models\AudioGeneration;
 use App\Models\Plan;
 use App\Models\Pronunciation;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Support\Api\ApiError;
 use App\Support\Api\ApiScopes;
 use App\Support\Pronunciations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -169,6 +175,30 @@ class ApiPronunciationsTest extends TestCase
         // The same word saved by the other member is a row of their own.
         $this->apiPost($theirKey, '/pronunciations', ['word' => 'علم', 'spoken' => 'عَلَم'])->assertStatus(201)->assertJsonPath('created', true);
         $this->apiGet($myKey, '/pronunciations')->assertJsonPath('pronunciations.0.spoken', 'عِلْم');
+    }
+
+    /**
+     * "Sign in with Listen" promises a connected app cannot delete anything. Its sign-in is not an
+     * API key (SignInWithListenTest), and were its key ever to reach this endpoint, it is refused here.
+     */
+    public function test_a_connected_apps_key_can_never_delete_a_word(): void
+    {
+        $this->switchTo(Pronunciations::ON);
+        $user = $this->member();
+        $row = Pronunciation::query()->create(['user_id' => $user->id, 'word' => 'Nguyen', 'word_key' => 'nguyen', 'spoken' => 'Win']);
+        $appKey = ApiKey::forConnectedApp($user, 'An AI app', (string) Str::uuid(), ConnectedApps::scopesFor($user));
+        $this->assertTrue($appKey->allows(ApiScopes::PRONUNCIATIONS_WRITE));
+        $request = Request::create('/v1/pronunciations/'.$row->id, 'DELETE');
+        $request->setUserResolver(fn () => $user);
+        $request->attributes->set('api_key', $appKey);
+
+        try {
+            app(PronunciationController::class)->destroy($request, (string) $row->id);
+            $this->fail('A connected app deleted a word.');
+        } catch (ApiError $e) {
+            $this->assertSame([403, 'delete_not_allowed'], [$e->status, $e->errorCode]);
+        }
+        $this->assertNotNull($row->fresh());
     }
 
     public function test_a_voice_made_through_the_api_says_a_saved_word_the_saved_way(): void

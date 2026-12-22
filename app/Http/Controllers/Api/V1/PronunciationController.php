@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\ApiKey;
 use App\Support\Api\ApiError;
 use App\Support\Api\ApiPresenter;
 use App\Support\PronunciationList;
@@ -58,6 +59,13 @@ class PronunciationController extends Controller
     public function destroy(Request $request, string $pronunciationId): JsonResponse
     {
         $userId = $this->memberId($request);
+        // The page where a member allows an app with "Sign in with Listen" promises it cannot
+        // delete anything (lang connect.cannot): by whatever way such an app asks.
+        $apiKey = $request->attributes->get('api_key');
+        if ($apiKey instanceof ApiKey && $apiKey->isConnectedApp()) {
+            throw new ApiError(403, ApiError::TYPE_PERMISSION, 'delete_not_allowed',
+                'An app connected with "Sign in with Listen" cannot delete anything. Delete the word in the Listen studio.');
+        }
         if (! ctype_digit($pronunciationId) || ! PronunciationList::delete($userId, (int) $pronunciationId)) {
             throw ApiError::notFound('pronunciation', 'pronunciation_id');
         }

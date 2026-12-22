@@ -14,6 +14,7 @@ use App\Models\Plan;
 use App\Models\Pronunciation;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Support\Api\ApiScopes;
 use App\Support\Credits;
 use App\Support\GenerationSource;
 use App\Support\Pronunciations;
@@ -329,10 +330,24 @@ class SignInWithListenTest extends TestCase
         $row = Pronunciation::query()->where('user_id', $user->id)->sole();
         $this->assertSame('Win', $row->spoken);
 
-        // Delete is not there to call, and the word stays.
+        // Delete is not there to call, by the tool or by the API itself, and the word stays.
         $this->mcp($token, 'tools/call', ['name' => 'delete_pronunciation', 'arguments' => ['pronunciation_id' => $row->id]])
             ->assertJsonPath('error.message', 'Tool [delete_pronunciation] not found.');
-        $this->assertTrue($row->fresh()->exists);
+        $direct = $this->delete('/v1/pronunciations/'.$row->id, [], ['Authorization' => 'Bearer '.$token]);
+        $this->assertSame(401, $direct->getStatusCode(), 'an app\'s sign-in is not an API key');
+        $appKey = ApiKey::query()->where('user_id', $user->id)->sole();
+        $this->assertTrue($appKey->allows(ApiScopes::PRONUNCIATIONS_WRITE));
+        $this->assertNotNull($row->fresh());
+
+        // The app connected before the feature: asked for again, it is let through without the
+        // page (it is already allowed) and keeps the permissions it was given. Nothing is promised.
+        $this->actingAs($early)->get($this->authorizeUrl($earlyApp, $this->challenge('v')))->assertRedirect();
+        $this->assertSame([], $tools($earlyToken));
+        $this->assertFalse(ConnectedApps::willGetPronunciations($early, $earlyApp));
+        // Disconnected in the dashboard and connected again, it is a new connection: the page says it, and the app gets it.
+        $this->actingAs($early)->delete(route('developers.keys.revoke', ApiKey::query()->where('user_id', $early->id)->sole()))->assertRedirect();
+        $this->actingAs($early)->get($this->authorizeUrl($earlyApp, $this->challenge('v')))->assertOk()->assertSee($line);
+        $this->assertSame(['list_pronunciations', 'save_pronunciation'], $tools($this->connect($early, $earlyApp)['access_token']));
     }
 
     private function member(): User
