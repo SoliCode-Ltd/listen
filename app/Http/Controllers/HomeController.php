@@ -1136,6 +1136,7 @@ class HomeController extends Controller
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'dialect', 'name') : [],
             );
             $voiceOptions['pronounce'] = array_values(array_unique(array_merge($forVoice['keep'], $inDialect['keep'])));
+            $voiceOptions['pronounce_sounds'] = $isDialogue ? [] : $forVoice['keep'];
 
             $audio = $ttsService->synthesizeAdvanced(
                 $inDialect['text'],

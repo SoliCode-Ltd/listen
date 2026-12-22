@@ -592,11 +592,10 @@ class GeminiTtsProvider implements TtsProviderInterface
         $seen = [];
         // The member's pronunciations in the whole text, told to every piece alike: a piece
         // with a different direction from its neighbours can change the voice's tone there.
-        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
-        // What the automatic step tells the voice about the words it marked (a one-piece text only).
-        $pronounce = trim($pronounce.' '.trim((string) ($voiceConfig['readings_direction'] ?? '')));
-        // "Keep my words exactly": every piece is told the words stay as written.
-        $pronounce = trim($pronounce.' '.KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true));
+        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []), (array) ($voiceConfig['pronounce_sounds'] ?? []));
+        // Said last, after the delivery: what the automatic step tells the voice about the words it
+        // marked (a one-piece text only), and "Keep my words exactly": the words stay as written.
+        $last = trim(trim((string) ($voiceConfig['readings_direction'] ?? '')).' '.KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true));
         foreach ($pieces as [$partIndex, $chunk, $partStyle]) {
             // The pieces one stretch of the script (one direction) is cut into are told they
             // are one reading; a mood tag's own part changes the delivery on purpose.
@@ -605,7 +604,7 @@ class GeminiTtsProvider implements TtsProviderInterface
             $performed = GeminiVocalTags::forPerformance($chunk['text'], $style);
             // The member's own pronunciations lead the direction: placed after a dialect's markers,
             // a strong accent (Gulf) was followed over the saved word's marks.
-            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.$performed['style']), $voiceName);
+            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.trim($performed['style'].' '.$last)), $voiceName);
             // The part of the script it reads ([whispering] …): each part keeps its own level.
             $groups[] = $partIndex;
             // The pause after it, from where its text ends: a sentence, a comma, a line, or mid-sentence.
@@ -957,7 +956,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         // speaker with a dialect of their own, who has their own direction.
         $keepWordsLine = KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true);
         if ($keepWordsLine !== '') {
-            $pronounce = trim($pronounce.' '.$keepWordsLine);
+            $stylePrompt = trim($stylePrompt.' '.$keepWordsLine);
             $speakerStyles = array_map(fn (string $style): string => trim($style.' '.$keepWordsLine), $speakerStyles);
         }
         foreach ($this->dialoguePieces($text, $speakers) as $piece) {
