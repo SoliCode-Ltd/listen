@@ -461,6 +461,18 @@ if (class_exists(App\Support\PronunciationStats::class)) {
         printf("  ok    the summary's figures: %d members saved %d words (%d in 7 days); voices with a saved word: today %d, 7 days %d, 30 days %d, by %d members; staff: %d words, %d voices; %d ms\n",
             $t['members'], $t['words'], $t['words_week'], $t['voices']['today'], $t['voices']['week'], $t['voices']['month'], $t['voice_members'], $t['staff']['words'], $t['staff']['voices'], $ms);
         $check($t['voices']['today'] <= $t['voices']['week'] && $t['voices']['week'] <= $t['voices']['month'], 'the days add up: today is within 7 days, 7 days within 30');
+        // Who those voices are: the members with the most, with the words each has saved now (a member
+        // who removed their words since keeps the voices made with them). Ids, counts and dates only.
+        $staff = App\Support\PronunciationStats::staffIds();
+        $most = App\Support\PronunciationStats::voices(now()->subDays(30))
+            ->selectRaw('user_id, count(*) as voices, min(created_at) as first_at, max(created_at) as last_at')
+            ->groupBy('user_id')->orderByDesc('voices')->limit(5)->toBase()->get();
+        foreach ($most as $row) {
+            printf("        member %d (%s): %d voices, %s to %s; words saved now: %d; the button is on for them now: %s\n", $row->user_id,
+                in_array((int) $row->user_id, $staff, true) ? 'staff' : 'member', $row->voices, substr((string) $row->first_at, 0, 16), substr((string) $row->last_at, 0, 16),
+                DB::table('pronunciations')->where('user_id', $row->user_id)->count(), App\Support\Pronunciations::allowsMember((int) $row->user_id) ? 'yes' : 'no');
+        }
+        printf("        the button is on for: %s; its test accounts: %d\n", App\Support\PronunciationStats::reach(), count(App\Support\Pronunciations::testMembers()));
     } catch (Throwable $e) {
         $failed++;
         printf("  FAIL  the summary's figures: %s: %s\n", get_class($e), mb_substr($e->getMessage(), 0, 300));
