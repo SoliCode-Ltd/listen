@@ -132,7 +132,7 @@ class TtsSettings extends Page implements HasForms
                             ->default(true)
                             ->columnSpanFull(),
                         Select::make(Pronunciations::SETTING)
-                            ->label('Members\' pronunciations (the «النطق» button)')
+                            ->label('Members\' pronunciations (the «النُطق» button)')
                             ->options([
                                 Pronunciations::OFF => 'Off',
                                 Pronunciations::ADMINS => 'Admin accounts only',
@@ -141,10 +141,10 @@ class TtsSettings extends Page implements HasForms
                             ])
                             ->default(Pronunciations::OFF)
                             ->required()
-                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
+                            ->helperText('On: members save how a word should be said, from the «النُطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
                         TextInput::make(Pronunciations::MEMBERS_SETTING)
                             ->label('Pronunciation test accounts (member ids)')
-                            ->helperText('Used by "Test accounts only": the member ids who get the «النطق» button, separated by commas.')
+                            ->helperText('Used by "Test accounts only": the member ids who get the «النُطق» button, separated by commas.')
                             ->maxLength(500),
                         Select::make(AutoReadings::SETTING)
                             ->label('Automatic pronunciation of words with two readings')

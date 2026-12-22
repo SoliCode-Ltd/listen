@@ -114,7 +114,7 @@ final class HouseGuide
                   6. يُشغَّل الصوت في [[ui.dashboard.output_title]]، ومنه التنزيل.
                 - نوعان من الأصوات: مميزة وعادية. كل باقة تشمل نوعًا واحدًا، ومكتبتها تعرض هذا النوع فقط.
                 - مع الأصوات المميزة فقط: [[ui.dashboard.dialect]] للعربية أو اللكنة للإنجليزية (الافتراضي [[ui.dashboard.dialect_auto]])، و[[ui.dashboard.performance_style]]، و[[ui.dashboard.emotion_tone]]، و[[ui.dashboard.speed]] (من 0.5 إلى 2)، و[[ui.dashboard.pitch]] (من -10 إلى 10)، والوسوم داخل النص من شريط [[ui.dashboard.picker.toolbar_reactions]] و[[ui.dashboard.picker.toolbar_emotions]] و[[ui.dashboard.picker.toolbar_voice]]: الصوت مثل الضحكة يُسمع مرة في مكانه، ووسم الأداء مثل الهدوء يغيّر القراءة من مكانه. الوسوم تُحسب أحرفًا، ونص من وسوم فقط لا يُقبل.
-                - [[ui.dashboard.keep_words.title]]: مغلق افتراضيًا، فقد تتغير كلمات قليلة لتبدو طبيعية في اللهجة. عند تشغيله يُقرأ النص كلمة بكلمة وتغيّر اللهجة النطق فقط. يظهر حين ينطبق (مثل العربية مع لهجة مختارة).
+                - [[ui.dashboard.keep_words.title]]: مغلق افتراضيًا، فقد تتغير كلمات قليلة لتبدو طبيعية في اللهجة. عند تشغيله يُقرأ النص كلمة بكلمة وتغيّر اللهجة النُطق فقط. يظهر حين ينطبق (مثل العربية مع لهجة مختارة).
                 - [[ui.dashboard.translate_before_speaking]]: في كل الباقات. يترجم النص إلى لغة الصوت ثم ينطقه.
                 - [[ui.dashboard.dialogue_mode]]: صوتان مميزان في تسجيل واحد، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويبدأ كل سطر باسم المتحدث ثم نقطتين. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
                 - [[ui.dashboard.audio_effect]]: يضع الصوت في مكان أو جهاز أو يحسّنه، في الباقات التي تشمله.
@@ -126,7 +126,7 @@ final class HouseGuide
                 - بعد ثلاث ثوانٍ من الاستماع يظهر سؤال [[ui.rating.question]]: إبهام لأعلى أو لأسفل، ومع الأسفل سبب اختياري.
                 TXT,
                 'pron:pron' => <<<'TXT'
-                # النطق
+                # النُطق
                 - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى 200)، وتُطبَّق على كل صوت جديد. الحفظ مجاني.
                 TXT,
                 'history' => <<<'TXT'

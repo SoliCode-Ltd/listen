@@ -79,7 +79,7 @@ $content = [
     'headline_en' => 'Introducing '.$names['en']['button'],
     'headline_ar' => 'نقدّم لك ميزة «'.$names['ar']['button'].'»',
     'intro_en' => 'We are pleased to introduce **'.$names['en']['button'].'**, a new tool in the Listen studio that puts you in control of how your words are said. Define the pronunciation of a name, a brand or a term once, and Listen applies it automatically to every new voice you create.',
-    'intro_ar' => 'يسرّنا أن نقدّم لك «'.$names['ar']['button'].'»، أداة جديدة في استوديو إسمع تمنحك التحكم في طريقة نطق كلماتك. حدّد نطق اسم أو علامة تجارية أو مصطلح مرة واحدة، وتطبّقه إسمع تلقائياً على كل صوت جديد تنشئه.',
+    'intro_ar' => 'يسرّنا أن نقدّم لك «'.$names['ar']['button'].'»، أداة جديدة في استوديو إسمع تمنحك التحكم في طريقة نُطق كلماتك. حدّد نُطق اسم أو علامة تجارية أو مصطلح مرة واحدة، وتطبّقه إسمع تلقائياً على كل صوت جديد تنشئه.',
     'highlights_en' => [],
     'highlights_ar' => [],
     'body_en' => implode("\n\n", [
@@ -101,7 +101,7 @@ $content = [
     'body_ar' => implode("\n\n", [
         "## كيف تعمل\n".implode("\n", [
             '- **اختر الكلمة.** حدّدها في نصّك، أو اكتبها.',
-            '- **حدّد نطقها.** في العربية، اختر الحرف ثم حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الكلمات الإنجليزية والأسماء، اكتب الكلمة كما تُسمع.',
+            '- **حدّد نُطقها.** في العربية، اختر الحرف ثم حركته: «علم» تصبح «عِلْم» أو «عَلَم» أو «عَلِمَ». وفي الكلمات الإنجليزية والأسماء، اكتب الكلمة كما تُسمع.',
             '- **احفظها.** تُضاف الكلمة إلى **'.$names['ar']['list'].'**، ويمكنك تعديلها أو حذفها في أي وقت.',
         ]),
         "## ما الذي تضيفه لك\n".implode("\n", [
@@ -124,8 +124,8 @@ $content = [
     'from_address' => 'help@listenai.studio',
     'reply_to' => null,
     'internal_notes' => ($open
-        ? 'The «النطق» button is on for everyone.'
-        : 'DO NOT SEND YET: the «النطق» button is not on for everyone (it is "'.$mode.'"). First set Admin → TTS Settings → Members\' pronunciations to "On for everyone", then save this draft again (Server deploy → pron-draft-save) so its name loses "(wait…)".')
+        ? 'The «النُطق» button is on for everyone.'
+        : 'DO NOT SEND YET: the «النُطق» button is not on for everyone (it is "'.$mode.'"). First set Admin → TTS Settings → Members\' pronunciations to "On for everyone", then save this draft again (Server deploy → pron-draft-save) so its name loses "(wait…)".')
         .' Announces members\' own pronunciations to every member. Prepared from the site\'s own names on '.now()->toDateString().'. Nothing has been sent.',
 ];
 
