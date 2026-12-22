@@ -12,6 +12,9 @@
  *      sortable column both ways, a search and each filter; the pages of the
  *      members with the most to show; a period's and a payment's own page;
  *      with how long each took and how many database queries it ran.
+ *      Also Content → Pronunciations (the words members saved): the list as
+ *      it opens, its staff tab, a search and a sort, and its summary's figures
+ *      added up on this site's database, with the time that took.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -442,6 +445,40 @@ $both = PaymentResource::members()->whereIn('users.id', UsageCounterResource::me
 if ($both !== null) {
     $open('/admin/usage-counters/member/'.$both, [200], '/admin/payments/member/'.$both);
     $open('/admin/payments/member/'.$both, [200], '/admin/usage-counters/member/'.$both);
+}
+
+echo "\n== Pronunciations page ==\n";
+if (class_exists(App\Support\PronunciationStats::class)) {
+    $open('/admin/pronunciations', [200], 'Pronunciations');
+    $open('/admin/pronunciations?tab=staff');
+    $open('/admin/pronunciations?search=a');
+    $open('/admin/pronunciations?sort=created_at:asc');
+    // The figures above the list are loaded after the page opens: added up here, on this site's database.
+    $started = microtime(true);
+    try {
+        $t = App\Support\PronunciationStats::totals();
+        $ms = (int) round((microtime(true) - $started) * 1000);
+        printf("  ok    the summary's figures: %d members saved %d words (%d in 7 days); voices with a saved word: today %d, 7 days %d, 30 days %d, by %d members; staff: %d words, %d voices; %d ms\n",
+            $t['members'], $t['words'], $t['words_week'], $t['voices']['today'], $t['voices']['week'], $t['voices']['month'], $t['voice_members'], $t['staff']['words'], $t['staff']['voices'], $ms);
+        $check($t['voices']['today'] <= $t['voices']['week'] && $t['voices']['week'] <= $t['voices']['month'], 'the days add up: today is within 7 days, 7 days within 30');
+        // Who those voices are: the members with the most, with the words each has saved now (a member
+        // who removed their words since keeps the voices made with them). Ids, counts and dates only.
+        $staff = App\Support\PronunciationStats::staffIds();
+        $most = App\Support\PronunciationStats::voices(now()->subDays(30))
+            ->selectRaw('user_id, count(*) as voices, min(created_at) as first_at, max(created_at) as last_at')
+            ->groupBy('user_id')->orderByDesc('voices')->limit(5)->toBase()->get();
+        foreach ($most as $row) {
+            printf("        member %d (%s): %d voices, %s to %s; words saved now: %d; the button is on for them now: %s\n", $row->user_id,
+                in_array((int) $row->user_id, $staff, true) ? 'staff' : 'member', $row->voices, substr((string) $row->first_at, 0, 16), substr((string) $row->last_at, 0, 16),
+                DB::table('pronunciations')->where('user_id', $row->user_id)->count(), App\Support\Pronunciations::allowsMember((int) $row->user_id) ? 'yes' : 'no');
+        }
+        printf("        the button is on for: %s; its test accounts: %d\n", App\Support\PronunciationStats::reach(), count(App\Support\Pronunciations::testMembers()));
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  the summary's figures: %s: %s\n", get_class($e), mb_substr($e->getMessage(), 0, 300));
+    }
+} else {
+    echo "  --    this site does not have the Pronunciations page yet\n";
 }
 $app['auth']->guard('web')->forgetUser();
 

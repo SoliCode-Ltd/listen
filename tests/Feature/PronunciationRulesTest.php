@@ -19,6 +19,7 @@ use App\Services\VoiceCloningService;
 use App\Support\GeminiVocalTags;
 use App\Support\HiddenAudio;
 use App\Support\Pronunciations;
+use App\Support\PronunciationStats;
 use App\Support\SpeechText;
 use App\Support\Tashkeel\WordReadings;
 use App\Support\VoiceCatalog;
@@ -323,6 +324,9 @@ class PronunciationRulesTest extends TestCase
         $this->assertSame(['hullo'], $said->fresh()->settings_snapshot['pronounce']);
         $this->assertSame('hullo there', $said->fresh()->settings_snapshot['spoken_text']);
         $this->assertArrayNotHasKey('pronounce', (array) $plain->fresh()->settings_snapshot);
+        // That mark is what the admin's Pronunciations page counts: the voice with the word, not the other.
+        $this->assertSame([$said->id], PronunciationStats::voices(now()->subDay())->pluck('id')->all());
+        $this->assertSame(1, PronunciationStats::totals()['voices']['today']);
     }
 
     // ──────────────────────────────────────────────────────────────────
