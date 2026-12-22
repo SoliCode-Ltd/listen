@@ -3,6 +3,7 @@
 namespace App\Support\Billing;
 
 use App\Services\Acquisition\SourceReport;
+use App\Support\Acquisition\Channels;
 use App\Support\PlanCostEstimate;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -15,7 +16,8 @@ use Throwable;
  * asks the site's own database for, as lines of text the owner can read, copy or download.
  *
  *   1. new accounts per day, and by the country they signed up from;
- *   2. the path from sign-up to a first voice and a first payment, by country and by ad click;
+ *   2. the path from sign-up to a first voice and a first payment, by country, and for members
+ *      who came from Google Ads (the site's own source record, App\Models\MemberSource);
  *   3. paid orders by the member's country, every way of paying, new and repeat;
  *   4. where members came from, per week (App\Services\Acquisition\SourceReport);
  *   5. what a paying member is worth, by the month of their first payment;
@@ -138,6 +140,17 @@ class SalesFiguresReport
             return $minor / $divisor($currency) / $rate;
         };
 
+        // Who came from Google Ads: the site's source record says so (member_sources, kept at sign-up).
+        // An account with no record (made before the record began, or nothing could be kept) counts
+        // only where a Google click id was kept on it, which mostly happens at checkout, as the
+        // admin's own source report reads them.
+        $sourced = $has('member_sources');
+        $clicked = "u.ads_click_id is not null and u.ads_click_id <> ''";
+        $fromAd = $sourced
+            ? "case when ms.id is not null then (case when ms.channel = '".Channels::GOOGLE_ADS."' then 1 else 0 end) when ".$clicked.' then 1 else 0 end'
+            : 'case when '.$clicked.' then 1 else 0 end';
+        $recordedOn = $sourced ? $dayOf(DB::table('member_sources')->min('created_at')) : null;
+
         // ── Payments: every kept payment, oldest first ────────────────────────────────────────
         $kind = static function (?string $description, string $method): string {
             $d = (string) $description;
@@ -158,10 +171,11 @@ class SalesFiguresReport
         $perUser = [];
         $refundedAway = 0;
         $rows = DB::table('payments as p')->leftJoin('users as u', 'u.id', '=', 'p.user_id')
+            ->when($sourced, static fn ($q) => $q->leftJoin('member_sources as ms', 'ms.user_id', '=', 'p.user_id'))
             ->when($skip !== [], static fn ($q) => $q->where(static fn ($w) => $w->whereNull('p.user_id')->orWhereNotIn('p.user_id', $skip)))
             ->orderBy('p.paid_at')->orderBy('p.id')
             ->get(['p.user_id', 'p.paid_at', 'p.amount_minor', 'p.refunded_minor', 'p.currency', 'p.method', 'p.card_country', 'p.description', 'p.reference',
-                'u.country_code', 'u.created_at as joined_at', DB::raw("case when u.ads_click_id is null or u.ads_click_id = '' then 0 else 1 end as from_ad")]);
+                'u.country_code', 'u.created_at as joined_at', DB::raw($fromAd.' as from_ad')]);
         foreach ($rows as $r) {
             $net = max(0, (int) $r->amount_minor - (int) $r->refunded_minor);
             if ($net <= 0) {
@@ -190,15 +204,18 @@ class SalesFiguresReport
 
         // ── Accounts made since 22 September ──────────────────────────────────────────────────
         $users = [];
-        foreach (DB::table('users')->where('created_at', '>=', $utc($w90[0]))
-            ->where(static fn ($q) => $q->where('is_admin', false)->orWhereNull('is_admin'))
-            ->when($tests !== [], static fn ($q) => $q->whereNotIn('id', $tests))
-            ->orderBy('id')
-            ->select(['id', 'created_at', 'country_code', DB::raw("case when ads_click_id is null or ads_click_id = '' then 0 else 1 end as from_ad"),
-                DB::raw('case when email_verified_at is null then 0 else 1 end as verified')])
+        foreach (DB::table('users as u')->where('u.created_at', '>=', $utc($w90[0]))
+            ->when($sourced, static fn ($q) => $q->leftJoin('member_sources as ms', 'ms.user_id', '=', 'u.id'))
+            ->where(static fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
+            ->when($tests !== [], static fn ($q) => $q->whereNotIn('u.id', $tests))
+            ->orderBy('u.id')
+            ->select(['u.id', 'u.created_at', 'u.country_code', DB::raw($fromAd.' as from_ad'), DB::raw(($sourced ? 'ms.campaign' : 'null').' as campaign'),
+                DB::raw('case when u.email_verified_at is null then 0 else 1 end as verified')])
             ->cursor() as $u) {
+            $ad = (int) $u->from_ad === 1;
             $users[(int) $u->id] = ['day' => $dayOf((string) $u->created_at), 'at' => (string) $u->created_at,
-                'country' => $u->country_code ? strtoupper((string) $u->country_code) : null, 'ad' => (int) $u->from_ad === 1, 'verified' => (int) $u->verified === 1];
+                'country' => $u->country_code ? strtoupper((string) $u->country_code) : null, 'ad' => $ad, 'verified' => (int) $u->verified === 1,
+                'campaign' => $ad && filled($u->campaign) ? mb_substr((string) $u->campaign, 0, 60) : null];
         }
         $minId = $users === [] ? PHP_INT_MAX : min(array_keys($users));
 
@@ -279,6 +296,8 @@ class SalesFiguresReport
         $p('A payment: one row of the site\'s payment ledger (each successful card charge imported from the payment processor, and each approved pay-by-hand request), counted when anything of it is kept after refunds. '.$refundedAway.' fully refunded payments are left out.');
         $p('"New" is a member\'s first kept payment ever. "Repeat" is any later one: a renewal, a plan change or extra credits (extra credits are also shown on their own, told by the payment\'s description).');
         $p('"Used" means at least one finished voice in the studio or one demo voice under the account.');
+        $p('"From Google Ads" follows the site\'s own source record, kept at sign-up'.($recordedOn ? ' since '.Carbon::parse($recordedOn)->format('j M Y') : ' (nothing is recorded yet)')
+            .'. An account with no record counts only where a Google click id was kept on it, which mostly happens at checkout: so before that day this marks payers more than sign-ups.');
         $p('Plan: the payment row does not hold the plan. For a card payer it is the plan of their card subscription as it stands now; for a pay-by-hand payer, the plan of that request; else the plan of their account now.');
         $ledgerLast = DB::table('payments')->max('paid_at');
         $p('Ledger: '.count($payments).' kept payments in all; the latest is from '.($ledgerLast ? Carbon::parse($ledgerLast, 'UTC')->setTimezone(self::ZONE)->format('j M Y H:i') : 'never').' Cairo time.');
@@ -316,13 +335,13 @@ class SalesFiguresReport
             }
         }
         ksort($perDay);
-        $row(array_merge(['day', 'all'], $groups, ['with a Google ad click kept']));
+        $row(array_merge(['day', 'all'], $groups, ['from Google Ads']));
         foreach ($perDay as $day => $d) {
             $row(array_merge([$day, $d['all'] ?? 0], array_map(static fn (string $g) => $d[$g] ?? 0, $groups), [$d['ad'] ?? 0]));
         }
-        $p('Total '.$l30full.': '.$total30['all'].' new accounts. Of them: '.$total30['ad'].' came with a Google ad click kept at sign-up ('.$pct($total30['ad'], $total30['all']).'), '
+        $p('Total '.$l30full.': '.$total30['all'].' new accounts. Of them: '.$total30['ad'].' came from Google Ads ('.$pct($total30['ad'], $total30['all']).'), '
             .$total30['verified'].' confirmed their email ('.$pct($total30['verified'], $total30['all']).'), '.$total30['used'].' made at least one voice ('.$pct($total30['used'], $total30['all']).').');
-        $p('By sign-up country, '.$l30full.' (new accounts, of them with an ad click):');
+        $p('By sign-up country, '.$l30full.' (new accounts, of them from Google Ads):');
         uasort($perCountry, static fn (array $a, array $b): int => $b['all'] <=> $a['all']);
         $shown = 0;
         $rest = ['all' => 0, 'ad' => 0, 'n' => 0];
@@ -359,7 +378,15 @@ class SalesFiguresReport
             }
             $days = isset($firstAt[$id]) ? max(0, (strtotime($firstAt[$id]) - strtotime($u['at'])) / 86400) : null;
             $used = isset($made[$id]);
-            foreach (['c:'.($u['country'] ?? 'unknown'), 'g:'.$group($u['country']), 't:all', 'a:'.($u['ad'] ? 'from an ad' : 'not from an ad').', '.$group($u['country'])] as $key) {
+            $keys = ['c:'.($u['country'] ?? 'unknown'), 'g:'.$group($u['country']), 't:all'];
+            if ($recordedOn !== null && $u['day'] >= $recordedOn) {
+                $keys[] = 'a:'.($u['ad'] ? 'from Google Ads' : 'not from Google Ads').', '.$group($u['country']);
+                $keys[] = 'a:'.($u['ad'] ? 'from Google Ads' : 'not from Google Ads').', all';
+                if ($u['campaign'] !== null) {
+                    $keys[] = 'k:'.$u['campaign'];
+                }
+            }
+            foreach ($keys as $key) {
                 $funnel[$key] ??= [];
                 $bump($funnel[$key], $u, $used, $days);
             }
@@ -396,11 +423,23 @@ class SalesFiguresReport
             $funnelRow('GROUP '.$g, $funnel['g:'.$g] ?? []);
         }
         $funnelRow('ALL', $funnel['t:all'] ?? []);
-        $p('The same accounts, by whether they came with a Google ad click kept at sign-up:');
-        foreach (['from an ad', 'not from an ad'] as $ad) {
-            foreach ($groups as $g) {
-                if (isset($funnel['a:'.$ad.', '.$g])) {
-                    $funnelRow(strtoupper($ad).', '.$g, $funnel['a:'.$ad.', '.$g]);
+        if ($recordedOn === null) {
+            $p('The site has no source record yet, so these accounts cannot be told apart by where they came from.');
+        } else {
+            $p('The accounts made since '.Carbon::parse(max($recordedOn, $w90[0]))->format('j M Y').' (the source record\'s first day in this window), by whether they came from Google Ads:');
+            foreach (['from Google Ads', 'not from Google Ads'] as $ad) {
+                foreach (array_merge($groups, ['all']) as $g) {
+                    if (isset($funnel['a:'.$ad.', '.$g])) {
+                        $funnelRow(strtoupper($ad).', '.($g === 'all' ? 'ALL' : $g), $funnel['a:'.$ad.', '.$g]);
+                    }
+                }
+            }
+            $byCampaign = array_filter($funnel, static fn (string $k): bool => str_starts_with($k, 'k:'), ARRAY_FILTER_USE_KEY);
+            uasort($byCampaign, static fn (array $a, array $b): int => ($b['reg'] ?? 0) <=> ($a['reg'] ?? 0));
+            if ($byCampaign !== []) {
+                $p('Those from Google Ads, by campaign:');
+                foreach (array_slice($byCampaign, 0, 12, true) as $key => $b) {
+                    $funnelRow(substr($key, 2), $b);
                 }
             }
         }
@@ -492,8 +531,8 @@ class SalesFiguresReport
         // ── 4. Attribution ────────────────────────────────────────────────────────────────────
         $p();
         $p('== 4. Where members came from ==');
-        $p('Kept at sign-up: users.ads_click_id and ads_click_at (the Google ad click id, when the visitor arrived by an ad); member_sources (channel, detail, campaign, landing path, referring site, when they came, and the same for the first visit). Kept at purchase: ads_purchases (the click id, value, currency, time) and manual_payment_requests.gclid.');
-        $p('So the Google click id IS stored, for sign-ups and for purchases.');
+        $p('Kept at sign-up: member_sources (channel, detail, campaign, landing path, referring site, when they came, and the same for the first visit). Kept on the account, mostly when the member reaches checkout: users.ads_click_id and ads_click_at (the Google click id). Kept at purchase: ads_purchases (the click id, value, currency, time) and manual_payment_requests.gclid.');
+        $p('So the Google click id IS stored for purchases, and the source record tells which sign-ups came from an ad.');
         $p('The site\'s source record starts on '.(SourceReport::recordedSince()?->setTimezone(self::ZONE)->toDateString() ?? 'no date (nothing recorded yet)').'.');
         if ($has('ads_purchases')) {
             $ap = DB::table('ads_purchases')->where('purchased_at', '>=', $utc($since))->groupBy('source')->selectRaw('source, count(*) as n')->get();
@@ -657,7 +696,7 @@ class SalesFiguresReport
         // ── 7. Daily table ────────────────────────────────────────────────────────────────────
         $p();
         $p('== 7. Day by day, '.$lDec.': Gulf six against every other country ==');
-        $p('"From an ad" means the account came with a Google ad click kept at sign-up. First payments and money are counted on the day paid, for the member\'s sign-up country.');
+        $p('"From an ad" means the member came from Google Ads (see the note at the top). First payments and money are counted on the day paid, for the member\'s sign-up country.');
         $daily = [];
         foreach ($users as $u) {
             if ($inDays($u['day'], $dec)) {
