@@ -1814,6 +1814,27 @@
       helpOpen = !folded;
       try { window.localStorage.setItem(EX_KEY, folded ? 'closed' : 'open'); } catch (e) {}
     });
+    // An example word with its vowel marks in colour, since the marks are what it shows. A browser
+    // colours a mark only with its letter, so the word is drawn twice in one place: marked, in the
+    // marks' colour, and over it the bare letters in the text's colour.
+    var EX_MARKS = /[\u064B-\u0652\u0670]/g;
+    function exampleWord(spoken) {
+      var bare = String(spoken).replace(EX_MARKS, '');
+      if (bare === spoken) return escAttr(spoken);
+      return '<span class="vs-pron-example-marks" data-word="' + escAttr(spoken) + '">' + escAttr(spoken) + '</span>'
+        + '<span class="vs-pron-example-letters" aria-hidden="true">' + escAttr(bare) + '</span>';
+    }
+    // Only where the two fall on each other exactly: in a font that moves its letters for a mark,
+    // the word is shown plain.
+    function checkExampleMarks() {
+      Array.prototype.forEach.call(exRow.querySelectorAll('.vs-pron-example-marks'), function (marked) {
+        var letters = marked.nextElementSibling;
+        var a = marked.getBoundingClientRect().width;
+        var b = letters ? letters.getBoundingClientRect().width : 0;
+        if (!a || !b || Math.abs(a - b) <= 0.5) return;
+        marked.parentNode.textContent = marked.getAttribute('data-word');
+      });
+    }
     function drawExample() {
       stopExample();
       var lang = voiceLang();
@@ -1829,8 +1850,8 @@
         b.type = 'button';
         b.className = 'vs-pron-example-item';
         b.setAttribute('aria-pressed', 'false');
-        b.innerHTML = '<span class="vs-pron-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="vs-pron-play-on" d="M8 5.5v13l11-6.5z"/><path class="vs-pron-play-off" d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z"/></svg></span>'
-          + '<span class="vs-pron-example-words"><strong class="vs-pron-example-word" dir="auto">' + escAttr(it.spoken) + '</strong>'
+        b.innerHTML = '<strong class="vs-pron-example-word" dir="auto">' + exampleWord(it.spoken) + '</strong>'
+          + '<span class="vs-pron-example-cap"><span class="vs-pron-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="vs-pron-play-on" d="M8 5.5v13l11-6.5z"/><path class="vs-pron-play-off" d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z"/></svg></span>'
           + '<small class="vs-pron-example-gloss">' + escAttr(it.gloss || '') + '</small></span>';
         b.setAttribute('aria-label', tr('example_play', { word: it.spoken }) + (it.gloss ? ' (' + it.gloss + ')' : ''));
         b.addEventListener('click', function () {
@@ -1843,6 +1864,9 @@
         });
         exRow.appendChild(b);
       });
+      // Once the panel is on screen, and again when the site's font has come.
+      window.requestAnimationFrame(checkExampleMarks);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(checkExampleMarks);
     }
 
     // ---------- Steps and tabs: only the body changes, with a short crossfade ----------
