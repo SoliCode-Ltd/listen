@@ -295,11 +295,12 @@ class NewsletterResource extends Resource
                 ->label('Label')
                 ->maxLength(80)
                 ->default($defaults['eyebrow_'.$locale]),
+            // Optional: an email with no headline opens on the greeting.
             TextInput::make('headline_'.$locale)
                 ->label('Headline')
                 ->maxLength(180)
                 ->default($defaults['headline_'.$locale])
-                ->required($requiredWhen),
+                ->helperText('The large line at the top. Leave it empty for an email with no headline.'),
             Textarea::make('intro_'.$locale)
                 ->label('Opening')
                 ->rows(3)
