@@ -166,6 +166,21 @@ final class Pronunciations
 
     private const DAGGER_ALEF = "\u{0670}";
 
+    /**
+     * How each mark is told to the voice (soundsNote), a letter's vowel before its shadda. Only the
+     * five marks heard in the listening tests: a word's other marks are still in its spelling.
+     */
+    private const SOUNDS = [
+        "\u{064E}" => 'said with a short "a" (fatha)',
+        "\u{064F}" => 'said with a short "u" (damma)',
+        "\u{0650}" => 'said with a short "i" (kasra)',
+        self::SUKUN => 'said with no vowel (sukun)',
+        self::SHADDA => 'doubled (shadda)',
+    ];
+
+    /** Most words whose sounds are told one by one: as many as one voice was heard with. */
+    private const SOUNDS_WORDS = 5;
+
     /** Short vowels and tanween: a case ending. */
     private const VOWELS = ["\u{064B}", "\u{064C}", "\u{064D}", "\u{064E}", "\u{064F}", "\u{0650}"];
 
@@ -342,8 +357,9 @@ final class Pronunciations
      * (the same wording as the automatic readings, Tashkeel\WordReadings::direction).
      *
      * @param  list<string>  $spoken
+     * @param  list<string>  $sounds  the member's own words among them, whose marks are also told letter by letter (soundsNote)
      */
-    public static function direction(string $text, array $spoken): string
+    public static function direction(string $text, array $spoken, array $sounds = []): string
     {
         $here = array_values(array_unique(array_filter($spoken, fn ($s): bool => is_string($s) && $s !== '' && mb_strpos($text, $s) !== false)));
         if ($here === []) {
@@ -355,9 +371,42 @@ final class Pronunciations
         // so the word is not stressed or slowed.
         return 'Pronounce '.($one ? 'this word' : 'these words').' exactly as '.($one ? 'it is' : 'they are')
             .' written, following every vowel mark and letter: «'.implode('», «', array_slice($here, 0, 20)).'», '
+            .self::soundsNote(array_values(array_intersect($here, $sounds)))
             .'even where the dialect or accent asked for would say '.($one ? 'it' : 'them').' another way. '
             .'Say '.($one ? 'it' : 'them').' at the same pace, pitch and loudness as the rest of the text, '
             .'with no stress, pause or slowing.';
+    }
+
+    /**
+     * The sound of each marked letter, in words: «سُمْك» is told that its س has a short "u" and its م no
+     * vowel. A mark alone is sometimes passed over for how the dialect would say the word; told this way
+     * too, it was followed more often (listening tests, 22 December 2026: Egyptian and Saudi put right,
+     * nothing made worse), in a single voice. Cloned and designed voices and dialogues were not
+     * tested and are told as before.
+     *
+     * @param  list<string>  $words
+     */
+    private static function soundsNote(array $words): string
+    {
+        $told = [];
+        foreach ($words as $word) {
+            preg_match_all('/(\p{L})(\p{Mn}+)/u', $word, $letters, PREG_SET_ORDER);
+            $of = [];
+            foreach ($letters as [, $letter, $marks]) {
+                $said = array_intersect_key(self::SOUNDS, array_flip(mb_str_split($marks)));
+                if ($said !== []) {
+                    $of[] = "its {$letter} is ".implode(' and ', $said);
+                }
+            }
+            if ($of !== []) {
+                $told[] = "in «{$word}» ".implode(', ', $of);
+            }
+            if (count($told) === self::SOUNDS_WORDS) {
+                break;
+            }
+        }
+
+        return $told === [] ? '' : 'that is, '.implode('; ', $told).'; ';
     }
 
     /**

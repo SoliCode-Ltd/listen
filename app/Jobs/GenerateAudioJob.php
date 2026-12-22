@@ -339,6 +339,8 @@ class GenerateAudioJob implements ShouldQueue
                     // A developer API request may still get the saved copy.
                     'fresh_take' => $generation->api_key_id === null,
                     'pronounce' => $keepAsWritten,
+                    // The member's own words (never the variety's fixed spellings): each mark's sound is told too.
+                    'pronounce_sounds' => $generation->is_dialogue ? [] : $memberWords,
                     // The automatic pronunciation step, where it is switched on for this member
                     // (App\Support\Tashkeel\AutoReadings): the premium voice applies it within its scope.
                     'auto_readings' => AutoReadings::allowsMember($generation->user_id ? (int) $generation->user_id : null),

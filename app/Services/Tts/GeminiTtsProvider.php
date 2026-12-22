@@ -592,7 +592,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         $seen = [];
         // The member's pronunciations in the whole text, told to every piece alike: a piece
         // with a different direction from its neighbours can change the voice's tone there.
-        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
+        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []), (array) ($voiceConfig['pronounce_sounds'] ?? []));
         // What the automatic step tells the voice about the words it marked (a one-piece text only).
         $pronounce = trim($pronounce.' '.trim((string) ($voiceConfig['readings_direction'] ?? '')));
         // "Keep my words exactly": every piece is told the words stay as written.
