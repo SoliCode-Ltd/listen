@@ -15,9 +15,13 @@ use App\Services\TtsService;
 use App\Support\Pronunciations;
 use App\Support\VoiceCatalog;
 use Database\Seeders\VoiceSeeder;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Tests\TestCase;
 
 /**
@@ -227,6 +231,84 @@ class PronunciationSoundsTest extends TestCase
         );
     }
 
+    public function test_a_saved_word_changes_only_that_word_only_for_its_member_and_nothing_is_left_when_it_is_removed(): void
+    {
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON);
+        // The saved word among its look-alikes: longer and shorter words, and one with a letter joined.
+        $text = 'سمك وسمكة والسمك وسمكي، علم ومعلم وعلمي، وما فيه شي هتحلك ولا هتحلكم مني.';
+        $mine = $this->member('mine');
+        $other = $this->member('other');
+        $this->word($other, 'علم', 'عَلَم');
+        $make = function (User $member) use ($text): array {
+            $this->speak($member, $text, 'ar-SA');
+
+            return array_pop($this->speech)['contents'][0]['parts'][0];
+        };
+
+        $mineBefore = $make($mine);
+        $otherBefore = $make($other);
+        $this->assertSame($text, $mineBefore['text']);
+        $this->assertStringContainsString('، عَلَم ومعلم وعلمي،', $otherBefore['text']);
+
+        // Two words saved in the panel: the text changes in those two places and nowhere else.
+        $save = fn (string $word, string $spoken) => $this->actingAs($mine)
+            ->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => $word, 'spoken' => $spoken])->assertOk();
+        $save('سمك', 'سُمْك');
+        $save('هتحلك', 'هتحُلك');
+        $with = $make($mine);
+        $this->assertSame('سُمْك وسمكة والسمك وسمكي، علم ومعلم وعلمي، وما فيه شي هتحُلك ولا هتحلكم مني.', $with['text']);
+        $this->assertStringContainsString('«سُمْك»', $with['speech_metadata']['style']);
+        $this->assertStringContainsString('«هتحُلك»', $with['speech_metadata']['style']);
+        // The other member's voice of the very same text is what it was, to the letter.
+        $this->assertSame($otherBefore, $make($other));
+
+        // One removed: the other one stays, and no trace of the first is sent.
+        $remove = fn (string $word) => $this->actingAs($mine)->withoutMiddleware([
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
+            ValidateCsrfToken::class,
+        ])->deleteJson($this->localizedRoute('dashboard.pronunciations.save').'/'
+            .Pronunciation::query()->where('user_id', $mine->id)->where('word_key', Pronunciations::key($word))->value('id'))->assertOk();
+        $remove('سمك');
+        $left = $make($mine);
+        $this->assertSame('سمك وسمكة والسمك وسمكي، علم ومعلم وعلمي، وما فيه شي هتحُلك ولا هتحلكم مني.', $left['text']);
+        $this->assertStringNotContainsString('سُمْك', json_encode($left, JSON_UNESCAPED_UNICODE));
+
+        // Both removed: the request for the voice is the one from before anything was saved, to the letter.
+        $remove('هتحلك')->assertJsonCount(0, 'items');
+        $this->assertSame($mineBefore, $make($mine));
+        $this->assertDatabaseMissing('pronunciations', ['user_id' => $mine->id]);
+        // The other member still has theirs.
+        $this->assertDatabaseHas('pronunciations', ['user_id' => $other->id, 'spoken' => 'عَلَم']);
+        $this->assertSame($otherBefore, $make($other));
+    }
+
+    public function test_after_a_word_is_removed_a_kept_recording_of_it_is_never_given_back(): void
+    {
+        config(['services.gemini_tts.dialect_rewrite' => false]);
+        // As the developer API asks: it may get the kept recording of an identical request.
+        $service = app(TtsService::class);
+        $voice = collect(VoiceCatalog::publicCatalog()['ar'])->where('tier', 'hd')->first();
+        $ask = fn (string $text, array $words) => $service->synthesizeAdvanced($text, 'ar', [
+            'voice_key' => $voice['key'], 'tier' => 'hd', 'pronounce' => $words, 'pronounce_sounds' => $words,
+        ]);
+
+        $plain = fn (): array => $ask('وما فيه شي هتحلك مني.', []);
+        $withWord = fn (): array => $ask('وما فيه شي هتحُلك مني.', ['هتحُلك']);
+
+        $plain();
+        $keptPlain = $plain();
+        $withWord();
+        $keptWithWord = $withWord();
+        $this->assertSame(['cache', 'cache'], [$keptPlain['provider'], $keptWithWord['provider']]);
+        $this->assertNotSame($keptPlain['audio_path'], $keptWithWord['audio_path']);
+
+        // The word is removed: the same request as before it was saved, and the recording from then.
+        $this->assertSame($keptPlain['audio_path'], $plain()['audio_path']);
+        $this->assertCount(2, $this->speech);
+    }
+
     private function word(User $member, string $word, string $spoken): void
     {
         Pronunciation::query()->create(['user_id' => $member->id, 'word' => $word, 'word_key' => Pronunciations::key($word), 'spoken' => $spoken]);
@@ -249,11 +331,11 @@ class PronunciationSoundsTest extends TestCase
         return AudioGeneration::query()->latest('id')->firstOrFail();
     }
 
-    private function member(): User
+    private function member(string $plan = 'one'): User
     {
-        $user = User::factory()->create(['registration_ip' => '203.0.113.91']);
+        $user = User::factory()->create(['registration_ip' => $plan === 'other' ? '203.0.113.92' : '203.0.113.91']);
         Subscription::query()->create(['user_id' => $user->id, 'status' => 'active', 'plan_id' => Plan::factory()->create([
-            'slug' => 'pronunciation-sounds-test',
+            'slug' => 'pronunciation-sounds-'.$plan,
             'price_cents' => 2999,
             'voice_tier' => 'hd',
             'tts_provider_policy' => 'auto',
