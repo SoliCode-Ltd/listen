@@ -113,7 +113,8 @@
 
         <p class="connect-can">{{ $c('can_title', ['app' => $app]) }}</p>
         <ul class="connect-list">
-          @foreach(['speak', 'voices', 'history', 'account'] as $item)
+          {{-- Saved pronunciations only where the app will get them (App\Mcp\ConnectedApps::scopesFor). --}}
+          @foreach(['speak', 'voices', 'history', 'account', ...(\App\Support\Pronunciations::allowsMember((int) $user->id) ? ['pronunciations'] : [])] as $item)
             <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>{{ $c('can.'.$item) }}</span></li>
           @endforeach
         </ul>

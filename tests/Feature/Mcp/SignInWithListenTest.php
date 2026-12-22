@@ -5,14 +5,18 @@ namespace Tests\Feature\Mcp;
 use App\Filament\Resources\ApiKeyResource\Pages\ListApiKeys;
 use App\Filament\Resources\ApiKeyResource\Pages\ViewApiKey;
 use App\Filament\Resources\AudioGenerationResource;
+use App\Mcp\ConnectedApps;
 use App\Mcp\SignInWithListen;
 use App\Models\ApiKey;
 use App\Models\ApiRequestLog;
 use App\Models\AudioGeneration;
 use App\Models\Plan;
+use App\Models\Pronunciation;
+use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\Credits;
 use App\Support\GenerationSource;
+use App\Support\Pronunciations;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -286,6 +290,49 @@ class SignInWithListenTest extends TestCase
         }
         $this->assertStringStartsWith('75c1e9fffa5e8c43', hash_file('sha256', public_path('images/partners/chatgpt-mark-black.svg')));
         $this->assertStringStartsWith('01d158767c4eec0e', hash_file('sha256', public_path('images/partners/chatgpt-mark-white.svg')));
+    }
+
+    /**
+     * The page promises an app cannot delete anything. So a connected app sees and saves the
+     * member's pronunciations (the page says so, and only to a member who has them), and is
+     * never offered the tool that deletes one.
+     */
+    public function test_a_connected_app_sees_and_saves_pronunciations_and_never_deletes_one(): void
+    {
+        $line = __('connect.can.pronunciations', [], 'en');
+        $tools = fn (string $token): array => array_values(array_intersect(
+            array_column($this->mcp($token, 'tools/list')->assertOk()->json('result.tools'), 'name'),
+            ['list_pronunciations', 'save_pronunciation', 'delete_pronunciation'],
+        ));
+
+        // Not on for this member yet: the page does not say it, and the app does not get it,
+        // not even after the feature opens to everyone (they connect again for that).
+        $early = $this->member();
+        $earlyApp = $this->registerApp('Early AI');
+        $this->actingAs($early)->get($this->authorizeUrl($earlyApp, $this->challenge('v')))->assertOk()->assertDontSee($line);
+        $earlyToken = $this->connect($early, $earlyApp)['access_token'];
+        $this->assertSame([], $tools($earlyToken));
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
+        $this->assertSame([], $tools($earlyToken));
+        $this->assertSame(ConnectedApps::SCOPES, ApiKey::query()->where('user_id', $early->id)->sole()->scopes);
+
+        // On for the member: the page says so, and the app lists and saves.
+        $user = $this->member();
+        $clientId = $this->registerApp('Example AI');
+        $this->actingAs($user)->get($this->authorizeUrl($clientId, $this->challenge('v')))->assertOk()
+            ->assertSee($line)->assertSee(__('connect.cannot', [], 'en'));
+        $token = $this->connect($user, $clientId)['access_token'];
+        $this->assertSame(['list_pronunciations', 'save_pronunciation'], $tools($token));
+
+        $this->mcp($token, 'tools/call', ['name' => 'save_pronunciation', 'arguments' => ['word' => 'Nguyen', 'spoken' => 'Win']])
+            ->assertOk()->assertJsonPath('result.isError', false);
+        $row = Pronunciation::query()->where('user_id', $user->id)->sole();
+        $this->assertSame('Win', $row->spoken);
+
+        // Delete is not there to call, and the word stays.
+        $this->mcp($token, 'tools/call', ['name' => 'delete_pronunciation', 'arguments' => ['pronunciation_id' => $row->id]])
+            ->assertJsonPath('error.message', 'Tool [delete_pronunciation] not found.');
+        $this->assertTrue($row->fresh()->exists);
     }
 
     private function member(): User

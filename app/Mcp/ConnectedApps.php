@@ -5,6 +5,7 @@ namespace App\Mcp;
 use App\Models\ApiKey;
 use App\Models\User;
 use App\Support\Api\ApiScopes;
+use App\Support\Pronunciations;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 
@@ -19,6 +20,24 @@ final class ConnectedApps
 {
     /** What a connected app may do: what the MCP server's tools need, nothing more. */
     public const SCOPES = [ApiScopes::TEXT_TO_SPEECH, ApiScopes::VOICES_READ, ApiScopes::HISTORY_READ, ApiScopes::USER_READ, ApiScopes::SPEECH_TO_TEXT];
+
+    /**
+     * Besides, for a member who has saved pronunciations when the app is connected (the page
+     * that asks them then says so: connect.can.pronunciations): see the words and save one.
+     * Never delete one: that page promises an app cannot delete anything
+     * (App\Mcp\Tools\DeletePronunciation is not offered to a connected app).
+     */
+    public const PRONUNCIATION_SCOPES = [ApiScopes::PRONUNCIATIONS_READ, ApiScopes::PRONUNCIATIONS_WRITE];
+
+    /**
+     * What an app connected now by this member may do.
+     *
+     * @return list<string>
+     */
+    public static function scopesFor(User $user): array
+    {
+        return [...self::SCOPES, ...(Pronunciations::allowsMember((int) $user->id) ? self::PRONUNCIATION_SCOPES : [])];
+    }
 
     /** The app's key for the member, made the first time it is needed. */
     public static function keyFor(User $user, string $clientId): ApiKey
@@ -37,7 +56,7 @@ final class ConnectedApps
 
             $name = (string) (Passport::client()->newQuery()->whereKey($clientId)->value('name') ?? '');
 
-            return ApiKey::forConnectedApp($user, $name, $clientId, self::SCOPES);
+            return ApiKey::forConnectedApp($user, $name, $clientId, self::scopesFor($user));
         });
     }
 
