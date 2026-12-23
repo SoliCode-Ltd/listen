@@ -239,11 +239,52 @@ class FreeUseEmailVerificationTest extends TestCase
             ->assertSee('أرسل لي رابط التأكيد');
     }
 
+    public function test_the_notice_is_the_first_thing_on_the_demo_page(): void
+    {
+        // Nothing on the page works until the email is confirmed, so the box and its button
+        // come before the headline and the tools, in both languages, sent or not.
+        $member = $this->unconfirmed('member@example.com');
+
+        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
+            '<main class="container">',
+            '<div class="demo-verify-first">',
+            'id="verifyEmailNotice"',
+            'Send me a confirmation link',
+            '<section class="studio-hero reveal">',
+            '<section class="studio-workspace"',
+            'id="quotaBox"',
+        ], false);
+
+        app(EmailVerificationMailer::class)->send($member, 'en');
+        app()->setLocale('ar');
+        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
+            '<div class="demo-verify-first">',
+            'id="verifyEmailNotice"',
+            'أرسل رابطاً جديداً',
+            '<section class="studio-hero reveal">',
+            '<section class="studio-workspace"',
+        ], false);
+    }
+
+    public function test_what_a_new_link_did_is_said_first_on_the_page_too(): void
+    {
+        $member = $this->unconfirmed('member@example.com');
+
+        $this->actingAs($member)->withSession(['verify_email_notice' => ['type' => 'success', 'message' => 'We sent a confirmation link to member@example.com. It works for 3 days.']])
+            ->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
+                '<div class="demo-verify-first">',
+                'We sent a confirmation link to member@example.com. It works for 3 days.',
+                'id="verifyEmailNotice"',
+                '<section class="studio-hero reveal">',
+            ], false);
+    }
+
     public function test_a_confirmed_account_sees_no_notice(): void
     {
         $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')->assertOk()
             ->assertDontSee('Confirm your email to try the demo')
             ->assertDontSee('id="verifyEmailNotice"', false)
+            ->assertDontSee('class="verify-email"', false)
             ->assertSee('const emailVerificationRequired = false;', false);
     }
 
