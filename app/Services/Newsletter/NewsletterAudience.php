@@ -285,9 +285,13 @@ class NewsletterAudience
         }
 
         // Addresses the site never writes to, whatever the newsletter's own choices.
-        $never = NeverEmail::all();
+        $never = NeverEmail::addresses();
         if ($never !== []) {
             $query->whereNotIn(DB::raw('lower(email)'), $never);
+        }
+        foreach (NeverEmail::domains() as $domain) {
+            // "@example.com": nobody at that domain. The wildcard characters are taken literally.
+            $query->whereRaw("lower(email) not like ? escape '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $domain)]);
         }
 
         // An address nobody confirmed is not written to either: an email-and-password account

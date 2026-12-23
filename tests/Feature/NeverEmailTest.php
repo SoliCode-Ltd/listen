@@ -49,6 +49,45 @@ class NeverEmailTest extends TestCase
         $this->assertFalse(NeverEmail::holds(self::LISTED));
     }
 
+    public function test_a_line_can_hold_a_whole_domain(): void
+    {
+        // One person receives whatever is sent to any address at their domain, and a script keeps
+        // making up new ones there.
+        $kept = NeverEmail::save("@Catch-All.example.test\nstranger@example.test\n@not a domain\n@nodot\n@\n");
+
+        $this->assertSame(2, $kept);
+        $this->assertSame(['@catch-all.example.test'], NeverEmail::domains());
+        $this->assertSame([self::LISTED], NeverEmail::addresses());
+
+        $this->assertTrue(NeverEmail::holds('4dbf00aa11@catch-all.example.test'));
+        $this->assertTrue(NeverEmail::holds('Another.One@CATCH-ALL.example.test'));
+        // Not a domain that merely ends the same way, nor one that contains it.
+        $this->assertFalse(NeverEmail::holds('someone@not-catch-all.example.test'));
+        $this->assertFalse(NeverEmail::holds('someone@catch-all.example.test.evil.test'));
+        $this->assertFalse(NeverEmail::holds('someone@example.test'));
+
+        // No email goes there, nobody signs up from there, and newsletters skip it.
+        Mail::raw('Hello', fn ($message) => $message->to('made-up-1@catch-all.example.test')->subject('An account email'));
+        $this->assertCount(0, $this->sentEmails());
+
+        $this->postLocalizedRoute('register.submit', [
+            'name' => 'A Script', 'email' => 'made-up-2@catch-all.example.test', 'password' => 'password123',
+        ])->assertSessionHasErrors('email');
+        $this->assertSame(0, User::query()->count());
+
+        User::factory()->create(['email' => 'made-up-3@catch-all.example.test']);
+        User::factory()->create(['email' => 'member@not-catch-all.example.test']);
+        User::factory()->create(['email' => 'under_score@example.test']);
+        $this->assertSame(
+            ['member@not-catch-all.example.test', 'under_score@example.test'],
+            $this->audience(['audience' => Newsletter::AUDIENCE_ALL]),
+        );
+        $this->assertSame(['company@example.test'], $this->audience([
+            'audience' => Newsletter::AUDIENCE_CUSTOM,
+            'custom_emails' => "company@example.test\nmade-up-4@catch-all.example.test",
+        ]));
+    }
+
     public function test_no_email_of_any_kind_goes_to_a_listed_address(): void
     {
         NeverEmail::save(self::LISTED);
@@ -189,6 +228,27 @@ class NeverEmailTest extends TestCase
         $this->assertFalse(NeverEmail::fits($long));
         $this->expectException(\LengthException::class);
         NeverEmail::save(implode("\n", $long));
+    }
+
+    public function test_the_owner_keeps_the_list_in_the_admin_and_members_cannot_open_it(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $member = User::factory()->create();
+
+        Livewire::actingAs($admin)->test(NeverEmailList::class)
+            ->assertSet('addresses', '')
+            ->set('addresses', "Stranger@example.test\nnot an address\n@Catch-All.example.test\n")
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('addresses', "@catch-all.example.test\n".self::LISTED)
+            ->assertSee('2 lines on the list.');
+
+        $this->assertTrue(NeverEmail::holds(self::LISTED));
+        $this->assertTrue(NeverEmail::holds('anyone@catch-all.example.test'));
+
+        $this->actingAs($admin)->get(NeverEmailList::getUrl())->assertOk()
+            ->assertSee('Addresses the site never writes to')->assertSee(self::LISTED)->assertSee('@catch-all.example.test');
+        $this->actingAs($member)->get(NeverEmailList::getUrl())->assertForbidden();
     }
 
     /** @return list<string> */
