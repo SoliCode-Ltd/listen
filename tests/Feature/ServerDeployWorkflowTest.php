@@ -175,13 +175,18 @@ class ServerDeployWorkflowTest extends TestCase
     /**
      * Every "->bootstrap();" that ends a line is followed, after an empty line
      * and a comment line at most, by the handler (at that line's own indent).
+     *
+     * A script may carry a handler of its own in that place instead, when it must not print an
+     * error's message (it could hold a member's text) or words its output differently: any
+     * handler there counts as long as it ends PHP with an error (exit(1) as its last line).
      */
     private static function everyStartIsFollowedByTheHandler(string $code): bool
     {
         $handler = implode('\n\1', array_map(static fn (string $line): string => preg_quote($line, '/'), explode("\n", self::STOPS_ON_AN_ERROR)));
+        $own = 'set_exception_handler\(function \(Throwable \$e\): (?:void|never) \{\n(?:\1    [^\n]*\n)+?\1    exit\(1\);\n\1\}\);';
         $starts = preg_match_all('/->bootstrap\(\);$/m', $code);
 
-        return $starts > 0 && $starts === preg_match_all('/->bootstrap\(\);\n\n?( *)(?:\/\/[^\n]*\n\1)?'.$handler.'\n/', $code);
+        return $starts > 0 && $starts === preg_match_all('/->bootstrap\(\);\n\n?( *)(?:\/\/[^\n]*\n\1)?(?:'.$handler.'|'.$own.')\n/', $code);
     }
 
     public function test_the_removed_files_list_names_only_files_the_code_no_longer_has(): void

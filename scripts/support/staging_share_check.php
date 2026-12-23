@@ -39,6 +39,12 @@ $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
 $app->instance('request', Request::create('/ar'));
 $kernel->bootstrap();
 
+// An error anywhere stops the check as FAILED (left to Laravel, it would be shown and the run would still pass).
+set_exception_handler(function (Throwable $e): void {
+    fwrite(STDERR, 'The check stopped on an error: '.$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\nFAILED\n");
+    exit(1);
+});
+
 if (str_contains(strtolower((string) config('app.url')), 'listenai.studio')) {
     fwrite(STDERR, "This is the live site: the share check runs on staging only.\n");
     exit(1);
