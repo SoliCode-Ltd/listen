@@ -7,7 +7,8 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 
 /**
- * The addresses the site never writes to (App\Support\Mail\NeverEmail): one on each line. The
+ * The addresses the site never writes to (App\Support\Mail\NeverEmail): one on each line, or a
+ * whole domain written "@example.com". The
  * owner adds an address when its owner reported one of the site's emails as spam (the mailbox
  * provider's warning names it in its report) or asked never to be written to again.
  */
@@ -44,7 +45,7 @@ class NeverEmailList extends Page
         $this->resetErrorBag();
         if (! NeverEmail::fits(NeverEmail::parse($this->addresses))) {
             // Nothing is saved: the list on the server stays as it was.
-            $this->addError('addresses', 'The list holds '.NeverEmail::MOST.' addresses at most. Nothing was saved.');
+            $this->addError('addresses', 'The list holds '.NeverEmail::MOST.' lines at most. Nothing was saved.');
 
             return;
         }
@@ -54,8 +55,8 @@ class NeverEmailList extends Page
         $this->addresses = implode("\n", NeverEmail::all());
 
         Notification::make()
-            ->title($kept === 1 ? 'Saved: 1 address is never emailed.' : "Saved: {$kept} addresses are never emailed.")
-            ->body($typed > $kept ? 'Some of what you typed was left out: not an email address, or typed twice.' : null)
+            ->title($kept === 1 ? 'Saved: 1 line on the list.' : "Saved: {$kept} lines on the list.")
+            ->body($typed > $kept ? 'Some of what you typed was left out: not an email address or an @domain, or typed twice.' : null)
             ->success()
             ->send();
     }
