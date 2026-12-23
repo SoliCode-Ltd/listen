@@ -18,12 +18,13 @@ Two things to know before you start:
    cause a rejection has been closed or is named in `PRE-SUBMISSION-AUDIT.md`. The two
    that cannot be brought to zero are "this is a website in an app" (4.2) and "paid
    features without Apple's payment" (3.1.1). Section 9 says what to answer if either comes.
-3. **One decision is yours before you submit, and it is the largest risk left.** Today a
+3. **The largest risk left, and what you decided about it (29 November 2026).** Today a
    new free member gets one short free try and then nothing more each month. In the
    iPhone app that member is told, truthfully, that the try is used, and is offered
    nothing, because Apple forbids pointing to the website's plans. A reviewer who makes
-   their own account can see that and ask for Apple's in-app purchase. Table 4 of
-   `PRE-SUBMISSION-AUDIT.md` sets out the three ways to go; tell me which.
+   their own account can see that and ask for Apple's in-app purchase. You chose to
+   submit as it is (choice A in table 4 of `PRE-SUBMISSION-AUDIT.md`). If Apple objects,
+   the other two choices are still open then.
 4. **Send it before April 2027.** From that month Apple accepts only apps made with its
    next build tool and asks for one more set of pictures. Before then, everything here is
    as Apple wants it. Later, tell me first (step 9).
