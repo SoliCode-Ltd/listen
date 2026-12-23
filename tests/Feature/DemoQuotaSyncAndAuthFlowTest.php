@@ -61,7 +61,9 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
 
         $guestResponse = $this->getLocalizedRoute('demo.page');
 
-        $guestResponse->assertRedirect($this->localizedRoute('login'));
+        // A signed-out visitor at the demo starts at sign-up (SendDemoGuestsToSignUp); signing in
+        // from there still lands on the demo they were heading to.
+        $guestResponse->assertRedirect($this->localizedRoute('register'));
 
         $loginResponse = $this->postLocalizedRoute('login.submit', [
             'email' => $user->email,

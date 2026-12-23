@@ -608,8 +608,9 @@ Route::group([
 
     // Referral capture runs BEFORE auth so guests landing on the demo page
     // with ?ref=CODE still record the visit and get the referral cookie set
-    // before the login redirect.
-    Route::middleware(['referral.capture'])->group(function () {
+    // before the redirect. A signed-out visitor at the demo page is then sent to sign-up,
+    // not sign-in (App\Http\Middleware\SendDemoGuestsToSignUp), also before auth.
+    Route::middleware(['referral.capture', 'demo.guest'])->group(function () {
         Route::middleware(['auth', 'subscription.sync', 'demo.free'])->group(function () {
             Route::get('/demo', [HomeController::class, 'demoPage'])->name('demo.page');
             Route::post('/demo/quota', [HomeController::class, 'demoQuota'])->name('demo.quota');

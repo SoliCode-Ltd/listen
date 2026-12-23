@@ -603,7 +603,8 @@
   <main class="container auth-page">
     <div class="auth-card reveal">
       <h1>{{ __('ui.auth.register_title') }}</h1>
-      <p class="subtitle">{{ __('ui.auth.register_subtitle') }}</p>
+      {{-- A visitor sent here from the free demo is told why they see a form (SendDemoGuestsToSignUp). --}}
+      <p class="subtitle">{{ session(\App\Http\Middleware\SendDemoGuestsToSignUp::CAME_FOR_DEMO) ? __('ui.auth.register_subtitle_demo') : __('ui.auth.register_subtitle') }}</p>
 
       <div class="blocked-notice" id="jsBlockedNotice" role="alert" aria-live="polite" style="display:none;">
         <div class="blocked-notice-header">

@@ -29,6 +29,7 @@ use App\Http\Middleware\EnsureUserIsNotBlocked;
 use App\Http\Middleware\InAppMode;
 use App\Http\Middleware\RequireApiScope;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SendDemoGuestsToSignUp;
 use App\Http\Middleware\ServePagesToAgents;
 use App\Http\Middleware\StartSessionKeepingPayLinksOut;
 use App\Http\Middleware\SyncSubscriptionStatus;
@@ -119,6 +120,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'subscription.sync' => SyncSubscriptionStatus::class,
             'demo.free' => EnsureFreeDemoAccess::class,
             'demo.verified' => EnsureDemoEmailVerified::class,
+            // A signed-out visitor at the free demo starts at sign-up, not sign-in.
+            'demo.guest' => SendDemoGuestsToSignUp::class,
             'user.not_blocked' => EnsureUserIsNotBlocked::class,
             'auth.method' => EnsureAuthMethodEnabled::class,
             'referral.capture' => CaptureReferralVisit::class,
@@ -165,6 +168,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             before: AuthenticatesRequests::class,
             prepend: CaptureReferralVisit::class,
+        );
+        // A signed-out visitor at the free demo is sent to sign-up before 'auth' can send them to
+        // sign-in, and after the two above: the app is known and the referral is kept by then.
+        $middleware->prependToPriorityList(
+            before: AuthenticatesRequests::class,
+            prepend: SendDemoGuestsToSignUp::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

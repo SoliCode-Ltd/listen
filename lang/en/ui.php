@@ -1797,6 +1797,7 @@ return [
         'create_one' => 'Create one',
         'register_title' => 'Create an Account',
         'register_subtitle' => 'Join Listen and start generating voices.',
+        'register_subtitle_demo' => 'Create your free account to try the demo. It only takes a moment.',
         'signup_google' => 'Sign up with Google',
         'or_email_signup' => 'Or sign up with email',
         'name' => 'Full Name',
