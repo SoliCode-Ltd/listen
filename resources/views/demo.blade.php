@@ -36,6 +36,12 @@
   @include('components.header')
 
   <main class="container">
+    {{-- An email sign-up confirms its address first. Nothing below works until then, so it is the
+         first thing on the page, above the headline: what to do, with a button for a link. On a
+         phone the whole box and its button fit in the first screen. --}}
+    <div class="demo-verify-first">
+      @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => __('ui.verify_email.notice_title')])
+    </div>
     {{-- ── Hero ── --}}
     <section class="studio-hero reveal">
       <h1>{{ __('ui.demo.hero_title') }}</h1>
@@ -68,8 +74,6 @@
       @if($demoModes)
         <x-dub.mode-switch :design="(bool) ($voiceDesign ?? null)" :stt="(bool) ($transcribe ?? null)" :dub="(bool) ($dubStudio ?? null)" :agent="(bool) ($demoAgent ?? null)" />
       @endif
-      {{-- An email sign-up confirms its address first: what to do, with a button for a new link. --}}
-      @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => __('ui.verify_email.notice_title')])
       {{-- Quota --}}
       <div class="s-card reveal" id="quotaBox" data-studio-pane="tts design" style="padding:1rem 1.25rem">
         <div class="quota-panel">

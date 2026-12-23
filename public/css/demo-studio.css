@@ -40,6 +40,12 @@
   }
 }
 
+/* ── The confirm-email box, first on the page (components/verify-email-notice) ──
+   The space is on the box itself, so the wrapper takes no room when there is nothing to confirm. */
+.demo-verify-first .verify-email {
+  margin: 1.25rem 0 0
+}
+
 /* ── Studio Hero ── */
 .studio-hero {
   text-align: center;
