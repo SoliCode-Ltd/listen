@@ -108,6 +108,9 @@ foreach ($failed as $error => $n) {
     echo '    ', $n, ' x ', $error, "\n";
 }
 echo '  other mail errors: ', $mailErrors, "\n";
+$logChannel = (string) config('logging.default');
+echo '  the log keeps lines from level: ', collect($logChannel === 'stack' ? (array) config('logging.channels.stack.channels') : [$logChannel])
+    ->map(fn ($channel) => $channel.' '.(string) config("logging.channels.$channel.level", 'debug'))->implode(', '), " (a link held back is written at \"info\")\n";
 echo '  links held back by the sign-up guard (', config('listen.signup.guard') === null ? 'not on this server yet' : (config('listen.signup.guard') ? 'on' : 'SWITCHED OFF'), '): ', array_sum($held), "\n";
 ksort($held);
 foreach ($held as $key => $n) {
