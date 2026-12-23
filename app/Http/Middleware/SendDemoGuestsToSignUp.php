@@ -12,9 +12,10 @@ use Symfony\Component\HttpFoundation\Response;
  * are sent to "create your account" (which says why), not to the sign-in page that greets them
  * with "welcome back", and they still land on the demo afterwards.
  *
- * Only those buttons: their link carries a mark (self::link()). The demo's plain address is the
- * one members keep (a bookmark, a newsletter's button, the video page's button), so signed out
- * it leads to sign-in, as every other page that needs an account does.
+ * Only those buttons, and a friend's invitation: the buttons' link carries a mark (self::link()),
+ * and an invitation carries its code (CaptureReferralVisit). The demo's plain address is the one
+ * members keep (a bookmark, a newsletter's button, the video page's button), so signed out it
+ * leads to sign-in, as every other page that needs an account does.
  */
 class SendDemoGuestsToSignUp
 {
@@ -32,13 +33,21 @@ class SendDemoGuestsToSignUp
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->isMethod('GET') || ! $request->routeIs('demo.page') || ! $request->query->has(self::MARK) || $request->expectsJson()) {
+        if (! $request->isMethod('GET') || ! $request->routeIs('demo.page') || $request->expectsJson()) {
             return $next($request);
         }
 
-        // A member who follows a marked link gets the demo at its own address.
+        $marked = $request->query->has(self::MARK);
+        $code = $request->query('ref');
+        $invited = is_string($code) && trim($code) !== '';
+
+        if (! $marked && ! $invited) {
+            return $next($request);
+        }
+
+        // A member who follows a marked link gets the demo at its own address; an invitation opens as it always has.
         if ($request->user() !== null) {
-            return redirect()->route('demo.page');
+            return $marked ? redirect()->route('demo.page') : $next($request);
         }
 
         // The phone apps have their own sign-in screen; from it, the lines above lead on to the demo.

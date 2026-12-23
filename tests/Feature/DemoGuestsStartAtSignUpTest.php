@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\CaptureReferralVisit;
 use App\Http\Middleware\SendDemoGuestsToSignUp;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\Referral\ReferralService;
 use App\Support\InApp\InApp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -17,8 +19,9 @@ use Tests\TestCase;
 /**
  * "Try the demo" on the site's own pages is most often tapped by someone new. Signed out, they are
  * sent to "create your account", not to the sign-in page that says "welcome back", and they still
- * land on the demo afterwards. Only those buttons (their link carries a mark): the demo's plain
- * address, which members keep and newsletters link, leads to sign-in as before.
+ * land on the demo afterwards. Only those buttons (their link carries a mark) and a friend's
+ * invitation: the demo's plain address, which members keep and newsletters link, leads to sign-in
+ * as before.
  */
 class DemoGuestsStartAtSignUpTest extends TestCase
 {
@@ -81,6 +84,23 @@ class DemoGuestsStartAtSignUpTest extends TestCase
 
         $this->postLocalizedRoute('login.submit', ['email' => $member->email, 'password' => 'Password123!'])
             ->assertRedirect($this->localizedRoute('demo.page'));
+    }
+
+    public function test_a_friends_invitation_leads_a_signed_out_visitor_to_sign_up_and_is_kept(): void
+    {
+        $member = User::factory()->create();
+        $code = app(ReferralService::class)->ensureProfile($member)->referral_code;
+        $invitation = $this->localizedRoute('demo.page').'?ref='.$code;
+        $this->buttonLink();
+
+        // Someone invited is new: sign-up, with the invitation remembered for when they do.
+        $visit = $this->get($invitation)
+            ->assertRedirect($this->localizedRoute('register'))
+            ->assertSessionHas('url.intended', route('demo.page'));
+        $this->assertNotNull($visit->getCookie(CaptureReferralVisit::COOKIE_NAME));
+
+        // A member who opens one gets the demo, as always.
+        $this->actingAs($member)->get($invitation)->assertOk();
     }
 
     public function test_signing_in_from_the_sign_up_page_lands_on_the_demo_and_it_opens(): void
