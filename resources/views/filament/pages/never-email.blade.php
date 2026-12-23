@@ -18,6 +18,10 @@
                 </x-filament::input.wrapper>
             </label>
 
+            @error('addresses')
+                <p class="text-sm text-danger-600 dark:text-danger-400" data-never-email-error>{{ $message }}</p>
+            @enderror
+
             <div class="flex flex-wrap items-center gap-3">
                 <x-filament::button type="submit" icon="heroicon-o-check">Save</x-filament::button>
                 <span class="text-sm text-gray-500 dark:text-gray-400" data-never-email-count>

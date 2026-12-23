@@ -41,6 +41,14 @@ class NeverEmailList extends Page
 
     public function save(): void
     {
+        $this->resetErrorBag();
+        if (! NeverEmail::fits(NeverEmail::parse($this->addresses))) {
+            // Nothing is saved: the list on the server stays as it was.
+            $this->addError('addresses', 'The list holds '.NeverEmail::MOST.' addresses at most. Nothing was saved.');
+
+            return;
+        }
+
         $typed = count(array_filter(preg_split('/[\s,;]+/', $this->addresses) ?: [], fn ($part) => trim((string) $part) !== ''));
         $kept = NeverEmail::save($this->addresses);
         $this->addresses = implode("\n", NeverEmail::all());

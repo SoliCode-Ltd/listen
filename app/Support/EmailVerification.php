@@ -26,10 +26,11 @@ final class EmailVerification
     public const LINK_DAYS = 3;
 
     /**
-     * The day confirmation links began. An email-and-password account made before it was never
-     * asked to confirm at sign-up, so "never confirmed" says nothing about its address.
+     * The first whole day with confirmation links (they went out from 19 October 2026). An
+     * email-and-password account made before it was never asked to confirm at sign-up, so
+     * "never confirmed" says nothing about its address.
      */
-    public const SINCE = '2026-10-19';
+    public const SINCE = '2026-10-20';
 
     public static function isVerified(?User $user): bool
     {

@@ -291,15 +291,18 @@ class NewsletterAudience
         }
 
         // An address nobody confirmed is not written to either: an email-and-password account
-        // made since confirmation links began that never pressed its link and never paid. It may
-        // be a stranger's address or nobody's (a script's sign-ups), and each of those is a
-        // bounce or a spam report against the mailbox every email leaves from.
+        // made since confirmation links began that never pressed its link, holds no paid plan
+        // and never paid (the site never asks a paying member to confirm: App\Support\PaidMember).
+        // It may be a stranger's address or nobody's (a script's sign-ups), and each of those is
+        // a bounce or a spam report against the mailbox every email leaves from.
         $query->where(function (Builder $known): void {
             $known->where('users.created_at', '<', EmailVerification::SINCE)
                 ->orWhereNotNull('users.email_verified_at')
                 ->orWhereNotNull('users.phone_verified_at')
                 ->orWhereNotNull('users.google_id')
                 ->orWhereNotNull('users.apple_id')
+                // A paid plan now, also one given by the team or still in its trial.
+                ->orWhereIn('users.id', $this->paidUserIdsQuery())
                 ->orWhereExists(function ($paid): void {
                     $paid->selectRaw('1')->from('payments')->whereColumn('payments.user_id', 'users.id');
                 });

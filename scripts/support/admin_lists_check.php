@@ -491,6 +491,14 @@ if (class_exists(App\Filament\Pages\SalesFigures::class)) {
 } else {
     echo "  --    this site does not have the Sign-up and sales figures page yet\n";
 }
+
+echo "\n== Never email page ==\n";
+if (class_exists(App\Filament\Pages\NeverEmailList::class)) {
+    // The page lists addresses: status, size and time only are printed here, never an address or how many.
+    $open('/admin/never-email', [200], 'Addresses the site never writes to');
+} else {
+    echo "  --    this site does not have the Never email page yet\n";
+}
 $app['auth']->guard('web')->forgetUser();
 
 printf("\nSlowest page: %d ms (%s).\n", $slowest['ms'], $slowest['uri']);

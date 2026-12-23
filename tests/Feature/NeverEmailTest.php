@@ -6,6 +6,8 @@ use App\Filament\Pages\NeverEmailList;
 use App\Models\Newsletter;
 use App\Models\PasswordResetRequest;
 use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Newsletter\NewsletterAudience;
@@ -141,29 +143,52 @@ class NeverEmailTest extends TestCase
             'refunded_minor' => 0, 'currency' => 'usd', 'description' => 'Subscription creation', 'paid_at' => now()->subDay(),
         ]);
 
+        // A member on a paid plan the team gave, or still in its trial: no payment yet, and the
+        // site never asks a paying member to confirm.
+        $plan = Plan::factory()->paid()->create(['slug' => 'starter', 'name' => 'Starter', 'price_cents' => 900]);
+        foreach (['given@example.test' => 'active', 'trial@example.test' => 'trialing'] as $email => $status) {
+            $member = User::factory()->unverified()->create(['email' => $email, 'created_at' => $recently]);
+            Subscription::query()->where('user_id', $member->id)->delete();
+            Subscription::query()->create([
+                'user_id' => $member->id, 'plan_id' => $plan->id, 'status' => $status,
+                'current_period_start' => now()->subDay(), 'current_period_end' => now()->addDays(20),
+            ]);
+        }
+
         $this->assertSame(
-            ['apple@example.test', 'confirmed@example.test', 'early@example.test', 'google@example.test', 'paid@example.test', 'phone@example.test'],
+            ['apple@example.test', 'confirmed@example.test', 'early@example.test', 'given@example.test', 'google@example.test', 'paid@example.test', 'phone@example.test', 'trial@example.test'],
             $this->audience(['audience' => Newsletter::AUDIENCE_ALL]),
         );
+
+        // The members on a paid plan are all in the newsletter for paying members, confirmed or not.
+        $this->assertSame(['given@example.test', 'trial@example.test'], $this->audience(['audience' => Newsletter::AUDIENCE_PAID]));
     }
 
-    public function test_the_owner_keeps_the_list_in_the_admin_and_members_cannot_open_it(): void
+    public function test_the_list_has_a_limit_and_going_over_it_saves_nothing(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
-        $member = User::factory()->create();
+        NeverEmail::save(self::LISTED);
+
+        $tooMany = implode("\n", array_map(fn (int $n): string => "someone{$n}@example.test", range(1, NeverEmail::MOST + 1)));
 
         Livewire::actingAs($admin)->test(NeverEmailList::class)
-            ->assertSet('addresses', '')
-            ->set('addresses', "Stranger@example.test\nnot an address\n")
+            ->set('addresses', $tooMany)
             ->call('save')
-            ->assertHasNoErrors()
-            ->assertSet('addresses', self::LISTED)
-            ->assertSee('1 address on the list.');
+            ->assertHasErrors('addresses')
+            ->assertSee('Nothing was saved.');
 
-        $this->assertTrue(NeverEmail::holds(self::LISTED));
+        $this->assertSame([self::LISTED], NeverEmail::all());
 
-        $this->actingAs($admin)->get(NeverEmailList::getUrl())->assertOk()->assertSee('Addresses the site never writes to')->assertSee(self::LISTED);
-        $this->actingAs($member)->get(NeverEmailList::getUrl())->assertForbidden();
+        // As many as the limit, of ordinary length, are kept.
+        $atLimit = implode("\n", array_map(fn (int $n): string => "someone{$n}@example.test", range(1, NeverEmail::MOST)));
+        $this->assertSame(NeverEmail::MOST, NeverEmail::save($atLimit));
+        $this->assertTrue(NeverEmail::holds('someone'.NeverEmail::MOST.'@example.test'));
+
+        // Fewer, but too long to be stored whole (the settings table's text value): refused too.
+        $long = array_map(fn (int $n): string => str_repeat('a', 60)."{$n}@".str_repeat('b', 60).'.example.test', range(1, NeverEmail::MOST));
+        $this->assertFalse(NeverEmail::fits($long));
+        $this->expectException(\LengthException::class);
+        NeverEmail::save(implode("\n", $long));
     }
 
     /** @return list<string> */

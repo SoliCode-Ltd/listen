@@ -24,6 +24,12 @@ final class NeverEmail
 
     public const GROUP = 'email';
 
+    /** How many addresses the list holds at most. */
+    public const MOST = 500;
+
+    /** The settings table keeps the list in one text value of 65,535 bytes: the list stays under this. */
+    public const MOST_BYTES = 60000;
+
     /** The log line of an email that was stopped. It carries the subject, never the address. */
     public const LOG_LINE = 'An email to an address on the never-email list was not sent.';
 
@@ -52,10 +58,34 @@ final class NeverEmail
      */
     public static function save(string $text): int
     {
-        $addresses = self::tidy(preg_split('/[\s,;]+/', $text) ?: []);
+        $addresses = self::parse($text);
+        if (! self::fits($addresses)) {
+            throw new \LengthException('The never-email list holds '.self::MOST.' addresses at most.');
+        }
         SiteSetting::set(self::KEY, json_encode($addresses), self::GROUP);
 
         return count($addresses);
+    }
+
+    /**
+     * Whether the list can be kept whole. One that could not would be cut short where it is
+     * stored, and then read as empty.
+     *
+     * @param  list<string>  $addresses
+     */
+    public static function fits(array $addresses): bool
+    {
+        return count($addresses) <= self::MOST && strlen((string) json_encode($addresses)) <= self::MOST_BYTES;
+    }
+
+    /**
+     * The addresses in what the owner typed.
+     *
+     * @return list<string>
+     */
+    public static function parse(string $text): array
+    {
+        return self::tidy(preg_split('/[\s,;]+/', $text) ?: []);
     }
 
     /**
