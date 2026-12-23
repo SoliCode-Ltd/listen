@@ -21,10 +21,13 @@ class ServerDeployWorkflowTest extends TestCase
 {
     private const GITHUB_LIMIT = 21000;
 
-    /** What every script that starts Laravel carries on the lines after it (after a comment of its own, if any). */
+    /**
+     * What every script that starts Laravel carries on the lines after it (after a comment of its own, if any).
+     * It names the error's kind, file, line and code and never prints its message: these runs' logs are public.
+     */
     private const STOPS_ON_AN_ERROR = <<<'PHP'
         set_exception_handler(function (Throwable $e): void {
-            fwrite(STDERR, 'The check stopped on an error: '.$e::class.': '.$e->getMessage().' ('.basename($e->getFile()).':'.$e->getLine().")\nFAILED\n");
+            fwrite(STDERR, 'The check stopped on an error: '.$e::class.' ('.basename($e->getFile()).':'.$e->getLine().', code '.$e->getCode().")\nFAILED\n");
             exit(1);
         });
         PHP;
@@ -169,7 +172,8 @@ class ServerDeployWorkflowTest extends TestCase
 
         $this->assertSame(1, $run->exitCode(), $run->output().$run->errorOutput());
         $this->assertSame("before\n", $run->output());
-        $this->assertSame("The check stopped on an error: RuntimeException: boom (Standard input code:10)\nFAILED\n", $run->errorOutput());
+        // The error's kind, file, line and code, never its message: the workflow logs are public, and a message can carry a query with its values or a member's text.
+        $this->assertSame("The check stopped on an error: RuntimeException (Standard input code:10, code 0)\nFAILED\n", $run->errorOutput());
     }
 
     /**
