@@ -1,106 +1,67 @@
 <?php
 
 /*
- * For the "Server deploy" workflow's data-checks mode, on either site: reads,
- * in a READ ONLY database session, the paid plans marked past due, the members
- * the wording rule blocked (paying ones first, with the words), how sign-ups
- * spread over network addresses (counts only, never an address), the speech
- * and credit settings, how the long texts of the last 90 days fared (counts
- * only, never a text) and how often PHP ran out of memory or time in the app's
- * logs. Prints member ids only, and writes nothing.
- *
- *   ssh user@host 'cd ~/public_html && php' < scripts/support/data_checks.php
+ * One-off, read-only (23 Dec 2026): figures to set a sign-up limit that stops a script and no
+ * real member. How real sign-ups share network addresses, whether the recorded address is the
+ * visitor's own (not Cloudflare's), how the script's addresses are spread, and since when.
+ * Counts only: no address of a member, no network address. Writes nothing.
  */
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-if (in_array(Illuminate\Support\Facades\DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-    Illuminate\Support\Facades\DB::statement('SET SESSION TRANSACTION READ ONLY');
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+    DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
-$db = fn (string $t) => Illuminate\Support\Facades\DB::table($t);
 echo 'Now (UTC): ', now()->utc()->toDateTimeString(), "\n";
+$cf = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'];
+$inCf = function (?string $ip) use ($cf): bool {
+    $l = $ip ? ip2long($ip) : false;
+    if ($l === false) { return false; }
+    foreach ($cf as $range) { [$net, $bits] = explode('/', $range); if ((($l ^ ip2long($net)) >> (32 - (int) $bits)) === 0) { return true; } }
+    return false;
+};
+$email = fn ($q) => $q->whereNull('google_id')->whereNull('phone_verified_at')->whereNull('firebase_uid')
+    ->where(fn ($w) => $w->whereNull('auth_provider')->orWhere('auth_provider', '!=', 'phone'))
+    ->when(Schema::hasColumn('users', 'apple_id'), fn ($x) => $x->whereNull('apple_id'));
 
-echo "== Paid plans marked past due (compare each with Stripe) ==\n";
-$rows = $db('subscriptions')->where('status', 'active')->where('billing_payment_state', 'past_due')->orderBy('id')
-    ->get(['id', 'user_id', 'plan_id', 'billing_grace_ends_at', 'current_period_end', 'updated_at']);
-foreach ($rows as $r) { echo '  ', json_encode($r, JSON_UNESCAPED_SLASHES), "\n"; }
-if ($rows->isEmpty()) { echo "  none\n"; }
+echo "== Is the recorded address the visitor's own? (all sign-ups since 1 Dec) ==\n";
+$all = DB::table('users')->where('created_at', '>=', '2026-12-01')->get(['id', 'registration_ip', 'google_id', 'created_at', 'email_verified_at', 'country_code']);
+$g = $all->whereNotNull('google_id');
+echo '  Google sign-ups: ', $g->count(), ', distinct addresses ', $g->pluck('registration_ip')->filter()->unique()->count(), ', none recorded ', $g->whereNull('registration_ip')->count(),
+    ', IPv6 ', $g->filter(fn ($u) => str_contains((string) $u->registration_ip, ':'))->count(), ', inside Cloudflare ranges ', $g->filter(fn ($u) => $inCf($u->registration_ip))->count(), "\n";
+echo '  the busiest addresses among Google sign-ups gave: ', json_encode($g->groupBy('registration_ip')->map->count()->sortDesc()->take(8)->values()), "\n";
 
-echo "== Members blocked by the wording rule ==\n";
-$wording = App\Models\User::query()->where('is_blocked', true)->whereNull('blocked_by')
-    ->whereIn('blocked_reason', [App\Services\BlockedUserService::DEFAULT_REASON_EN, App\Services\BlockedUserService::DEFAULT_REASON_AR])
-    ->orderBy('id')->get();
-$paying = $wording->filter(fn ($u) => App\Support\PaidMember::is($u));
-echo '  blocked by it: ', $wording->count(), ', of whom pay or have paid: ', $paying->count(), "\n";
-if ($paying->isNotEmpty()) { echo '  paying member ids (unblock these first): ', $paying->pluck('id')->implode(', '), "\n"; }
-if ($wording->isNotEmpty()) {
-    echo '  member ids: ', $wording->pluck('id')->implode(', '), "\n";
-    $terms = $db('blocked_generations')->whereIn('user_id', $wording->pluck('id'))->selectRaw('matched_term, count(*) as n')
-        ->groupBy('matched_term')->orderByDesc('n')->limit(25)->get();
-    echo '  words that refused their texts: ', $terms->map(fn ($t) => $t->matched_term.' ('.$t->n.')')->implode(', '), "\n";
-}
-$all = App\Models\User::query()->where('is_blocked', true)->count();
-echo '  all blocked members: ', $all, ' (multi-account and admin blocks included)', "\n";
+$em = $email(DB::table('users')->where('created_at', '>=', '2026-11-20'))->get(['id', 'registration_ip', 'created_at', 'email_verified_at', 'country_code']);
+echo '== Email sign-ups since 20 Nov: ', $em->count(), ", IPv6 ", $em->filter(fn ($u) => str_contains((string) $u->registration_ip, ':'))->count(), ', inside Cloudflare ranges ', $em->filter(fn ($u) => $inCf($u->registration_ip))->count(), " ==\n";
+$before = $em->filter(fn ($u) => (string) $u->created_at < '2026-12-21');
+$perIpDay = $before->groupBy(fn ($u) => $u->registration_ip.'|'.substr((string) $u->created_at, 0, 10))->map->count();
+echo '  before the script (20 Nov to 20 Dec), ', $before->count(), ' sign-ups: one address in one day gave 1 sign-up ', $perIpDay->filter(fn ($n) => $n === 1)->count(), ' times, 2: ', $perIpDay->filter(fn ($n) => $n === 2)->count(), ', 3: ', $perIpDay->filter(fn ($n) => $n === 3)->count(), ', 4 or more: ', $perIpDay->filter(fn ($n) => $n >= 4)->count(), ' (', json_encode($perIpDay->filter(fn ($n) => $n >= 4)->values()), ")\n";
+$multi = $perIpDay->filter(fn ($n) => $n >= 2)->keys()->map(fn ($k) => explode('|', $k));
+$conf = 0; $tot = 0;
+foreach ($multi as [$ip, $day]) { $rows = $before->filter(fn ($u) => $u->registration_ip === $ip && substr((string) $u->created_at, 0, 10) === $day); $tot += $rows->count(); $conf += $rows->whereNotNull('email_verified_at')->count(); }
+echo '  of those shared-address sign-ups (', $tot, '), confirmed: ', $conf, "\n";
+$n24 = fn ($ip) => implode('.', array_slice(explode('.', (string) $ip), 0, 3));
+$per24Day = $before->filter(fn ($u) => ! str_contains((string) $u->registration_ip, ':'))->groupBy(fn ($u) => $n24($u->registration_ip).'|'.substr((string) $u->created_at, 0, 10))->map->count();
+echo '  same, by address block of 256 in one day: 1: ', $per24Day->filter(fn ($n) => $n === 1)->count(), ', 2: ', $per24Day->filter(fn ($n) => $n === 2)->count(), ', 3: ', $per24Day->filter(fn ($n) => $n === 3)->count(), ', 4+: ', json_encode($per24Day->filter(fn ($n) => $n >= 4)->values()), "\n";
 
-echo "== Sign-ups per network address (counts only, never an address) ==\n";
-$total = $db('users')->whereNotNull('registration_ip')->where('registration_ip', '<>', '')->count();
-$top = $db('users')->whereNotNull('registration_ip')->where('registration_ip', '<>', '')
-    ->selectRaw('registration_ip, count(*) as n')->groupBy('registration_ip')->orderByDesc('n')->limit(5)->get();
-$distinct = $db('users')->whereNotNull('registration_ip')->where('registration_ip', '<>', '')->distinct()->count('registration_ip');
-echo '  members with a sign-up address: ', $total, ', different addresses: ', $distinct, "\n";
-foreach ($top as $i => $t) {
-    $public = filter_var($t->registration_ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-    printf("  #%d busiest address: %d sign-ups (%.1f%%), %s\n", $i + 1, $t->n, $total > 0 ? 100 * $t->n / $total : 0, $public ? 'a public address' : 'a PRIVATE or local address (the site sees its proxy)');
-}
-
-echo "== Settings ==\n";
-foreach (['credit_periods_from', 'tts_mode', 'demo_char_allowance'] as $key) {
-    $value = $db('site_settings')->where('key', $key)->value('value');
-    echo '  ', str_pad($key, 22), ($value === null || $value === '' ? '(not set)' : $value), "\n";
-}
-
-// Texts of 2,500+ characters are made after the reply, in the web server's PHP and its memory limit.
-echo "== Long texts in the last 90 days (counts only, never a text) ==\n";
-$swept = App\Support\GenerationMessage::stored('ui.backend.generation_stuck_refunded');
-$long = $db('audio_generations')->where('created_at', '>=', now()->subDays(90))->whereRaw('CHAR_LENGTH(input_text) >= 2500')
-    ->selectRaw("CASE WHEN CHAR_LENGTH(input_text) < 10000 THEN '2,500 to 9,999' WHEN CHAR_LENGTH(input_text) < 20000 THEN '10,000 to 19,999'
-        WHEN CHAR_LENGTH(input_text) < 30000 THEN '20,000 to 29,999' WHEN CHAR_LENGTH(input_text) < 40000 THEN '30,000 to 39,999'
-        ELSE '40,000 or more' END AS length_band, COUNT(*) AS made, SUM(status = 'done') AS done, SUM(status = 'failed') AS failed,
-        SUM(status = 'failed' AND error_message = ?) AS stopped_as_stuck, SUM(status IN ('queued', 'processing')) AS unfinished,
-        MAX(CASE WHEN status = 'done' THEN duration_seconds END) AS longest_audio_s,
-        MAX(CHAR_LENGTH(input_text)) AS longest_text", [$swept])
-    ->groupBy('length_band')->orderByRaw('MIN(CHAR_LENGTH(input_text))')->get();
-foreach ($long as $r) { echo '  ', json_encode($r, JSON_UNESCAPED_SLASHES), "\n"; }
-if ($long->isEmpty()) { echo "  none\n"; }
-$days = $db('audio_generations')->where('created_at', '>=', now()->subDays(7))->whereRaw('CHAR_LENGTH(input_text) >= 2500')
-    ->selectRaw("DATE(created_at) AS on_day, COUNT(*) AS made, SUM(status = 'done') AS done, SUM(status = 'failed') AS failed,
-        SUM(status = 'failed' AND error_message = ?) AS stopped_as_stuck,
-        MAX(CASE WHEN status = 'done' THEN duration_seconds END) AS longest_audio_s,
-        MAX(CHAR_LENGTH(input_text)) AS longest_text", [$swept])
-    ->groupBy('on_day')->orderBy('on_day')->get();
-echo "  by day, last 7 days:\n";
-foreach ($days as $r) { echo '    ', json_encode($r, JSON_UNESCAPED_SLASHES), "\n"; }
-// A process that ran out of memory or time dies without a word: the log has the line.
-// Only when, the limit, and the line of code it stopped on are shown (never a message's text).
-echo "== PHP limit errors in the app's logs, last 14 days ==\n";
-$found = [];
-$root = rtrim((string) realpath('.'), '/').'/';
-foreach (glob('storage/logs/*.log') ?: [] as $file) {
-    if (filemtime($file) < time() - 14 * 86400) { continue; }
-    $handle = fopen($file, 'r');
-    while ($handle && ($line = fgets($handle)) !== false) {
-        $memory = str_contains($line, 'Allowed memory size of');
-        if (! $memory && ! str_contains($line, 'Maximum execution time of')) { continue; }
-        preg_match('/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]/', $line, $when);
-        preg_match('/(?:Allowed memory size of (\d+) bytes exhausted \(tried to allocate (\d+) bytes\)|Maximum execution time of (\d+) seconds? exceeded)/', $line, $what);
-        preg_match('/ at (\/[^\s"]+):(\d+)\)/', $line, $where);
-        preg_match('/"userId":(\d+)/', $line, $member);
-        $found[] = sprintf('  %s  %s, at %s%s', $when[1] ?? '(no time)',
-            $memory ? sprintf('out of memory (limit %d MB, asked for %d KB more)', (int) ($what[1] ?? 0) / 1048576, (int) ($what[2] ?? 0) / 1024)
-                : sprintf('out of time (limit %d s)', (int) ($what[3] ?? 0)),
-            isset($where[1]) ? str_replace($root, '', $where[1]).':'.$where[2] : '(no place)',
-            isset($member[1]) ? ' (member '.$member[1].')' : '');
-    }
-    if ($handle) { fclose($handle); }
-}
-echo $found === [] ? "  none\n" : implode("\n", array_slice($found, -30))."\n";
+echo "== The script (email sign-ups since 21 Dec) ==\n";
+$since = $em->filter(fn ($u) => (string) $u->created_at >= '2026-12-21');
+$byIp = $since->groupBy('registration_ip')->map->count()->sortDesc();
+$busy = $byIp->filter(fn ($n) => $n >= 4)->keys();
+echo '  addresses with 4 or more sign-ups: ', $busy->count(), ' giving ', $byIp->filter(fn ($n) => $n >= 4)->sum(), ' of ', $since->count(), "; counts ", json_encode($byIp->filter(fn ($n) => $n >= 4)->values()), "\n";
+echo '  those addresses: inside Cloudflare ranges ', $busy->filter(fn ($ip) => $inCf($ip))->count(), ', IPv6 ', $busy->filter(fn ($ip) => str_contains((string) $ip, ':'))->count(), ', distinct blocks of 256: ', $busy->map($n24)->unique()->count(), ', countries ', json_encode($since->whereIn('registration_ip', $busy)->groupBy('country_code')->map->count()), "\n";
+echo '  first two numbers of the busiest blocks: ', json_encode($since->whereIn('registration_ip', $busy)->groupBy(fn ($u) => implode('.', array_slice(explode('.', (string) $u->registration_ip), 0, 2)))->map->count()->sortDesc()), "\n";
+echo '  confirmed among them: ', $since->whereIn('registration_ip', $busy)->whereNotNull('email_verified_at')->count(), '; the rest (', $since->whereNotIn('registration_ip', $busy)->count(), ' sign-ups from ', $byIp->filter(fn ($n) => $n < 4)->count(), ' addresses) confirmed: ', $since->whereNotIn('registration_ip', $busy)->whereNotNull('email_verified_at')->count(), "\n";
+echo '  the same busy addresses before 21 Dec: ', $before->whereIn('registration_ip', $busy)->count(), ' sign-ups; Google sign-ups from them since 1 Dec: ', $g->whereIn('registration_ip', $busy)->count(), "\n";
+$gaps = [];
+foreach ($busy as $ip) { $t = $since->where('registration_ip', $ip)->pluck('created_at')->map(fn ($c) => strtotime((string) $c))->sort()->values(); for ($i = 1; $i < $t->count(); $i++) { $gaps[] = $t[$i] - $t[$i - 1]; } }
+sort($gaps);
+echo '  seconds between one busy address\'s sign-ups: shortest ', json_encode(array_slice($gaps, 0, 12)), ', middle ', $gaps ? $gaps[intdiv(count($gaps), 2)] : '-', "\n";
+echo '  busy-address sign-ups per hour today (UTC): ', json_encode($since->whereIn('registration_ip', $busy)->filter(fn ($u) => (string) $u->created_at >= '2026-12-23')->groupBy(fn ($u) => substr((string) $u->created_at, 11, 2))->map->count()->sortKeys()), "\n";
+echo '  sign-ups today not from busy addresses: ', $since->whereNotIn('registration_ip', $busy)->filter(fn ($u) => (string) $u->created_at >= '2026-12-23')->count(), "\n";
+$ids = $since->whereIn('registration_ip', $busy)->pluck('id');
+echo '  did they come back? sign-ins recorded after sign-up: ', Schema::hasColumn('users', 'last_login_at') ? DB::table('users')->whereIn('id', $ids)->whereNotNull('last_login_at')->whereColumn('last_login_at', '>', DB::raw('DATE_ADD(created_at, INTERVAL 5 MINUTE)'))->count() : 'n/a', "\n";
