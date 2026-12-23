@@ -160,14 +160,17 @@
               <div>
                 <label class="vs-field-label" for="target_language">{{ __('ui.dashboard.voice_language') }}</label>
                 <select id="target_language" name="target_language">
-                  <option value="ar">{{ __('ui.dashboard.arabic') }}</option>
-                  <option value="en">{{ __('ui.dashboard.english') }}</option>
+                  {{-- The demo starts in the page's language: English on the English site. --}}
+                  <option value="ar" @selected(app()->getLocale() === 'ar')>{{ __('ui.dashboard.arabic') }}</option>
+                  <option value="en" @selected(app()->getLocale() !== 'ar')>{{ __('ui.dashboard.english') }}</option>
                 </select>
               </div>
             </x-voice-studio.setbar>
+            {{-- "Keep my words exactly", as in the studio (components/voice-studio/keep-words). --}}
+            <x-voice-studio.keep-words />
             <div class="tag-editor" data-vs-editor>
               <div class="tag-editor-backdrop" data-vs-backdrop aria-hidden="true" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}"></div>
-              <textarea id="text" name="text" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" placeholder="{{ __('ui.dashboard.paste_text') }}" aria-label="{{ __('ui.dashboard.text_box_label') }}" required></textarea>
+              <textarea id="text" name="text" data-clarity-mask="True" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" placeholder="{{ __('ui.dashboard.paste_text') }}" aria-label="{{ __('ui.dashboard.text_box_label') }}" required></textarea>
             </div>
             <div class="demo-samples">
               <div class="sample-chips">
@@ -215,7 +218,9 @@
 
         {{-- Right: the voice library and fine-tuning (shared with the dashboard) --}}
         <aside class="vs-side reveal">
-          <x-voice-studio.panel :show-tags="true" :pronunciations="\App\Support\Pronunciations::panel(auth()->id())">
+          {{-- The «النطق» panel's words, or null while it is off for this member: read once, for the panel and for the line under a finished voice. --}}
+          @php $studioPronunciations = \App\Support\Pronunciations::panel(auth()->id()); @endphp
+          <x-voice-studio.panel :show-tags="true" :pronunciations="$studioPronunciations">
             {{-- The library filters speakers by gender itself; the page script still reads this field. --}}
             <select id="voice_gender" class="vs-hidden-field" tabindex="-1" aria-hidden="true">
               <option value="all">{{ __('ui.demo.any') }}</option>
@@ -250,9 +255,19 @@
       <div class="demo-output" data-studio-pane="tts">
 
         <div class="s-card output-panel" id="audioWrap" style="display:none;">
-          <div class="panel-title">
-            <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            {{ __('ui.demo.hero_point_4') }}
+          {{-- As in the studio's player: "Did this sound right?" at the end of this line once the
+               voice has been heard, and "What was off?" under it (public/js/voice-rating.js). --}}
+          <div class="output-dock-head demo-rating-head">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              {{ __('ui.demo.hero_point_4') }}
+            </div>
+            <div class="rt-slot" id="demoRating"></div>
+            {{-- "Share": a link anyone can open to hear this voice (public/js/voice-share.js). --}}
+            <button type="button" class="demo-share" id="demoShare" hidden aria-label="{{ __('ui.share.title') }}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+              <span>{{ __('ui.share.menu') }}</span>
+            </button>
           </div>
           <audio
             id="previewAudio"
@@ -268,6 +283,10 @@
             @endinapp
           ></audio>
           <div class="audio-meta" id="audioMeta" role="status"></div>
+          {{-- A word said wrong? Opens the «النطق» panel on the text. Only while the panel is on for this member; the studio script shows it. --}}
+          @if($studioPronunciations)
+            <button type="button" class="vs-pron-fix" data-vs-pron-fix hidden>{{ __('ui.dashboard.pron.fix') }}</button>
+          @endif
           {{-- A voice has just been made: Starter's offer running now, if any, with a button straight
                to its checkout (App\Support\DemoOffer). Inside the Listen app nothing is sold. --}}
           @inapp
@@ -403,7 +422,6 @@
     $demoI18n = [
       'upgrade_text' => __('ui.demo.trial_exhausted_text'),
       'chars_left' => __('ui.demo.chars_left'),
-      'quota_total_start' => __('ui.demo.quota_total_start'),
       'translate_enabled_hint' => __('ui.demo.translate_enabled_hint'),
       'translate_disabled_hint' => __('ui.demo.translate_disabled_hint'),
       'any' => __('ui.demo.any'),
@@ -427,6 +445,8 @@
       'quota_sync_failed' => __('ui.demo.quota_sync_failed'),
     ];
   @endphp
+  <x-voice-rating />
+  <x-voice-share />
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
   <script>
     const voiceCatalogByTier = @json($voiceCatalog);
@@ -466,6 +486,12 @@
     const translateSelect = document.getElementById('translate');
     const translateToggle = document.getElementById('translateToggle');
     const translateHint = document.getElementById('translateHint');
+    const keepWordsRow = document.getElementById('keepWordsRow');
+    const keepWordsToggle = document.getElementById('keepWordsToggle');
+    const keepWordsInput = document.getElementById('keepWordsInput');
+    const keepWordsHint = document.getElementById('keepWordsHint');
+    const keepWordsText = @json(__('ui.dashboard.keep_words'));
+    const keepWordsStoreKey = 'listen.studio.keepWords';
     let feedbackScrollFrame = null;
     const heroWave = document.getElementById('heroWave');
     const textInput = document.getElementById('text');
@@ -698,6 +724,24 @@
       if (!hd && !['ar', 'en'].includes(targetLanguage.value)) targetLanguage.value = 'en';
     }
     function isTranslateEnabled() { return String(translateSelect?.value || '1') === '1'; }
+    // "Keep my words exactly", as in the studio: it shows only while an Arabic dialect would change
+    // the wording (the main one, or a dialogue speaker's own), never on "Auto" or with translation,
+    // and is sent only while it shows.
+    function keepWordsApplies() {
+      if (isTranslateEnabled() || normalizeLanguage(targetLanguage?.value) !== 'ar') return false;
+      if (String(dialectSelect?.value || '').trim() !== '') return true;
+      return !!document.getElementById('dialogueToggle')?.checked
+        && Array.from(document.querySelectorAll('[data-dialogue-dialect]')).some((select) => !select.disabled && String(select.value || '').trim() !== '');
+    }
+    function syncKeepWords() {
+      if (!keepWordsRow || !keepWordsToggle || !keepWordsInput) return;
+      const applies = keepWordsApplies();
+      keepWordsRow.hidden = !applies;
+      keepWordsRow.classList.toggle('is-on', keepWordsToggle.checked);
+      keepWordsInput.value = applies && keepWordsToggle.checked ? '1' : '0';
+      const hint = keepWordsToggle.checked ? keepWordsText.on : keepWordsText.off;
+      if (keepWordsHint && keepWordsHint.textContent !== hint) keepWordsHint.textContent = hint;
+    }
     function voicePreferenceBucket(language = normalizeLanguage(targetLanguage?.value), tier = normalizeTier(voiceTier?.value || 'standard')) {
       return `${normalizeLanguage(language)}:${normalizeTier(tier)}`;
     }
@@ -707,8 +751,56 @@
       preferredVoiceKeyByLanguageAndTier[voicePreferenceBucket(language, tier)] = selectedVoiceKey;
     }
 
+    // "Did this sound right?", as in the studio's player: the thumbs come once the voice has
+    // been heard (a few seconds of it, or to its end), "What was off?" opens under the line.
+    const demoRatingSlot = document.getElementById('demoRating');
+    let demoRatingHeard = null;
+    function clearDemoRating() {
+      if (demoRatingHeard && previewAudio) {
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+      }
+      demoRatingHeard = null;
+      if (demoRatingSlot) { window.ListenRating?.hide(demoRatingSlot); demoRatingSlot.innerHTML = ''; }
+    }
+    // "Share" beside the thumbs, for the voice just made.
+    const demoShare = document.getElementById('demoShare');
+    let demoShareVoice = null;
+    function mountDemoShare(id, text, label) {
+      demoShareVoice = id > 0 ? { id: id, text: text, label: label } : null;
+      if (demoShare) demoShare.hidden = !(demoShareVoice && window.ListenShare && window.ListenShare.available());
+    }
+    demoShare?.addEventListener('click', function() {
+      if (!demoShareVoice || !window.ListenShare) return;
+      const seconds = previewAudio && isFinite(previewAudio.duration) ? Math.round(previewAudio.duration) : 0;
+      window.ListenShare.open({
+        anchor: demoShare,
+        kind: 'demo',
+        id: demoShareVoice.id,
+        text: demoShareVoice.text,
+        meta: [demoShareVoice.label, seconds > 0 ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : ''].filter(Boolean).join(' · '),
+        file: null,
+      });
+    });
+    function mountDemoRating(id) {
+      clearDemoRating();
+      if (!window.ListenRating || !id || !demoRatingSlot || !previewAudio) return;
+      window.ListenRating.mount(demoRatingSlot, { kind: 'demo', id: id, rating: null });
+      demoRatingHeard = function(event) {
+        if (event.type !== 'ended' && previewAudio.currentTime < 3) return;
+        previewAudio.removeEventListener('timeupdate', demoRatingHeard);
+        previewAudio.removeEventListener('ended', demoRatingHeard);
+        demoRatingHeard = null;
+        window.ListenRating.reveal(demoRatingSlot);
+      };
+      previewAudio.addEventListener('timeupdate', demoRatingHeard);
+      previewAudio.addEventListener('ended', demoRatingHeard);
+    }
+
     function hideAudioPreview() {
       audioWrap.style.display = 'none';
+      clearDemoRating();
+      mountDemoShare(0, '', '');
       if (outputPlaceholder) outputPlaceholder.style.display = '';
       previewAudio.pause();
       previewAudio.removeAttribute('src');
@@ -1285,6 +1377,7 @@
       overflowNoticeShown = false;
       setError('');
       setUpgradeVisible(false);
+      syncKeepWords();
       const fd = new FormData();
 
       if (includeForm && form) {
@@ -1451,6 +1544,8 @@
         const label = voiceDisplayLabel(voiceData || { label: i18n.selected_speaker, label_ar: i18n.selected_speaker });
         const quality = data?.voice_tier_label ? ` - ${formatTierLabel(data.voice_tier_label)}` : '';
         audioMeta.textContent = `${i18n.speaker_prefix} ${label}${quality} - ${data.translate_note}`;
+        mountDemoRating(Number(data?.rating_id || 0));
+        mountDemoShare(Number(data?.rating_id || 0), String(trimmed), label);
         // Start cooldown after successful generation
         startCooldownCountdown(COOLDOWN_SECONDS);
         // Celebrate-and-share: after a successful generation, softly invite the
@@ -1523,7 +1618,17 @@
       if (translateToggle.checked) restorePreferredTranslationLanguage();
       else { preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value); syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage)); }
       updateTranslateHint();
+      syncKeepWords();
     });
+    // Remembered on this browser, the same choice as in the studio.
+    if (keepWordsToggle) {
+      try { keepWordsToggle.checked = window.localStorage.getItem(keepWordsStoreKey) === '1'; } catch (e) { /* no storage */ }
+      keepWordsToggle.addEventListener('change', () => {
+        try { window.localStorage.setItem(keepWordsStoreKey, keepWordsToggle.checked ? '1' : '0'); } catch (e) { /* no storage */ }
+      });
+      // Any change of language, voice, dialect or dialogue decides again whether it shows.
+      form?.addEventListener('change', () => { setTimeout(syncKeepWords, 0); });
+    }
     function scheduleCharCountUpdate() {
       if (charCountFrame) cancelAnimationFrame(charCountFrame);
       charCountFrame = requestAnimationFrame(() => {
@@ -1566,6 +1671,7 @@
     renderDialectOptions();
     applyStudioTierState();
     updateTranslateHint();
+    syncKeepWords();
     renderQuota(currentQuota);
     updateCharCount(); // Initialize char counter on load
     if (toBoolean(currentQuota?.requires_client_sync)) {
@@ -1628,5 +1734,6 @@
     <script src="{{ asset('js/agents.js') }}?v={{ filemtime(public_path('js/agents.js')) }}" defer></script>
   @endif
   <script src="{{ asset('js/voice-studio.js') }}?v={{ filemtime(public_path('js/voice-studio.js')) }}" defer></script>
+  <script src="{{ asset('js/glide.js') }}?v={{ filemtime(public_path('js/glide.js')) }}" defer></script>
 </body>
 </html>

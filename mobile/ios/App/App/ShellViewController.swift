@@ -20,6 +20,8 @@ final class ShellViewController: UIViewController {
     private var offline: OfflineView?
     private let refresh = UIRefreshControl()
     private var pullToRefresh = false
+    /// True from a pull until the reload it asked for has started.
+    private var reloadingByPull = false
     private let network = NWPathMonitor()
     private var online = true
     /// The page that could not be loaded, to be tried again.
@@ -84,8 +86,13 @@ final class ShellViewController: UIViewController {
     // MARK: - Page events (from WebViewDelegates)
 
     func pageStarted() {
-        // Everything a page switched on belongs to that page.
-        setPullToRefresh(false)
+        // Everything a page switched on belongs to that page. The one exception is the reload
+        // a pull asked for: it is the same page, and its spinner is still turning.
+        if reloadingByPull {
+            reloadingByPull = false
+        } else {
+            setPullToRefresh(false)
+        }
         ShellViewController.note("started \(webView?.url?.absoluteString ?? "-")")
     }
 
@@ -100,7 +107,11 @@ final class ShellViewController: UIViewController {
     func pageFailed(_ url: URL?, reason: String = "") {
         ShellViewController.note("failed \(url?.absoluteString ?? "-") \(reason)")
         refresh.endRefreshing()
-        failedUrl = url.flatMap { AppConfig.urls.isAppUrl($0) ? $0 : nil } ?? failedUrl
+        // The page that ends a sign-in is let through once only, so it is never the page to
+        // try again: "Try again" then opens the first page, which leads back to signing in.
+        if let url = url, AppConfig.urls.isAppUrl(url) {
+            failedUrl = AppConfig.urls.isSignInUrl(url.absoluteString) ? nil : url
+        }
         showOffline()
         hideWave()
     }
@@ -251,8 +262,9 @@ final class ShellViewController: UIViewController {
     }
 
     @objc private func refreshPulled() {
-        webView?.reload()
+        reloadingByPull = webView?.reload() != nil
         DispatchQueue.main.asyncAfter(deadline: .now() + ShellViewController.refreshSpinnerMax) { [weak self] in
+            self?.reloadingByPull = false
             self?.refresh.endRefreshing()
         }
     }

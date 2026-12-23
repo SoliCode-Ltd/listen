@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AudioGeneration;
 use App\Models\TextItem;
+use App\Support\KeepWords;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
 use Illuminate\Support\Facades\DB;
@@ -24,14 +25,19 @@ class AudioGenerationRecorder
      */
     public function createForUser(int $userId, array $textItemAttributes, array $generationAttributes): array
     {
-        $inputText = trim((string) ($generationAttributes['input_text'] ?? $textItemAttributes['content'] ?? ''));
-        if ($inputText !== '') {
-            $match = $this->profanityFilter->firstMatch($inputText);
+        // The text, and the member's own direction for the delivery: the voice engine reads
+        // both, so a listed word is refused in either.
+        $checked = [
+            'content' => trim((string) ($generationAttributes['input_text'] ?? $textItemAttributes['content'] ?? '')),
+            'style_prompt' => trim((string) ($generationAttributes['style_prompt'] ?? '')),
+        ];
+        foreach ($checked as $attribute => $value) {
+            $match = $value !== '' ? $this->profanityFilter->firstMatch($value) : null;
             if ($match !== null) {
-                $this->blockedGenerationLogger->logFromValidation($inputText, $match, 'content');
+                $this->blockedGenerationLogger->logFromValidation($value, $match, $attribute);
 
                 throw ValidationException::withMessages([
-                    'content' => __('ui.backend.generation_text_prohibited'),
+                    $attribute => __('ui.backend.generation_text_prohibited'),
                 ]);
             }
         }
@@ -62,8 +68,12 @@ class AudioGenerationRecorder
             if (is_string($attributes['usage_period'] ?? null) && $attributes['usage_period'] !== '') {
                 $attributes['settings_snapshot'] = ($attributes['settings_snapshot'] ?? []) + ['usage_period' => $attributes['usage_period']];
             }
+            // "Keep my words exactly" (App\Support\KeepWords), saved only when it is on.
+            if (($attributes[KeepWords::KEY] ?? false) === true && $attributes['settings_snapshot'] !== null) {
+                $attributes['settings_snapshot'][KeepWords::KEY] = true;
+            }
             // Kept in the settings only: the effect is added after the speech (GenerateAudioJob).
-            unset($attributes['audio_effect'], $attributes['usage_period'], $attributes['on_default']);
+            unset($attributes['audio_effect'], $attributes['usage_period'], $attributes['on_default'], $attributes[KeepWords::KEY]);
 
             $job = AudioGeneration::create($attributes);
 

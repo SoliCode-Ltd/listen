@@ -41,6 +41,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         Cashier::ignoreRoutes();
+        // One per request: it remembers the ratings it has read, so a page of voices reads them once.
+        $this->app->scoped(\App\Services\Ratings\VoiceRatings::class);
+        // One per request (and per queue job): the site's page list, built once (App\Support\PageDefinitionsMemo).
+        $this->app->scoped(\App\Support\PageDefinitionsMemo::class);
         \App\Mcp\SignInWithListen::register();
         $this->app->bind(StripeTrialGateway::class, CashierStripeTrialGateway::class);
         $this->app->bind(\App\Services\Billing\StripePackGateway::class, \App\Services\Billing\CashierStripePackGateway::class);
@@ -92,6 +96,30 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, \App\Services\Geo\UserCountryRecorder::class);
 
+        // No email of any kind goes to an address on the never-email list (App\Support\Mail\NeverEmail).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSending::class, \App\Listeners\StopMailToNeverEmail::class);
+
+        // The server's copies of the public pages go when what they show changes.
+        \App\Support\PageCopies::watchChanges();
+
+        // The page list kept for one request (App\Support\PageDefinitionsMemo) is built again when
+        // what it is made of changes: a plan, voice, voice sample or site setting saved or deleted,
+        // a setting let go from the cache (also where one is deleted without a model, as
+        // SeoSettingDefaults::forget does), or the whole cache emptied. And it is thrown away once
+        // the request has been answered.
+        foreach ([\App\Models\Plan::class, \App\Models\Voice::class, \App\Models\VoiceSample::class, SiteSetting::class] as $model) {
+            $model::saved(fn () => \App\Support\PageDefinitionsMemo::forget());
+            $model::deleted(fn () => \App\Support\PageDefinitionsMemo::forget());
+        }
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Cache\Events\ForgettingKey::class, function ($event): void {
+            if (str_starts_with((string) $event->key, 'site_setting')) {
+                \App\Support\PageDefinitionsMemo::forget();
+            }
+        });
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Cache\Events\CacheFlushed::class, fn () => \App\Support\PageDefinitionsMemo::forget());
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Foundation\Http\Events\RequestHandled::class,
+            fn ($event) => \App\Support\PageDefinitionsMemo::answered($event->request));
+
         // The Listen app (App\Support\InApp\InApp): @inapp ... @else ... @endinapp in the pages,
         // and signing out on a phone stops that phone's notifications.
         \Illuminate\Support\Facades\Blade::if('inapp', fn (): bool => \App\Support\InApp\InApp::hidesPlans());
@@ -114,6 +142,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Every Gemini reply's token counts, for what each voice really cost (App\Support\GeminiSpend).
         \Illuminate\Support\Facades\Http::globalMiddleware(\App\Support\GeminiSpend::middleware());
+        // Which queue job a provider request was made for (App\Support\ProviderSpendLedger).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class, fn ($event) => \App\Support\ProviderSpendLedger::enterJob((string) $event->job->resolveName()));
+        \Illuminate\Support\Facades\Event::listen([\Illuminate\Queue\Events\JobProcessed::class, \Illuminate\Queue\Events\JobExceptionOccurred::class], fn () => \App\Support\ProviderSpendLedger::leaveJob());
 
         // "Sign in with Listen" for AI apps on the MCP server.
         \App\Mcp\SignInWithListen::configure();

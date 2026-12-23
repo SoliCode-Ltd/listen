@@ -19,7 +19,11 @@ class LegalPagesTest extends TestCase
     public function test_the_privacy_policy_says_what_is_kept_and_where_it_goes(): void
     {
         $this->page('en', 'legal.privacy')
-            ->assertSee('Effective date: November 10, 2026')
+            ->assertSee('Effective date: December 11, 2026')
+            // A customer's WhatsApp photos and voice messages: read once, the words kept, never the file.
+            ->assertSee('and never keep the photo or the recording itself. Videos, files and other audio files stay on WhatsApp.')
+            ->assertSee('is read once by one of our AI processing providers')
+            ->assertSee('goes to our AI processing providers, only so that the agent can answer.', false)
             // The phone app: its notification address and its use of the microphone.
             ->assertSee('In the Listen phone app: if you allow notifications')
             ->assertSee('It is removed when you sign out of the app or turn its notifications off.')
@@ -32,13 +36,19 @@ class LegalPagesTest extends TestCase
             ->assertSee('Payment proof images you upload when you pay manually')
             ->assertSee('A device cookie and a fingerprint of your device')
             ->assertSee('developer API request logs are kept for '.ApiRequestLog::KEEP_DAYS.' days')
-            ->assertSee('To access, update or delete your personal information, contact us at')
+            // Deleting is the member's own to do, on its own page; the mailbox is for everything else.
+            ->assertSee('You can delete your account, and everything in it, yourself at any time: <a href="'.route('account.delete').'">Delete my account</a>.', false)
+            ->assertSee('you can take it back on your account page there')
+            ->assertSee('To access or update your personal information, or for anything else, contact us at')
             ->assertDontSee('not stored permanently')
             ->assertDontSee('according to your plan settings')
             ->assertDontSee('through your dashboard');
 
         $this->page('ar', 'legal.privacy')
-            ->assertSee('تاريخ السريان: 10 نوفمبر 2026')
+            ->assertSee('تاريخ السريان: 11 ديسمبر 2026')
+            ->assertSee('ولا نحفظ الصورة أو التسجيل نفسه أبدًا. أما الفيديو والملفات والملفات الصوتية الأخرى فتبقى على واتساب.')
+            ->assertSee('أحدُ مزوّدي المعالجة بالذكاء الاصطناعي لدينا مرة واحدة')
+            ->assertSee('يُرسَل إلى مزودي المعالجة بالذكاء الاصطناعي لدينا، ليردّ الوكيل فقط.')
             ->assertSee('في تطبيق إسمع على الهاتف: إذا سمحت بالإشعارات')
             ->assertSee('إن اتصلت بمساعدنا على موقعنا وأنت مسجّل الدخول، ليعرف فريقنا من اتصل')
             ->assertSee('يُحفظ النص الذي تحوّله مع صوته في سجلك إلى أن تحذفه.')
@@ -48,7 +58,8 @@ class LegalPagesTest extends TestCase
             ->assertSee('صور إثبات الدفع التي ترفعها عند الدفع اليدوي')
             ->assertSee('ملف تعريف ارتباط للجهاز وبصمة لجهازك')
             ->assertSee('سجلات طلبات الواجهة البرمجية للمطورين '.ApiRequestLog::KEEP_DAYS.' يوماً')
-            ->assertSee('للوصول إلى معلوماتك الشخصية أو تحديثها أو حذفها، تواصل معنا عبر')
+            ->assertSee('يمكنك حذف حسابك وكل ما فيه بنفسك في أي وقت: <a href="'.route('account.delete').'">حذف حسابي</a>.', false)
+            ->assertSee('للوصول إلى معلوماتك الشخصية أو تحديثها، أو لأي أمر آخر، تواصل معنا عبر')
             ->assertDontSee('ولا يُخزّن بشكل دائم')
             ->assertDontSee('وفقاً لإعدادات خطتك')
             ->assertDontSee('من خلال لوحة التحكم');
@@ -57,10 +68,10 @@ class LegalPagesTest extends TestCase
     public function test_the_cookie_policy_names_the_free_demos_device_cookie_and_fingerprint(): void
     {
         $this->page('en', 'legal.cookies')
-            ->assertSee('Effective date: October 28, 2026')
+            ->assertSee('Effective date: November 21, 2026')
             ->assertSee('including a device cookie and a fingerprint of your device (kept in a cookie and in your browser&#039;s storage), so the free demo is used only once per device', false);
         $this->page('ar', 'legal.cookies')
-            ->assertSee('تاريخ السريان: 28 أكتوبر 2026')
+            ->assertSee('تاريخ السريان: 21 نوفمبر 2026')
             ->assertSee('ومنها ملف تعريف ارتباط للجهاز وبصمة لجهازك (تُحفظ في ملف تعريف ارتباط وفي مساحة التخزين بمتصفحك)');
     }
 

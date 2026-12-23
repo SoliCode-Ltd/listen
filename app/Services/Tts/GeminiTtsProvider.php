@@ -12,11 +12,13 @@ use App\Support\GeminiTtsModel;
 use App\Support\SpeakerVoices;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
+use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\Pronunciations;
 use App\Support\ShareableAudio;
 use App\Support\SpeechJoin;
+use App\Support\Tashkeel\AutoReadings;
 use App\Support\TextChunker;
 use App\Support\TtsStudioConfig;
 use App\Support\UsageEstimator;
@@ -478,9 +480,11 @@ class GeminiTtsProvider implements TtsProviderInterface
         // Sound tags are written <laugh>. Delivery tags ([excited]) split a single
         // voice's script into parts, each read with its own direction; in a
         // dialogue each directs its own turn.
+        // "Keep my words exactly" (App\Support\KeepWords): no rewrite, the dialect stays in the direction.
+        $keepWords = ($voiceConfig[KeepWords::KEY] ?? false) === true;
         if ($isDialogue) {
             // Each line is rewritten into its speaker's dialect, as a single voice's script is.
-            if ($this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = $this->dialogueInDialects($text, $speakers, trim((string) ($voiceConfig['dialect'] ?? '')), $keep);
             }
             // Moods stay where they are written: structuredDialogueParts() gives each to its turn.
@@ -489,8 +493,18 @@ class GeminiTtsProvider implements TtsProviderInterface
             // A dialect lives in its words as much as its accent: the script is
             // rewritten into the chosen Arabic variety first, as for cloned voices.
             $dialect = trim((string) ($voiceConfig['dialect'] ?? ''));
-            if ($dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
+            if (! $keepWords && $dialect !== '' && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = app(VoiceCloningService::class)->speakableText($text, $dialect, $keep);
+            }
+            // The automatic pronunciation step (App\Support\Tashkeel\AutoReadings), where the caller
+            // switched it on for this member and the text is in its first scope: the words the voice
+            // could say as the wrong word are marked, and the voice is told what each means.
+            if (($voiceConfig['auto_readings'] ?? false) === true && $this->isArabicLanguage($targetLanguage)
+                && AutoReadings::fits($text, $dialect, $this->maxCharsFor($voiceConfig))) {
+                $auto = AutoReadings::for($text, $keep);
+                $voiceConfig['readings_direction'] = $auto['direction'];
+                $autoReadings = $auto['info'] + ($auto['text'] !== $text ? ['text' => $auto['text']] : []);
+                $text = $auto['text'];
             }
             $voiceConfig['vocal_parts'] = GeminiVocalTags::parts($text);
             $text = implode(' ', array_column($voiceConfig['vocal_parts'], 'text'));
@@ -499,9 +513,23 @@ class GeminiTtsProvider implements TtsProviderInterface
             throw new \RuntimeException('TTS text is empty.');
         }
 
-        return $isDialogue
+        $result = $isDialogue
             ? $this->synthesizeDialogue($text, $targetLanguage, $speakers, $voiceConfig, $model)
             : $this->synthesizeSingle($text, $targetLanguage, $voiceConfig, $model);
+
+        // What the step did, for the voice's record: the words marked, and the text as it was read.
+        return $result + (isset($autoReadings) ? ['auto_readings' => $autoReadings] : []);
+    }
+
+    /** The most characters one request reads: a child's voice is read in shorter pieces. */
+    private function maxCharsFor(array $voiceConfig): int
+    {
+        $maxChars = max(200, (int) config('services.gemini_tts.max_chars_per_request', 900));
+        if (self::isChild((string) ($voiceConfig['voice_name'] ?? ''))) {
+            $maxChars = min($maxChars, max(200, (int) config('services.gemini_tts.child_max_chars_per_request', 300)));
+        }
+
+        return $maxChars;
     }
 
     /**
@@ -541,11 +569,8 @@ class GeminiTtsProvider implements TtsProviderInterface
         // shorter pieces, each with the child's direction, so the voice never
         // has long enough to drift back to a grown-up's, and a piece pitched
         // lower than a child's voice is taken again (PieceCheck).
-        $maxChars = max(200, (int) config('services.gemini_tts.max_chars_per_request', 900));
+        $maxChars = $this->maxCharsFor($voiceConfig);
         $child = self::isChild((string) ($voiceConfig['voice_name'] ?? ''));
-        if ($child) {
-            $maxChars = min($maxChars, max(200, (int) config('services.gemini_tts.child_max_chars_per_request', 300)));
-        }
         $floor = $child ? ['floor' => (float) config('services.gemini_tts.child_min_pitch', 220)] : [];
         $pieces = [];
         foreach ($voiceConfig['vocal_parts'] ?? [['text' => $text, 'cues' => []]] as $partIndex => $part) {
@@ -567,14 +592,19 @@ class GeminiTtsProvider implements TtsProviderInterface
         $seen = [];
         // The member's pronunciations in the whole text, told to every piece alike: a piece
         // with a different direction from its neighbours can change the voice's tone there.
-        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
+        $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []), (array) ($voiceConfig['pronounce_sounds'] ?? []));
+        // Said last, after the delivery: what the automatic step tells the voice about the words it
+        // marked (a one-piece text only), and "Keep my words exactly": the words stay as written.
+        $last = trim(trim((string) ($voiceConfig['readings_direction'] ?? '')).' '.KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true));
         foreach ($pieces as [$partIndex, $chunk, $partStyle]) {
             // The pieces one stretch of the script (one direction) is cut into are told they
             // are one reading; a mood tag's own part changes the delivery on purpose.
             $n = $seen[$partIndex] = ($seen[$partIndex] ?? -1) + 1;
             $style = $inPart[$partIndex] > 1 ? self::continuing($partStyle, $n, $inPart[$partIndex]) : $partStyle;
             $performed = GeminiVocalTags::forPerformance($chunk['text'], $style);
-            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($performed['style'].' '.$pronounce), $voiceName);
+            // The member's own pronunciations lead the direction: placed after a dialect's markers,
+            // a strong accent (Gulf) was followed over the saved word's marks.
+            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.trim($performed['style'].' '.$last)), $voiceName);
             // The part of the script it reads ([whispering] …): each part keeps its own level.
             $groups[] = $partIndex;
             // The pause after it, from where its text ends: a sentence, a comma, a line, or mid-sentence.
@@ -922,9 +952,16 @@ class GeminiTtsProvider implements TtsProviderInterface
         $pauses = [];
         // Every piece is told the same pronunciations (those in the whole dialogue), so the tone holds.
         $pronounce = Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? []));
+        // "Keep my words exactly": every piece is told the words stay as written, and so is a
+        // speaker with a dialect of their own, who has their own direction.
+        $keepWordsLine = KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true);
+        if ($keepWordsLine !== '') {
+            $stylePrompt = trim($stylePrompt.' '.$keepWordsLine);
+            $speakerStyles = array_map(fn (string $style): string => trim($style.' '.$keepWordsLine), $speakerStyles);
+        }
         foreach ($this->dialoguePieces($text, $speakers) as $piece) {
             $cast = array_map(fn (array $speaker): string => trim((string) ($speaker['name'] ?? $speaker['id'] ?? '')), $piece['speakers']);
-            $payloads[] = $this->buildDialoguePayload($piece['text'], trim($stylePrompt.' '.$pronounce), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));
+            $payloads[] = $this->buildDialoguePayload($piece['text'], trim($pronounce.' '.$stylePrompt), $piece['speakers'], array_intersect_key($speakerStyles, array_flip($cast)));
             $pauses[] = JoinPauses::after($piece['text']);
         }
 
@@ -1371,6 +1408,21 @@ class GeminiTtsProvider implements TtsProviderInterface
     }
 
     /**
+     * Whether the request failed before a connection to the engine was open: the name not
+     * found, the connection refused or timed out, or the secure handshake not finished
+     * (cURL 6, 7, 35, and 28 while still connecting). Nothing was sent, so sending again can
+     * never make or charge a second audio. A request that was sent and then timed out waiting
+     * for its reply ("Operation timed out") is not one of these.
+     */
+    private static function neverConnected(\Throwable $e): bool
+    {
+        $message = $e->getMessage();
+
+        return preg_match('/cURL error (?:6|7|35)\b/', $message) === 1
+            || preg_match('/cURL error 28: (?:SSL connection timeout|Connection time(?:d )?out|Resolving timed out)/i', $message) === 1;
+    }
+
+    /**
      * Call the Gemini API with automatic API-key rotation on 429 errors.
      */
     private function callGeminiApi(string $endpoint, array $payload): array
@@ -1412,6 +1464,11 @@ class GeminiTtsProvider implements TtsProviderInterface
                     'endpoint' => $endpoint,
                     'key' => $keyInfo['name'],
                 ]);
+                // The connection never opened, so nothing reached the engine: sent again like
+                // any other passing failure (requestAudio), within the same retry budget.
+                if (self::neverConnected($e)) {
+                    throw new TransientGeminiException('Gemini TTS API call failed: ' . $e->getMessage(), 0, $e);
+                }
                 throw new \RuntimeException('Gemini TTS API call failed: ' . $e->getMessage(), 0, $e);
             }
 

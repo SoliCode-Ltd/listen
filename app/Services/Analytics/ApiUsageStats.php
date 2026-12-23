@@ -30,6 +30,25 @@ class ApiUsageStats
         private readonly Carbon $since,
     ) {}
 
+    private ?Collection $groups = null;
+
+    /**
+     * What the voices cost on each day (UTC), by who made them: members, admin, demo.
+     * Every day there is, not only the dashboard's period.
+     *
+     * @return array<string, array<string, float>>
+     */
+    public function dailyCost(): array
+    {
+        $days = [];
+        foreach ($this->groups() as $g) {
+            $days[$g['day']][$g['source']] = ($days[$g['day']][$g['source']] ?? 0.0) + $g['cost'];
+        }
+        ksort($days);
+
+        return $days;
+    }
+
     public function build(): array
     {
         $groups = $this->groups();
@@ -54,6 +73,11 @@ class ApiUsageStats
      * post-process in PHP, where the per-model cost rules live.
      */
     private function groups(): Collection
+    {
+        return $this->groups ??= $this->readGroups();
+    }
+
+    private function readGroups(): Collection
     {
         $rows = collect();
         $chars = fn (string $table) => "coalesce({$table}.billable_chars, {$this->charLength($table.'.input_text')})";

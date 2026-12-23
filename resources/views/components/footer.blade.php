@@ -71,11 +71,18 @@
         <p class="footer-tagline">{{ __('ui.footer.tagline') }}</p>
         {{-- NVIDIA's badge, unchanged (see CLAUDE.md: the one other company the site names). --}}
         <img class="footer-inception" src="{{ \App\Support\VersionedAsset::url('images/partners/nvidia-inception.svg') }}" alt="{{ __('ui.footer.inception_badge') }}" width="147" height="54" loading="lazy" decoding="async">
-        {{-- Google Play's own badge, unchanged and in the page's language, leading to the app's page on the store
-             (see CLAUDE.md: the second name the owner approved). Its clear space is part of the file. --}}
-        <a class="footer-store" href="{{ config('services.android_app.store_url') }}" target="_blank" rel="noopener">
-          <img src="{{ \App\Support\VersionedAsset::url('images/partners/google-play-badge-'.($currentLocale === 'ar' ? 'ar' : 'en').'.png') }}" alt="{{ __('ui.footer.play_badge') }}" width="171" height="66" loading="lazy" decoding="async">
-        </a>
+        {{-- The two stores' own badges, unchanged and in the page's language, each leading to the app's page
+             (see CLAUDE.md: names the owner approved). Google Play's first (the owner's choice), then
+             the App Store's, black as Apple asks when other badges show. Google's file carries its
+             clear space. --}}
+        <div class="footer-stores">
+          <a class="footer-store" href="{{ config('services.android_app.store_url') }}" target="_blank" rel="noopener">
+            <img src="{{ \App\Support\VersionedAsset::url('images/partners/google-play-badge-'.($currentLocale === 'ar' ? 'ar' : 'en').'.png') }}" alt="{{ __('ui.footer.play_badge') }}" width="171" height="66" loading="lazy" decoding="async">
+          </a>
+          <a class="footer-store footer-store--apple" href="{{ config('services.ios_app.store_url') }}" target="_blank" rel="noopener">
+            <img src="{{ \App\Support\VersionedAsset::url('images/partners/app-store-badge-'.($currentLocale === 'ar' ? 'ar' : 'en').'.svg') }}" alt="{{ __('ui.footer.app_store_badge') }}" width="138" height="46" loading="lazy" decoding="async">
+          </a>
+        </div>
       </div>
 
       <div class="footer-links">
@@ -85,10 +92,14 @@
             <li><a href="{{ route('samples') }}">{{ __('ui.nav.samples') }}</a></li>
             <li><a href="{{ route('pricing') }}">{{ __('ui.nav.pricing') }}</a></li>
             @if($showDemoFooterLink)
-              <li><a href="{{ route('demo.page') }}">{{ __('ui.footer.demo') }}</a></li>
+              <li><a href="{{ \App\Http\Middleware\SendDemoGuestsToSignUp::link() }}">{{ __('ui.footer.demo') }}</a></li>
             @endif
             <li><a href="{{ route('browsers-extension.page') }}">{{ __('ui.nav.extension') }}</a></li>
             <li><a href="{{ route('developers') }}">{{ __('developers.footer_link') }}</a></li>
+            {{-- The agent on WhatsApp, only while members can connect a number (CLAUDE.md). --}}
+            @if(\App\Support\SeoWhatsAppPage::mentioned())
+              <li><a href="{{ route('seo.whatsapp') }}">{{ __('ui.footer.whatsapp') }}</a></li>
+            @endif
             {{-- The two SEO hubs: they link every dialect, accent and solution page, which are also in the sitemap. --}}
             <li><a href="{{ route('seo.arabic-dialects') }}">{{ __('ui.nav.arabic_dialects') }}</a></li>
             <li><a href="{{ route('seo.english-accents') }}">{{ __('ui.nav.english_accents') }}</a></li>

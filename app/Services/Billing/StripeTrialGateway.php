@@ -30,7 +30,8 @@ interface StripeTrialGateway
      * @param  array<string, string>  $metadata
      * @return array{id:string,status:string,trial_end:int,customer:string,default_payment_method:string,price_id:string,item_id:string,product_id:string}
      */
-    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata): array;
+    /** $couponId: a standing offer on the plan (Plan::standingCouponId), charged from the first payment on. */
+    public function createTrialSubscription(string $customerId, string $priceId, string $paymentMethodId, int $trialDays, array $metadata, ?string $couponId = null): array;
 
     public function cancelSubscription(string $subscriptionId): void;
 

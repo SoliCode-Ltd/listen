@@ -8,6 +8,7 @@ use App\Models\NewsletterDelivery;
 use App\Models\NewsletterSuppression;
 use App\Models\User;
 use App\Support\LiveServer;
+use App\Support\Mail\NeverEmail;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -626,16 +627,20 @@ class NewsletterSender
 
     /**
      * Checked again just before sending, since people change while a batch
-     * waits: an address that unsubscribed, an account deleted or blocked since,
-     * or a phone sign-in's internal address is not emailed.
+     * waits: an address that unsubscribed or was left out by hand, an account
+     * deleted or blocked since, or a phone sign-in's internal address is not emailed.
      */
     private function releaseIfNoLongerWanted(NewsletterDelivery $row, Newsletter $newsletter, ?User $user): bool
     {
         $email = strtolower((string) $row->email);
         $reason = null;
 
-        if (NewsletterSuppression::query()->where('email', $email)->exists()) {
+        if (NeverEmail::holds($email)) {
+            $reason = 'This address is on the never-email list.';
+        } elseif (NewsletterSuppression::query()->where('email', $email)->exists()) {
             $reason = 'This address unsubscribed before the message was sent.';
+        } elseif (in_array($email, $this->audience->excludedEmails($newsletter), true)) {
+            $reason = 'Left out of this newsletter by hand.';
         } elseif (NewsletterAudience::isPhonePlaceholder($email)) {
             $reason = 'Phone sign-in accounts have no real email address.';
         } elseif (! $user && $newsletter->audience !== Newsletter::AUDIENCE_CUSTOM) {

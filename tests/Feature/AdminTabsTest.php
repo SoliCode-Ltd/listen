@@ -27,6 +27,8 @@ class AdminTabsTest extends TestCase
             ->map(fn ($route) => $route->uri())
             ->filter(fn (string $uri) => str_starts_with($uri, 'admin/') || $uri === 'admin')
             ->reject(fn (string $uri) => str_contains($uri, '{') || in_array($uri, ['admin/login', 'admin/logout'], true))
+            // The authenticator code's own pages are not tabs (tests/Feature/Admin/AdminAuthenticatorTest).
+            ->reject(fn (string $uri) => str_starts_with($uri, 'admin/authenticator'))
             ->values();
         $this->assertGreaterThan(40, $uris->count());
 

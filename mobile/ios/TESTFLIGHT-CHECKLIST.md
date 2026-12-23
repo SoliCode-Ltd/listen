@@ -33,6 +33,8 @@ customer's account). Making a few short voices is expected and fine.
 - [ ] Sign out (Account tab), then **Continue with Google**: a sign-in sheet opens, and
       after choosing the account you are back in the app, signed in.
 - [ ] Sign out, then sign in with the test member's email and password.
+- [ ] On the sign-in page, tap **Continue with Google** twice quickly: one sheet opens, not
+      two, and closing it leaves the page usable (the button still works).
 
 ## 3. The question before a first voice
 
@@ -63,6 +65,8 @@ customer's account). Making a few short voices is expected and fine.
 - [ ] Press **Share**: the share sheet opens with the audio file; send it to yourself in
       any app; it arrives and plays.
 - [ ] Cancelling either sheet shows no error message.
+- [ ] Right after closing the share sheet, delete a voice: the "are you sure" question
+      still comes up and still answers.
 
 ## 6. The microphone
 
@@ -115,7 +119,8 @@ menu at the top of the sign-in page and look at the voices and contact pages too
 - [ ] Turn on Aeroplane Mode and open the app: its own "can't connect" screen shows, in
       the phone's language. Turn Aeroplane Mode off: the page loads by itself or with
       **Try again**.
-- [ ] Pull down on a page: it refreshes.
+- [ ] Pull down on a page: it refreshes, the turning circle stays until the page is back,
+      and no empty gap is left at the top.
 - [ ] Swipe from the left edge: goes back a page.
 - [ ] Typing in the text box: the keyboard does not cover what you are typing, and the bar
       of tabs is not floating above the keyboard.

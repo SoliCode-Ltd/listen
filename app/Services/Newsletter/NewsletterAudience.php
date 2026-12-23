@@ -8,6 +8,8 @@ use App\Models\NewsletterSuppression;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\RenewalGrace;
+use App\Support\EmailVerification;
+use App\Support\Mail\NeverEmail;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -196,9 +198,10 @@ class NewsletterAudience
                 ->all();
         }
 
+        $excluded = array_flip($this->excludedEmails($newsletter));
         $recipients = [];
         foreach ($emails as $email) {
-            if (! $this->isDeliverableEmail($email)) {
+            if (! $this->isDeliverableEmail($email) || isset($excluded[$email]) || NeverEmail::holds($email)) {
                 continue;
             }
             if (isset($suppressed[$email]) || isset($sent[$email])) {
@@ -222,6 +225,16 @@ class NewsletterAudience
         }
 
         return $recipients;
+    }
+
+    /**
+     * The addresses this newsletter never goes to, whatever its audience.
+     *
+     * @return list<string>
+     */
+    public function excludedEmails(Newsletter $newsletter): array
+    {
+        return $this->parseEmails((string) $newsletter->excluded_emails);
     }
 
     /**
@@ -259,11 +272,45 @@ class NewsletterAudience
         // Phone sign-ins' internal addresses are never emailed (they bounce).
         $query->whereRaw('lower(email) not like ?', ['%@users.listen.local']);
 
+        // People the owner left out of this newsletter by hand.
+        $excluded = $this->excludedEmails($newsletter);
+        if ($excluded !== []) {
+            $query->whereNotIn(DB::raw('lower(email)'), $excluded);
+        }
+
         if ($newsletter->exclude_admins) {
             $query->where(function (Builder $admins): void {
                 $admins->where('is_admin', false)->orWhereNull('is_admin');
             });
         }
+
+        // Addresses the site never writes to, whatever the newsletter's own choices.
+        $never = NeverEmail::addresses();
+        if ($never !== []) {
+            $query->whereNotIn(DB::raw('lower(email)'), $never);
+        }
+        foreach (NeverEmail::domains() as $domain) {
+            // "@example.com": nobody at that domain. The wildcard characters are taken literally.
+            $query->whereRaw("lower(email) not like ? escape '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $domain)]);
+        }
+
+        // An address nobody confirmed is not written to either: an email-and-password account
+        // made since confirmation links began that never pressed its link, holds no paid plan
+        // and never paid (the site never asks a paying member to confirm: App\Support\PaidMember).
+        // It may be a stranger's address or nobody's (a script's sign-ups), and each of those is
+        // a bounce or a spam report against the mailbox every email leaves from.
+        $query->where(function (Builder $known): void {
+            $known->where('users.created_at', '<', EmailVerification::SINCE)
+                ->orWhereNotNull('users.email_verified_at')
+                ->orWhereNotNull('users.phone_verified_at')
+                ->orWhereNotNull('users.google_id')
+                ->orWhereNotNull('users.apple_id')
+                // A paid plan now, also one given by the team or still in its trial.
+                ->orWhereIn('users.id', $this->paidUserIdsQuery())
+                ->orWhereExists(function ($paid): void {
+                    $paid->selectRaw('1')->from('payments')->whereColumn('payments.user_id', 'users.id');
+                });
+        });
 
         if ($newsletter->exclude_unsubscribed) {
             $query->whereNotExists(function ($sub): void {
@@ -296,6 +343,11 @@ class NewsletterAudience
             } else {
                 $query->whereIn('id', $this->userIdsOnPlansQuery($planIds));
             }
+        } elseif ($audience === Newsletter::AUDIENCE_MONTHLY_CARD) {
+            $query->whereIn('id', \App\Support\YearlyInvite::memberIds());
+        } elseif ($audience === Newsletter::AUDIENCE_FORMER_PAID) {
+            $query->whereIn('id', $this->formerPaidUserIdsQuery())
+                ->whereNotIn('id', $this->paidUserIdsQuery());
         } elseif ($audience === Newsletter::AUDIENCE_ALL) {
             // Every registered account that passed the filters above.
         } elseif ($audience === Newsletter::AUDIENCE_CUSTOM) {
@@ -313,6 +365,19 @@ class NewsletterAudience
             ->select('subscriptions.user_id')
             ->whereIn('subscriptions.id', $this->latestActiveSubscriptionIdsQuery())
             ->whereHas('plan', fn (Builder $plan) => $plan->where('price_cents', '>', 0));
+    }
+
+    /**
+     * Everyone who has paid: a payment in the ledger (App\Services\Billing\PaymentLedger), card
+     * or manual, that was not refunded in full. Members' subscriptions keep one row that is
+     * rewritten when a plan ends, so the ledger is what remembers who paid.
+     */
+    private function formerPaidUserIdsQuery(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('payments')
+            ->select('payments.user_id')
+            ->whereNotNull('payments.user_id')
+            ->whereColumn('payments.amount_minor', '>', 'payments.refunded_minor');
     }
 
     /** @param  list<int>  $planIds */

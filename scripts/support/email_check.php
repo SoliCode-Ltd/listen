@@ -5,7 +5,8 @@
  * the site's email goes out, and how the email confirmation is going. Reads,
  * in a READ ONLY database session: the mail setup in use (never a password),
  * the sign-ups since confirmation links began (by how they signed up, and how
- * many confirmed), the app's log lines about links that failed to send, and,
+ * many confirmed), the app's log lines about links that failed to send or
+ * that the sign-up guard held back, and,
  * for one member (MEMBER: an email or a member id), how they signed up and
  * where they stand. Prints member ids, never another member's address, and
  * writes nothing.
@@ -82,6 +83,7 @@ foreach (['email and password', 'Google', 'phone'] as $kind) {
 echo "== The app's log lines about confirmation links and mail since then ==\n";
 $failed = [];
 $mailErrors = 0;
+$held = [];
 foreach (glob(storage_path('logs/*.log')) ?: [] as $file) {
     if ((int) @filemtime($file) < $since->getTimestamp()) {
         continue;
@@ -91,7 +93,12 @@ foreach (glob(storage_path('logs/*.log')) ?: [] as $file) {
         if (! preg_match('/^\[(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)/', $line, $m) || strtotime($m[1].' UTC') < $since->getTimestamp()) {
             continue;
         }
-        if (str_contains($line, 'The email confirmation link was not sent.')) {
+        if (str_contains($line, 'The confirmation link waits for the member to ask for it.')) {
+            // Held back by the sign-up guard (App\Support\Auth\SignUpGuard): by day and reason.
+            preg_match('/"reason":"([a-z_]+)"/', $line, $r);
+            $key = substr($m[1], 0, 10).' '.($r[1] ?? '?');
+            $held[$key] = ($held[$key] ?? 0) + 1;
+        } elseif (str_contains($line, 'The email confirmation link was not sent.')) {
             preg_match('/"error":"((?:[^"\\\\]|\\\\.)*)"/', $line, $e);
             $key = substr($mask(stripcslashes($e[1] ?? '?')), 0, 220);
             $failed[$key] = ($failed[$key] ?? 0) + 1;
@@ -108,6 +115,14 @@ foreach ($failed as $error => $n) {
     echo '    ', $n, ' x ', $error, "\n";
 }
 echo '  other mail errors: ', $mailErrors, "\n";
+$logChannel = (string) config('logging.default');
+echo '  the log keeps lines from level: ', collect($logChannel === 'stack' ? (array) config('logging.channels.stack.channels') : [$logChannel])
+    ->map(fn ($channel) => $channel.' '.(string) config("logging.channels.$channel.level", 'debug'))->implode(', '), " (a link held back is written at \"info\")\n";
+echo '  links held back by the sign-up guard (', config('listen.signup.guard') === null ? 'not on this server yet' : (config('listen.signup.guard') ? 'on' : 'SWITCHED OFF'), '): ', array_sum($held), "\n";
+ksort($held);
+foreach ($held as $key => $n) {
+    echo '    ', $key, ': ', $n, "\n";
+}
 
 $member = trim((string) getenv('MEMBER'));
 if ($member !== '') {

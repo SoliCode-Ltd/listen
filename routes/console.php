@@ -50,10 +50,18 @@ foreach ([
 Schedule::command('listen:billing-sync')->cron('13-59/15 * * * *')->withoutOverlapping(60);
 Schedule::command('listen:billing-reminders')->dailyAt('09:00')->withoutOverlapping(120);
 Schedule::command('listen:billing-enforce-grace')->hourlyAt(18)->withoutOverlapping(50);
+// Extra credits left when a period ends: on to the next period, or ended with the plan (ExtraCredits).
+// After the grace job, so a plan it ends is already over.
+Schedule::command('listen:extra-credits-settle')->hourlyAt(27)->withoutOverlapping(50);
+// The owner's send of the credits-ended email to members who already ran out: a few a minute while it is going.
+Schedule::command('listen:credits-ended-backfill')->everyMinute()->withoutOverlapping(10);
 Schedule::command('plans:expire-discounts')->cron('1-59/5 * * * *')->withoutOverlapping(10);
 // A declined first payment or a checkout left without paying: the follow-up emails that are due,
 // and who bought a plan since (App\Services\Billing\PurchaseFollowUps).
 Schedule::command('listen:purchase-follow-ups')->cron('2-59/5 * * * *')->withoutOverlapping(10);
+// A voice that failed twice on a fault of ours: the apology its member is owed, once the voices are
+// seen working again (App\Services\Newsletter\ApologyEmail). Nothing goes out while it is switched off.
+Schedule::command('listen:apology-emails')->cron('4-59/5 * * * *')->withoutOverlapping(10);
 // Paid plans for ChatGPT Ads that could not be sent the moment they were paid (ChatGptAdsConversions).
 Schedule::command('listen:chatgpt-ads-send')->cron('3-59/5 * * * *')->withoutOverlapping(10);
 // Lower plans whose day has come take over (paid by hand, or by card after a plan paid by hand).
@@ -80,6 +88,10 @@ Schedule::command('passport:purge --hours=168')->dailyAt('03:30')->withoutOverla
 // The overlap lock lapses after 10 minutes, so a run that died never stops the next ones for long.
 Schedule::command('listen:expire-stuck-generations')->cron('1-59/5 * * * *')->withoutOverlapping(10);
 
+// Texts whose content check could not be done when their voice was made: read again, and a
+// voice that should not have been made is hidden (App\Console\Commands\RecheckUncheckedTextsCommand).
+Schedule::command('listen:recheck-unchecked-texts')->cron('4-59/5 * * * *')->withoutOverlapping(10);
+
 // Dub my video: give back the credits of stuck dubs, move finished videos to Google Drive
 // and delete old server copies (App\Console\Commands\PruneVideoDubsCommand).
 Schedule::command('dubs:prune')->cron('9-59/10 * * * *')->withoutOverlapping(30);
@@ -94,6 +106,20 @@ Schedule::command('voice-design:prune')->cron('16,46 * * * *')->withoutOverlappi
 
 // Listen Agents: calls whose browser went quiet are charged up to their last sign of life.
 Schedule::command('agents:settle-calls')->everyMinute()->withoutOverlapping(5);
+
+// Agents on WhatsApp: messages still waiting are answered, replies Meta could not take are sent
+// again (App\Console\Commands\AnswerWhatsAppCommand). In the background: an answer can take a while.
+Schedule::command('agents:whatsapp')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
+// Pay links (App\Services\Billing\PayLinkCheckout): payments whose page was closed get their account,
+// abandoned ones are let go, expired links close. Nothing before the table exists, and nothing on a
+// server that may not act on customers (App\Console\Commands\SweepPayLinksCommand).
+Schedule::command('pay-links:sweep')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
+// The public site says an agent answers WhatsApp only while members can connect a number. When
+// that changes (a setting, or the sign-up keys in .env), the kept sitemap and page copies are let
+// go and the search engines are told (App\Console\Commands\AnnounceWhatsAppPagesCommand).
+Schedule::command('seo:announce-whatsapp')->cron('2-59/10 * * * *')->withoutOverlapping(10);
 
 // Admin → Suspicious Users' list and its badge, worked out ahead of time (App\Services\DemoSuspects),
 // every ten minutes: well within the 15 minutes the list is kept, so an admin never waits for it.
@@ -111,5 +137,8 @@ Schedule::command('listen:warm-business-stats')->cron('2-59/10 * * * *')->withou
 Schedule::command('agents:read-links')->hourlyAt(33)->withoutOverlapping(30);
 // Every page of live agents' websites, for what callers ask (AgentSite): never read, or not for a week.
 Schedule::command('agents:read-websites')->hourlyAt(48)->withoutOverlapping(30);
+// Listen's own agents: their guide to Listen rewritten from the plans, prices and features as they
+// are now, so a change in the admin reaches what they say within the hour (HouseAgentCommand).
+Schedule::command('agents:house --knowledge')->hourlyAt(41)->withoutOverlapping(10);
 // Listen Agents: call recordings older than CallRecordings::KEEP_DAYS days go (the call's words stay).
 Schedule::call(fn () => CallRecordings::prune())->name('agents:prune-recordings')->dailyAt('04:10')->withoutOverlapping(60);

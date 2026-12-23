@@ -446,7 +446,8 @@ class AgentChatTest extends TestCase
 
         $this->assertStringContainsString('You are Sara, the AI assistant of Cairo Smiles. You answer its customers in a written chat on its website.', $chat);
         $this->assertStringContainsString('# How you write', $chat);
-        $this->assertStringContainsString('WRITE IN ARABIC. Reply in English only when the customer writes to you in English.', $chat);
+        $this->assertStringContainsString('WRITE IN ARABIC, with English words only for what the customer must find or type exactly as it is written', $chat);
+        $this->assertStringContainsString('Reply in English only when the customer writes to you in English, and then write every word in English, with no Arabic letters at all', $chat);
         $this->assertStringContainsString('press the call button at the top of this chat', $chat);
         $this->assertStringContainsString('The customer has already read this greeting from you: "أهلًا بيك"', $chat);
         foreach (['# How you speak', 'end_call', 'digit by digit', 'AI voice assistant', 'read it back'] as $spoken) {

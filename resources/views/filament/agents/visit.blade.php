@@ -17,7 +17,7 @@
                 <span class="lsa-muted">{{ $part->started_at?->format('j M, H:i:s') }} · {{ $R::CHANNELS[$part->channel] ?? $part->channel }}</span>
             </div>
             <dl class="lsa-visit-figs">
-                <div><dt>Length</dt><dd>{{ $R::isChat($part) ? $A::plural($R::replies($part), 'reply', 'replies') : $A::clock($part->isLive() ? $R::secondsSoFar($part) : (int) $part->duration_seconds) }}</dd></div>
+                <div><dt>Length</dt><dd>{{ $R::isChat($part) ? $R::repliesLine($R::replies($part), $R::unsentReplies($part)) : $A::clock($part->isLive() ? $R::secondsSoFar($part) : (int) $part->duration_seconds) }}</dd></div>
                 <div><dt>Credits</dt><dd>{{ $part->free ? 'Free' : number_format((int) $part->credits) }}</dd></div>
                 <div><dt>Cost to us</dt><dd>{{ $part->cost_usd !== null ? '$'.number_format((float) $part->cost_usd, 5) : '—' }}</dd></div>
                 <div><dt>How it stands</dt><dd>{{ $R::STATUS_BADGES[$R::statusKey($part)] ?? $part->status }}{{ $R::endReasonLabel($part->end_reason) ? ' · '.$R::endReasonLabel($part->end_reason) : '' }}</dd></div>

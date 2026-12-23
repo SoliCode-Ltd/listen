@@ -2,42 +2,44 @@
 
 namespace App\Filament\Pages;
 
-use App\Support\SpeechText;
-use App\Support\Pronunciations;
-use App\Services\Tts\GeminiKeyManager;
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Toggle;
-use Filament\Forms\Components\Placeholder;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Tabs;
-use Filament\Schemas\Components\Tabs\Tab;
-use Filament\Forms\Components\Repeater;
-use Filament\Schemas\Components\Actions;
-use Filament\Actions\Action;
-use Filament\Forms\Components\Textarea;
 use App\Models\SiteSetting;
 use App\Models\Voice;
+use App\Services\ContentSafety\TextContentCheck;
+use App\Services\Tts\GeminiKeyManager;
 use App\Support\GeminiTtsModel;
+use App\Support\Pronunciations;
+use App\Support\SpeechText;
 use App\Support\StandardVoiceEngine;
+use App\Support\Tashkeel\AutoReadings;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
-use Filament\Forms;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 
 class TtsSettings extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-speaker-wave';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-speaker-wave';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'System';
+    protected static string|\UnitEnum|null $navigationGroup = 'System';
 
     protected static ?int $navigationSort = 2;
 
@@ -54,7 +56,11 @@ class TtsSettings extends Page implements HasForms
             'tts_mode' => SiteSetting::get('tts_mode', config('listen.tts.mode', 'google')),
             StandardVoiceEngine::SETTING_KEY => StandardVoiceEngine::current(),
             SpeechText::SETTING => SpeechText::enabled(),
-            Pronunciations::SETTING => Pronunciations::enabled(),
+            Pronunciations::SETTING => Pronunciations::mode(),
+            Pronunciations::MEMBERS_SETTING => implode(', ', Pronunciations::testMembers()),
+            TextContentCheck::ENABLED_SETTING => TextContentCheck::enabled(),
+            AutoReadings::SETTING => AutoReadings::mode(),
+            AutoReadings::MEMBERS_SETTING => implode(', ', AutoReadings::testMembers()),
 
             // Gemini config
             'gemini_api_key_set' => count(app(GeminiKeyManager::class)->getAllKeys()) > 0,
@@ -71,6 +77,7 @@ class TtsSettings extends Page implements HasForms
             'tts_default_emotion_ar' => TtsStudioConfig::defaultEmotion('ar'),
             'tts_default_emotion_en' => TtsStudioConfig::defaultEmotion('en'),
             'tts_default_dialect_ar' => TtsStudioConfig::defaultDialect('ar'),
+            TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING => TtsStudioConfig::dialectByCountry(),
             'tts_default_dialect_en' => TtsStudioConfig::defaultDialect('en'),
 
             // Admin-extensible catalogs
@@ -124,10 +131,39 @@ class TtsSettings extends Page implements HasForms
                             ->helperText('Before a voice is read, abbreviations that would pause like the end of a sentence are written out (د. أحمد → دكتور أحمد, الساعة ٩ م → الساعة ٩ مساءً, Dr. Lee → Dr Lee, e.g. → for example), and doubled marks (!!! ؟؟) become one. Only abbreviations with one meaning where they stand are changed. The member\'s text in their history is never changed.')
                             ->default(true)
                             ->columnSpanFull(),
-                        Toggle::make(Pronunciations::SETTING)
-                            ->label('Members\' pronunciations (the «النطق» button)')
-                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Separate from smoothing above.')
-                            ->default(false)
+                        Select::make(Pronunciations::SETTING)
+                            ->label('Members\' pronunciations (the «النُطق» button)')
+                            ->options([
+                                Pronunciations::OFF => 'Off',
+                                Pronunciations::ADMINS => 'Admin accounts only',
+                                Pronunciations::TEST => 'Test accounts only',
+                                Pronunciations::ON => 'On for everyone',
+                            ])
+                            ->default(Pronunciations::OFF)
+                            ->required()
+                            ->helperText('On: members save how a word should be said, from the «النُطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
+                        TextInput::make(Pronunciations::MEMBERS_SETTING)
+                            ->label('Pronunciation test accounts (member ids)')
+                            ->helperText('Used by "Test accounts only": the member ids who get the «النُطق» button, separated by commas.')
+                            ->maxLength(500),
+                        Select::make(AutoReadings::SETTING)
+                            ->label('Automatic pronunciation of words with two readings')
+                            ->options([
+                                AutoReadings::OFF => 'Off',
+                                AutoReadings::TEST => 'Test accounts only',
+                                AutoReadings::ON => 'On for everyone',
+                            ])
+                            ->default(AutoReadings::OFF)
+                            ->required()
+                            ->helperText('Before a premium voice reads an Arabic text, the few words it could say as the wrong word (علم، عقد، a name like جدة) are marked and the voice is told what each means. The member\'s text, history and charge stay as written. Only for one premium voice set to Fusha or to no dialect, a text read in one piece and without tags; everything else is read as today. Off: exactly as today.'),
+                        TextInput::make(AutoReadings::MEMBERS_SETTING)
+                            ->label('Test accounts (member ids)')
+                            ->helperText('Used by "Test accounts only": the member ids whose voices go through the step, separated by commas.')
+                            ->maxLength(500),
+                        Toggle::make(TextContentCheck::ENABLED_SETTING)
+                            ->label('Read every text before a voice is made (content check)')
+                            ->helperText('On: before any voice is made, the text and the member\'s own direction are read for their meaning, and sexual content is refused however it is spelled, for every member, paying or not. Nothing is charged for a refused text, and each one is listed under Content → Blocked generations. If the reader does not answer, the voice is still made and its text is read again within minutes; a voice that should not have been made is then hidden from the member. Off: only the word list checks texts. Leave this on.')
+                            ->default(true)
                             ->columnSpanFull(),
                     ]),
 
@@ -206,8 +242,14 @@ class TtsSettings extends Page implements HasForms
                                             ->options($emotionOptions)
                                             ->searchable()
                                             ->required(),
+                                        Toggle::make(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING)
+                                            ->label("Start each member on their own country's dialect")
+                                            ->helperText('A member in Saudi Arabia starts on Saudi, in Kuwait on Kuwaiti, in Egypt on Egyptian, and so on; a member anywhere else starts on Modern Standard Arabic. They can still pick any dialect. Off: everyone starts on the Default Arabic Dialect below.')
+                                            ->live()
+                                            ->columnSpanFull(),
                                         Select::make('tts_default_dialect_ar')
                                             ->label('Default Arabic Dialect')
+                                            ->helperText(fn (Get $get): ?string => $get(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING) ? "While the switch above is on, the studio, the demo, the dub studio and the browser extension start on the member's country's dialect instead; the developer API still uses this one." : null)
                                             ->options(['' => 'Auto-detect'] + $arabicDialectOptions)
                                             ->searchable(),
                                         Select::make('tts_default_dialect_en')
@@ -288,6 +330,10 @@ class TtsSettings extends Page implements HasForms
             'tts_mode',
             SpeechText::SETTING,
             Pronunciations::SETTING,
+            Pronunciations::MEMBERS_SETTING,
+            TextContentCheck::ENABLED_SETTING,
+            AutoReadings::SETTING,
+            AutoReadings::MEMBERS_SETTING,
             StandardVoiceEngine::SETTING_KEY,
             'gemini_default_voice',
             'gemini_timeout_seconds',
@@ -299,6 +345,7 @@ class TtsSettings extends Page implements HasForms
             'tts_default_emotion_en',
             'tts_default_dialect_ar',
             'tts_default_dialect_en',
+            TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING,
         ];
 
         foreach ($scalarKeys as $key) {
@@ -351,7 +398,7 @@ class TtsSettings extends Page implements HasForms
     }
 
     /**
-     * @return array<int, \Filament\Schemas\Components\Component>
+     * @return array<int, Component>
      */
     private function catalogRowSchema(): array
     {
@@ -373,7 +420,7 @@ class TtsSettings extends Page implements HasForms
     }
 
     /**
-     * @return array<int, \Filament\Schemas\Components\Component>
+     * @return array<int, Component>
      */
     private function styleCatalogRowSchema(): array
     {
@@ -393,7 +440,7 @@ class TtsSettings extends Page implements HasForms
     }
 
     /**
-     * @return array<int, \Filament\Schemas\Components\Component>
+     * @return array<int, Component>
      */
     private function emotionCatalogRowSchema(): array
     {

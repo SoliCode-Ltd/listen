@@ -2,35 +2,37 @@
 
 namespace App\Filament\Pages;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Toggle;
-use Filament\Forms\Components\Placeholder;
-use Filament\Schemas\Components\Fieldset;
-use Filament\Schemas\Components\Actions;
-use Filament\Actions\Action;
 use App\Models\ChatGptAdsEvent;
-use App\Services\Billing\ChatGptAdsConversions;
 use App\Models\SiteSetting;
+use App\Services\Billing\ChatGptAdsConversions;
+use App\Support\Clarity;
+use App\Support\PageCopies;
 use App\Support\SeoHelper;
 use App\Support\SeoSettingDefaults;
-use Filament\Forms;
+use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 
 class SeoSettings extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-magnifying-glass';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-magnifying-glass';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'System';
+    protected static string|\UnitEnum|null $navigationGroup = 'System';
 
     protected static ?int $navigationSort = 2;
 
@@ -83,6 +85,9 @@ class SeoSettings extends Page implements HasForms
             'google_tag_head_code' => SiteSetting::get('google_tag_head_code', ''),
             'facebook_pixel_code' => SiteSetting::get('facebook_pixel_code', ''),
             'custom_head_code' => SiteSetting::get('custom_head_code', ''),
+            Clarity::ENABLED => (string) SiteSetting::get(Clarity::ENABLED, '0') === '1',
+            Clarity::PROJECT => SiteSetting::get(Clarity::PROJECT, ''),
+            PageCopies::ENABLED => PageCopies::enabled(),
             'purchase_event_code' => SiteSetting::get('purchase_event_code', ''),
             ChatGptAdsConversions::ENABLED => (string) SiteSetting::get(ChatGptAdsConversions::ENABLED, '0') === '1',
             ChatGptAdsConversions::PIXEL_ID => SiteSetting::get(ChatGptAdsConversions::PIXEL_ID, ''),
@@ -391,6 +396,39 @@ class SeoSettings extends Page implements HasForms
                             ]),
                     ]),
 
+                Section::make('Visit recordings (Clarity)')
+                    ->description('Heatmaps and recordings of visits in Microsoft Clarity: where visitors click and tap, how far they scroll and where they leave. On the live site only: the public pages for visitors not signed in (home, pricing, samples, feature and dialect pages, developers, legal, contact, sign-in and sign-up) and the free demo for members trying it. Never in the studio, the account or billing pages, for paying members or the team, inside the apps, for visitors from the UK, the EEA or Switzerland, or for a visitor who turned it off on the cookie policy page. What visitors type, e-mail addresses and the member\'s name are hidden. The privacy and cookie policies name it, as its terms ask.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make(Clarity::ENABLED)
+                            ->label('Record visits')
+                            ->helperText('Needs the project ID. Turned off, no page loads it.')
+                            ->columnSpanFull(),
+                        TextInput::make(Clarity::PROJECT)
+                            ->label('Clarity project ID')
+                            ->helperText('The short code at the end of the install code Clarity gives you (Settings → Setup), for example zguy8b887j.')
+                            ->maxLength(20)
+                            ->regex('/^[A-Za-z0-9]{6,20}$/'),
+                    ]),
+
+                Section::make('Fast public pages')
+                    ->description('The server builds each public page once and gives the same copy to the visitors after it for up to 10 minutes, so the page opens faster. Only for visitors not signed in and only the pages that are the same for everyone: home, voice samples, voice agents, the dialect, accent, feature and guide pages, developers and the legal pages. Never pricing, pages with a form, the studio, account or billing, signed-in members, the apps, or a link with ad or campaign codes. The copies are cleared when you save here, when a setting, plan, voice or voice sample changes, and after every deploy.')
+                    ->schema([
+                        Toggle::make(PageCopies::ENABLED)
+                            ->label('Keep copies of the public pages')
+                            ->helperText('Turned off, every page is built for each visitor, as before.'),
+                        Actions::make([
+                            Action::make('clear_page_copies')
+                                ->label('Clear the copies now')
+                                ->icon('heroicon-o-arrow-path')
+                                ->color('gray')
+                                ->action(function (): void {
+                                    PageCopies::forget();
+                                    Notification::make()->title('Copies cleared: the next visitor of each page gets it built afresh.')->success()->send();
+                                }),
+                        ])->key('page_copies_actions'),
+                    ]),
+
                 Section::make('Crawl Controls')
                     ->columns(2)
                     ->schema([
@@ -440,7 +478,7 @@ class SeoSettings extends Page implements HasForms
     }
 
     /**
-     * @return array<int, \Filament\Schemas\Components\Component>
+     * @return array<int, Component>
      */
     private function perPageSeoSchema(): array
     {
@@ -516,7 +554,7 @@ class SeoSettings extends Page implements HasForms
     }
 
     /**
-     * @return array<int, \Filament\Schemas\Components\Component>
+     * @return array<int, Component>
      */
     private function landingPageSchema(): array
     {
@@ -562,6 +600,8 @@ class SeoSettings extends Page implements HasForms
         }
 
         SiteSetting::flushGroupCache('seo');
+        // Also when a field went back to the site's own text (a delete fires no event).
+        PageCopies::forget();
 
         Notification::make()
             ->title('SEO settings saved')

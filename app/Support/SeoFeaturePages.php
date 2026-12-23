@@ -339,7 +339,7 @@ final class SeoFeaturePages
                 'use_cases_intro' => 'كلما احتجت إلى ما قيل مكتوباً.',
                 'use_cases' => [
                     ['title' => 'البودكاست والمقابلات', 'body' => 'نص كل حلقة مع اسم كل ضيف، جاهز للنشر أو الاقتباس.'],
-                    ['title' => 'ترجمة الفيديو', 'body' => 'ترجمات مرئية SRT وVTT متزامنة مع الصوت، لمقاطع يوتيوب والريلز والدورات.'],
+                    ['title' => 'ترجمة الفيديو', 'body' => 'ترجمات مرئية SRT وVTT متزامنة مع الصوت، لفيديوهات التواصل الاجتماعي والدورات.'],
                     ['title' => 'الاجتماعات والمكالمات', 'body' => 'محضر بمن قال ماذا، تبحث فيه لاحقاً.'],
                     ['title' => 'الدروس والمحاضرات', 'body' => 'نسخة مكتوبة من الدرس يقرؤها الطلاب ويبحثون فيها.'],
                 ],
@@ -372,7 +372,7 @@ final class SeoFeaturePages
             'use_cases_intro' => 'Whenever you need what was said in writing.',
             'use_cases' => [
                 ['title' => 'Podcasts and interviews', 'body' => 'A transcript of every episode with each guest named, ready to publish or quote.'],
-                ['title' => 'Video subtitles', 'body' => 'SRT and VTT subtitles timed to the voice, for YouTube, Reels and courses.'],
+                ['title' => 'Video subtitles', 'body' => 'SRT and VTT subtitles timed to the voice, for social media videos and courses.'],
                 ['title' => 'Meetings and calls', 'body' => 'Notes of who said what, to search later.'],
                 ['title' => 'Lessons and lectures', 'body' => 'A written version of the lesson for students to read and search.'],
             ],

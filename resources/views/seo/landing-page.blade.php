@@ -15,6 +15,14 @@
       ['label' => __('ui.nav.pricing'), 'url' => route('pricing'), 'page' => 'pricing'],
       ['label' => __('ui.nav.extension'), 'url' => route('browsers-extension.page'), 'page' => 'extension'],
     ];
+    // The price comparison page, under a label that names no one (App\Support\SeoComparePages).
+    if (\App\Support\SeoComparePages::available()) {
+      $relatedLinks[] = ['label' => $isArabic ? 'مقارنة الأسعار' : 'Compare prices', 'url' => route('seo.compare'), 'page' => \App\Support\SeoComparePages::PAGE];
+    }
+    // The agent on WhatsApp, only while members can connect a number (App\Support\SeoWhatsAppPage).
+    if (\App\Support\SeoWhatsAppPage::mentioned()) {
+      $relatedLinks[] = ['label' => \App\Support\SeoWhatsAppPage::linkLabel($isArabic ? 'ar' : 'en'), 'url' => route('seo.whatsapp'), 'page' => \App\Support\SeoWhatsAppPage::PAGE];
+    }
     $relatedLinks = array_values(array_filter($relatedLinks, fn ($link) => $link['page'] !== $page));
     $breadcrumbs = \App\Support\SeoHelper::breadcrumbs($page);
     $voiceLocale = $isArabic ? 'ar' : 'en';
@@ -58,6 +66,12 @@
           : ($isArabic ? 'واجهة برمجية لتحويل النص إلى صوت' : 'Text to speech API')],
       ];
     }
+    // Guides: how-to articles (App\Support\SeoGuides), on every search page.
+    $voiceSections[] = [
+      'title' => $isArabic ? 'أدلة' : 'Guides',
+      'links' => array_map(fn ($l) => ['url' => route('seo.guide', ['guide' => $l['slug']]), 'label' => $l['label']], \App\Support\SeoGuides::links($voiceLocale)),
+      'all' => ['url' => route('seo.guides'), 'label' => $isArabic ? 'كل الأدلة' : 'All guides'],
+    ];
       $voiceSections[] = [
       'title' => __('ui.footer.solutions'),
       'links' => array_map(fn ($l) => ['url' => $l['url'], 'label' => $l['label']], $relatedLinks),
@@ -172,19 +186,18 @@
       </section>
     @endif
 
-    @if(! empty($pageContent['words_title']))
+    {{-- Only with words to show: the intro ends "for example:". --}}
+    @if(! empty($pageContent['words_title']) && ! empty($pageContent['words']))
       <section class="sp-row">
         <div class="sp-head">
           <h2>{{ $pageContent['words_title'] }}</h2>
           <p>{{ $pageContent['words_intro'] ?? '' }}</p>
         </div>
-        @if(! empty($pageContent['words']))
-          <ul class="sp-body sp-chips sp-words" lang="ar" dir="rtl">
-            @foreach($pageContent['words'] as $word)
-              <li>{{ $word }}</li>
-            @endforeach
-          </ul>
-        @endif
+        <ul class="sp-body sp-chips sp-words" lang="ar" dir="rtl">
+          @foreach($pageContent['words'] as $word)
+            <li>{{ $word }}</li>
+          @endforeach
+        </ul>
       </section>
     @endif
 

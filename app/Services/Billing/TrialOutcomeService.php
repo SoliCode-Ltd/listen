@@ -43,7 +43,7 @@ class TrialOutcomeService
         $trial->forceFill(array_filter([
             'plan_id' => $plan->id,
             'billing_cycle' => $cycle,
-            'amount_cents' => $cycle === 'yearly' ? $plan->getEffectiveYearlyPriceCents() : (int) $plan->price_cents,
+            'amount_cents' => $cycle === 'yearly' ? $plan->getEffectiveYearlyPriceCents() : $plan->getStandingPriceCents(),
             'quota_plan_id' => $cap?->id,
             'chars_limit' => $cap ? (int) $cap->monthly_chars : null,
             'minutes_limit' => $cap ? (int) $cap->monthly_minutes : null,

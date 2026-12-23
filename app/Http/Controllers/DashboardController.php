@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\VoiceRating;
+use App\Services\Ratings\VoiceRatings;
 use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\ClonedVoice;
 use App\Models\DemoVoiceGeneration;
 use App\Models\DesignedVoice;
+use App\Models\ManualPaymentRequest;
 use App\Models\Plan;
 use App\Rules\DoesNotContainProfanity;
 use App\Services\Api\ApiAccountSummary;
@@ -14,6 +17,7 @@ use App\Services\Api\ApiSpeechService;
 use App\Services\AudioGenerationRecorder;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
+use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\MemberUsageMeter;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
@@ -23,12 +27,15 @@ use App\Support\AudioEffects;
 use App\Support\AudioFiles;
 use App\Support\AudioUrl;
 use App\Support\CreditPeriod;
+use App\Support\Credits;
 use App\Support\DialogueSpeakers;
 use App\Support\EmailVerification;
 use App\Support\GeminiVocalTags;
 use App\Support\GenerationMessage;
 use App\Support\GenerationSource;
+use App\Support\HiddenAudio;
 use App\Support\InApp\InApp;
+use App\Support\KeepWords;
 use App\Support\PlanFeatures;
 use App\Support\PlanPricingLines;
 use App\Support\PlanUsageGuard;
@@ -77,6 +84,13 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(self::HISTORY_PAGE)
             ->get();
+        // The member's ratings of these voices, read once for the page ("Did this sound right?").
+        $ratings = app(VoiceRatings::class);
+        $jobRatings = $ratings->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
+        $demoRatings = $ratings->forPage(VoiceRating::KIND_DEMO, array_column($demoHistoryJobs, 'id'));
+        foreach ($demoHistoryJobs as $i => $demoJob) {
+            $demoHistoryJobs[$i]['rating'] = $demoRatings[(int) $demoJob['id']] ?? null;
+        }
 
         $reusePreset = null;
         $reuseDisplayNumber = (int) $request->integer('reuse');
@@ -220,6 +234,20 @@ class DashboardController extends Controller
             'developerApi' => $developerApi,
             'usage' => $usage,
             'usageSnapshot' => $usageSnapshot,
+            // A paid member who can add extra credits now (the studio's dialog and its buttons). Inside the
+            // Android app they are added in the phone's browser (a popup leads there: extraCreditsInApp);
+            // the iPhone app never leads to a place to pay, so it offers nothing (InApp::offersUpgradeOnWeb).
+            'canBuyExtraCredits' => $canBuyExtraCredits = app(ExtraCredits::class)->status($userId) === ExtraCredits::STATUS_OK
+                && (! InApp::active($request) || InApp::offersUpgradeOnWeb($request)),
+            'extraCreditsInApp' => InApp::active($request),
+            // Set when the studio may open that dialog by itself, once: the credits have run out (less than
+            // a minute of voice is left) and no transfer is waiting. It names this running-out, so the
+            // browser shows it one time and again only after more credits were added and used up.
+            'extraCreditsAutoOpenKey' => $canBuyExtraCredits && ExtraCredits::opensByItself()
+                && (int) ($usageSnapshot['remaining_chars'] ?? 0) < Credits::PER_MINUTE
+                && ! ManualPaymentRequest::query()->extraCredits()->where('user_id', $userId)->where('status', ManualPaymentRequest::STATUS_PENDING)->exists()
+                    ? $userId.':'.CreditPeriod::current($userId)['key'].':'.(int) ($usageSnapshot['plan_chars'] ?? 0)
+                    : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
@@ -229,6 +257,7 @@ class DashboardController extends Controller
                 fn (array $line): bool => $line['label'] !== __('ui.pricing.lines.label_card_needed'),
             )),
             'jobs' => $jobs,
+            'jobRatings' => $jobRatings,
             // Where "Show older voices" goes on from, while there are older ones.
             'olderJobsBefore' => $stats['total'] > $jobs->count() ? (int) $jobs->min('id') : null,
             'stats' => $stats,
@@ -253,7 +282,8 @@ class DashboardController extends Controller
                 'ar' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                     'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
+                    'dialect' => TtsStudioConfig::startingDialect('ar', $request->user(), $request),
                 ],
                 'en' => [
                     'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -347,11 +377,14 @@ class DashboardController extends Controller
             // Studio parameters
             'dialect' => ['nullable', 'string', 'max:10'],
             'performance_style' => ['nullable', 'string', 'in:'.implode(',', $performanceStyleValues)],
-            'style_prompt' => ['nullable', 'string', 'max:2000'],
+            // The voice engine reads the direction too, so a listed word is refused in it as well.
+            'style_prompt' => ['nullable', 'string', 'max:2000', new DoesNotContainProfanity(app(ProfanityFilter::class))],
             'emotion' => ['nullable', 'string', 'in:'.implode(',', $emotionValues)],
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
             'audio_effect' => ['nullable', 'string', 'in:'.implode(',', AudioEffects::keys())],
+            // "Keep my words exactly" (App\Support\KeepWords): the dialect changes the accent, never the words.
+            'keep_words' => ['nullable', 'boolean'],
         ] + DialogueSpeakers::rules(), [
             'performance_style.in' => __('ui.backend.performance_style_invalid'),
             'emotion.in' => __('ui.backend.emotion_invalid'),
@@ -466,6 +499,8 @@ class DashboardController extends Controller
                 'style_prompt' => $studioOptions['style_prompt'],
                 'emotion' => $studioOptions['emotion'],
                 'on_default' => $onDefault,
+                // Not with "Translate before speaking": a translation is never the member's own words.
+                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier) && ! ($validated['translate'] ?? false),
                 'speed' => $studioOptions['speed'],
                 'pitch' => $studioOptions['pitch'],
                 // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.
@@ -602,6 +637,7 @@ class DashboardController extends Controller
             ->latest('id')
             ->limit(5)
             ->get()
+            ->tap(fn ($found) => app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $found->pluck('id')->all()))
             ->map(fn (AudioGeneration $job): array => $this->buildJobPayload($job, $voiceNameMap))
             ->values()
             ->all();
@@ -629,6 +665,7 @@ class DashboardController extends Controller
             ->get();
         $hasMore = $jobs->count() > self::HISTORY_PAGE;
         $jobs = $jobs->take(self::HISTORY_PAGE);
+        app(VoiceRatings::class)->forPage(VoiceRating::KIND_AUDIO, $jobs->pluck('id')->all());
 
         return response()->json([
             'ok' => true,
@@ -650,7 +687,8 @@ class DashboardController extends Controller
     public function destroy(Request $request, AudioGeneration $job)
     {
         $userId = (int) auth()->id();
-        if ((int) $job->user_id !== $userId) {
+        // A voice an admin hid is kept for the admin: the member cannot delete it either.
+        if ((int) $job->user_id !== $userId || HiddenAudio::isHidden($job)) {
             abort(404);
         }
 
@@ -886,6 +924,7 @@ class DashboardController extends Controller
     private function buildJobPayload(AudioGeneration $job, array $voiceNameMap): array
     {
         $job->loadMissing('textItem:id,title');
+        $canReuse = $job->hasReusableSettings();
 
         return [
             'id' => (int) $job->id,
@@ -906,12 +945,14 @@ class DashboardController extends Controller
             'note' => $this->environmentNote($job),
             'created_human' => $job->created_at?->diffForHumans(),
             'created_at_ts' => $job->created_at?->getTimestamp(),
-            'can_reuse_settings' => $job->hasReusableSettings(),
-            'reuse_url' => $job->hasReusableSettings()
+            'can_reuse_settings' => $canReuse,
+            'reuse_url' => $canReuse
                 ? route('dashboard', ['reuse' => $job->displayNumber()]).'#generateVoiceSection'
                 : null,
             'is_demo_history' => false,
             'row_key' => 'audio:'.$job->id,
+            // The member's "Did this sound right?" on it, if any.
+            'rating' => app(VoiceRatings::class)->forClip(VoiceRating::KIND_AUDIO, (int) $job->id),
         ];
     }
 
@@ -1083,7 +1124,9 @@ class DashboardController extends Controller
 
     private function userHistoryQuery(int $userId)
     {
-        return AudioGeneration::query()
+        // Never a voice an admin hid from the member: it cannot be listed, played, reused,
+        // downloaded or deleted from here (App\Support\HiddenAudio).
+        return HiddenAudio::visible(AudioGeneration::query())
             ->where('user_id', $userId)
             ->where(function ($query): void {
                 $query->whereDoesntHave('textItem')
@@ -1135,7 +1178,7 @@ class DashboardController extends Controller
     {
         $leave = [];
         if ($planTier !== VoiceTier::HD) {
-            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion');
+            array_push($leave, 'dialect', 'dialect_auto', 'performance_style', 'style_prompt', 'emotion', KeepWords::KEY);
         }
         if (! $customPrompt) {
             $leave[] = 'style_prompt';

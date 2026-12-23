@@ -9,6 +9,7 @@ use App\Services\Api\ApiSpeechService;
 use App\Support\Api\ApiError;
 use App\Support\Api\ApiPresenter;
 use App\Support\AudioFormats;
+use App\Support\HiddenAudio;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,7 +71,14 @@ class HistoryController extends Controller
     public function audio(Request $request, string $historyItemId): Response
     {
         $generation = $this->find($request, $historyItemId);
-        if ($generation->status !== 'done' || blank($generation->audio_path)) {
+        // A failed generation never gets audio: its own answer, so a caller waiting on "not ready" stops.
+        if ($generation->status === 'failed') {
+            throw ApiError::invalid('audio_failed', 'This generation failed, so it has no audio. Nothing was charged for it; generate it again.', 'history_item_id');
+        }
+        if ($generation->status === 'done' && blank($generation->audio_path)) {
+            throw new ApiError(410, ApiError::TYPE_INVALID_REQUEST, 'audio_expired', 'The audio file for this history item is no longer stored.', 'history_item_id');
+        }
+        if ($generation->status !== 'done') {
             throw ApiError::invalid('audio_not_ready', 'This history item has no audio yet (status: '.ApiPresenter::status($generation->status).').', 'history_item_id', 409);
         }
 
@@ -114,7 +122,8 @@ class HistoryController extends Controller
      */
     private function historyQuery(Request $request): Builder
     {
-        return AudioGeneration::query()
+        // Never a voice an admin hid from the member (App\Support\HiddenAudio).
+        return HiddenAudio::visible(AudioGeneration::query())
             ->where('user_id', $request->user()->id)
             ->where(function (Builder $query): void {
                 $query->whereDoesntHave('textItem')

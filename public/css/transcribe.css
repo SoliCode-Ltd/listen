@@ -621,18 +621,13 @@ html[dir="rtl"] .tr-ledger tr.is-leaving { transform: translateX(-10px); }
   .tr-usage-item strong { font-size: .88rem; }
 }
 
-/* Phones: the editor's menus (the language it is shown in, downloads) open as a sheet from the foot of
-   the screen, the whole width, over the page dimmed, so none is ever cut at the side. */
-@media (max-width: 640px) {
-  .tr-ed-bar .tr-menu.is-open::before { content: ""; position: fixed; inset: 0; z-index: 65; background: rgba(10, 8, 24, .42); animation: tr-fade-in .18s ease both; }
-  .tr-ed-bar .tr-menu .tr-menu-list, .tr-ed-bar .tr-menu.is-up .tr-menu-list { position: fixed; inset: auto 10px calc(10px + env(safe-area-inset-bottom)) 10px; z-index: 70; width: auto; min-width: 0; max-height: min(70vh, 560px); padding: 8px; border-radius: 18px; box-shadow: 0 -10px 40px -12px rgba(0, 0, 0, .45); animation: tr-sheet-in .24s cubic-bezier(.2, .7, .2, 1) both; }
-  .tr-ed-bar .tr-menu-list a, .tr-ed-bar .tr-menu-list button { min-height: 46px; }
-  /* The languages' heading and search stay flush at the sheet's top, nothing scrolling into view above them. */
-  .tr-ed-bar .tr-menu .tr-language-list { padding-top: 0; }
-}
-@keyframes tr-sheet-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
-@keyframes tr-fade-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tr-ed-bar .tr-menu .tr-menu-list, .tr-ed-bar .tr-menu.is-open::before { animation: none; } }
+/* Phones: every menu here (the language a text is shown in, downloads) opens in the sheet from the foot of
+   the screen that every list to choose from opens in (components/scripts: ListenSheet), rows as tall as
+   History's ⋯ menu, the languages' heading and search held at its top. */
+.ls-sheet .tr-menu-list { position: static; display: grid; min-width: 0; max-height: none; overflow: visible; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; animation: none; }
+.ls-sheet .tr-menu-list a, .ls-sheet .tr-menu-list button { min-height: 50px; padding: .5rem .8rem; font-size: 1rem; white-space: normal; }
+.ls-sheet .tr-language-list .tr-menu-head { padding-top: .1rem; }
+@media (hover: none) { .ls-sheet .tr-menu-list a:hover:not(:focus-visible), .ls-sheet .tr-menu-list button:hover:not(:focus-visible) { background: none; } }
 
 /* In the demo, as the Speech to text tab's pane (demo.blade.php): its heading is the pane's, as
    the voice agent's is (css/demo-agent.css). */

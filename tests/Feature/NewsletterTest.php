@@ -200,6 +200,36 @@ class NewsletterTest extends TestCase
         $this->assertStringContainsString('Hi there,', app(NewsletterRenderer::class)->html($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com']));
     }
 
+    public function test_words_in_square_brackets_link_to_a_web_address_and_nothing_else(): void
+    {
+        $newsletter = new Newsletter(array_merge(Newsletter::defaultAttributes(), [
+            'language' => Newsletter::LANGUAGE_EN,
+            'intro_en' => 'Hear [a **Najdi** ad](https://listenai.studio/storage/samples/najdi.mp3?v=1&x=2) first.',
+            'body_en' => implode("\n", [
+                '- [Hejazi](https://listenai.studio/ar/arabic-dialects/saudi#hejazi): a welcome message',
+                '- [Run this](javascript:alert(1)) and [this](ftp://example.com/a) and [this](/relative) stay text',
+                '- [Quoted"onmouseover="x](https://example.com/a)',
+            ]),
+            'highlights_en' => [],
+        ]));
+
+        $html = app(NewsletterRenderer::class)->html($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com']);
+        $this->assertStringContainsString('<a href="https://listenai.studio/storage/samples/najdi.mp3?v=1&amp;x=2" style="color:#5B3FE0;font-weight:600;text-decoration:underline;">a <strong style="font-weight:600;color:#16161D;">Najdi</strong> ad</a> first.', $html);
+        $this->assertStringContainsString('<a href="https://listenai.studio/ar/arabic-dialects/saudi#hejazi"', $html);
+        $this->assertStringNotContainsString('href="javascript', $html);
+        $this->assertStringNotContainsString('href="ftp', $html);
+        $this->assertStringNotContainsString('href="/relative', $html);
+        $this->assertStringContainsString('[Run this](javascript:alert(1))', html_entity_decode($html));
+        // Words cannot break out of the link: they stay escaped inside it.
+        $this->assertStringContainsString('>Quoted&quot;onmouseover=&quot;x</a>', $html);
+        $this->assertStringNotContainsString('" onmouseover', $html);
+
+        $text = app(NewsletterRenderer::class)->text($newsletter, Newsletter::LANGUAGE_EN, ['email' => 'x@example.com'], true);
+        $this->assertStringContainsString('Hear a Najdi ad (https://listenai.studio/storage/samples/najdi.mp3?v=1&x=2) first.', $text);
+        $this->assertStringContainsString('- Hejazi (https://listenai.studio/ar/arabic-dialects/saudi#hejazi): a welcome message', $text);
+        $this->assertStringContainsString('[Run this](javascript:alert(1))', $text);
+    }
+
     public function test_example_send_goes_only_to_the_typed_address(): void
     {
         Mail::fake();
@@ -935,6 +965,44 @@ class NewsletterTest extends TestCase
             'email' => 'deleted-later@example.com',
             'status' => NewsletterDelivery::STATUS_FAILED,
             'error' => 'This account was deleted before the message was sent.',
+        ]);
+    }
+
+    public function test_people_left_out_by_hand_never_receive_it_whatever_the_audience(): void
+    {
+        Mail::fake();
+        User::factory()->create(['email' => 'stays@example.com']);
+        User::factory()->create(['email' => 'Left.Out@Example.com']);
+        $everyone = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'audience' => Newsletter::AUDIENCE_ALL,
+            'excluded_emails' => "left.out@example.com\nnobody@example.com",
+        ]));
+        $this->assertNotContains('left.out@example.com', $this->audienceEmails($everyone), 'Matched whatever the capitals.');
+        $this->assertContains('stays@example.com', $this->audienceEmails($everyone));
+        $this->assertSame(count($this->audienceEmails($everyone)), app(NewsletterAudience::class)->count($everyone));
+
+        $custom = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'name' => 'Typed list',
+            'audience' => Newsletter::AUDIENCE_CUSTOM,
+            'custom_emails' => "stays@example.com\nleft.out@example.com",
+            'excluded_emails' => 'left.out@example.com',
+        ]));
+        $this->assertSame(['stays@example.com'], $this->audienceEmails($custom), 'Even when typed in the list itself.');
+
+        // Left out after the batch was queued: not sent either.
+        $later = Newsletter::query()->create(array_merge(Newsletter::defaultAttributes(), [
+            'name' => 'Left out later',
+            'audience' => Newsletter::AUDIENCE_ALL,
+        ]));
+        app(NewsletterSender::class)->queueNextBatch($later, 10, true, false);
+        $later->forceFill(['excluded_emails' => 'left.out@example.com'])->save();
+        app(NewsletterSender::class)->drain(10, true);
+        Mail::assertNotSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->hasTo('left.out@example.com'));
+        $this->assertDatabaseHas('newsletter_deliveries', [
+            'newsletter_id' => $later->id,
+            'email' => 'left.out@example.com',
+            'status' => NewsletterDelivery::STATUS_FAILED,
+            'error' => 'Left out of this newsletter by hand.',
         ]);
     }
 

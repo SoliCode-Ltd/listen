@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Models\BillingSubscription;
 use App\Models\SiteSetting;
+use App\Models\SubscriptionCancellation;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\CancellationLog;
 use App\Services\Billing\RenewalGrace;
+use App\Services\Newsletter\CancellationEmail;
 use App\Support\LiveServer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -23,12 +26,24 @@ class StripeWebhookEmailService
 
     public function sendForEvent(object $event): void
     {
+        $type = (string) ($event->type ?? '');
+        $object = $event->data->object ?? null;
+
+        // Billing → Cancellations counts every cancellation, whether or not billing emails
+        // are switched on, and a failure there never stops the email.
+        if (is_object($object) && str_starts_with($type, 'customer.subscription.')) {
+            $previous = $event->data->previous_attributes ?? null;
+            rescue(fn () => app(\App\Services\Billing\CancellationLog::class)->fromStripeEvent(
+                $type,
+                $object,
+                $this->hasAttribute($previous, 'cancel_at_period_end') || $this->hasAttribute($previous, 'cancel_at'),
+                $this->findUser((string) ($object->customer ?? ''))
+            ), null, false);
+        }
+
         if (! $this->emailsEnabled()) {
             return;
         }
-
-        $type = (string) ($event->type ?? '');
-        $object = $event->data->object ?? null;
 
         if (! is_object($object)) {
             return;
@@ -38,7 +53,9 @@ class StripeWebhookEmailService
             match ($type) {
                 'checkout.session.completed' => $this->handleCheckoutSessionCompleted($object),
                 'customer.subscription.created' => $this->handleSubscriptionCreated($object),
-                'invoice.paid', 'invoice.payment_succeeded' => $this->handleInvoicePaid($object),
+                // No email of the site's own for a paid invoice (a new plan, a renewal or a plan
+                // change): Stripe sends its receipt, and the welcome email greets a new plan.
+                'invoice.paid', 'invoice.payment_succeeded' => null,
                 'customer.subscription.updated' => $this->handleSubscriptionUpdated($object, $event->data->previous_attributes ?? null),
                 'customer.subscription.deleted' => $this->handleSubscriptionDeleted($object),
                 'customer.subscription.trial_will_end' => $this->handleTrialWillEnd($object),
@@ -124,7 +141,43 @@ class StripeWebhookEmailService
             'Manage Billing'
         );
 
-        $this->sendMail($user, 'Cancellation scheduled', $html);
+        $this->sendCancellationEmail($user, $billingSubscription->ends_at, $html);
+    }
+
+    /**
+     * The cancellation email (Newsletter → Cancellation): in both languages, in the site's
+     * email design, answering the reason the member chose in the cancel dialog (none when
+     * they cancelled in Stripe). Switched off there, the plain notice ($plainHtml) goes instead.
+     */
+    private function sendCancellationEmail(User $user, ?\DateTimeInterface $endsAt, string $plainHtml): void
+    {
+        $email = app(CancellationEmail::class);
+        if (! $email->enabled() || $endsAt === null) {
+            $this->sendMail($user, 'Cancellation scheduled', $plainHtml);
+
+            return;
+        }
+
+        // The reason saved by the cancel dialog; a lookup that fails (for example the table
+        // not there yet, between a deploy and its migration) leaves the "no reason" email.
+        $record = rescue(fn () => SubscriptionCancellation::recentFor($user), null, false);
+        $plan = Subscription::query()->with('plan')->where('user_id', $user->id)->latest('id')->first()?->plan;
+
+        try {
+            $email->send($user, $plan, $endsAt, $record?->reason);
+        } catch (\Throwable $exception) {
+            // Not sent (or not the live site): its "already sent" key is let go, so a retry can send it.
+            Log::warning('Unable to send the cancellation email.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return;
+        }
+
+        // Sent: from now on the same email is never sent again.
+        $this->pendingEmailKey = null;
+        rescue(fn () => $record?->update(['email_sent_at' => now()]), null, false);
     }
 
     private function handleCheckoutSessionCompleted(object $session): void
@@ -174,66 +227,6 @@ class StripeWebhookEmailService
             $details,
             $this->manageBillingUrl(),
             'Manage Billing'
-        );
-
-        $this->sendMail($user, $subject, $html);
-    }
-
-    private function handleInvoicePaid(object $invoice): void
-    {
-        $invoiceId = trim((string) ($invoice->id ?? ''));
-        if ((int) ($invoice->amount_paid ?? 0) <= 0) {
-            return;
-        }
-        if ($this->shouldSkipEmail("invoice-paid:{$invoiceId}", 24 * 30)) {
-            return;
-        }
-
-        $billingReason = strtolower((string) ($invoice->billing_reason ?? ''));
-        $customerId = trim((string) ($invoice->customer ?? ''));
-        $customerEmail = trim((string) ($invoice->customer_email ?? ''));
-        $user = $this->findUser($customerId, $customerEmail);
-
-        if (! $user) {
-            return;
-        }
-
-        $amount = $this->formatAmount(
-            isset($invoice->amount_paid) ? (int) $invoice->amount_paid : (isset($invoice->total) ? (int) $invoice->total : null),
-            (string) ($invoice->currency ?? 'usd')
-        );
-
-        $priceId = $this->extractPriceIdFromInvoice($invoice);
-        $planLabel = $this->planLabelFromPriceId($priceId);
-        if ($planLabel === 'subscription') {
-            $planLabel = $this->extractInvoiceLineDescription($invoice)
-                ?? $this->localPlanLabelFromUser($user)
-                ?? $planLabel;
-        }
-
-        $isInitialPurchase = $billingReason === 'subscription_create';
-        $periodEnd = $this->extractInvoicePeriodEnd($invoice);
-        $invoiceNumber = trim((string) ($invoice->number ?? ''));
-        $invoiceUrl = trim((string) ($invoice->hosted_invoice_url ?? ''));
-
-        $details = [
-            'Plan' => $planLabel,
-            'Amount' => $amount,
-            'Status' => 'Paid',
-            'Billing Reason' => $this->normalizeBillingReason($billingReason),
-            'Renewal Date' => $periodEnd,
-            'Invoice Number' => $invoiceNumber,
-            'Paid At' => $this->formatUnixTimestamp(isset($invoice->status_transitions->paid_at) ? (int) $invoice->status_transitions->paid_at : null, true),
-        ];
-
-        $subject = $isInitialPurchase ? 'Subscription activated' : 'Subscription payment received';
-        $html = $this->renderEmail(
-            $user,
-            $subject,
-            [$isInitialPurchase ? 'Your subscription is now active.' : 'Your subscription payment was successful.'],
-            $details,
-            $invoiceUrl !== '' ? $invoiceUrl : $this->manageBillingUrl(),
-            $invoiceUrl !== '' ? 'View Invoice' : 'Manage Billing'
         );
 
         $this->sendMail($user, $subject, $html);
@@ -345,14 +338,21 @@ class StripeWebhookEmailService
         }
 
         if ($changedCancelAtPeriodEnd && $cancelAtPeriodEnd) {
-            if ($this->shouldSkipEmail("cancel-scheduled:{$subscriptionId}:{$periodEnd}", 24 * 30)) {
+            // The day it ends: newer Stripe versions keep the period end on the subscription's
+            // items, not on the subscription. The "sent once" key is the same as the one the
+            // site uses when the member cancels there (its end date), so only one email goes.
+            $endsAtUnix = (int) ($subscription->cancel_at ?? 0)
+                ?: (int) ($subscription->current_period_end ?? 0)
+                ?: (int) ($subscription->items->data[0]->current_period_end ?? 0);
+            $endsOn = $this->formatUnixTimestamp($endsAtUnix ?: null);
+            if ($this->shouldSkipEmail("cancel-scheduled:{$subscriptionId}:{$endsOn}", 24 * 30)) {
                 return;
             }
 
             $details = [
                 'Plan' => $planLabel,
                 'Status' => $this->formatStatus($status),
-                'Access Ends' => $periodEnd,
+                'Access Ends' => $endsOn,
             ];
             $html = $this->renderEmail(
                 $user,
@@ -362,7 +362,7 @@ class StripeWebhookEmailService
                 $this->manageBillingUrl(),
                 'Manage Billing'
             );
-            $this->sendMail($user, 'Cancellation scheduled', $html);
+            $this->sendCancellationEmail($user, $endsAtUnix > 0 ? \Illuminate\Support\Carbon::createFromTimestamp($endsAtUnix) : null, $html);
 
             return;
         }
@@ -471,6 +471,11 @@ class StripeWebhookEmailService
         }
 
         $subscriptionId = trim((string) ($subscription->id ?? ''));
+        // A pay link's unpaid attempt the site let go (a declined card, another try): the member
+        // never had it, so it is no cancellation of theirs (App\Services\Billing\PayLinkCheckout).
+        if (($subscription->metadata->listen_purpose ?? '') === 'pay_link' && CancellationLog::siteEnded($subscriptionId)) {
+            return;
+        }
         if ($this->shouldSkipEmail("subscription-canceled:{$subscriptionId}", 24 * 30)) {
             return;
         }
@@ -755,46 +760,6 @@ class StripeWebhookEmailService
         return trim((string) ($session->metadata->stripe_price ?? '')) ?: null;
     }
 
-    private function extractPriceIdFromInvoice(object $invoice): ?string
-    {
-        $priceId = trim((string) ($this->planLine($invoice)?->price->id ?? ''));
-
-        return $priceId !== '' ? $priceId : null;
-    }
-
-    /**
-     * The invoice line for the plan the member pays for now. A plan change lists
-     * its prorations first ("Unused time on <old plan>", a credit), so it is the
-     * first line that is not a proration; when every line is one, the first that
-     * charges something.
-     */
-    private function planLine(object $invoice): ?object
-    {
-        $lines = $invoice->lines->data ?? [];
-        $lines = is_array($lines) ? array_values(array_filter($lines, 'is_object')) : [];
-
-        foreach ($lines as $line) {
-            if (! $this->isProration($line)) {
-                return $line;
-            }
-        }
-        foreach ($lines as $line) {
-            if ((int) ($line->amount ?? 0) > 0) {
-                return $line;
-            }
-        }
-
-        return $lines[0] ?? null;
-    }
-
-    /** Whether an invoice line is a proration, in the API versions from before and after it moved under parent. */
-    private function isProration(object $line): bool
-    {
-        return (bool) ($line->proration ?? false)
-            || (bool) ($line->parent->subscription_item_details->proration ?? false)
-            || (bool) ($line->parent->invoice_item_details->proration ?? false);
-    }
-
     private function extractPriceIdFromSubscription(object $subscription): ?string
     {
         $items = $subscription->items->data ?? [];
@@ -806,20 +771,6 @@ class StripeWebhookEmailService
         }
 
         return null;
-    }
-
-    private function extractInvoiceLineDescription(object $invoice): ?string
-    {
-        $description = trim((string) ($this->planLine($invoice)?->description ?? ''));
-
-        return $description !== '' ? $description : null;
-    }
-
-    private function extractInvoicePeriodEnd(object $invoice): string
-    {
-        $end = (int) ($this->planLine($invoice)?->period->end ?? 0);
-
-        return $end > 0 ? $this->formatUnixTimestamp($end) : 'N/A';
     }
 
     private function localPlanLabelFromUser(User $user): ?string
@@ -937,16 +888,6 @@ class StripeWebhookEmailService
         return now()
             ->setTimestamp($timestamp)
             ->format($withTime ? 'M j, Y g:i A' : 'M j, Y');
-    }
-
-    private function normalizeBillingReason(string $billingReason): string
-    {
-        return match ($billingReason) {
-            'subscription_create' => 'Initial purchase',
-            'subscription_cycle' => 'Recurring renewal',
-            'subscription_update' => 'Plan update',
-            default => $billingReason !== '' ? ucfirst(str_replace('_', ' ', $billingReason)) : 'N/A',
-        };
     }
 
     private function formatStatus(string $status): string

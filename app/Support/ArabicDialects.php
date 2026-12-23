@@ -585,7 +585,7 @@ final class ArabicDialects
         'ar-EG-PO' => 'Port Said (Canal cities): Cairene base sounds with the Port Said sing-song intonation, lengthened final vowels and a quick coastal pace; words يا واد, يا معلّم, بقى, أوي.',
         'ar-EG-BD' => 'Sinai Bedouin: ق as g, ج as j; Bedouin words وش (what), زين (good), هسّا (now); Bedouin melody, not Cairo speech.',
         'ar-SD' => 'Sudanese: ق as g, ج as j; words زول (person), شنو (what), كيفنك (how are you), ياخ/ياخي, شديد (very), هسّي (now); measured Sudanese rhythm.',
-        'ar-IQ' => 'Baghdadi: ق as g in many words (گال), ك as ch (چ) in some (چبير); words شلونك (how are you), هسّه (now), هواية (a lot), شكو ماكو, أريد/أريدك; Baghdad melody.',
+        'ar-IQ' => 'Baghdadi: ق as g in many words (گال), ك as ch (چ) in some (چبير); words شلونك (how are you), هسّه (now), هواية (a lot), شكو ماكو, أريد/أريدك, جُهال (children: a damma on the ج and a single ه, also when it is written without its marks); Baghdad melody.',
         'ar-IQ-BS' => 'Basrawi: Baghdadi base with Gulf influence; words شلونك, هواية, هسّه, وايد; the southern Basra melody.',
         'ar-IQ-MS' => 'Maslawi (Mosul): ق kept as a true q, ر pronounced like غ (راح = غاح), first person ending -tu/-tu (كنتو for I was); words شلونك, هوايي.',
         'ar-IQ-AN' => 'Anbari (western Iraq): ق as g, ك as ch (چ); Bedouin-influenced words شلونك, هسّه, زين; the western Iraqi melody.',
@@ -702,6 +702,49 @@ final class ArabicDialects
     public static function markers(?string $code): ?string
     {
         return self::MARKERS[self::normalize($code)] ?? null;
+    }
+
+    /**
+     * Words a variety says another way than their bare letters read: written with their marks
+     * before the voice reads the text (App\Support\SpeechText::forDialect), for every member,
+     * whatever their own saved words. A note in MARKERS only asks the voice; this writes it.
+     * By family (every Iraqi variety shares "ar-IQ"). Only words with one meaning in that
+     * variety; the bare word also covers «الـ» and a joined و ف ب ك ل before it.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public const SPELLINGS = [
+        // «جهال»: children. A damma on the ج and a single ه (not Fusha's «جُهّال», the ignorant).
+        'ar-IQ' => [
+            'جهال' => 'جُهال',
+            'جهالي' => 'جُهالي',
+            'جهالك' => 'جُهالك',
+            'جهالچ' => 'جُهالچ',
+            'جهالنا' => 'جُهالنا',
+            'جهالكم' => 'جُهالكم',
+            'جهالهم' => 'جُهالهم',
+            'جهالها' => 'جُهالها',
+        ],
+    ];
+
+    /**
+     * The fixed spellings of a variety, as the pronunciation matcher takes them.
+     *
+     * @return list<array{word: string, spoken: string, with_prefixes: bool}>
+     */
+    public static function spellings(?string $code): array
+    {
+        $code = (string) self::normalize($code);
+        $out = [];
+        foreach (self::SPELLINGS as $family => $words) {
+            if ($code === $family || str_starts_with($code, $family.'-')) {
+                foreach ($words as $word => $spoken) {
+                    $out[] = ['word' => $word, 'spoken' => $spoken, 'with_prefixes' => true];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -892,6 +935,43 @@ final class ArabicDialects
         // Maghrebi and Sudanese
         'بزاف', 'واش', 'كيفاش', 'دابا', 'ديال', 'ديالي', 'والو', 'مزيان', 'برشا', 'باهي', 'توا', 'نتا', 'نتي', 'داير', 'دايرة', 'ياخ',
     ];
+
+    /**
+     * The everyday dialect of each Arab country, for the dialect a member's studio opens on
+     * (App\Support\TtsStudioConfig::startingDialect). A country not here (outside the Arab
+     * world, or where no one dialect is the common one) opens on Modern Standard Arabic.
+     *
+     * @var array<string, string>
+     */
+    public const BY_COUNTRY = [
+        'SA' => 'ar-SA',
+        'AE' => 'ar-AE',
+        'KW' => 'ar-KW',
+        'QA' => 'ar-QA',
+        'BH' => 'ar-BH',
+        'OM' => 'ar-OM',
+        'IQ' => 'ar-IQ',
+        'YE' => 'ar-YE',
+        'LB' => 'ar-LB',
+        'SY' => 'ar-SY',
+        'JO' => 'ar-JO',
+        'PS' => 'ar-PS',
+        'EG' => 'ar-EG',
+        'SD' => 'ar-SD',
+        'SS' => 'ar-SS',
+        'TD' => 'ar-TD',
+        'LY' => 'ar-LY',
+        'TN' => 'ar-TN',
+        'DZ' => 'ar-DZ',
+        'MA' => 'ar-MA',
+        'MR' => 'ar-MR',
+    ];
+
+    /** The everyday dialect of a country (two letters), or null where there is none. */
+    public static function forCountry(?string $country): ?string
+    {
+        return self::BY_COUNTRY[strtoupper(trim((string) $country))] ?? null;
+    }
 
     /**
      * True when the text has words from a spoken dialect in it (ignoring diacritics).

@@ -137,6 +137,25 @@
       display: flex;
       gap: .5rem;
     }
+    /* Paying by hand monthly: the yearly alternative, quiet, under the methods. */
+    .manual-yearly-nudge {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin-top: .6rem;
+      padding: .75rem .9rem;
+      border-radius: var(--radius);
+      border: 1px solid color-mix(in oklab, var(--a) 35%, var(--line));
+      background: color-mix(in oklab, var(--a) 7%, var(--surface));
+    }
+    .manual-yearly-nudge[hidden] { display: none; }
+    .manual-yearly-nudge p { margin: 0; flex: 1 1 auto; font-size: .92rem; line-height: 1.55; }
+    .manual-yearly-nudge .btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid color-mix(in oklab, var(--a) 60%, var(--line)); color: var(--accent-text, var(--a)); }
+    .manual-yearly-nudge .btn:hover { background: color-mix(in oklab, var(--a) 14%, var(--surface)); }
+    @media (max-width: 640px) {
+      .manual-yearly-nudge { flex-direction: column; align-items: stretch; }
+      .manual-yearly-nudge .btn { width: 100%; justify-content: center; }
+    }
     .payment-method-card {
       position: relative;
       flex: 1;
@@ -1012,6 +1031,7 @@
         'creator' => __('ui.pricing.plan_name_creator'),
         'pro' => __('ui.pricing.plan_name_pro'),
         'studio_max' => __('ui.pricing.plan_name_studio_max', ['default' => 'Studio Max']),
+        'business' => __('ui.pricing.plan_name_business', ['default' => 'Business']),
       ];
       return $knownSlugs[(string) $slug] ?? (string) ($fallback ?: ucfirst((string) $slug) ?: '-');
     };
@@ -1044,6 +1064,12 @@
     $upgradePlanSlugs = collect($upgradePlansForUi)->pluck('slug')->all();
     $showEgyptManualMethods = (bool) ($countryContext['is_egypt'] ?? false);
     $selectedPlanValue = old('plan', $selectedPlan);
+    // "Pay yearly" with no plan named (the yearly invitation email): the member's own plan, yearly.
+    $yearlyOwnPlan = request()->query('billing_cycle') === 'yearly' && ! request()->filled('plan') && ! old('plan')
+        && $currentCycle === 'monthly' && in_array((string) ($currentPlanSlug ?? ''), $upgradePlanSlugs, true);
+    if ($yearlyOwnPlan) {
+      $selectedPlanValue = (string) $currentPlanSlug;
+    }
     if (!in_array((string) $selectedPlanValue, $upgradePlanSlugs, true)) {
       // The next plan up from the member's own (plans come cheapest first), else the first other one.
       $currentIndex = array_search((string) ($currentPlanSlug ?? ''), $upgradePlanSlugs, true);
@@ -1219,6 +1245,11 @@
                   </label>
                 @endif
               </div>
+              {{-- Paying by hand monthly: the same plan once a year instead, with one button (renderYearlyNudge). --}}
+              <div class="manual-yearly-nudge" id="manualYearlyNudge" hidden>
+                <p id="manualYearlyNudgeText"></p>
+                <button type="button" class="btn btn-ghost" id="manualYearlyNudgeBtn">{{ __('ui.billing.manual_yearly_nudge_button') }}</button>
+              </div>
             </div>
           </div>
 
@@ -1381,8 +1412,9 @@
             <dt>{{ __('ui.billing.order_total') }}</dt>
             <dd id="orderTotal" dir="ltr">-</dd>
           </div>
-          {{-- A change of plan starts no fresh allowance (App\Support\CreditPeriod). --}}
-          <p class="order-note">{{ __('ui.billing.order_usage_note') }}</p>
+          {{-- What happens to the credits, as the order details say it: a move up starts the new plan
+               with its full credits (App\Services\Billing\UnusedCredits). --}}
+          <p class="order-note" id="orderNote">{{ __(\App\Services\Billing\UnusedCredits::ready() ? 'ui.billing.order_full_credits_note' : 'ui.billing.order_usage_note') }}</p>
         </section>
 
         <div class="quote-details">
@@ -1406,6 +1438,8 @@
 
   @include('components.footer')
   @include('components.scripts')
+  {{-- Extra credits, opened by ?extra_credits=1 (the credits-ended email, the Android app's popup). --}}
+  @include('components.extra-credits-dialog')
   @php
     $billingI18n = [
       'confirm_and_pay' => __('ui.billing.confirm_and_pay'),
@@ -1437,6 +1471,7 @@
       'manual_exact_amount' => __('ui.billing.manual_exact_amount'),
       'amount_to_be_charged' => __('ui.billing.amount_to_be_charged'),
       'manual_submit' => __('ui.billing.i_completed_manual_payment'),
+      'manual_yearly_nudge' => __('ui.billing.manual_yearly_nudge'),
       'manual_request_received' => __('ui.billing.manual_request_received'),
       'no_upgrade_plans_available' => __('ui.billing.no_upgrade_plans_available'),
       'proof_image_required' => __('ui.billing.proof_image_required'),
@@ -1493,7 +1528,9 @@
     const initialPaymentMethod = @json($selectedPaymentMethod);
     const gadsConversionSendTo = @json(\App\Support\SeoHelper::googleAdsConversionSendTo());
     const gadsTrialConversionSendTo = @json(\App\Support\SeoHelper::googleAdsTrialConversionSendTo());
-    const trialOffer = @json($trialOffer ?? ['available' => false, 'quota' => []]);
+    {{-- Not @json: it splits its argument at commas and so dropped its safe flags here. JSON_HEX_TAG
+         keeps a plan name with "<!--<script>" from breaking this script; the rest is printed as before. --}}
+    const trialOffer = {!! json_encode($trialOffer ?? ['available' => false, 'quota' => []], JSON_HEX_TAG | JSON_PARTIAL_OUTPUT_ON_ERROR) !!};
     // Why a bank refused a card, by Stripe's decline code (App\Services\Billing\CardDecline).
     const declineCodes = @json(\App\Services\Billing\CardDecline::CODES);
     const paymentBrandAssets = @json($paymentBrandAssets);
@@ -1981,7 +2018,40 @@
         }
       }
       renderWallet();
+      renderYearlyNudge();
     }
+
+    // Paying by hand monthly (InstaPay, Vodafone Cash): the same plan once a year instead, in
+    // the amounts this page shows, with one button that picks yearly.
+    function renderYearlyNudge() {
+      // Looked up here, not above: renderMode can run before this part of the script.
+      const yearlyNudge = document.getElementById('manualYearlyNudge');
+      const yearlyNudgeText = document.getElementById('manualYearlyNudgeText');
+      if (!yearlyNudge || !yearlyNudgeText) return;
+      const plan = currentPlan();
+      const method = selectedMethod();
+      const cycle = String(cycleSelect?.value || 'monthly');
+      const methodMeta = plan?.payment_methods?.[method] || null;
+      const monthly = methodMeta?.monthly || null;
+      const yearly = methodMeta?.yearly || null;
+      const yearlyOption = cycleSelect?.querySelector('option[value="yearly"]');
+      const show = method !== 'stripe' && cycle === 'monthly' && methodMeta?.available === true
+        && Boolean(monthly?.amount_formatted && yearly?.amount_formatted && yearly?.equivalent_monthly_formatted)
+        && Number(yearly?.amount_minor || 0) < Number(monthly?.amount_minor || 0) * 12
+        && Boolean(yearlyOption) && !yearlyOption.disabled;
+      if (show) {
+        yearlyNudgeText.textContent = String(i18n.manual_yearly_nudge || '')
+          .replace(':monthly', String(monthly.amount_formatted))
+          .replace(':yearly', String(yearly.amount_formatted))
+          .replace(':per_month', String(yearly.equivalent_monthly_formatted));
+      }
+      yearlyNudge.hidden = !show;
+    }
+    document.getElementById('manualYearlyNudgeBtn')?.addEventListener('click', function() {
+      if (!cycleSelect) return;
+      cycleSelect.value = 'yearly';
+      cycleSelect.dispatchEvent(new Event('change'));
+    });
 
     // What the phone wallet does for this choice, or null when it stays out: it pays what
     // is due today by card (a new plan's first payment, or a higher plan's difference from
@@ -2179,6 +2249,8 @@
       const cached = planChange.cache[key];
       if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
       const response = await post(planChange.url, { plan: selected.plan.slug, billing_cycle: selected.cycle });
+      // The renewal is still being charged: say so, and show no amount (Pay answers the same).
+      if (response.data?.wait) throw Object.assign(new Error('wait'), { wait: String(response.data.message || '') });
       const data = response.ok && response.data?.ok ? response.data : null;
       if (data) planChange.cache[key] = { at: Date.now(), data: data };
       return data;
@@ -2223,12 +2295,17 @@
           return;
         }
         paintPlanChange(selected, data, discountHint);
-      }).catch(function() {
+      }).catch(function(error) {
         if (seq !== planChange.seq) return;
         renderWallet();
-        // No preview: the most it can be is the new plan's price, less the credit.
         orderDetails.hidden = true;
         quoteAmountLabel.textContent = '';
+        if (error && error.wait) {
+          quoteAmount.textContent = '-';
+          quoteHint.textContent = error.wait;
+          return;
+        }
+        // No preview: the most it can be is the new plan's price, less the credit.
         quoteAmount.textContent = cardCharge(selected.meta).amount || '-';
         quoteHint.textContent = i18n.order_fallback_hint;
       });
@@ -2266,6 +2343,8 @@
         return row;
       }));
       orderTotal.textContent = String(data.total || '-');
+      const orderNote = document.getElementById('orderNote');
+      if (orderNote && data.note) orderNote.textContent = String(data.note);
       orderDetails.hidden = false;
 
       quoteAmountLabel.textContent = i18n.due_today;

@@ -11,9 +11,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The studio's history is one card per voice (what it says, who speaks it, the
- * player and its actions in view on any screen), not a table that has to be
- * slid sideways to reach the player and the buttons.
+ * The studio's history is one row per voice, grouped by day: its number, a play button,
+ * what it says, who speaks it, its language, length and time, the thumbs, download and a
+ * ⋯ menu; the studio's own player opens under the row that plays. Never a table that has
+ * to be slid sideways to reach the player and the buttons.
  */
 class StudioHistoryCardsTest extends TestCase
 {
@@ -38,14 +39,21 @@ class StudioHistoryCardsTest extends TestCase
         // Its name leads the card, else the start of its text.
         $this->assertStringContainsString('Radio spot', $card($named));
         $this->assertStringContainsString('The first words of an unnamed voice are its title.', $card($unnamed));
-        // A finished voice: the player, a place for its download button, and delete.
+        // A finished voice: its play button, the player it opens, a place for its download button,
+        // the thumbs, and ⋯ for the rest (delete is in there, behind a question).
+        $this->assertStringContainsString('<span class="hx-num">#1</span>', $card($named));
+        $this->assertStringContainsString('data-hx-play aria-label="'.__('ui.dashboard.history_play').'"', $card($named));
         $this->assertStringContainsString('<div class="hx-player">', $card($named));
         $this->assertStringContainsString('data-hx-download', $card($named));
-        $this->assertStringContainsString('data-action="delete-job"', $card($named));
-        $this->assertStringContainsString('aria-label="'.__('ui.dashboard.delete').'"', $card($named));
-        // One that failed says why; one being made says so; neither has a player.
+        $this->assertStringContainsString('data-rating-slot', $card($named));
+        $this->assertStringContainsString('data-hx-more aria-haspopup="menu" aria-expanded="false" aria-label="'.__('ui.dashboard.history_more').'"', $card($named));
+        $this->assertStringNotContainsString('data-action="delete-job"', $card($named));
+        // One that failed says why and keeps its bin; one being made says so; neither has a player.
         $this->assertStringContainsString('Could not be made.', $card($failed));
+        $this->assertStringContainsString('data-action="delete-job"', $card($failed));
+        $this->assertStringContainsString('aria-label="'.__('ui.dashboard.delete').'"', $card($failed));
         $this->assertStringNotContainsString('hx-player', $card($failed));
+        $this->assertStringNotContainsString('data-rating-slot', $card($failed));
         $this->assertStringContainsString(__('ui.dashboard.history_making'), $card($making));
         $this->assertStringNotContainsString('hx-player', $card($making));
     }
@@ -82,6 +90,45 @@ class StudioHistoryCardsTest extends TestCase
         $this->assertStringNotContainsString("'<tr data-job-key", $html);
         $this->assertStringNotContainsString("querySelector('tr[data-job-key", $html);
         $this->assertStringContainsString('<li id="jobsEmptyRow" class="hx-empty">', $html, 'an empty history says so');
+    }
+
+    public function test_the_list_can_be_searched_and_asks_before_a_voice_is_deleted(): void
+    {
+        $user = $this->member();
+        $this->voice($user, 1, 'Something to find.');
+        $html = $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk()->getContent();
+        $history = $this->history($html);
+
+        $this->assertStringContainsString('<input type="search" id="hxSearch"', $history);
+        $this->assertStringContainsString('placeholder="'.__('ui.dashboard.history_search').'"', $history);
+        $this->assertStringContainsString('function hxVisibleJobs()', $html);
+        $this->assertStringContainsString('function hxGroupOf(ts)', $html);
+        // The question is the page's own ("Delete this voice?"), never the browser's box.
+        $this->assertStringNotContainsString('window.confirm(i18n.confirm_delete)', $html);
+        $this->assertStringContainsString('function hxMenuAsk()', $html);
+        // "Try again" and "Use these settings again" only fill the studio: nothing is made by a tap.
+        $this->assertStringContainsString('\'<a class="job-reuse-btn hx-retry" href="\' + escapeHtml(job.reuse_url)', $html);
+        $this->assertStringContainsString('\'<a class="hx-menu-item job-reuse-btn" role="menuitem" href="\' + escapeHtml(m.job.reuse_url)', $html);
+    }
+
+    public function test_an_empty_history_has_no_search_box(): void
+    {
+        $html = $this->actingAs($this->member())->getLocalizedRoute('dashboard')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/<div class="hx-tools" id="hxTools"\s+hidden\s*>/', $html);
+    }
+
+    public function test_the_new_words_are_in_english_and_arabic(): void
+    {
+        foreach (['today', 'yesterday', 'this_week', 'this_month', 'search', 'found', 'no_results', 'clear_search', 'more', 'use_settings', 'delete_title', 'delete_text', 'deleted', 'cancel', 'play', 'pause'] as $word) {
+            $en = trans("ui.dashboard.history_{$word}", [], 'en');
+            $ar = trans("ui.dashboard.history_{$word}", [], 'ar');
+            $this->assertNotSame("ui.dashboard.history_{$word}", $en);
+            $this->assertNotSame("ui.dashboard.history_{$word}", $ar);
+            $this->assertNotSame($en, $ar, $word);
+        }
+        $this->assertSame('Delete this voice?', trans('ui.dashboard.history_delete_title', [], 'en'));
+        $this->assertSame('حذف هذا الصوت؟', trans('ui.dashboard.history_delete_title', [], 'ar'));
     }
 
     public function test_a_voice_sent_to_the_page_later_carries_the_start_of_its_text(): void

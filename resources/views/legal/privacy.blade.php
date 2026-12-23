@@ -52,6 +52,9 @@
       color: var(--muted);
       line-height: 1.65;
     }
+    .legal-section p + p {
+      margin-top: .75rem;
+    }
     .legal-section ul {
       margin: .55rem 0 0 0;
       padding-left: 1.15rem;
@@ -82,7 +85,7 @@
 
   <main class="container legal-page">
     @php
-      $effectiveDate = app()->getLocale() === 'ar' ? '10 نوفمبر 2026' : 'November 10, 2026';
+      $effectiveDate = app()->getLocale() === 'ar' ? '11 ديسمبر 2026' : 'December 11, 2026';
       $contactEmail = trim((string) \App\Models\SiteSetting::get('contact_email', '')) ?: 'help@listenai.studio';
       $supportEmailLink = '<a href="mailto:'.e($contactEmail).'">'.e($contactEmail).'</a>';
     @endphp
@@ -110,6 +113,9 @@
           <li>{{ __('ui.legal.privacy.s1_13') }}</li>
           <li>{{ __('ui.legal.privacy.s1_14') }}</li>
           <li>{{ __('ui.legal.privacy.s1_15') }}</li>
+          <li>{{ __('ui.legal.privacy.s1_16') }}</li>
+          <li>{{ __('ui.legal.privacy.s1_17') }}</li>
+          <li>{{ __('ui.legal.privacy.s1_18') }}</li>
         </ul>
       </section>
 
@@ -137,11 +143,20 @@
       <section class="legal-section">
         <h2>{{ __('ui.legal.privacy.s5_title') }}</h2>
         <p>{{ __('ui.legal.privacy.s5_body') }}</p>
+        {{-- An agent answering on WhatsApp (named here at the owner's request, 10 December 2026: CLAUDE.md). --}}
+        <p>{{ __('ui.legal.privacy.s5_whatsapp') }}</p>
+        {{-- Visit recordings (App\Support\Clarity): its terms ask the privacy notice to say this and to link Microsoft's statement. --}}
+        <p>{{ __('ui.legal.privacy.s5_clarity') }}</p>
+        <ul>
+          <li><a href="https://privacy.microsoft.com/en-us/privacystatement" target="_blank" rel="noopener">{{ __('ui.legal.privacy.s5_clarity_microsoft') }}</a></li>
+          <li><a href="{{ route('legal.cookies') }}#recordings">{{ __('ui.legal.privacy.s5_clarity_off') }}</a></li>
+        </ul>
       </section>
 
       <section class="legal-section">
         <h2>{{ __('ui.legal.privacy.s6_title') }}</h2>
-        <p>{!! __('ui.legal.privacy.s6_body', ['email' => $supportEmailLink]) !!}</p>
+        {{-- Deleting is done by the member, on its own page (Apple and Google both ask that the policy says how). --}}
+        <p>{!! __('ui.legal.privacy.s6_body', ['email' => $supportEmailLink, 'delete' => '<a href="'.e(route('account.delete')).'">'.e(__('app.plan.delete_account')).'</a>']) !!}</p>
       </section>
 
       <section class="legal-section">

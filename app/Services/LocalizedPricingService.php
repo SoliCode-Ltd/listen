@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Support\CurrencySymbols;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -25,12 +26,22 @@ class LocalizedPricingService
     private const FX_CHECKED_CACHE_KEY = 'billing:usd_fx_rates:checked';
 
     /**
-     * Fast local mapping for common countries. Remote lookup is used as fallback.
+     * Countries whose currency is set here. Every other country gets the
+     * currency PHP itself knows for it (currencyForCountryCode).
+     *
+     * Yemen, Syria and Sudan are shown in dollars on purpose (the owner's choice,
+     * November 2026): the rate the rate service gives for their money can be far
+     * from what people pay (Yemen's rial trades at two different rates in different
+     * parts of the country), so a converted price would mislead, and the card is
+     * charged in dollars anyway.
      *
      * @var array<string, string>
      */
     private const COUNTRY_CURRENCY_MAP = [
         'US' => 'USD',
+        'YE' => 'USD',
+        'SY' => 'USD',
+        'SD' => 'USD',
         'EG' => 'EGP',
         'AE' => 'AED',
         'SA' => 'SAR',
@@ -65,7 +76,8 @@ class LocalizedPricingService
         'CZ' => 'CZK',
         'HU' => 'HUF',
         'RO' => 'RON',
-        'BG' => 'BGN',
+        // Bulgaria has used the euro since 1 January 2026.
+        'BG' => 'EUR',
         'RU' => 'RUB',
         'UA' => 'UAH',
         'IN' => 'INR',
@@ -148,6 +160,24 @@ class LocalizedPricingService
     ];
 
     /**
+     * The country a request comes from, read only from the headers the site's proxy sets
+     * (Cloudflare's CF-IPCountry on the live site): no address lookup and no fallback, so
+     * it costs nothing on a page load. Null when no header says.
+     */
+    public function headerCountry(?Request $request = null): ?string
+    {
+        $request ??= request();
+        foreach ($this->detectionHeaders() as $header) {
+            $country = $this->normalizeCountryCode((string) $request?->header($header, ''));
+            if ($country !== null) {
+                return $country;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return array{
      *   country_code:string,
      *   currency:string,
@@ -202,6 +232,35 @@ class LocalizedPricingService
         $fallbackCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_fallback_country_code', 'US')) ?? 'US';
 
         return $this->buildContext($fallbackCountry, 'fallback', true);
+    }
+
+    /**
+     * The pricing for a country known without a visitor's request (an agent's conversation
+     * keeps the country it was started from): the same context resolveCountryContext gives,
+     * with the admin's forced country first, and the fallback country when none is known.
+     *
+     * @return array{
+     *   country_code:string,
+     *   currency:string,
+     *   source:string,
+     *   used_fallback:bool,
+     *   is_egypt:bool
+     * }
+     */
+    public function contextForCountry(?string $countryCode): array
+    {
+        $forcedCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_forced_country_code', ''));
+        if ($forcedCountry !== null) {
+            return $this->buildContext($forcedCountry, 'forced_setting', false);
+        }
+
+        $fallbackCountry = $this->normalizeCountryCode((string) SiteSetting::get('pricing_fallback_country_code', 'US')) ?? 'US';
+
+        return $this->buildContext(
+            $this->normalizeCountryCode((string) $countryCode) ?? $fallbackCountry,
+            'conversation',
+            $countryCode === null,
+        );
     }
 
     /**
@@ -357,30 +416,75 @@ class LocalizedPricingService
         };
     }
 
+    /**
+     * A price in whole units of its currency, rounded up ("$5", "105 ج.م"):
+     * for prices that are shown without fractions (extra credits).
+     */
+    public function formatWholeAmount(int $amountMinor, string $currency, ?string $locale = null): string
+    {
+        $locale = strtolower(trim((string) ($locale ?: app()->getLocale())));
+        $whole = (int) ceil(max(0, $amountMinor) / 100);
+
+        return $this->formatMoney($whole, $currency, $locale, 0)
+            ?? $this->normalizeToLatinDigits(strtoupper($currency).' '.number_format($whole));
+    }
+
+    /**
+     * The formatter's locale. Dollars are written the same on the Arabic pages as on the
+     * English ones ("$4"): Arabic's own form is "4 US$", which reads oddly beside "/شهر".
+     */
+    private function formatterLocale(string $locale, string $currency): string
+    {
+        $currency = strtoupper($currency);
+        if ($locale !== 'ar' || $currency === self::CURRENCY_USD) {
+            return 'en_US';
+        }
+
+        return $currency === self::CURRENCY_EGP ? 'ar_EG@numbers=latn' : 'ar@numbers=latn';
+    }
+
+    /**
+     * A price written in the page's language: with the currency's own symbol where the library
+     * would write its code (App\Support\CurrencySymbols: "₺15.00", "15.00 ₺" in Arabic), else in
+     * the library's own form. Null when the library is missing or writes nothing.
+     */
+    private function formatMoney(float|int $amount, string $currency, string $locale, ?int $fractionDigits): ?string
+    {
+        if (! class_exists(NumberFormatter::class)) {
+            return null;
+        }
+        $currency = strtoupper($currency);
+        $formatterLocale = $this->formatterLocale($locale, $currency);
+        $symbol = CurrencySymbols::for($currency);
+
+        if ($symbol === null) {
+            $formatter = new NumberFormatter($formatterLocale, NumberFormatter::CURRENCY);
+            if ($fractionDigits !== null) {
+                $formatter->setAttribute(NumberFormatter::FRACTION_DIGITS, $fractionDigits);
+            }
+            $formatted = $formatter->formatCurrency($amount, $currency);
+        } else {
+            // The currency named in the locale gives its own decimals (none for the shilling);
+            // the symbol replaces the code the library would write.
+            $formatter = new NumberFormatter($formatterLocale.(str_contains($formatterLocale, '@') ? ';' : '@').'currency='.$currency, NumberFormatter::CURRENCY);
+            $formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $symbol);
+            if ($fractionDigits !== null) {
+                $formatter->setAttribute(NumberFormatter::FRACTION_DIGITS, $fractionDigits);
+            }
+            $formatted = $formatter->format($amount);
+        }
+
+        return is_string($formatted) && trim($formatted) !== '' ? $this->normalizeToLatinDigits(trim($formatted)) : null;
+    }
+
     public function formatAmount(int $amountMinor, string $currency, ?string $locale = null): string
     {
         $locale = strtolower(trim((string) ($locale ?: app()->getLocale())));
-        $formatterLocale = $locale === 'ar'
-            ? ($currency === self::CURRENCY_EGP ? 'ar_EG@numbers=latn' : 'ar@numbers=latn')
-            : 'en_US';
-
         $isEgp = strtoupper($currency) === self::CURRENCY_EGP;
         $amount = $amountMinor / 100;
 
-        if (class_exists(NumberFormatter::class)) {
-            $formatter = new NumberFormatter($formatterLocale, NumberFormatter::CURRENCY);
-            if ($isEgp) {
-                $formatter->setAttribute(NumberFormatter::FRACTION_DIGITS, 0);
-            }
-            $formatted = $formatter->formatCurrency($amount, strtoupper($currency));
-            if (is_string($formatted) && trim($formatted) !== '') {
-                return $this->normalizeToLatinDigits(trim($formatted));
-            }
-        }
-
-        $decimals = $isEgp ? 0 : 2;
-
-        return $this->normalizeToLatinDigits(strtoupper($currency).' '.number_format($amount, $decimals));
+        return $this->formatMoney($amount, $currency, $locale, $isEgp ? 0 : null)
+            ?? $this->normalizeToLatinDigits(strtoupper($currency).' '.number_format($amount, $isEgp ? 0 : 2));
     }
 
     /**
@@ -695,6 +799,16 @@ class LocalizedPricingService
         return $this->convertUsdMinorToCurrency($usdMinor, self::CURRENCY_EGP);
     }
 
+    /**
+     * How many units of a currency make one US dollar, as the site uses for its prices: the
+     * rate set in Billing settings for that currency, else today's rate, else the offline one.
+     * 0 when there is none.
+     */
+    public function unitsPerUsd(string $currency): float
+    {
+        return $this->exchangeRateForCurrency($currency);
+    }
+
     private function exchangeRateForCurrency(string $currency): float
     {
         $currency = strtoupper(trim($currency));
@@ -745,38 +859,17 @@ class LocalizedPricingService
             return self::COUNTRY_CURRENCY_MAP[$countryCode];
         }
 
-        return Cache::remember('billing:country_currency:'.$countryCode, now()->addDays(30), function () use ($countryCode): ?string {
-            try {
-                $response = Http::timeout(3)
-                    ->acceptJson()
-                    ->get('https://restcountries.com/v3.1/alpha/'.$countryCode, [
-                        'fields' => 'currencies',
-                    ]);
+        // The outside service once asked here has retired its answers (every country came
+        // back without a currency, so in dollars). PHP's own list knows each country's
+        // currency, with no request and no wait; "XXX" is its "no currency".
+        try {
+            $code = strtoupper((string) (new NumberFormatter('en_'.$countryCode, NumberFormatter::CURRENCY))
+                ->getTextAttribute(NumberFormatter::CURRENCY_CODE));
+        } catch (\Throwable) {
+            return null;
+        }
 
-                if (! $response->ok()) {
-                    return null;
-                }
-
-                $body = $response->json();
-                $currencies = [];
-
-                if (is_array($body) && array_is_list($body)) {
-                    $currencies = $body[0]['currencies'] ?? [];
-                } elseif (is_array($body)) {
-                    $currencies = $body['currencies'] ?? [];
-                }
-
-                if (! is_array($currencies) || $currencies === []) {
-                    return null;
-                }
-
-                $code = strtoupper((string) array_key_first($currencies));
-
-                return strlen($code) === 3 ? $code : null;
-            } catch (\Throwable) {
-                return null;
-            }
-        });
+        return preg_match('/^[A-Z]{3}$/', $code) === 1 && $code !== 'XXX' ? $code : null;
     }
 
     private function countryFromIpLookup(?Request $request): ?string
@@ -946,6 +1039,7 @@ class LocalizedPricingService
                 if ($this->isLocalIp($candidate)) {
                     continue;
                 }
+
                 return $candidate;
             }
         }
@@ -958,6 +1052,7 @@ class LocalizedPricingService
                     if ($this->isLocalIp($ip)) {
                         continue;
                     }
+
                     return $ip;
                 }
             }

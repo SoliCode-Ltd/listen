@@ -9,6 +9,7 @@ use App\Services\Tts\TtsRoutingService;
 use App\Support\Api\ApiModels;
 use App\Support\Api\OpenApiSpec;
 use App\Support\Credits;
+use App\Support\Pronunciations;
 use App\Support\Transcription\TranscriptionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
@@ -198,7 +199,8 @@ class ApiReadEndpointsTest extends TestCase
         }
         $this->assertContains('ar-EG', array_column($options['dialects']['ar'], 'value'));
         $this->assertContains('en-GB', array_column($options['dialects']['en'], 'value'));
-        $this->assertSame(['dialect' => 'ar-EG', 'style' => 'promo', 'emotion' => 'confident'], $options['defaults']['ar']);
+        // The API keeps the admin's dialect; the starting style is a natural reading (it was a promo read).
+        $this->assertSame(['dialect' => 'ar-EG', 'style' => 'neutral', 'emotion' => 'confident'], $options['defaults']['ar']);
         $this->assertSame(['dialect' => null, 'style' => 'neutral', 'emotion' => 'neutral'], $options['defaults']['en']);
         $this->assertEquals(['speed' => ['min' => 0.5, 'max' => 2.0, 'default' => 1.0], 'pitch' => ['min' => -10, 'max' => 10, 'default' => 0]], $options['voice_settings']);
         $this->assertSame(['mp3'], $options['output_formats']);
@@ -312,6 +314,7 @@ class ApiReadEndpointsTest extends TestCase
             'limit' => 90000,
             'remaining' => 90000,
             'gift' => 0,
+            'extra' => 0,
             'credits_per_second' => Credits::PER_SECOND,
             'overage_allowed' => false,
             'period' => '2026-10-14',
@@ -398,6 +401,9 @@ class ApiReadEndpointsTest extends TestCase
         $this->assertSame([], array_values(array_filter(array_keys($this->get('/v1/openapi.json')->assertOk()->json('paths')), fn (string $path): bool => str_starts_with($path, '/transcriptions'))));
         $this->assertStringNotContainsString('/transcriptions', (string) $this->get('/v1/openapi.json')->json('info.description'));
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
+        // And until saved pronunciations are on for everyone, theirs (ApiPronunciationsTest).
+        $this->assertArrayNotHasKey('/pronunciations', $this->get('/v1/openapi.json')->assertOk()->json('paths'));
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
 
         $response = $this->get('/v1/openapi.json')->assertOk();
 
@@ -410,9 +416,9 @@ class ApiReadEndpointsTest extends TestCase
 
         $served = collect(Route::getRoutes()->getRoutes())
             ->filter(fn ($route): bool => str_starts_with($route->uri(), 'v1/') && $route->uri() !== 'v1/openapi.json');
-        $this->assertCount(16, $served);
+        $this->assertCount(19, $served);
         foreach ($served as $route) {
-            $path = strtr(substr($route->uri(), 2), ['{voiceId}' => '{voice_id}', '{historyItemId}' => '{history_item_id}', '{transcriptionId}' => '{transcription_id}']);
+            $path = strtr(substr($route->uri(), 2), ['{voiceId}' => '{voice_id}', '{historyItemId}' => '{history_item_id}', '{transcriptionId}' => '{transcription_id}', '{pronunciationId}' => '{pronunciation_id}']);
             $method = strtolower(collect($route->methods())->reject(fn (string $m): bool => $m === 'HEAD')->first());
             $this->assertArrayHasKey($path, $spec['paths'], "{$path} is described");
             $this->assertArrayHasKey($method, $spec['paths'][$path], "{$method} {$path} is described");

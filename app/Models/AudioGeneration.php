@@ -2,15 +2,19 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Query\Expression;
-use Illuminate\Support\Facades\DB;
+use App\Services\Api\ApiIdempotency;
 use App\Support\AudioFiles;
+use App\Support\HiddenAudio;
+use App\Support\KeepWords;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\Expression;
+use Illuminate\Support\Facades\DB;
 
 class AudioGeneration extends Model
 {
@@ -82,6 +86,8 @@ class AudioGeneration extends Model
         'duration_measured',
         // The developer API key that asked for it (null: dashboard or extension)
         'api_key_id',
+        // What the reading of its text found (App\Services\ContentSafety\TextContentCheck)
+        'content_check',
     ];
 
     protected $casts = [
@@ -103,12 +109,16 @@ class AudioGeneration extends Model
         'user_sequence_number' => 'integer',
         'settings_snapshot' => 'array',
         'api_key_id' => 'integer',
+        // Hidden from the member by an admin (App\Support\HiddenAudio)
+        'hidden_at' => 'datetime',
     ];
 
     protected static function booted(): void
     {
         // A developer API retry with the key that made it must not make (and charge) it again.
-        static::deleting(fn (AudioGeneration $generation) => \App\Services\Api\ApiIdempotency::markResultDeleted($generation));
+        static::deleting(fn (AudioGeneration $generation) => ApiIdempotency::markResultDeleted($generation));
+        // A hidden voice's kept file goes with its row (an admin deleting it for good).
+        static::deleted(fn (AudioGeneration $generation) => HiddenAudio::forgetFile($generation));
     }
 
     public function textItem(): BelongsTo
@@ -162,7 +172,7 @@ class AudioGeneration extends Model
         $voiceTier = VoiceTier::normalize((string) ($this->voice_tier ?: VoiceTier::STANDARD));
         $snapshot = is_array($this->settings_snapshot) ? $this->settings_snapshot : [];
         $dialogueMetadata = is_array($this->dialogue_metadata) ? $this->dialogue_metadata : [];
-        $voiceName = trim((string) ($snapshot['voice_name'] ?? $this->voice_name ?? ''));
+        $voiceName = $this->reusableVoiceName();
 
         if ($voiceName === '') {
             return null;
@@ -198,6 +208,8 @@ class AudioGeneration extends Model
             'dialogue_speakers' => $snapshot['dialogue_speakers'] ?? ($dialogueMetadata['speakers'] ?? null),
             // The environment chosen, also one that could not be added (GenerateAudioJob).
             'audio_effect' => $snapshot['audio_effect'] ?? $snapshot['audio_effect_not_added'] ?? null,
+            // "Keep my words exactly" (App\Support\KeepWords): there only when the voice was made with it.
+            KeepWords::KEY => ($snapshot[KeepWords::KEY] ?? false) === true ? true : null,
         ];
 
         // A choice left on "Default" comes back as "Default", not as the value it stood for.
@@ -206,8 +218,27 @@ class AudioGeneration extends Model
         return array_filter($settings, static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
     }
 
+    /**
+     * Whether reusableSettings() has something to give: only a voice with no voice name has
+     * nothing. Answered from the name alone, so a long history does not build every row's
+     * settings just to show its "reuse" button.
+     */
     public function hasReusableSettings(): bool
     {
-        return $this->reusableSettings() !== null;
+        return $this->reusableVoiceName() !== '';
+    }
+
+    /** The voice the generation was made with, as reusableSettings() reads it. */
+    private function reusableVoiceName(): string
+    {
+        $snapshot = is_array($this->settings_snapshot) ? $this->settings_snapshot : [];
+
+        return trim((string) ($snapshot['voice_name'] ?? $this->voice_name ?? ''));
+    }
+
+    /** The member's "Did this sound right?" on this voice (App\Services\Ratings\VoiceRatings). */
+    public function voiceRating(): HasOne
+    {
+        return $this->hasOne(VoiceRating::class, 'clip_id')->where('clip_kind', VoiceRating::KIND_AUDIO);
     }
 }

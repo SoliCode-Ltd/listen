@@ -20,6 +20,7 @@ use App\Support\CreditPeriod;
 use App\Support\Credits;
 use App\Support\DialogueSpeakers;
 use App\Support\GenerationMessage;
+use App\Support\HiddenAudio;
 use App\Support\PlanUsageGuard;
 use App\Support\VoiceCloningAccess;
 use App\Support\TtsStudioConfig;
@@ -115,7 +116,8 @@ class MessageReaderController extends Controller
                             'ar' => [
                                 'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
                                 'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                                'dialect' => TtsStudioConfig::defaultDialect('ar'),
+                                // The member's own country's dialect, as the studio opens on it.
+                                'dialect' => TtsStudioConfig::startingDialect('ar', $user, $request),
                             ],
                             'en' => [
                                 'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
@@ -163,7 +165,7 @@ class MessageReaderController extends Controller
             'dialect' => ['nullable', 'string', 'max:10'],
             'emotion' => ['nullable', 'string', 'in:'.implode(',', $emotionValues)],
             'performance_style' => ['nullable', 'string', 'in:'.implode(',', $performanceStyleValues)],
-            'style_prompt' => ['nullable', 'string', 'max:2000'],
+            'style_prompt' => ['nullable', 'string', 'max:2000', new DoesNotContainProfanity(app(\App\Services\ProfanityFilter::class))],
             'speed' => ['nullable', 'numeric', 'min:0.5', 'max:2.0'],
             'pitch' => ['nullable', 'numeric', 'min:-10', 'max:10'],
         ] + DialogueSpeakers::rules(), [
@@ -196,8 +198,8 @@ class MessageReaderController extends Controller
             );
             $voiceProvider = VoiceCatalog::providerForName($voiceName);
         }
-        // No dialect chosen: the site's default for the language, as the dashboard preselects it.
-        $dialect = trim((string) ($validated['dialect'] ?? '')) ?: TtsStudioConfig::defaultDialect((string) $validated['target_language']);
+        // No dialect chosen: the one the studio would open on for this member (their country's).
+        $dialect = trim((string) ($validated['dialect'] ?? '')) ?: TtsStudioConfig::startingDialect((string) $validated['target_language'], $user, $request);
         $studioOptions = $this->sanitizeStudioOptionsForTier($requestedTier, [
             'dialect' => $dialect,
             'emotion' => $validated['emotion'] ?? 'neutral',
@@ -387,7 +389,7 @@ class MessageReaderController extends Controller
 
         $limit = min(100, max(1, (int) $request->integer('limit', 25)));
 
-        $jobs = AudioGeneration::query()
+        $jobs = HiddenAudio::visible(AudioGeneration::query())
             ->where('user_id', $user->id)
             ->latest()
             ->limit($limit)

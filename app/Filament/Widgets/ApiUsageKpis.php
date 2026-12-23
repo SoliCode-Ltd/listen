@@ -14,9 +14,9 @@ class ApiUsageKpis extends BaseWidget
 
     protected ?string $pollingInterval = null;
 
-    protected ?string $heading = 'API usage & cost (last 30 days)';
+    protected ?string $heading = 'Voices: usage & cost (last 30 days)';
 
-    protected ?string $description = 'Every text-to-speech call: members, admins and the public demo. Each voice costs what the provider counted for it: every request, retries and the dialect rewrite included, at that day\'s price. Voices made before that was counted are estimated from its list prices.';
+    protected ?string $description = 'Every text-to-speech voice: members, admins and the public demo. Each voice costs what the provider counted for it: every request, retries and the dialect rewrite included, at that day\'s price. Voices made before that was counted are estimated from its list prices. Voices are one part of what the AI providers cost: the whole of it, and each month\'s profit, are in "Money in and out" above and in Billing → Profit.';
 
     protected function getColumns(): int
     {
@@ -48,10 +48,13 @@ class ApiUsageKpis extends BaseWidget
         $all = $s['api_usage']['totals_all_time'] ?? [];
         $unit = $s['unit_economics'] ?? [];
         $monthly = collect($s['api_usage']['monthly'] ?? []);
-        $margin = $unit['gross_margin_rate'] ?? null;
+        $everything = (float) ($unit['api_cost_30d'] ?? ($t['cost'] ?? 0));
+        $voicePart = min($everything, (float) ($unit['voices_cost_30d'] ?? ($t['cost'] ?? 0)));
+        $rest = $everything - $voicePart;
+        $complete = (bool) ($unit['api_cost_30d_complete'] ?? false);
 
         return [
-            Stat::make('API cost', static::usd($t['cost'] ?? 0))
+            Stat::make('Voices cost', static::usd($t['cost'] ?? 0))
                 ->description(static::usd($all['cost'] ?? 0).' all time'.static::costSources($t))
                 ->descriptionIcon('heroicon-m-currency-dollar')
                 ->chart($monthly->pluck('cost_total')->all())
@@ -61,10 +64,12 @@ class ApiUsageKpis extends BaseWidget
                 ->descriptionIcon('heroicon-m-document-text')
                 ->chart($monthly->pluck('chars')->all())
                 ->color('primary'),
-            Stat::make('Gross margin', $margin === null ? '—' : static::percent($margin))
-                ->description('MRR '.static::usd($unit['mrr_usd'] ?? 0).' − API '.static::usd($unit['api_cost_30d'] ?? 0).' = '.static::usd($unit['gross_margin_usd'] ?? 0))
+            Stat::make('Every part of the site', static::usd($everything))
+                ->description('Member and demo voices '.static::usd($voicePart).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest)
+                    .'. Counted at list prices: the providers\' bills are in Billing → Profit'
+                    .($complete ? '' : '. The site\'s record of every reply does not cover all 30 days yet, so some features are missing'))
                 ->descriptionIcon('heroicon-m-scale')
-                ->color($margin === null ? 'gray' : ($margin >= 0.5 ? 'success' : 'danger')),
+                ->color($complete ? 'danger' : 'warning'),
             // A voice can take several requests (long texts go in pieces, retries, the dialect rewrite).
             Stat::make('Voices sent to providers', number_format($t['api_requests'] ?? 0))
                 ->description(number_format($t['cache_hits'] ?? 0).' served from cache ('.static::percent($t['cache_hit_rate'] ?? 0).') · '.number_format($t['failed'] ?? 0).' failed'

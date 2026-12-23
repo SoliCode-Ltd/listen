@@ -297,7 +297,7 @@ final class SeoEnglishPages
                 'use_cases_title' => 'استخدامات شائعة',
                 'use_cases_intro' => 'تعليق صوتي إنجليزي '.$accent.' لكل ما تنشره.',
                 'use_cases' => [
-                    ['title' => 'فيديوهات يوتيوب وتيك توك والإعلانات', 'body' => 'تعليق صوتي إنجليزي احترافي لجمهورك الدولي.'],
+                    ['title' => 'فيديوهات التواصل الاجتماعي والإعلانات', 'body' => 'تعليق صوتي إنجليزي احترافي لجمهورك الدولي.'],
                     ['title' => 'الدورات وتعلم الإنجليزية', 'body' => 'دروس مسموعة ونطق واضح يساعد على التعلم والاستماع.'],
                     ['title' => 'عروض المنتجات والشركات', 'body' => 'شروحات وعروض تقديمية بصوت إنجليزي واثق.'],
                     ['title' => 'الكتب الصوتية والقصص', 'body' => 'حوّل المقالات والقصص الإنجليزية إلى محتوى مسموع.'],
@@ -335,7 +335,7 @@ final class SeoEnglishPages
             'use_cases_title' => 'Popular uses',
             'use_cases_intro' => 'English voiceovers with '.$accentName.' for everything you publish.',
             'use_cases' => [
-                ['title' => 'YouTube, TikTok and ads', 'body' => 'Professional English narration for international audiences.'],
+                ['title' => 'Social media videos and ads', 'body' => 'Professional English narration for international audiences.'],
                 ['title' => 'Courses and language learning', 'body' => 'Clear spoken lessons and pronunciation practice.'],
                 ['title' => 'Product demos and presentations', 'body' => 'Explainers and pitches in a confident English voice.'],
                 ['title' => 'Audiobooks and stories', 'body' => 'Turn English articles and stories into audio.'],
@@ -489,7 +489,8 @@ final class SeoEnglishPages
 
     private static function article(string $word): string
     {
-        return preg_match('/^[AEIOU]/', $word) ? 'an' : 'a';
+        // "a Ukrainian", "a Ugandan": a "U" said as "you" takes "a".
+        return preg_match('/^[AEIOU]/', $word) && ! preg_match('/^U(k|g|r|ni|s)/', $word) ? 'an' : 'a';
     }
 
     private static function shortName(string $name): string

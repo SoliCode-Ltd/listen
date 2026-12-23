@@ -75,6 +75,34 @@
                                                 </tr>
                                             @endforeach
                                         </table>
+                                    @elseif ($block['type'] === 'badges')
+                                        {{-- The apps' store badges, as in the footer (NewsletterRenderer::storeBadges). --}}
+                                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin:4px 0 18px 0;">
+                                            <tr>
+                                                <td align="{{ $section['align'] }}" style="text-align:{{ $section['align'] }};">
+                                                    <table role="presentation" dir="{{ $section['dir'] }}" cellpadding="0" cellspacing="0">
+                                                        <tr>
+                                                            @foreach ($block['badges'] as $badge)
+                                                                <td valign="middle" style="padding:0;padding-{{ $section['dir'] === 'rtl' ? 'left' : 'right' }}:{{ $loop->last ? '0' : '6px' }};line-height:0;">
+                                                                    <a href="{{ $badge['url'] }}" target="_blank" style="display:inline-block;text-decoration:none;line-height:0;"><img src="{{ $badge['src'] }}" alt="{{ $badge['alt'] }}" width="{{ $badge['width'] }}" height="{{ $badge['height'] }}" style="display:block;width:{{ $badge['width'] }}px;height:{{ $badge['height'] }}px;border:0;outline:none;font-family:{{ $section['font'] }};font-size:13px;line-height:1.3;color:#0B0B0F;"></a>
+                                                                </td>
+                                                            @endforeach
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    @elseif ($block['type'] === 'video')
+                                        {{-- One of Listen's own films, as a picture that opens it on the site (NewsletterRenderer::videoBlock).
+                                             The picture is the link, with no words under it; where a mail app shows no pictures, its
+                                             description shows in its place and is the link. --}}
+                                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin:6px 0 22px 0;">
+                                            <tr>
+                                                <td align="center" style="text-align:center;font-size:0;line-height:0;">
+                                                    <a href="{{ $block['video']['url'] }}" target="_blank" style="display:block;text-decoration:none;line-height:0;"><img src="{{ $block['video']['src'] }}" alt="{{ $block['video']['alt'] }}" width="{{ $block['video']['width'] }}" style="display:block;width:100%;max-width:{{ $block['video']['width'] }}px;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none;font-family:{{ $section['font'] }};font-size:15px;line-height:1.5;font-weight:600;color:#5B3FE0;text-decoration:underline;"></a>
+                                                </td>
+                                            </tr>
+                                        </table>
                                     @else
                                         <p style="margin:0 0 14px 0;font-family:{{ $section['font'] }};font-size:16px;line-height:1.7;color:#3F3F4A;text-align:{{ $section['align'] }};">{!! $block['html'] !!}</p>
                                     @endif

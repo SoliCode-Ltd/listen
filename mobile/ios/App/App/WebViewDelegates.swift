@@ -166,18 +166,18 @@ final class WebViewDelegates: NSObject, WKNavigationDelegate, WKUIDelegate {
     // question that is never answered would end the page's process.
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard frame.isMainFrame, let presenter = presenter() else {
+        guard frame.isMainFrame else {
             completionHandler()
             return
         }
         let lang = WebViewDelegates.language(of: webView.url)
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: AppConfig.text("action_ok", lang: lang), style: .default) { _ in completionHandler() })
-        presenter.present(alert, animated: true)
+        show(alert, orAnswer: completionHandler)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard frame.isMainFrame, let presenter = presenter() else {
+        guard frame.isMainFrame else {
             completionHandler(false)
             return
         }
@@ -185,7 +185,7 @@ final class WebViewDelegates: NSObject, WKNavigationDelegate, WKUIDelegate {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: AppConfig.text("action_cancel", lang: lang), style: .cancel) { _ in completionHandler(false) })
         alert.addAction(UIAlertAction(title: AppConfig.text("action_ok", lang: lang), style: .default) { _ in completionHandler(true) })
-        presenter.present(alert, animated: true)
+        show(alert, orAnswer: { completionHandler(false) })
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
@@ -193,11 +193,48 @@ final class WebViewDelegates: NSObject, WKNavigationDelegate, WKUIDelegate {
         // page may ask: a frame inside a page gets no answer.
         let origin = frame.securityOrigin
         let isSite = origin.protocol.lowercased() == "https" && origin.host.lowercased() == urls.host
-        guard frame.isMainFrame, isSite, presenter() != nil else {
+        // Capacitor shows this one itself, on the app's own page: only when nothing is over it.
+        guard frame.isMainFrame, isSite, let top = presenter(), top === shell, WebViewDelegates.isSettled(top) else {
             completionHandler(nil)
             return
         }
         inner.webView(webView, runJavaScriptTextInputPanelWithPrompt: prompt, defaultText: defaultText, initiatedByFrame: frame, completionHandler: completionHandler)
+    }
+
+    /// Shows a question over whatever is on the screen. While a sheet is arriving or leaving
+    /// the phone would drop the question, so it waits for the sheet to settle, once. When it
+    /// still cannot be shown, the question gets its "no" answer: one that is never answered
+    /// ends the page's process.
+    private func show(_ alert: UIAlertController, orAnswer answer: @escaping () -> Void, mayWait: Bool = true) {
+        guard let top = presenter() else {
+            answer()
+            return
+        }
+        if WebViewDelegates.isSettled(top) {
+            top.present(alert, animated: true)
+            return
+        }
+        guard mayWait else {
+            answer()
+            return
+        }
+        let again: () -> Void = { [weak self] in
+            guard let self = self else {
+                answer()
+                return
+            }
+            self.show(alert, orAnswer: answer, mayWait: false)
+        }
+        if let moving = (top.presentedViewController ?? top).transitionCoordinator {
+            moving.animate(alongsideTransition: nil) { _ in DispatchQueue.main.async(execute: again) }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: again)
+        }
+    }
+
+    /// False while this screen is arriving, leaving, or has a sheet over it that is leaving.
+    private static func isSettled(_ controller: UIViewController) -> Bool {
+        controller.presentedViewController == nil && !controller.isBeingPresented && !controller.isBeingDismissed
     }
 
     /// What is on top of the screen and can show a question, or nil when nothing can.

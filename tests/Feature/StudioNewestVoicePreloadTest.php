@@ -35,7 +35,7 @@ class StudioNewestVoicePreloadTest extends TestCase
 
         // The rows the page draws: the newest finished one with preload="auto".
         $this->assertStringContainsString("const newestReady = allJobs.find((job) => String(job?.status || '') === 'done' && job?.audio_url);", $html);
-        $this->assertStringContainsString('renderJobRow(job, resolveJobKey(job) === newestReadyKey)', $html);
+        $this->assertStringContainsString('renderJobRow(job, resolveJobKey(job) === newestReadyKey, group.key)', $html);
         $this->assertStringContainsString("'<audio controls preload=\"' + (preloadAudio ? 'auto' : 'none') + '\" src=\"'", $html);
         // The rows in the page source (replaced as the page opens) never load ahead.
         $this->assertSame(0, substr_count($html, 'preload="auto"'));

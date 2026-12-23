@@ -2,34 +2,31 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Textarea;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\SelectFilter;
-use Filament\Actions\Action;
 use App\Filament\Resources\ManualPaymentRequestResource\Pages\ListManualPaymentRequests;
-use App\Filament\Resources\ManualPaymentRequestResource\Pages;
 use App\Models\ManualPaymentRequest;
 use App\Services\LocalizedPricingService;
 use App\Services\ManualPaymentService;
 use DomainException;
-use Filament\Forms;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
 class ManualPaymentRequestResource extends Resource
 {
     protected static ?string $model = ManualPaymentRequest::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-banknotes';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Billing';
+    protected static string|\UnitEnum|null $navigationGroup = 'Billing';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 7;
 
     public static function form(Schema $schema): Schema
     {
@@ -97,7 +94,12 @@ class ManualPaymentRequestResource extends Resource
                 TextColumn::make('billing_cycle')
                     ->label('Cycle')
                     ->badge()
-                    ->formatStateUsing(fn (string $state): string => $state === 'one_time' ? 'one-time pack' : $state),
+                    ->formatStateUsing(fn (string $state, ManualPaymentRequest $record): string => match ($state) {
+                        'one_time' => 'one-time pack',
+                        ManualPaymentRequest::CYCLE_EXTRA_CREDITS => 'extra credits · '.(int) (($record->price_snapshot ?? [])['minutes'] ?? 0).' min',
+                        default => $state,
+                    })
+                    ->color(fn (string $state): string => $state === ManualPaymentRequest::CYCLE_EXTRA_CREDITS ? 'info' : 'gray'),
                 TextColumn::make('expected_amount_minor')
                     ->label('Amount')
                     ->formatStateUsing(function (?string $state, ManualPaymentRequest $record): string {

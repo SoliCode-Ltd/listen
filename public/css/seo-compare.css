@@ -1,0 +1,87 @@
+/*
+ * The price comparison page (resources/views/seo/compare.blade.php), on top of seo-page.css:
+ * the plans that cost the same, each as two bars of minutes, then both price lists as tables.
+ * Listen's side carries the brand colour; the other side is neutral. Theme tokens only.
+ */
+.cmp-num { direction: ltr; unicode-bidi: isolate; display: inline-block; font-variant-numeric: tabular-nums; }
+
+/* ───────────── The same price: two bars of minutes ───────────── */
+.cmp-pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.cmp-pair {
+  display: grid;
+  gap: 1.15rem;
+  padding: 1.6rem 1.6rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+}
+.cmp-price { font-size: 2.3rem; font-weight: 650; line-height: 1; letter-spacing: -.03em; }
+.cmp-price small { font-size: .95rem; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.cmp-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .75rem; align-items: baseline; }
+.cmp-who { font-weight: 650; }
+.cmp-who small { margin-inline-start: .35rem; font-size: .86rem; font-weight: 500; color: var(--muted); }
+.cmp-minutes { color: var(--muted); font-size: .95rem; white-space: nowrap; }
+.cmp-minutes .cmp-num { color: var(--text); font-size: 1.15rem; font-weight: 650; }
+.cmp-side.is-listen .cmp-minutes .cmp-num { font-size: 1.45rem; }
+.cmp-track {
+  grid-column: 1 / -1;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.cmp-track span { display: block; height: 100%; border-radius: inherit; background: var(--muted); opacity: .6; }
+.cmp-side.is-listen .cmp-track span { background: var(--brand-accent); opacity: 1; }
+.cmp-times {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+/* ───────────── Both price lists ───────────── */
+.cmp-tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+.cmp-table {
+  min-width: 0;
+  padding: 1.25rem 1.4rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+  overflow-x: auto;
+}
+.cmp-table.is-listen { border-color: var(--brand-accent); }
+.cmp-table h3 { font-size: 1.1rem; font-weight: 650; }
+.cmp-table.is-listen h3 { color: var(--accent-text); }
+.cmp-table table { width: 100%; margin-top: .6rem; border-collapse: collapse; font-size: .95rem; }
+.cmp-table th, .cmp-table td { padding: .7rem 0; text-align: end; white-space: nowrap; }
+.cmp-table th:first-child { text-align: start; padding-inline-end: .75rem; }
+.cmp-table thead th { font-size: .8rem; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); }
+.cmp-table tbody th { font-weight: 600; }
+.cmp-table tbody tr + tr th, .cmp-table tbody tr + tr td { border-top: 1px solid var(--line); }
+.cmp-table td + td { padding-inline-start: .9rem; }
+.cmp-table td:last-child { color: var(--muted); }
+.cmp-table.is-listen td:last-child { color: var(--text); font-weight: 600; }
+.cmp-small { margin-top: 1.4rem !important; line-height: 1.7; max-width: 70ch; }
+.cmp-basis { margin-top: .8rem !important; font-size: .86rem; line-height: 1.7; color: var(--muted); max-width: 80ch; }
+
+@media (max-width: 1040px) {
+  .cmp-pairs, .cmp-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .cmp-pairs, .cmp-tables { grid-template-columns: minmax(0, 1fr); }
+  .cmp-pair { padding: 1.3rem 1.2rem 1.15rem; }
+  .cmp-table { padding: 1.1rem 1.1rem .4rem; }
+  .cmp-table table { font-size: .9rem; }
+  .cmp-table td + td { padding-inline-start: .6rem; }
+}

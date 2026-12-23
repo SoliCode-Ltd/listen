@@ -5,10 +5,12 @@ namespace App\Support\Api;
 use App\Models\Plan;
 use App\Services\Api\ApiIdempotency;
 use App\Services\Api\ApiSpeechService;
+use App\Services\Billing\ExtraCredits;
 use App\Services\Transcription\TranscriptExport;
 use App\Support\AudioEffects;
 use App\Support\Credits;
 use App\Support\PlanUsageGuard;
+use App\Support\Pronunciations;
 use App\Support\StudioFacts;
 use App\Support\UsageEstimator;
 
@@ -28,6 +30,7 @@ final class ApiDocs
     public const RESOURCES = [
         'speech' => ['tts', 'tts_async'],
         'voices' => ['voices_list', 'voices_get', 'options', 'models'],
+        'pronunciations' => ['pron_list', 'pron_save', 'pron_delete'],
         'history' => ['history_list', 'history_get', 'history_audio', 'history_delete'],
         'transcriptions' => ['stt_create', 'stt_list', 'stt_get', 'stt_export'],
         'account' => ['subscription', 'user'],
@@ -223,6 +226,7 @@ final class ApiDocs
                 'limit' => $creditLimit,
                 'remaining' => $creditLimit - $creditsUsed,
                 'gift' => 0,
+                'extra' => 0,
                 'credits_per_second' => Credits::PER_SECOND,
                 'overage_allowed' => false,
                 'period' => $isPack ? null : '2026-10-14',
@@ -273,7 +277,7 @@ final class ApiDocs
             ],
             'styles' => [['value' => 'assistant', 'name' => 'Assistant', 'name_ar' => 'مساعد']],
             'emotions' => [['value' => 'warm', 'name' => 'Warm', 'name_ar' => 'دافئ']],
-            'defaults' => ['ar' => ['dialect' => 'ar-EG', 'style' => 'promo', 'emotion' => 'confident']],
+            'defaults' => ['ar' => ['dialect' => 'ar-EG', 'style' => 'neutral', 'emotion' => 'confident']],
             'voice_settings' => ['speed' => ['min' => 0.5, 'max' => 2.0, 'default' => 1.0], 'pitch' => ['min' => -10, 'max' => 10, 'default' => 0]],
             'audio_effects' => [
                 ['value' => 'hall', 'name' => 'Concert hall', 'name_ar' => 'قاعة كبيرة'],
@@ -307,6 +311,15 @@ final class ApiDocs
         ]);
 
         // $feature: only the plans with that feature include it (see the plan features guide).
+        // A saved pronunciation, in the page's language: an Arabic word with its vowel marks, or a name spelled as it sounds.
+        $pronunciation = [
+            'pronunciation_id' => 412,
+            'word' => $arabic ? 'علم' : 'Nguyen',
+            'spoken' => $arabic ? 'عِلْم' : 'Win',
+            'joined_letters' => false,
+            'updated_at' => '2026-12-22T09:30:00+00:00',
+        ];
+
         $p = static fn (string $name, string $type, bool $required, string $descriptionKey, ?string $feature = null): array => [
             'name' => $name,
             'type' => $type,
@@ -355,6 +368,7 @@ final class ApiDocs
                 'path_params' => [$p('voice_id', 'string', true, $cloned ? 'voice_id' : 'voice_id_studio')],
                 'header_params' => [$p(ApiIdempotency::HEADER, 'string', false, 'idempotency_key')],
                 'body_params' => [$p('text', 'string', true, 'text'), $p('title', 'string', false, 'title'), $p('*', 'string', false, 'same_body')],
+                'headers' => ['Location', 'X-History-Item-Id', 'X-Character-Count', 'Idempotent-Replayed', 'X-Request-Id'],
                 'request' => ['POST', $baseUrl.'/text-to-speech/'.$voiceId.'/async', ['text' => $example['text'], 'dialect' => $example['dialect'], 'title' => $example['title']], null],
                 'response' => ['json', $json(['status' => 'queued', 'credits_used' => $sampleCredits, 'duration_seconds' => null, 'audio_url' => null] + $historyItem)],
             ],
@@ -411,6 +425,39 @@ final class ApiDocs
                     'max_characters_per_async_request' => ApiFeatureGate::maxChars($samplePlan, true),
                     'supports' => ['dialect' => true, 'style' => true, 'emotion' => true, 'voice_settings' => true, 'inline_tags' => true] + $subscription['plan']['features'],
                 ]]])],
+            ],
+            [
+                'id' => 'list-pronunciations',
+                'key' => 'pron_list',
+                'method' => 'GET',
+                'path' => '/v1/pronunciations',
+                'scope' => ApiScopes::PRONUNCIATIONS_READ,
+                'request' => ['GET', $baseUrl.'/pronunciations', null, null],
+                'response' => ['json', $json(['pronunciations' => [$pronunciation], 'count' => 1, 'limit' => Pronunciations::LIMIT])],
+            ],
+            [
+                'id' => 'save-pronunciation',
+                'key' => 'pron_save',
+                'method' => 'POST',
+                'path' => '/v1/pronunciations',
+                'scope' => ApiScopes::PRONUNCIATIONS_WRITE,
+                'body_params' => [
+                    $p('word', 'string', true, 'pron_word'),
+                    $p('spoken', 'string', true, 'pron_spoken'),
+                    $p('joined_letters', 'boolean', false, 'pron_joined'),
+                ],
+                'request' => ['POST', $baseUrl.'/pronunciations', ['word' => $pronunciation['word'], 'spoken' => $pronunciation['spoken']], null],
+                'response' => ['json', $json($pronunciation + ['created' => true])],
+            ],
+            [
+                'id' => 'delete-pronunciation',
+                'key' => 'pron_delete',
+                'method' => 'DELETE',
+                'path' => '/v1/pronunciations/{pronunciation_id}',
+                'scope' => ApiScopes::PRONUNCIATIONS_WRITE,
+                'path_params' => [$p('pronunciation_id', 'integer', true, 'pronunciation_id')],
+                'request' => ['DELETE', $baseUrl.'/pronunciations/'.$pronunciation['pronunciation_id'], null, null],
+                'response' => ['json', $json(['pronunciation_id' => $pronunciation['pronunciation_id'], 'deleted' => true])],
             ],
             [
                 'id' => 'list-history',
@@ -532,7 +579,7 @@ final class ApiDocs
                     'name' => $arabic ? 'سارة' : 'Sara',
                     'email' => 'sara@example.com',
                     'created_at' => '2026-03-02T12:00:00+00:00',
-                    'subscription' => ['plan' => $subscription['plan'], 'credits' => $subscription['credits']],
+                    'subscription' => $subscription,
                 ])],
             ],
         ];
@@ -554,9 +601,14 @@ final class ApiDocs
             'error' => [
                 'type' => ApiError::TYPE_QUOTA,
                 'code' => 'quota_exceeded',
-                'message' => 'Your monthly credits are used up. Please upgrade your plan to continue.',
+                // The message the API sends with these numbers (lang/en/ui.php, backend.monthly_chars_not_enough).
+                'message' => 'You have 120 credits left this month and this text needs about 450. Shorten it, or upgrade your plan for more credits.',
                 'param' => null,
                 'credits_needed' => 450,
+                'credits_remaining' => 120,
+                'resets_at' => '2026-12-14T08:37:00+00:00',
+            ] + (ExtraCredits::enabled() ? ['add_credits_url' => url('/dashboard?extra_credits=1')] : []) + [
+                'upgrade_url' => url('/pricing'),
                 'request_id' => 'req_8f2kq0x7m3c9w1v5b6n4z2a1',
             ],
         ];
@@ -598,6 +650,10 @@ final class ApiDocs
             $environments[$row[1]]['items'][] = ['value' => $value, 'name' => $arabic ? $row[3] : $row[2], 'description' => $arabic ? $row[5] : $row[4]];
         }
 
+        // The saved pronunciations' endpoints are shown once the «النطق» button is on for everyone.
+        if (! Pronunciations::enabled()) {
+            $endpoints = array_values(array_filter($endpoints, fn (array $e): bool => ! str_contains((string) ($e['id'] ?? ''), 'pronunciation')));
+        }
         // Speech to text's endpoints are shown once it is public (open to everyone, on a plan on sale).
         if (! StudioFacts::speechToText()) {
             $endpoints = array_values(array_filter($endpoints, fn (array $e): bool => ! str_contains((string) ($e['id'] ?? ''), 'transcription')));
@@ -623,6 +679,12 @@ final class ApiDocs
             'quickstart' => self::highlighted(ApiCodeSamples::all('POST', $baseUrl.'/text-to-speech/'.$voiceId.'?output_format=mp3', $ttsBody, 'speech.mp3')),
             'env' => CodeHighlighter::html('export LISTEN_API_KEY="lsk_live_..."', 'bash'),
             // How an AI app is pointed at the MCP server (routes/ai.php), in the settings shape most of them read.
+            // Claude Code: sign in with Listen, or (on plans with the developer API) a key.
+            'mcp_claude_code' => CodeHighlighter::html(
+                "# Sign in with Listen\n".self::claudeCodeCommand()
+                ."\n\n# Or with an API key\nclaude mcp add --transport http listen \\\n  ".url('/mcp')." \\\n  --header \"Authorization: Bearer lsk_live_...\"",
+                'bash',
+            ),
             'mcp_config' => CodeHighlighter::html($json(['mcpServers' => ['listen' => [
                 'type' => 'http',
                 'url' => url('/mcp'),
@@ -751,5 +813,26 @@ final class ApiDocs
     public static function richText(string $text): string
     {
         return (string) preg_replace('/`([^`]+)`/', '<code dir="ltr">$1</code>', e($text));
+    }
+
+    /**
+     * Words about another app's screen (the steps to connect Listen in Claude): `:url` is the
+     * MCP server's address, **name** is a button, and **meaning|Name** gives the button's
+     * meaning in the page's language, then its name as that screen shows it. One renderer for
+     * the developers page and the page about Claude, so the two never disagree.
+     */
+    public static function screenText(string $text): string
+    {
+        return (string) preg_replace(
+            ['/\*\*([^*|]+)\|([^*]+)\*\*/', '/\*\*([^*]+)\*\*/'],
+            ['<strong class="docs-ui" dir="auto">$1</strong> <span class="docs-ui-as" dir="ltr">($2)</span>', '<strong class="docs-ui" dir="auto">$1</strong>'],
+            self::richText(str_replace(':url', url('/mcp'), $text)),
+        );
+    }
+
+    /** The terminal command that connects Listen in Claude Code by signing in. */
+    public static function claudeCodeCommand(): string
+    {
+        return "claude mcp add --transport http listen \\\n  ".url('/mcp');
     }
 }

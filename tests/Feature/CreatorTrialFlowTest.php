@@ -133,6 +133,37 @@ class CreatorTrialFlowTest extends TestCase
         ]);
     }
 
+    public function test_a_trial_of_a_plan_with_a_standing_offer_pays_what_a_new_buyer_pays(): void
+    {
+        // $31.43 crossed out, $22 a month for as long as the buyer stays subscribed.
+        Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill([
+            'price_cents' => 3143, 'discount_percentage' => 30, 'discount_duration' => Plan::DISCOUNT_FOREVER,
+            'discount_ends_at' => now()->addDays(5), 'stripe_coupon_id' => 'listen_creator_discount_30_forever',
+        ])->save();
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $this->startTrial($user, 'pm_visa_4242', '4242', 'fp_visa_4242')->assertOk()
+            ->assertJsonPath('amount_cents', 2200);
+
+        $this->assertSame('listen_creator_discount_30_forever', $this->stripe->created[0]['coupon'],
+            'Without the coupon the trial would turn into the crossed-out price.');
+        $this->assertSame(2200, (int) BillingTrial::query()->firstOrFail()->amount_cents);
+    }
+
+    public function test_a_trial_gets_no_welcome_offer_and_none_on_a_yearly_plan(): void
+    {
+        // A first-payment offer would be spent on the trial's $0 invoice.
+        Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill([
+            'discount_percentage' => 30, 'stripe_coupon_id' => 'listen_creator_discount_30',
+        ])->save();
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $this->startTrial($user, 'pm_visa_4242', '4242', 'fp_visa_4242')->assertOk()->assertJsonPath('amount_cents', 2200);
+
+        $this->assertNull($this->stripe->created[0]['coupon']);
+        $this->assertNull(Plan::query()->where('slug', 'creator')->firstOrFail()->forceFill(['discount_duration' => Plan::DISCOUNT_FOREVER])->standingCouponId('yearly'));
+    }
+
     public function test_a_card_from_apple_pay_or_google_pay_starts_the_trial_too(): void
     {
         // The wallet's card has no security-code check (none is run for it), which is not a failed one.
@@ -380,6 +411,23 @@ class CreatorTrialFlowTest extends TestCase
             ->assertDontSee('7 days free', false);
     }
 
+    public function test_a_plan_name_cannot_break_the_billing_pages_script(): void
+    {
+        // "<!--<script>" inside a script makes the browser miss the script's real end.
+        $name = '<!--<script>alert(1)</script>';
+        Plan::query()->where('slug', 'starter')->update(['name' => $name, 'name_en' => $name, 'name_ar' => $name]);
+        SiteSetting::set('billing_trial_quota_plan_slug', 'starter', 'billing');
+        $user = User::factory()->create(['subscription_status_checked_at' => now()]);
+
+        $html = (string) $this->actingAs($user)->getLocalizedRoute('billing.page')->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('<!--<script>', $html);
+        // The trial's data still reads the name as typed, and keeps its plain quotes.
+        $this->assertSame(1, preg_match('#const trialOffer = (\{.*?\});\n#', $html, $match));
+        $this->assertStringContainsString('"enabled":true', $match[1]);
+        $this->assertSame($name, json_decode($match[1], true, 512, JSON_THROW_ON_ERROR)['quota_plan_name']);
+    }
+
     public function test_an_old_trial_link_while_trials_are_off_says_so_on_the_plans_page(): void
     {
         SiteSetting::set('billing_trial_enabled', '0', 'billing');
@@ -544,6 +592,8 @@ class CreatorTrialFlowTest extends TestCase
 
     public function test_google_ads_click_is_kept_on_the_trial_and_exported_once_it_is_paid(): void
     {
+        // The export leaves out clicks older than Google takes, so the day is fixed a day after the payment.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-09-21 10:00:00', 'UTC'));
         $this->withoutMiddleware([
             \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
             \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
@@ -578,7 +628,7 @@ class CreatorTrialFlowTest extends TestCase
         ]);
 
         $this->assertSame([
-            ['Cj0KCQ-test_click', 'Trial converted', '2026-09-20 10:00:00+00:00', '22.00', 'USD'],
+            ['Cj0KCQ-test_click', 'Trial converted', '2026-09-20 10:00:00+0000', '22.00', 'USD'],
         ], $export->rows());
         $this->assertStringStartsWith("\"Google Click ID\",\"Conversion Name\",\"Conversion Time\",\"Conversion Value\",\"Conversion Currency\"\n", $export->csv());
 

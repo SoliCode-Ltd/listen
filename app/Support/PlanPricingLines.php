@@ -50,8 +50,6 @@ final class PlanPricingLines
         'download_formats' => ['download', true],
         // Shown on every plan that includes the developer API (Plans → Developer API).
         'developer_api' => ['globe', true],
-        // Off by default: members cannot buy top-ups yet.
-        'topup' => ['download', false],
     ];
 
     /** Icons an extra line can use (the pricing card draws each one). */
@@ -83,7 +81,6 @@ final class PlanPricingLines
         foreach (array_keys(self::LINES) as $key) {
             $options[$key] = self::t('label_'.$key, 'en');
         }
-        $options['topup'] .= ' (members cannot buy top-ups yet)';
         $options['processing_priority'] .= ' (the studio is as fast on every plan)';
 
         return $options;
@@ -130,6 +127,55 @@ final class PlanPricingLines
         }
 
         return $switches;
+    }
+
+    /**
+     * Lines said once for the whole pricing page, under "Also on every plan", when every plan
+     * reads the same: they are then left off each card and out of the comparison table.
+     */
+    public const SAID_ONCE = ['voice_quality', 'voice_controls'];
+
+    /**
+     * The pricing page's plans with each SAID_ONCE line taken off their cards and comparison
+     * lines, when every plan (packs aside) has that line with the same value. A plan that reads
+     * differently (a standard-voice plan, say) brings the line back on every card.
+     *
+     * @param  array<int, array<string, mixed>>  $plans  as the pricing page builds them
+     * @return array<int, array<string, mixed>>
+     */
+    public static function withoutShared(array $plans, string $locale): array
+    {
+        $locale = self::locale($locale);
+        $plain = array_values(array_filter($plans, fn (array $plan): bool => empty($plan['is_pack'])));
+        if (count($plain) < 2) {
+            return $plans;
+        }
+        foreach (self::SAID_ONCE as $key) {
+            $label = self::t('label_'.$key, $locale);
+            // The cards and the table are judged apart: a hand-written card may word it differently.
+            foreach (['features', 'compare_lines'] as $list) {
+                $values = array_map(function (array $plan) use ($label, $list): ?string {
+                    foreach ((array) ($plan[$list] ?? []) as $line) {
+                        if (is_array($line) && ($line['label'] ?? null) === $label) {
+                            return (string) ($line['value'] ?? '');
+                        }
+                    }
+
+                    return null;
+                }, $plain);
+                if (in_array(null, $values, true) || count(array_unique($values)) !== 1) {
+                    continue;
+                }
+                foreach ($plans as $i => $plan) {
+                    $plans[$i][$list] = array_values(array_filter(
+                        (array) ($plan[$list] ?? []),
+                        fn (mixed $line): bool => ! is_array($line) || ($line['label'] ?? null) !== $label,
+                    ));
+                }
+            }
+        }
+
+        return $plans;
     }
 
     /**
@@ -387,9 +433,6 @@ final class PlanPricingLines
                     ['count' => number_format(TranscriptionAccess::monthlyMinutes($plan))], self::locale($locale))
                 : null,
             'voice_agents' => self::agentsValue($plan, $locale),
-            'topup' => ! $plan->isPack() && self::topupCents($plan) > 0
-                ? self::t('topup_price', $locale, ['price' => '$'.number_format(self::topupCents($plan) / 100, 0)])
-                : null,
             default => null,
         };
     }
@@ -420,7 +463,6 @@ final class PlanPricingLines
             'voice_design' => VoiceDesign::planIncludes($plan)
                 ? 'Hidden: Voice Design is still for the admin only (Voice Design → Settings).'
                 : 'Hidden: this plan does not include Voice Design.',
-            'topup' => 'Hidden: no top-up price is set.',
             'video_dubbing' => VideoDubbing::planIncludes($plan)
                 ? 'Hidden: Video Dubbing is still for the admin only (Video Dubbing → Settings).'
                 : 'Hidden: this plan does not include video dubbing.',
@@ -498,26 +540,14 @@ final class PlanPricingLines
             'concurrent' => number_format($limits['concurrent']),
             'longest' => trans_choice('ui.pricing.compare_agents_longest_value', $longest, ['count' => number_format($longest)], $locale),
             'rate' => __('ui.pricing.compare_agents_rate_value', ['credits' => number_format($rate)], $locale),
+            // WhatsApp replies: the page shows the row only while members can connect a number.
+            'whatsapp' => __('ui.pricing.compare_agents_whatsapp_value', ['credits' => number_format(AgentAccess::chatCreditsPerReply())], $locale),
         ];
     }
 
     private static function cloningOpen(Plan $plan): bool
     {
         return VoiceCloningService::planAllows($plan) && ! VoiceCloningAccess::isPreviewOnly();
-    }
-
-    /**
-     * The top-up price per million characters, falling back to the overage price.
-     */
-    private static function topupCents(Plan $plan): int
-    {
-        if ($plan->topup_char_price_cents !== null) {
-            return (int) $plan->topup_char_price_cents;
-        }
-
-        return $plan->allow_overage && $plan->overage_price_per_million_cents !== null
-            ? (int) $plan->overage_price_per_million_cents
-            : 0;
     }
 
     /**

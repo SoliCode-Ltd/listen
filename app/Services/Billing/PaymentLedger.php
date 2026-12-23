@@ -78,7 +78,13 @@ class PaymentLedger
                 $manual += $this->recordManualPayment($request)?->wasRecentlyCreated ? 1 : 0;
             });
 
-        return ['stripe' => $this->importStripe(), 'manual' => $manual];
+        $stripe = $this->importStripe();
+        if ($stripe > 0) {
+            // Older card payments now count: Billing → Income reads Stripe's fees afresh.
+            \App\Support\Billing\StripeFeesByMonth::forget();
+        }
+
+        return ['stripe' => $stripe, 'manual' => $manual];
     }
 
     public function recordManualPayment(ManualPaymentRequest $request): ?Payment
@@ -96,7 +102,9 @@ class PaymentLedger
             'amount_minor' => (int) $request->expected_amount_minor,
             'refunded_minor' => 0,
             'currency' => strtoupper((string) $request->currency ?: 'EGP'),
-            'description' => $request->plan?->name,
+            'description' => $request->isExtraCredits()
+                ? ExtraCredits::description((int) (($request->price_snapshot ?? [])['minutes'] ?? 0))
+                : $request->plan?->name,
             'paid_at' => $request->reviewed_at ?? $request->submitted_at ?? now(),
         ]);
     }

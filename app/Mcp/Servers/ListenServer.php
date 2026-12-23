@@ -2,16 +2,22 @@
 
 namespace App\Mcp\Servers;
 
+use App\Mcp\Tools\DeletePronunciation;
 use App\Mcp\Tools\GetAccount;
 use App\Mcp\Tools\GetSpeech;
 use App\Mcp\Tools\GetTranscription;
 use App\Mcp\Tools\GetVoiceOptions;
+use App\Mcp\Tools\ListPronunciations;
 use App\Mcp\Tools\ListSpeechHistory;
 use App\Mcp\Tools\ListTranscriptions;
 use App\Mcp\Tools\ListVoices;
+use App\Mcp\Tools\SavePronunciation;
 use App\Mcp\Tools\TextToSpeech;
 use App\Mcp\Tools\TranscribeAudio;
+use App\Models\ApiKey;
+use App\Support\Api\ApiScopes;
 use App\Support\Credits;
+use App\Support\Pronunciations;
 use App\Support\StudioFacts;
 use Laravel\Mcp\Schema\Icon;
 use Laravel\Mcp\Server;
@@ -45,6 +51,9 @@ class ListenServer extends Server
         TranscribeAudio::class,
         GetTranscription::class,
         ListTranscriptions::class,
+        ListPronunciations::class,
+        SavePronunciation::class,
+        DeletePronunciation::class,
         GetAccount::class,
     ];
 
@@ -54,19 +63,40 @@ class ListenServer extends Server
     public const SPEECH_TO_TEXT_TOOLS = [TranscribeAudio::class, GetTranscription::class, ListTranscriptions::class];
 
     /**
-     * The tools offered now: speech to text's only once it is public.
+     * The saved pronunciations' tools, offered once the «النطق» button is on for everyone, and
+     * before that to a member it is on for (each tool checks its own key too: PronunciationTool).
+     */
+    public const PRONUNCIATION_TOOLS = [ListPronunciations::class, SavePronunciation::class, DeletePronunciation::class];
+
+    /**
+     * The tools offered now: speech to text's only once it is public, and the saved
+     * pronunciations' once they are on for everyone (or for this member).
      *
      * @return list<class-string>
      */
-    public static function offeredTools(): array
+    public static function offeredTools(?int $userId = null): array
     {
-        return StudioFacts::speechToText() ? self::TOOLS : array_values(array_diff(self::TOOLS, self::SPEECH_TO_TEXT_TOOLS));
+        return array_values(array_diff(
+            self::TOOLS,
+            StudioFacts::speechToText() ? [] : self::SPEECH_TO_TEXT_TOOLS,
+            Pronunciations::enabled() || ($userId !== null && Pronunciations::allowsMember($userId)) ? [] : self::PRONUNCIATION_TOOLS,
+        ));
     }
 
     protected function boot(): void
     {
         $perSecond = Credits::PER_SECOND;
-        $this->tools = self::offeredTools();
+        $apiKey = request()->attributes->get('api_key');
+        $userId = $apiKey instanceof ApiKey ? (int) $apiKey->user_id : null;
+        $this->tools = self::offeredTools($userId);
+        // Told only to a caller who has the tools: on for this member, and in the key's permissions.
+        $pronunciations = $apiKey instanceof ApiKey && $apiKey->allows(ApiScopes::PRONUNCIATIONS_READ) && Pronunciations::allowsMember($userId) ? <<<'MD'
+
+
+            The person can save how a word is said (a name, a brand, an Arabic word with its vowel marks). Listen then says it that way in every new recording, the ones made here included, so do not respell a saved word in the text.
+            - list_pronunciations shows the saved words.
+            - Call save_pronunciation only when the person asks to save or correct how a word is said: it changes all their future recordings. For Arabic, write the word with its vowel marks, on every letter for the most exact result.
+            MD : '';
         $speechToText = StudioFacts::speechToText() ? <<<'MD'
 
 
@@ -80,12 +110,12 @@ class ListenServer extends Server
             Listen turns Arabic and English text into natural speech: studio voices, Arabic dialects (such as Egyptian, Saudi, Gulf, Levantine and Moroccan) and English accents, with emotions, delivery styles and dialogue between voices.
 
             To make speech:
-            1. Call list_voices (filter by language) and choose a voice. Its language must match the text.
-            2. If the person wants a dialect, accent, style or emotion, find its code with get_voice_options.
+            1. Call list_voices (filter by language and gender) and choose a voice. Its language must match the text. Every voice speaks any dialect or accent of its language, so do not search voices by dialect.
+            2. If the person wants a dialect, accent, style, emotion or sound environment (a hall, a phone call, an old radio), find its code with get_voice_options. It also lists the file types the plan includes.
             3. Call text_to_speech with the text exactly as it should be spoken. It returns a link the person can play or download, for as many days as their plan keeps audio history: give them the link.
             4. A long text may still be in progress: call get_speech with its history_item_id until it is completed.
 
-            Every recording uses the person's Listen credits ({$perSecond} credits per second of audio), the same balance as the web studio. Make only the speech the person asked for, and check get_account before a long or repeated job.{$speechToText}
+            Every recording uses the person's Listen credits ({$perSecond} credits per second of audio), the same balance as the web studio. Make only the speech the person asked for, and check get_account before a long or repeated job.{$speechToText}{$pronunciations}
             MD;
     }
 

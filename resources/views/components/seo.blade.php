@@ -1,8 +1,55 @@
+@use('App\Support\SeoHelper')
 {{-- SEO Meta Tags - Include in <head> of every public page --}}
 {{-- Usage: @include('components.seo', ['pageTitle' => 'Pricing', 'page' => 'pricing']) --}}
+@if(is_array($shareSeo ?? null))
+{{-- A shared voice's page (VoiceShareController::show): its own words and picture for chat apps,
+     never in search results, no other languages' addresses and no structured data. --}}
 @php
-    use App\Support\SeoHelper;
-
+    $shareTitle = (string) $shareSeo['title'];
+    $shareDescription = (string) $shareSeo['description'];
+    $shareImage = (string) $shareSeo['image'];
+    $shareUrl = (string) $shareSeo['url'];
+    $shareSite = \App\Support\SeoHelper::searchSiteName();
+    $shareLocale = \App\Support\SeoHelper::currentLocale();
+@endphp
+<title>{{ $shareTitle }}</title>
+<meta name="description" content="{{ $shareDescription }}">
+<meta name="robots" content="noindex,nofollow">
+<link rel="canonical" href="{{ $shareUrl }}">
+{!! \App\Support\SeoHelper::faviconMetaTags() !!}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ $shareSite }}">
+<meta property="og:locale" content="{{ $shareLocale === 'ar' ? 'ar_AR' : 'en_US' }}">
+<meta property="og:title" content="{{ $shareTitle }}">
+<meta property="og:description" content="{{ $shareDescription }}">
+<meta property="og:url" content="{{ $shareUrl }}">
+@if($shareImage !== '')
+<meta property="og:image" content="{{ $shareImage }}">
+<meta property="og:image:secure_url" content="{{ $shareImage }}">
+<meta property="og:image:alt" content="{{ $shareTitle }}">
+@if(is_array($shareSeo['image_size'] ?? null))
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="{{ $shareSeo['image_size'][0] }}">
+<meta property="og:image:height" content="{{ $shareSeo['image_size'][1] }}">
+@endif
+@endif
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ $shareTitle }}">
+<meta name="twitter:description" content="{{ $shareDescription }}">
+@if($shareImage !== '')
+<meta name="twitter:image" content="{{ $shareImage }}">
+@endif
+{!! \App\Support\SeoHelper::verificationTags() !!}
+@unless(\App\Support\InApp\InApp::active())
+{!! \App\Support\SeoHelper::analyticsScript() !!}
+{!! \App\Support\SeoHelper::facebookPixelScript() !!}
+{!! \App\Support\SeoHelper::customHeadCode() !!}
+@endunless
+@if(\App\Support\SeoHelper::customCss())
+<style>{!! \App\Support\SeoHelper::customCss() !!}</style>
+@endif
+@else
+@php
     $pageKey = $page ?? '';
     $resolvedPageTitle = isset($pageTitle) ? (string) $pageTitle : '';
     $seoTitle = SeoHelper::title($resolvedPageTitle, $pageKey);
@@ -45,4 +92,4 @@
 @if(SeoHelper::customCss())
 <style>{!! SeoHelper::customCss() !!}</style>
 @endif
-
+@endif

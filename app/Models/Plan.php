@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Billing\StripePricePlans;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -55,9 +56,6 @@ class Plan extends Model
         'daily_requests',
         'max_chars_per_request',
         'allow_overage',
-        'overage_price_per_million_cents',
-        'topup_char_price_cents',
-        'topup_minute_price_cents',
         'commercial_use_allowed',
         'processing_priority',
         'voice_tier',
@@ -186,7 +184,7 @@ class Plan extends Model
     /**
      * Monthly plans only: what members can subscribe to, trial, or be moved to.
      *
-     * @param  \Illuminate\Database\Eloquent\Builder<Plan>  $query
+     * @param  Builder<Plan>  $query
      */
     public function scopeSubscriptionPlans($query)
     {
@@ -194,7 +192,7 @@ class Plan extends Model
     }
 
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Plan>  $query
+     * @param  Builder<Plan>  $query
      */
     public function scopePacks($query)
     {
@@ -210,8 +208,7 @@ class Plan extends Model
     /**
      * Get the Stripe price ID for the given billing cycle.
      *
-     * @param string $cycle 'monthly' or 'yearly'
-     * @return string|null
+     * @param  string  $cycle  'monthly' or 'yearly'
      */
     public function getStripePriceId(string $cycle): ?string
     {
@@ -225,7 +222,7 @@ class Plan extends Model
      */
     public function hasStripeConfig(): bool
     {
-        return !empty($this->stripe_price_monthly) || !empty($this->stripe_price_yearly);
+        return ! empty($this->stripe_price_monthly) || ! empty($this->stripe_price_yearly);
     }
 
     /**
@@ -238,7 +235,7 @@ class Plan extends Model
 
         // Try locale-specific field (admin-configured)
         $field = "name_{$locale}";
-        if (!empty($this->$field)) {
+        if (! empty($this->$field)) {
             return $this->$field;
         }
 
@@ -263,7 +260,7 @@ class Plan extends Model
 
         // Try locale-specific field (admin-configured)
         $field = "description_{$locale}";
-        if (!empty($this->$field)) {
+        if (! empty($this->$field)) {
             return $this->$field;
         }
 
@@ -290,7 +287,7 @@ class Plan extends Model
         $field = "features_{$locale}";
         $features = $this->$field;
 
-        if (is_array($features) && !empty($features)) {
+        if (is_array($features) && ! empty($features)) {
             return $features;
         }
 
@@ -306,18 +303,24 @@ class Plan extends Model
         $locale = $locale ?? app()->getLocale();
 
         $field = "button_text_{$locale}";
-        return !empty($this->$field) ? $this->$field : null;
+
+        return ! empty($this->$field) ? $this->$field : null;
     }
 
     /**
      * Check if this plan has an active (non-expired) discount.
      */
     /**
-     * This plan as it is charged on a move down to it: the same plan with no offer
-     * (App\Services\Billing\PlanChanges). A copy to read prices from, never saved.
+     * This plan as it is charged on a move down to it: the same plan with no welcome
+     * offer (App\Services\Billing\PlanChanges). A standing offer stays: it is the
+     * plan's price. A copy to read prices from, never saved.
      */
     public function withoutOffer(): static
     {
+        if ($this->hasStandingOffer()) {
+            return $this;
+        }
+
         $plan = clone $this;
         $plan->forceFill(['discount_percentage' => 0, 'discount_ends_at' => null]);
 
@@ -335,6 +338,104 @@ class Plan extends Model
         }
 
         return $this->discount_ends_at->isFuture();
+    }
+
+    /**
+     * A standing offer: one each buyer keeps for as long as they stay subscribed. Its
+     * price is then what the plan costs a month for everyone, not a welcome for a first
+     * payment: a move down to the plan and a free trial of it pay it too
+     * (App\Services\Billing\PlanChanges, TrialSubscriptionService). Monthly billing only,
+     * as every offer.
+     */
+    public function hasStandingOffer(): bool
+    {
+        return $this->hasActiveDiscount() && $this->discountDuration() === self::DISCOUNT_FOREVER;
+    }
+
+    /** The setting where the price offer tool keeps the main price it gave each plan (slug => cents). */
+    public const PRICE_OFFER_MAIN_PRICES = 'price_offer_main_prices';
+
+    /**
+     * Whether this plan's price today went on sale with a standing offer, running or run out
+     * (scripts/support/price_offer.php keeps the list): a member on this price may hold that
+     * offer for good, and so pay less than the price.
+     */
+    public function soldWithStandingOffer(): bool
+    {
+        if ($this->hasStandingOffer()) {
+            return true;
+        }
+        $kept = json_decode((string) SiteSetting::get(self::PRICE_OFFER_MAIN_PRICES, ''), true);
+
+        return is_array($kept) && (int) $this->price_cents > 0 && (int) ($kept[(string) $this->slug] ?? 0) === (int) $this->price_cents;
+    }
+
+    /** A month of this plan for a member who gets no welcome offer: the price, less a standing offer. */
+    public function getStandingPriceCents(): int
+    {
+        return $this->hasStandingOffer() ? $this->getDiscountedPriceCents() : (int) $this->price_cents;
+    }
+
+    /**
+     * A month at this plan's price today for a member who bought it with its standing offer,
+     * running or run out (they hold it for good): the lowest anyone on this price pays. The
+     * price itself for a plan never sold with one, or once the offer's share is no longer
+     * known (the offer was cleared from the plan, not left to run out).
+     */
+    public function getSoldPriceCents(): int
+    {
+        $percent = (int) $this->discount_percentage;
+
+        return $this->soldWithStandingOffer() && $percent > 0 && $percent < 100
+            && (string) $this->discount_duration === self::DISCOUNT_FOREVER
+            ? (int) round($this->price_cents * (1 - $percent / 100))
+            : (int) $this->price_cents;
+    }
+
+    /**
+     * Whether what members on this plan's price today pay each month is known: false once a
+     * standing offer it was sold with has been cleared from the plan (its holders still pay
+     * less, by a share no longer written here), so no saving is worked out for them.
+     */
+    public function soldPriceIsKnown(): bool
+    {
+        return ! $this->soldWithStandingOffer() || $this->getSoldPriceCents() < (int) $this->price_cents;
+    }
+
+    /**
+     * What paying yearly really saves, in percent, compared with twelve months at the price
+     * members pay: the yearly discount set in Billing, unless plans are sold with a standing
+     * offer. A year is the yearly discount off the plan's price with no offer on top, so beside
+     * "$12.86 less 30% every month" a year at 50% off costs 28% less than twelve months, not
+     * 50%. With such plans on sale: the lowest saving among them, rounded down, so that what
+     * an email says is true for every member it reaches.
+     */
+    public static function yearlySavingPercent(): int
+    {
+        $yearly = SiteSetting::yearlyDiscountPercent();
+        if ($yearly <= 0) {
+            return 0;
+        }
+
+        $lowest = null;
+        foreach (self::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->get() as $plan) {
+            $sold = $plan->getSoldPriceCents();
+            if ($sold <= 0 || $sold >= (int) $plan->price_cents) {
+                continue;
+            }
+            $saving = (int) floor(100 * (1 - $plan->getEffectiveYearlyPriceCents($yearly) / (12 * $sold)) + 1e-9);
+            $lowest = $lowest === null ? $saving : min($lowest, $saving);
+        }
+
+        return $lowest === null ? $yearly : max(0, min($yearly, $lowest));
+    }
+
+    /** The Stripe coupon of a standing offer, for a monthly subscription that did not come through the checkout. */
+    public function standingCouponId(string $cycle): ?string
+    {
+        $coupon = trim((string) $this->stripe_coupon_id);
+
+        return $cycle !== 'yearly' && $coupon !== '' && $this->hasStandingOffer() ? $coupon : null;
     }
 
     /**

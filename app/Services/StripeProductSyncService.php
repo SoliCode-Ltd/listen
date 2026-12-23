@@ -127,6 +127,19 @@ class StripeProductSyncService
 
             $plan->saveQuietly(); // Avoid triggering observer loops
 
+            // An offer the pages show with no coupon behind it would charge the full price.
+            if ($couponId === null && $plan->hasActiveDiscount()) {
+                Log::error('Plan synced with Stripe, but its offer has no coupon', ['plan_slug' => $plan->slug]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Stripe made the prices, but not the coupon of the plan\'s offer: the checkout would charge the full price. Save the plan again.',
+                    'product_id' => $productId,
+                    'price_monthly' => $monthlyPriceId,
+                    'price_yearly' => $yearlyPriceId,
+                ];
+            }
+
             Log::info('Plan synced with Stripe', [
                 'plan_slug' => $plan->slug,
                 'product_id' => $productId,
@@ -296,7 +309,10 @@ class StripeProductSyncService
     /**
      * Sync discount coupon for a plan.
      * Creates or updates a Stripe coupon when a plan has an active discount.
-     * Deletes the coupon when the discount is removed or expired.
+     * Deletes the coupon when the discount is removed or expired, except a standing offer's
+     * (kept for as long as the buyer stays subscribed): that one stays in Stripe, as a move to
+     * a lower plan booked while the offer ran names it for the renewal still to come, and
+     * without it that renewal would be charged the main price. It is only no longer given.
      */
     private function syncCoupon(StripeClient $stripe, Plan $plan): ?string
     {
@@ -305,7 +321,7 @@ class StripeProductSyncService
 
         // If no active discount, clean up existing coupon
         if (! $hasDiscount) {
-            if (! empty($existingCouponId)) {
+            if (! empty($existingCouponId) && ! $this->isStandingCoupon($existingCouponId)) {
                 try {
                     $stripe->coupons->delete($existingCouponId);
                 } catch (ApiErrorException $e) {
@@ -328,61 +344,62 @@ class StripeProductSyncService
                 'listen_plan_id' => (string) $plan->id,
             ],
         ];
-
-        if ($plan->discount_ends_at) {
-            $couponData['redeem_by'] = $plan->discount_ends_at->getTimestamp();
-        }
-
-        // If existing coupon, check if it matches
-        if (! empty($existingCouponId)) {
-            try {
-                $existing = $stripe->coupons->retrieve($existingCouponId);
-                if (
-                    (float) $existing->percent_off === (float) $plan->discount_percentage
-                    && (string) $existing->duration === $duration['duration']
-                    && (int) ($existing->duration_in_months ?? 0) === (int) ($duration['duration_in_months'] ?? 0)
-                    && $existing->valid
-                ) {
-                    return $existingCouponId; // No change needed
-                }
-                // Delete old coupon and create new
-                $stripe->coupons->delete($existingCouponId);
-            } catch (ApiErrorException $e) {
-                // Coupon doesn't exist, create new
-            }
-        }
-
-        // Create new coupon
         // A first-payment coupon keeps the original id; other durations get their own.
         $couponData['id'] = 'listen_' . $plan->slug . '_discount_' . $plan->discount_percentage . match ($duration['duration']) {
             'repeating' => '_m' . $duration['duration_in_months'],
             'forever' => '_forever',
             default => '',
         };
+
+        // No "redeem by" date on the coupon: the site itself stops giving an offer when it
+        // ends (Plan::hasActiveDiscount(), then plans:expire-discounts). A date here would
+        // have to follow every change of the offer's end date, and an offer extended on the
+        // site would stop working at the checkout on its old date.
+        $asWanted = fn (object $coupon): bool => (float) $coupon->percent_off === (float) $plan->discount_percentage
+            && (string) $coupon->duration === $duration['duration']
+            && (int) ($coupon->duration_in_months ?? 0) === (int) ($duration['duration_in_months'] ?? 0)
+            && $coupon->valid
+            // One made with an end date would stop working on that date.
+            && empty($coupon->redeem_by);
+
+        // The plan's coupon, or the one an earlier offer of the same terms left in Stripe
+        // (a standing offer that ran out and is on again): used as it is when it matches.
+        foreach (array_unique(array_filter([(string) $existingCouponId, $couponData['id']])) as $candidate) {
+            try {
+                $existing = $stripe->coupons->retrieve($candidate);
+            } catch (ApiErrorException $e) {
+                continue; // Not in Stripe: made below.
+            }
+            if ($asWanted($existing)) {
+                return $candidate;
+            }
+            // Another offer now. A standing offer's coupon stays for the moves booked with it,
+            // unless the new coupon needs its id.
+            if (! $this->isStandingCoupon($candidate) || $candidate === $couponData['id']) {
+                try {
+                    $stripe->coupons->delete($candidate);
+                } catch (ApiErrorException $e) {
+                    // Already gone.
+                }
+            }
+        }
+
         try {
             $coupon = $stripe->coupons->create($couponData);
             return $coupon->id;
         } catch (ApiErrorException $e) {
-            // Coupon with this ID may already exist, try retrieving it
-            if (str_contains($e->getMessage(), 'already exists')) {
-                try {
-                    $stripe->coupons->delete($couponData['id']);
-                    $coupon = $stripe->coupons->create($couponData);
-                    return $coupon->id;
-                } catch (ApiErrorException $innerE) {
-                    Log::error('Failed to recreate Stripe coupon', [
-                        'plan_slug' => $plan->slug,
-                        'error' => $innerE->getMessage(),
-                    ]);
-                    return null;
-                }
-            }
             Log::error('Failed to create Stripe coupon', [
                 'plan_slug' => $plan->slug,
                 'error' => $e->getMessage(),
             ]);
             return null;
         }
+    }
+
+    /** A coupon of a standing offer (the id this service gives one): "…_forever". */
+    private function isStandingCoupon(string $couponId): bool
+    {
+        return str_ends_with($couponId, '_forever');
     }
 
     /**

@@ -102,6 +102,53 @@ class Payment extends Model
         return trim(Str::headline((string) $this->card_brand).($this->card_last4 ? ' •••• '.$this->card_last4 : '').($this->card_country ? ' · '.$this->card_country : ''));
     }
 
+    /**
+     * Payments added up, each currency apart (they are never added together):
+     * [currency => ['count' => 3, 'paid' => 2700, 'refunded' => 0]], the currency paid in most often first.
+     *
+     * @param  iterable<Payment>  $payments
+     * @return array<string, array{count:int, paid:int, refunded:int}>
+     */
+    public static function totalsByCurrency(iterable $payments): array
+    {
+        $totals = [];
+        foreach ($payments as $payment) {
+            $currency = strtoupper((string) $payment->currency);
+            $totals[$currency] ??= ['count' => 0, 'paid' => 0, 'refunded' => 0];
+            $totals[$currency]['count']++;
+            $totals[$currency]['paid'] += (int) $payment->amount_minor;
+            $totals[$currency]['refunded'] += min((int) $payment->amount_minor, (int) $payment->refunded_minor);
+        }
+        // The currency paid in most often first; never ordered by amounts of different currencies.
+        uksort($totals, fn (string $a, string $b): int => [$totals[$b]['count'], $a] <=> [$totals[$a]['count'], $b]);
+
+        return $totals;
+    }
+
+    /**
+     * "27.00 USD", or "27.00 USD + 450.00 EGP" for a member who paid in two currencies.
+     * $which: 'paid', 'refunded' (empty when nothing was) or 'net' (paid less refunded).
+     *
+     * @param  iterable<Payment>  $payments
+     */
+    public static function totalsLabel(iterable $payments, string $which = 'paid'): string
+    {
+        $parts = [];
+        foreach (self::totalsByCurrency($payments) as $currency => $total) {
+            $minor = match ($which) {
+                'refunded' => $total['refunded'],
+                'net' => $total['paid'] - $total['refunded'],
+                default => $total['paid'],
+            };
+            if ($which === 'refunded' && $minor <= 0) {
+                continue;
+            }
+            $parts[] = number_format($minor / 100, 2).' '.$currency;
+        }
+
+        return implode(' + ', $parts);
+    }
+
     public function netMinor(): int
     {
         return max(0, $this->amount_minor - $this->refunded_minor);

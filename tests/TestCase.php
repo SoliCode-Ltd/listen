@@ -19,6 +19,21 @@ abstract class TestCase extends BaseTestCase
         // A migration can ask about a column before a later one adds it, and once() keeps the
         // answer: let it go, so the first test of a run sees the finished database like the rest.
         \Illuminate\Support\Once::flush();
+
+        // Livewire keeps in a static that an earlier test drew a component (an admin page), and would
+        // then add its own script to every page a later test reads. Each test starts as a request
+        // of the site does: without it.
+        \Livewire\Livewire::flushState();
+
+        // The admin tests written before the admin's authenticator code sign an admin in directly:
+        // they go on as if the code had been given (tests/Feature/Admin/AdminAuthenticatorTest turns
+        // this off to test the code itself). Members are never asked for it either way.
+        \App\Support\Admin\AdminAuthenticator::assumePassedInTests();
+
+        // The sign-up tests written before the sign-up guard post the form without opening its
+        // page: they are sent their confirmation link as before (tests/Feature/SignUpGuardTest
+        // turns this off to test the guard itself).
+        \App\Support\Auth\SignUpGuard::assumePassedInTests();
     }
 
     /**

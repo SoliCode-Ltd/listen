@@ -209,12 +209,18 @@ class PhoneAuthBridgeService
         $attributes = [];
 
         if (! filled($user->firebase_uid)) {
+            // Joined to Google for the first time: an account a pay link made, or one whose email was
+            // never confirmed, is taken back from whoever else may hold it before the member is
+            // signed in (FirstJoin).
+            FirstJoin::before($user);
             $attributes['firebase_uid'] = $firebaseUid;
         } elseif ($user->firebase_uid !== $firebaseUid) {
             throw new RuntimeException('firebase_uid_mismatch');
         }
 
-        if ($photoUrl && $photoUrl !== '' && $user->google_avatar !== $photoUrl) {
+        // A picture address the column cannot hold keeps the one the member has.
+        $photoUrl = User::avatarThatFits($photoUrl);
+        if ($photoUrl !== null && $user->google_avatar !== $photoUrl) {
             $attributes['google_avatar'] = $photoUrl;
         }
 

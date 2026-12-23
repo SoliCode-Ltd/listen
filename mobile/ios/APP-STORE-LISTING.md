@@ -18,14 +18,14 @@ App Store Connect → **Apps** → **+** → **New App**.
 | Box | Value |
 |---|---|
 | Platforms | **iOS** only |
-| Name | `Listen: Arabic AI Voice Studio` |
+| Name | `Listen \| إسمع` (the same as the Android app on Google Play) |
 | Primary language | **English (U.S.)** |
 | Bundle ID | choose `studio.listenai.app` from the list (it appears after step 2 of `START-HERE.md`) |
 | SKU | `listen-ios-1` (only you ever see it) |
 | User access | **Full Access** |
 
-If Apple says the name is taken, use `Listen: Arabic Voice Studio AI` and tell me, so the
-texts stay the same everywhere.
+If Apple says the name is taken, stop and tell me before choosing another, so the name
+stays the same everywhere.
 
 ---
 
@@ -33,43 +33,54 @@ texts stay the same everywhere.
 
 | Box (limit) | English (U.S.) | Arabic |
 |---|---|---|
-| Name (30) | `Listen: Arabic AI Voice Studio` | `إسمع: استوديو الصوت العربي` |
-| Subtitle (30) | `Text to speech in your dialect` | `حوّل النص إلى صوت بلهجتك` |
+| Name (30) | `Listen \| إسمع` | `Listen \| إسمع` (the same on both pages, as on Google Play) |
+| Subtitle (30) | `AI Voices, Transcripts, Agents` | `أصوات وتفريغ نصي ووكلاء صوتيون` |
 
 **Promotional text (170). English**
 
 ```
-Write your text, pick a dialect and a voice, and hear a natural voice-over in seconds. Keep listening with the screen locked, then save or share the file.
+One AI voice studio for the world: voice-overs in 140+ Arabic dialects and 60+ English accents, speech to text in any language, voice cloning and voice agents.
 ```
 
 **Promotional text. Arabic**
 
 ```
-اكتب نصك، اختر اللهجة والصوت، واسمع تعليقاً صوتياً طبيعياً في ثوانٍ. تابع الاستماع والشاشة مقفلة، ثم احفظ الملف أو شاركه.
+استوديو صوت واحد بالذكاء الاصطناعي: تعليق صوتي بأكثر من 140 لهجة عربية و60 لكنة إنجليزية، وتحويل الكلام إلى نص بأي لغة، واستنساخ الأصوات، ووكلاء صوتيون.
 ```
 
 **Description. English**
 
 ```
-Listen is the Arabic AI voice studio. Write your text, choose the dialect, the voice and the emotion, and get a natural voice-over in seconds.
+Listen is an AI voice studio for creators and businesses around the world. Turn text into natural speech, turn recordings into text, clone and design voices, and give your business a voice agent that answers your customers day and night.
 
-WHAT YOU CAN DO
-• Turn text into speech in Modern Standard Arabic and the Arabic dialects, and in English with its accents
-• Direct the performance: emotion, style, pace and pauses
-• Write dialogues with more than one voice
-• Clone your own voice from a short recording (where your account includes it)
-• Design any voice by describing it in a sentence (where your account includes it)
-• Set up voice agents that answer your customers in their dialect
+TEXT TO SPEECH
+• 140+ Arabic dialects, from Modern Standard Arabic to Egyptian, Saudi, Gulf, Levantine and Moroccan
+• 60+ English accents from around the world: American, British, Australian, Indian and many more
+• Direct the performance: emotion, style, pace, pauses and sound environments
+• Dialogues with more than one voice
+• Long texts for audiobooks, courses and podcasts
+
+SPEECH TO TEXT
+• Upload or record audio or video and get every word written out, in any language
+• See who said what, correct the text and export subtitles
+• Translate the transcript
+
+VOICES
+• Clone your own voice from a short recording, with your spoken consent
+• Design any voice by describing it in a sentence
+
+VOICE AGENTS
+• An AI voice agent that answers your customers on your website or through a link, in their own dialect, at any hour
 
 IN THE APP
 • Keep listening with the screen locked, with play and pause on the lock screen
 • Get a notification when a long voice is ready
 • Save the audio to your phone or share it straight to another app
-• Record your voice with the microphone
+• Record with the microphone
 • Press and hold the app's icon to jump to a new voice-over, the voices or your voice agents
 • Arabic and English, light and dark
 
-Sign in with your Listen account, or create one in the app.
+Some features depend on your account. Sign in with your Listen account, or create one in the app.
 
 Your audio is made by AI. Before your first voice, the app tells you what is sent, who processes it and why, and asks for your agreement.
 
@@ -80,25 +91,36 @@ Terms: https://listenai.studio/en/terms-of-service
 **Description. Arabic**
 
 ```
-إسمع هو استوديو الصوت العربي بالذكاء الاصطناعي. اكتب نصك، اختر اللهجة والصوت والمشاعر، واحصل على تعليق صوتي طبيعي في ثوانٍ.
+إسمع استوديو صوت بالذكاء الاصطناعي لصنّاع المحتوى والشركات حول العالم. حوّل النص إلى صوت طبيعي، وحوّل التسجيلات إلى نص، واستنسخ الأصوات وصمّمها، وامنح شركتك وكيلاً صوتياً يردّ على عملائك ليلاً ونهاراً.
 
-ماذا يمكنك أن تفعل
-• تحويل النص إلى صوت بالعربية الفصحى واللهجات العربية، وبالإنجليزية بلكناتها
-• التحكم في الأداء: المشاعر، الأسلوب، السرعة، والوقفات
-• كتابة حوارات بأكثر من صوت
-• استنساخ صوتك من تسجيل قصير (إذا كان حسابك يشمله)
-• تصميم أي صوت بوصفه في جملة (إذا كان حسابك يشمله)
-• إعداد وكلاء صوتيين يردّون على عملائك بلهجتهم
+تحويل النص إلى صوت
+• أكثر من 140 لهجة عربية، من الفصحى إلى المصرية والسعودية والخليجية والشامية والمغربية
+• أكثر من 60 لكنة إنجليزية من حول العالم: أمريكية وبريطانية وأسترالية وهندية وغيرها
+• تحكّم في الأداء: المشاعر والأسلوب والسرعة والوقفات والأجواء الصوتية
+• حوارات بأكثر من صوت
+• نصوص طويلة للكتب الصوتية والدورات والبودكاست
+
+تحويل الكلام إلى نص
+• ارفع تسجيلاً صوتياً أو فيديو أو سجّل، واحصل على كل كلمة مكتوبة بأي لغة
+• اعرف من قال ماذا، وصحّح النص، وصدّر الترجمة المرئية
+• ترجم النص المفرّغ
+
+الأصوات
+• استنسخ صوتك من تسجيل قصير، بموافقتك المسجّلة بصوتك
+• صمّم أي صوت بوصفه في جملة
+
+الوكلاء الصوتيون
+• وكيل صوتي بالذكاء الاصطناعي يردّ على عملائك في موقعك أو عبر رابط، بلهجتهم، في أي ساعة
 
 في التطبيق
 • تابع الاستماع والشاشة مقفلة، مع التشغيل والإيقاف من شاشة القفل
 • إشعار عندما يجهز صوتك الطويل
 • احفظ الملف على هاتفك أو شاركه مباشرة مع تطبيق آخر
-• سجّل صوتك بالميكروفون
+• سجّل بالميكروفون
 • اضغط مطوّلاً على أيقونة التطبيق للانتقال إلى تعليق صوتي جديد أو الأصوات أو وكلائك الصوتيين
 • عربي وإنجليزي، وضع فاتح وداكن
 
-سجّل الدخول بحسابك في إسمع، أو أنشئ حساباً من التطبيق.
+بعض المزايا حسب حسابك. سجّل الدخول بحسابك في إسمع، أو أنشئ حساباً من التطبيق.
 
 صوتك يُنشأ بالذكاء الاصطناعي. قبل أول صوت، يخبرك التطبيق بما يُرسَل ومن يعالجه ولماذا، ويطلب موافقتك.
 
@@ -108,10 +130,16 @@ Terms: https://listenai.studio/en/terms-of-service
 
 **Keywords (100, commas, no spaces after them)**
 
-- English: `tts,voiceover,narration,read aloud,clone,cloning,accent,egyptian,saudi,gulf,podcast,audiobook`
-- Arabic: `تعليق صوتي,قارئ نصوص,نطق,استنساخ,لهجات,مصري,سعودي,خليجي,بودكاست,كتاب صوتي,ذكاء اصطناعي,معلق`
+- English: `text,speech,tts,transcription,subtitles,captions,voiceover,clone,accent,dialect,arabic,podcast`
+- Arabic: `تحويل النص إلى صوت,الكلام إلى نص,ترجمة,تعليق صوتي,استنساخ,لهجات,لكنات,بودكاست,كتاب صوتي,ذكاء اصطناعي`
 
-(The words of the name and the subtitle are searched already, so they are not repeated.)
+(The words of the name and the subtitle are searched already, so they are not repeated.
+The name is short and the subtitle says voices, transcripts and agents, so the words
+people search for besides those are here: text to speech, speech to text, subtitles,
+voice-over, cloning, accents, dialects.)
+The Arabic line is 100 characters. If the box says it is too long all the same (Apple has
+at times counted Arabic letters as two), delete whole words from the end until it is
+accepted: the least important are last.
 
 **Links and small boxes**
 
@@ -134,26 +162,35 @@ Terms: https://listenai.studio/en/terms-of-service
 
 ## 3. The pictures
 
-They are ready in `mobile/ios/store/`. Upload them as they are, in number order.
+They are ready in `mobile/ios/store/`. Upload **pictures 1 to 7** as they are, in number
+order. Picture 8 stays out for now (the reason is below the table).
 
 | Where in App Store Connect | Files |
 |---|---|
-| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9") | `iphone-en-1320x2868-1…8.jpg` |
-| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). This is the one Apple requires. | `iphone-en-1206x2622-1…8.jpg` |
-| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…8.jpg`, `iphone-ar-1206x2622-1…8.jpg` |
+| English page → iPhone, the **large** display with Dynamic Island (menus may call it 6.9"). This is the one Apple requires. | `iphone-en-1320x2868-1…7.jpg` |
+| English page → iPhone, the **medium** display with Dynamic Island (menus may call it 6.3"). Optional: without it Apple shrinks the large ones. | `iphone-en-1206x2622-1…7.jpg` |
+| Arabic page → the same two sizes | `iphone-ar-1320x2868-1…7.jpg`, `iphone-ar-1206x2622-1…7.jpg` |
 
-- If the page offers only one iPhone size, drag one set in: it accepts a set only if its
-  size fits, so try the 1206×2622 set first, then the 1320×2868 one. Apple makes the
-  other sizes from it. Up to ten pictures are allowed for each size; there are eight.
+- If the page offers only one iPhone size, it is the large one: drag the 1320×2868 set in.
+  Apple makes the other sizes from it. (Apple's table of sizes, read again on 30 November
+  2026: the large Dynamic Island display is the required one; the medium one is optional.)
+  Up to ten pictures are allowed for each size; seven are used.
 - No iPad pictures: the app is for iPhone.
-- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4, 6 and 8
-  are light. Keep them in number order so the mix shows in the store.
+- The app's two looks take turns: pictures 1, 3, 5 and 7 are dark, pictures 2, 4 and 6 are
+  light. Keep them in number order so the mix shows in the store.
 - Order: the studio, Arabic dialects, English accents, emotions, voice cloning, voice
-  design, voice agents, voices in more languages. They are the same eight as on Google
-  Play, taken again from the pages as the iPhone app shows them. No price is in any of them.
-- Picture 8 shows the French, Spanish, German and other voices. Leave it out if members
-  cannot make a voice in those languages yet.
+  design, voice agents. They were taken again on 29 November 2026 from the pages as the
+  iPhone app shows them today. No price is in any of them.
+- **Picture 8 ("Voices in more languages") is left out on purpose.** It shows the French,
+  Spanish, German and other sample voices, which are in the app to listen to, but the
+  studio makes voices in Arabic and English only. Apple rejects pictures that promise
+  more than the app does (2.3.1, 2.3.3). Add it the day members can make a voice in those
+  languages; the file stays in the folder for that day.
 - The app icon comes from the build itself; there is nothing to upload for it.
+- These are the sizes Apple asks for today. From April 2027 Apple also asks for pictures
+  in one more size, for a new iPhone model ("iPhone Duo"), from apps built with its newest
+  tools. They are not needed before then; `START-HERE.md` (step 9) says what to do if you
+  submit that late.
 - To make them again after the app's look changes: `node mobile/ios/store/make-screenshots.js`
   (the top of that file says how). Apple asks that pictures show the app as it is.
 
@@ -172,12 +209,17 @@ out as **4+**).
 | User-generated content (shown widely to other users) | No (each member sees only their own work) |
 | Social media | No |
 | Messaging and chat (between users) | No |
+| Shared location (new since 16 November 2026) | No (the app never asks for the phone's location) |
+| Dating (new since 16 November 2026) | No |
 | Advertising | No |
 | Profanity or crude humour; horror or fear; alcohol, tobacco or drugs; medical or treatment information; mature or suggestive themes; sexual content or nudity; violence of any kind; guns or other weapons | **None** for every one |
 | Gambling; simulated gambling; contests | No |
 | Made for Kids | No |
 
 If the page offers to set a higher age than the one it worked out, you may leave it.
+If it asks something that is not in this table, send me the question as it is worded
+before answering: Apple adds questions from time to time, and a wrong answer here is a
+reason for removal later.
 
 ---
 
@@ -249,7 +291,7 @@ enrol. No bank or tax forms are needed, because nothing is sold in the app.
 - **Notes**: paste this as it is.
 
 ```
-Listen is an AI voice studio for Arabic and English. Members write a text and get a voice-over, clone their own voice, design a voice from a description, and set up voice agents. This is the iPhone app of the service at https://listenai.studio (also on Android).
+Listen is an AI voice studio. Members turn text into speech (Arabic in its dialects, English in its accents), turn recordings into text in any language, clone their own voice, design a voice from a description, and set up voice agents for their business. This is the iPhone app of the service at https://listenai.studio.
 
 SIGNING IN
 The demo account above is an ordinary member account with every feature switched on. You can also create a new account in the app (email, Sign in with Apple, or Google).
@@ -262,20 +304,21 @@ WHAT TO TRY
 2. On the result: Save (the system sheet) and Share.
 3. Studio > Voice Cloning: the microphone is asked for only when you press record.
 4. Agents tab: open the agent and press "Talk to...": a live voice conversation with an AI agent.
-5. Voices tab: samples of the voices.
-6. Account tab: help, privacy, how your text and voice are processed, delete account.
+5. Studio > Speech to text: upload or record a short clip and get it written out, with who said what.
+6. Voices tab: samples of the voices.
+7. Account tab: help, privacy, how your text and voice are processed, delete account.
 
 ACCOUNT DELETION (5.1.1(v))
 Account tab > "Delete my account". It is done inside the app, immediately, after a confirmation. Accounts made with Sign in with Apple have their Apple tokens revoked. If you want to complete a deletion, please do it with a new account that you create, so the demo account stays available to you.
 
-PURCHASES
-Nothing is sold in the app. It shows no prices, no plans to buy, and no links or calls to buy anywhere. A new account can try the studio without paying. Listen is also used on the web and on Android, and members sign in here with the account they already have.
+PURCHASES (3.1.3(f))
+Listen is a web service whose paid plans are sold only on its website. This app is the free companion to it: there is no purchasing in the app, and it shows no prices, no plans and no links or calls to buy elsewhere. Members sign in with the account they already have. A new account made in the app gets a free try without paying (a short text in the Studio tab); the demo account above has every feature, so nothing is held back from review.
 
 WHAT THE APP ADDS TO THE WEB SITE (4.2)
 Audio that keeps playing in the background with Lock Screen and Control Centre controls; a push notification when a long voice is ready; saving to Files and the share sheet; microphone recording with the system permission; universal links that open in the app; Home Screen quick actions (press and hold the icon); Sign in with Apple; its own launch and "no connection" screens; app navigation with a tab bar instead of a web menu, laid out for the iPhone's safe areas.
 
-CONTENT
-Speech is generated by AI from the member's own text. The service refuses abusive wording and can block accounts. Members see only their own work; nothing is shared between users inside the app. Contact and reports: Account tab > "Help and contact".
+CONTENT AND SAFETY (1.2)
+Speech is generated by AI from the member's own text. Each text is checked before any audio is made, and abusive or prohibited text is refused with a message. Voice cloning needs the speaker's own agreement: they read a consent sentence aloud, and the voice is not created unless that recording matches the voice sample. Accounts that abuse the service are blocked. Members see only their own work; nothing is shared between users inside the app. Contact and reports: Account tab > "Help and contact".
 
 PERMISSIONS
 Microphone: to record a voice sample for cloning and to talk to a voice agent, only when the member starts it. Notifications: optional, asked in context, never at launch. Camera: only if the member chooses to take a video in the system file picker.

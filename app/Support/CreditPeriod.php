@@ -11,7 +11,9 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\UsageCounter;
+use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\RenewalGrace;
+use App\Services\Billing\UnusedCredits;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -23,7 +25,9 @@ use Illuminate\Support\Facades\Schema;
  * A paid plan's credits follow the plan's own dates: they start when the
  * plan's period starts (the day it was paid for, given or renewed) and start
  * again when a new period starts (a renewal, or subscribing again). A change
- * of plan carries the usage on instead (carryOverPlanChange()). A yearly
+ * of plan carries the usage on instead (carryOverPlanChange()), except a move
+ * up that paid the unused credits back: that one starts with the higher
+ * plan's full credits (App\Services\Billing\UnusedCredits). A yearly
  * or multi-month period starts again every month on the day it ends. The
  * free plan counts by calendar month, and so does everyone until the switch
  * is on (the site setting below, set by the migration that turned it on).
@@ -84,13 +88,40 @@ final class CreditPeriod
             + ['grace_ends_at' => $graceEndsAt];
     }
 
-    /** The member's usage row for their current credit period (made when missing). */
+    /**
+     * The member's usage row for their current credit period (made when missing).
+     * Extra credits left from a period that is over move on to it first (or end).
+     */
     public static function counter(int $userId): UsageCounter
     {
-        return UsageCounter::query()->firstOrCreate(
-            ['user_id' => $userId, 'period_ym' => self::current($userId)['key']],
+        $period = self::current($userId);
+        $counter = UsageCounter::query()->firstOrCreate(
+            ['user_id' => $userId, 'period_ym' => $period['key']],
             ['total_minutes' => 0, 'total_chars' => 0, 'total_requests' => 0]
         );
+
+        try {
+            if (app(ExtraCredits::class)->settle($userId, $period)) {
+                $counter->refresh();
+            }
+        } catch (\Throwable $e) {
+            // The member's usage is still read; the hourly run settles it.
+            Log::warning('Settling extra credits failed.', ['user_id' => $userId, 'exception' => $e->getMessage()]);
+        }
+
+        return $counter;
+    }
+
+    /** When the period with this key starts ("2026-10" or "2026-10-14 08:37", UTC). */
+    public static function startOf(string $key): ?Carbon
+    {
+        try {
+            return self::followsPlan($key)
+                ? Carbon::createFromFormat('Y-m-d H:i', $key, 'UTC')->startOfMinute()
+                : Carbon::createFromFormat('Y-m-d H:i', $key.'-01 00:00', 'UTC');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -138,6 +169,10 @@ final class CreditPeriod
      * old one had used, and its gifts and API key spending go on with it.
      * The counter is made only once (its unique key), so nothing is carried
      * twice. Between calendar months and plan dates nothing is carried.
+     *
+     * A move up to a higher plan is the exception: the member was given money
+     * back for the plan credits they had not used, so the higher plan starts
+     * with its full credits (carry() reads the mark UnusedCredits left).
      */
     public static function carryOverPlanChange(Subscription $subscription): void
     {
@@ -163,7 +198,7 @@ final class CreditPeriod
             return;
         }
 
-        self::carry($userId, $before['key'], $after['key']);
+        self::carry($userId, $before['key'], $after['key'], Plan::query()->find($subscription->plan_id), $after['ends_at']);
     }
 
     /**
@@ -281,31 +316,50 @@ final class CreditPeriod
 
     /**
      * The new period starts with the old one's usage, its gifts that still
-     * count (so they can be taken back there) and each API key's spending (so
-     * a key's own budget goes on). Made once: if the new period's counter is
-     * already there, everything is left as it is.
+     * count (so they can be taken back there), its extra credits (with the new
+     * plan's own credits beside them) and each API key's spending (so a key's
+     * own budget goes on). Made once: if the new period's counter is already
+     * there, everything is left as it is (extra credits then move on when the
+     * old period is settled, ExtraCredits::settle()).
+     *
+     * When the old period was settled by an upgrade (UnusedCredits::mark()),
+     * its plan credits are behind it: paid for, or paid back. The new period
+     * then starts with only what was used beyond them (gifts and extra credits
+     * already spent, and anything used after the price was worked out), with
+     * fresh counts of requests and seconds, and each API key's budget afresh.
      */
-    private static function carry(int $userId, string $from, string $to): void
+    private static function carry(int $userId, string $from, string $to, ?Plan $newPlan, Carbon $newEndsAt): void
     {
         $previous = UsageCounter::query()->where('user_id', $userId)->where('period_ym', $from)->first();
         if (! $previous) {
             return;
         }
 
-        $carried = DB::transaction(function () use ($userId, $previous, $from, $to): bool {
-            $made = UsageCounter::query()->insertOrIgnore([
+        $settled = UnusedCredits::settled($previous);
+
+        $carried = DB::transaction(function () use ($userId, $previous, $from, $to, $newPlan, $newEndsAt, $settled): bool {
+            $row = [
                 'user_id' => $userId,
                 'period_ym' => $to,
-                'total_minutes' => (int) $previous->total_minutes,
-                'total_seconds' => (int) $previous->total_seconds,
-                'total_chars' => (int) $previous->total_chars,
+                'total_minutes' => $settled === null ? (int) $previous->total_minutes : 0,
+                'total_seconds' => $settled === null ? (int) $previous->total_seconds : 0,
+                'total_chars' => $settled === null ? (int) $previous->total_chars : max(0, (int) $previous->total_chars - $settled),
                 'bonus_chars' => (int) $previous->bonus_chars,
-                'total_requests' => (int) $previous->total_requests,
+                'total_requests' => $settled === null ? (int) $previous->total_requests : 0,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ];
+            $extra = ExtraCredits::ready() ? ExtraCredits::carriedOver($previous, $newPlan, $newEndsAt) : null;
+            if ($extra !== null && $extra['extra_chars'] > 0) {
+                $row += $extra;
+            }
+
+            $made = UsageCounter::query()->insertOrIgnore($row);
             if ($made === 0) {
                 return false;
+            }
+            if ($extra !== null && $extra['extra_chars'] > 0) {
+                ExtraCredits::markCarried($previous);
             }
 
             CharGift::query()
@@ -322,7 +376,7 @@ final class CreditPeriod
                 });
 
             // Before the developer API migration there are no keys.
-            if (Schema::hasTable('api_key_usages')) {
+            if ($settled === null && Schema::hasTable('api_key_usages')) {
                 ApiKeyUsage::query()
                     ->whereIn('api_key_id', ApiKey::query()->where('user_id', $userId)->select('id'))
                     ->where('period_ym', $from)
@@ -341,12 +395,16 @@ final class CreditPeriod
         });
 
         if ($carried) {
-            Log::info('Credits carried over to the period a plan change started.', [
-                'user_id' => $userId,
-                'from' => $from,
-                'to' => $to,
-                'chars' => (int) $previous->total_chars,
-            ]);
+            Log::info($settled === null
+                ? 'Credits carried over to the period a plan change started.'
+                : 'A move up started the new plan with its full credits.', [
+                    'user_id' => $userId,
+                    'from' => $from,
+                    'to' => $to,
+                    'chars' => (int) $previous->total_chars,
+                    'settled_chars' => $settled,
+                    'extra_chars' => (int) ($previous->extra_chars ?? 0),
+                ]);
         }
     }
 

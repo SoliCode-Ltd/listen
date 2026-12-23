@@ -165,10 +165,12 @@ class FreeUseEmailVerificationTest extends TestCase
         $this->getLocalizedRoute('auth.social.callback')->assertRedirect(route('demo.page'));
         $this->postJsonLocalizedRoute('demo.run', $this->demoText())->assertOk();
 
-        // A phone number confirmed by its code counts as much as a mailbox.
+        // A phone number confirmed by its code counts as much as a mailbox (on another browser: one
+        // browser changes member only by signing out, which clears its session).
         $phone = User::factory()->unverified()->create([
             'auth_provider' => 'phone', 'phone_number' => '+201000000002', 'phone_verified_at' => now(), 'email' => 'phone+abc@users.listen.local',
         ]);
+        $this->flushSession();
         $this->actingAs($phone)->postJsonLocalizedRoute('demo.run', $this->demoText())->assertOk();
     }
 

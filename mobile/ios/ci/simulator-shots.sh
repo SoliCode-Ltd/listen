@@ -42,12 +42,18 @@ for index in "${!UDIDS[@]}"; do
   echo "== $name ($device)"
   xcrun simctl boot "$device" 2>/dev/null || true
   xcrun simctl bootstatus "$device" -b >/dev/null
+  # The very first opening on a simulator is the only true first opening: the site keeps the
+  # language a phone was last shown in a cookie, and a simulator keeps that cookie even when
+  # the app is removed and installed again. So the first opening is the one whose language is
+  # checked, and the simulators take turns in which language they are started first
+  # (Arabic, English, Arabic), so that both are proven in every build.
+  first_opening="yes"
+  order="ar en"; [ $((index % 2)) -eq 1 ] && order="en ar"
   for look in light dark; do
     xcrun simctl ui "$device" appearance "$look"
-    for lang in ar en; do
+    for lang in $order; do
       locale="en_US"; [ "$lang" = "ar" ] && locale="ar_EG"
-      # A fresh copy of the app every time, so each picture is a true first opening: the site
-      # remembers the language and the theme a phone was last shown.
+      # A fresh copy of the app every time, so the app itself starts with nothing kept.
       xcrun simctl terminate "$device" "$BUNDLE_ID" 2>/dev/null || true
       xcrun simctl uninstall "$device" "$BUNDLE_ID" 2>/dev/null || true
       xcrun simctl install "$device" "$APP"
@@ -69,7 +75,17 @@ for index in "${!UDIDS[@]}"; do
         FAILED=1
         echo "::error::$name ($lang, $look): the first page did not come within a minute."
         xcrun simctl spawn "$device" log show --last 90s --style compact --predicate 'process == "App"' 2>/dev/null | tail -60 || true
+      elif [ -n "$first_opening" ]; then
+        # A first opening must come in the phone's language: an English phone that is shown
+        # an Arabic page (or the other way round) fails the build.
+        if app_log "$device" | grep -q "^[0-9.]* finished [^ ]*/$lang/"; then
+          echo "   a first opening on a phone set to \"$lang\": the page came in \"$lang\"."
+        else
+          FAILED=1
+          echo "::error::$name ($lang): the first opening came in the wrong language."
+        fi
       fi
+      first_opening=""
       # A page with something on it, as a visitor sees it: the voices, opened directly (debug
       # builds can be started on a named page). It shows the app's own bar of tabs and how a
       # page sits between the notch and the home bar.
