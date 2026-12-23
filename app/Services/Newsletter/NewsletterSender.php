@@ -8,6 +8,7 @@ use App\Models\NewsletterDelivery;
 use App\Models\NewsletterSuppression;
 use App\Models\User;
 use App\Support\LiveServer;
+use App\Support\Mail\NeverEmail;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -634,7 +635,9 @@ class NewsletterSender
         $email = strtolower((string) $row->email);
         $reason = null;
 
-        if (NewsletterSuppression::query()->where('email', $email)->exists()) {
+        if (NeverEmail::holds($email)) {
+            $reason = 'This address is on the never-email list.';
+        } elseif (NewsletterSuppression::query()->where('email', $email)->exists()) {
             $reason = 'This address unsubscribed before the message was sent.';
         } elseif (in_array($email, $this->audience->excludedEmails($newsletter), true)) {
             $reason = 'Left out of this newsletter by hand.';
