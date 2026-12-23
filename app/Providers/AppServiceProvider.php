@@ -96,6 +96,9 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, \App\Services\Geo\UserCountryRecorder::class);
 
+        // No email of any kind goes to an address on the never-email list (App\Support\Mail\NeverEmail).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSending::class, \App\Listeners\StopMailToNeverEmail::class);
+
         // The server's copies of the public pages go when what they show changes.
         \App\Support\PageCopies::watchChanges();
 

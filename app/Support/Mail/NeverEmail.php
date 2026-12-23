@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Support\Mail;
+
+use App\Models\SiteSetting;
+
+/**
+ * The addresses the site never writes to, whatever the email: someone who reported one of our
+ * emails as spam to their mail service, or who asked never to be written to again. The owner
+ * keeps the list in Admin → Emails → Never email.
+ *
+ * It is not the unsubscribe list (App\Models\NewsletterSuppression): a member who unsubscribed
+ * from newsletters still gets the emails they ask for, such as a password reset. An address
+ * here gets nothing at all: no confirmation link, no reset link, no newsletter and no account
+ * email (App\Listeners\StopMailToNeverEmail stops whatever is about to be sent), and it cannot
+ * be used to sign up (App\Rules\CanBeEmailed).
+ *
+ * Kept with the site's settings, so there is no table to add, and read through their
+ * one-minute cache.
+ */
+final class NeverEmail
+{
+    public const KEY = 'never_email_addresses';
+
+    public const GROUP = 'email';
+
+    /** The log line of an email that was stopped. It carries the subject, never the address. */
+    public const LOG_LINE = 'An email to an address on the never-email list was not sent.';
+
+    public static function holds(?string $email): bool
+    {
+        $email = self::clean((string) $email);
+
+        return $email !== '' && in_array($email, self::all(), true);
+    }
+
+    /**
+     * @return list<string> lower case, sorted
+     */
+    public static function all(): array
+    {
+        // Asked for every email the site sends: a fault here (no database yet) stops none of them.
+        $stored = rescue(fn () => SiteSetting::get(self::KEY, '[]'), '[]', false);
+        $list = is_array($stored) ? $stored : json_decode((string) $stored, true);
+
+        return self::tidy(is_array($list) ? $list : []);
+    }
+
+    /**
+     * Saves the list as the owner typed it: one address on each line (commas and spaces work
+     * too). What is not an address is left out. Returns how many are kept.
+     */
+    public static function save(string $text): int
+    {
+        $addresses = self::tidy(preg_split('/[\s,;]+/', $text) ?: []);
+        SiteSetting::set(self::KEY, json_encode($addresses), self::GROUP);
+
+        return count($addresses);
+    }
+
+    /**
+     * @param  array<int, mixed>  $addresses
+     * @return list<string>
+     */
+    private static function tidy(array $addresses): array
+    {
+        $kept = [];
+        foreach ($addresses as $address) {
+            $email = is_string($address) ? self::clean($address) : '';
+            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+                $kept[$email] = $email;
+            }
+        }
+        sort($kept);
+
+        return array_values($kept);
+    }
+
+    private static function clean(string $email): string
+    {
+        return strtolower(trim($email));
+    }
+}

@@ -2079,6 +2079,7 @@ return [
         'auth_method_disabled' => 'This authentication method is currently disabled.',
         'auth_email_disabled' => 'Email/password authentication is currently disabled.',
         'auth_disposable_email' => "This looks like a temporary email address. Please sign up with one you'll keep using.",
+        'auth_email_not_reachable' => "We can't send email to this address. Please sign up with another one.",
         'auth_google_disabled' => 'Google sign-in is currently disabled.',
         'auth_phone_disabled' => 'Phone authentication is currently disabled.',
         'auth_phone_verification_failed' => 'Unable to verify phone sign-in. Please try again.',

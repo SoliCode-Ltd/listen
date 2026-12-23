@@ -8,6 +8,8 @@ use App\Models\NewsletterSuppression;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\RenewalGrace;
+use App\Support\EmailVerification;
+use App\Support\Mail\NeverEmail;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -199,7 +201,7 @@ class NewsletterAudience
         $excluded = array_flip($this->excludedEmails($newsletter));
         $recipients = [];
         foreach ($emails as $email) {
-            if (! $this->isDeliverableEmail($email) || isset($excluded[$email])) {
+            if (! $this->isDeliverableEmail($email) || isset($excluded[$email]) || NeverEmail::holds($email)) {
                 continue;
             }
             if (isset($suppressed[$email]) || isset($sent[$email])) {
@@ -281,6 +283,27 @@ class NewsletterAudience
                 $admins->where('is_admin', false)->orWhereNull('is_admin');
             });
         }
+
+        // Addresses the site never writes to, whatever the newsletter's own choices.
+        $never = NeverEmail::all();
+        if ($never !== []) {
+            $query->whereNotIn(DB::raw('lower(email)'), $never);
+        }
+
+        // An address nobody confirmed is not written to either: an email-and-password account
+        // made since confirmation links began that never pressed its link and never paid. It may
+        // be a stranger's address or nobody's (a script's sign-ups), and each of those is a
+        // bounce or a spam report against the mailbox every email leaves from.
+        $query->where(function (Builder $known): void {
+            $known->where('users.created_at', '<', EmailVerification::SINCE)
+                ->orWhereNotNull('users.email_verified_at')
+                ->orWhereNotNull('users.phone_verified_at')
+                ->orWhereNotNull('users.google_id')
+                ->orWhereNotNull('users.apple_id')
+                ->orWhereExists(function ($paid): void {
+                    $paid->selectRaw('1')->from('payments')->whereColumn('payments.user_id', 'users.id');
+                });
+        });
 
         if ($newsletter->exclude_unsubscribed) {
             $query->whereNotExists(function ($sub): void {
