@@ -15,6 +15,10 @@ use App\Models\SiteSetting;
  * email (App\Listeners\StopMailToNeverEmail stops whatever is about to be sent), and it cannot
  * be used to sign up (App\Rules\CanBeEmailed).
  *
+ * A line can also name a whole domain, written "@example.com": every address there is held.
+ * That is for a domain where one person receives whatever is sent to any address (a script
+ * that signs up with made-up addresses reaches the same person each time).
+ *
  * Kept with the site's settings, so there is no table to add, and read through their
  * one-minute cache.
  */
@@ -36,11 +40,41 @@ final class NeverEmail
     public static function holds(?string $email): bool
     {
         $email = self::clean((string) $email);
+        if ($email === '') {
+            return false;
+        }
 
-        return $email !== '' && in_array($email, self::all(), true);
+        $held = self::all();
+        $at = strrpos($email, '@');
+
+        return in_array($email, $held, true)
+            // A whole domain: "@example.com".
+            || ($at !== false && $at > 0 && in_array(substr($email, $at), $held, true));
     }
 
     /**
+     * The single addresses on the list, without the whole domains.
+     *
+     * @return list<string>
+     */
+    public static function addresses(): array
+    {
+        return array_values(array_filter(self::all(), fn (string $line): bool => ! str_starts_with($line, '@')));
+    }
+
+    /**
+     * The whole domains on the list, each written "@example.com".
+     *
+     * @return list<string>
+     */
+    public static function domains(): array
+    {
+        return array_values(array_filter(self::all(), fn (string $line): bool => str_starts_with($line, '@')));
+    }
+
+    /**
+     * Every line of the list: single addresses, and whole domains written "@example.com".
+     *
      * @return list<string> lower case, sorted
      */
     public static function all(): array
@@ -97,7 +131,9 @@ final class NeverEmail
         $kept = [];
         foreach ($addresses as $address) {
             $email = is_string($address) ? self::clean($address) : '';
-            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+            // An address, or a whole domain written "@example.com".
+            $whole = str_starts_with($email, '@') && filter_var('someone'.$email, FILTER_VALIDATE_EMAIL) !== false && str_contains(substr($email, 1), '.');
+            if ($email !== '' && ($whole || filter_var($email, FILTER_VALIDATE_EMAIL) !== false)) {
                 $kept[$email] = $email;
             }
         }
