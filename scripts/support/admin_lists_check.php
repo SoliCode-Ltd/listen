@@ -58,6 +58,12 @@ $kernel = $app->make(Kernel::class);
 $app->instance('request', Request::create('/admin'));
 $kernel->bootstrap();
 
+// An error anywhere stops the check as FAILED (left to Laravel, it would be shown and the run would still pass).
+set_exception_handler(function (Throwable $e): void {
+    fwrite(STDERR, 'The check stopped on an error: '.$e::class.' ('.basename($e->getFile()).':'.$e->getLine().', code '.$e->getCode().")\nFAILED\n");
+    exit(1);
+});
+
 // Nothing is written: no session file or row, no email, no queued work, nothing sent to Stripe.
 config([
     'session.driver' => 'array', 'mail.default' => 'array',
