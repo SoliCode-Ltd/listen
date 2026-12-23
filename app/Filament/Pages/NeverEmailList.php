@@ -45,10 +45,9 @@ class NeverEmailList extends Page
         $kept = NeverEmail::save($this->addresses);
         $this->addresses = implode("\n", NeverEmail::all());
 
-        $left = $typed - $kept;
         Notification::make()
             ->title($kept === 1 ? 'Saved: 1 address is never emailed.' : "Saved: {$kept} addresses are never emailed.")
-            ->body($left > 0 ? "{$left} of what you typed was left out: not an email address, or typed twice." : null)
+            ->body($typed > $kept ? 'Some of what you typed was left out: not an email address, or typed twice.' : null)
             ->success()
             ->send();
     }
