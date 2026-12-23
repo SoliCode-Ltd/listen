@@ -38,7 +38,8 @@
     ['route' => 'home', 'label' => __('ui.nav.home')],
     ['route' => 'samples', 'label' => __('ui.nav.samples')],
     ['route' => 'agents-landing', 'label' => __('agents.switch_agents')],
-    ['route' => 'demo.page', 'label' => __('ui.nav.demo')],
+    // A visitor who taps Demo is most often new: its link leads them to sign-up (SendDemoGuestsToSignUp).
+    ['route' => 'demo.page', 'label' => __('ui.nav.demo'), 'href' => \App\Http\Middleware\SendDemoGuestsToSignUp::link()],
     ['route' => 'pricing', 'label' => __('ui.nav.pricing')],
     ['route' => 'browsers-extension.page', 'label' => __('ui.nav.extension')],
     ['route' => 'contact', 'label' => __('ui.nav.contact')],
@@ -140,7 +141,7 @@
     @unless($appTabs)
     <nav class="desktop-nav" aria-label="{{ __('ui.header.main_nav') }}">
       @foreach(auth()->check() ? $authNavLinks : $navLinks as $link)
-        <a href="{{ route($link['route']) }}" class="nav-link {{ $navActive($link['route']) ? 'active' : '' }}" @if($link['route'] === 'app.plan') data-in-app-plan @endif @if($navActive($link['route'])) aria-current="page" @endif>{{ $link['label'] }}</a>
+        <a href="{{ $link['href'] ?? route($link['route']) }}" class="nav-link {{ $navActive($link['route']) ? 'active' : '' }}" @if($link['route'] === 'app.plan') data-in-app-plan @endif @if($navActive($link['route'])) aria-current="page" @endif>{{ $link['label'] }}</a>
       @endforeach
     </nav>
     @endunless
@@ -339,7 +340,7 @@
       </form>
     @else
       @foreach($navLinks as $link)
-        <a href="{{ route($link['route']) }}" class="mobile-nav-link {{ $navActive($link['route']) ? 'active' : '' }}">{{ $link['label'] }}</a>
+        <a href="{{ $link['href'] ?? route($link['route']) }}" class="mobile-nav-link {{ $navActive($link['route']) ? 'active' : '' }}">{{ $link['label'] }}</a>
       @endforeach
       <div class="mobile-nav-divider"></div>
       <a href="{{ route('login') }}" class="mobile-nav-link">{{ __('ui.nav.sign_in') }}</a>
