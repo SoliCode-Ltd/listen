@@ -29,6 +29,11 @@ abstract class TestCase extends BaseTestCase
         // they go on as if the code had been given (tests/Feature/Admin/AdminAuthenticatorTest turns
         // this off to test the code itself). Members are never asked for it either way.
         \App\Support\Admin\AdminAuthenticator::assumePassedInTests();
+
+        // The sign-up tests written before the sign-up guard post the form without opening its
+        // page: they are sent their confirmation link as before (tests/Feature/SignUpGuardTest
+        // turns this off to test the guard itself).
+        \App\Support\Auth\SignUpGuard::assumePassedInTests();
     }
 
     /**

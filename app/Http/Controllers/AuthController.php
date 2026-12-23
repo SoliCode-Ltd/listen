@@ -20,6 +20,7 @@ use App\Http\Middleware\CaptureReferralVisit;
 use GuzzleHttp\Client as GuzzleClient;
 use App\Support\Auth\DeviceCookie;
 use App\Support\Auth\SignUpContext;
+use App\Support\Auth\SignUpGuard;
 use App\Support\InApp\InApp;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -237,6 +238,10 @@ class AuthController extends Controller
             'password' => array_merge(['required', 'string', 'min:8'], $request->has('password_confirmation') ? ['confirmed'] : []),
         ]);
 
+        // Asked before the account is made: whether its confirmation link goes out by itself, or
+        // waits for the member to ask for it (a script's sign-up, or a network already waiting).
+        $linkWaits = SignUpGuard::holds($request);
+
         $user = $this->memberSignUp->create([
             'name' => $validated['name'],
             'email' => $validated['email'],
@@ -255,7 +260,12 @@ class AuthController extends Controller
         // The link that confirms the address, before the first free demo, in the page's
         // language. It goes out after the reply, so sign-up never waits for the mail
         // server; if it fails, that is logged and the member can send a new one.
-        $this->memberSignUp->sendConfirmation($user, app()->getLocale());
+        // Held back by the sign-up guard, the page the member lands on has the button that sends it.
+        if ($linkWaits === null) {
+            $this->memberSignUp->sendConfirmation($user, app()->getLocale());
+        } else {
+            Log::info(SignUpGuard::LOG_LINE, ['user_id' => $user->id, 'reason' => $linkWaits]);
+        }
 
         $intended = $this->landingAfterSignIn($request, $user);
 
