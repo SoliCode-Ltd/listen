@@ -92,7 +92,7 @@
             <li><a href="{{ route('samples') }}">{{ __('ui.nav.samples') }}</a></li>
             <li><a href="{{ route('pricing') }}">{{ __('ui.nav.pricing') }}</a></li>
             @if($showDemoFooterLink)
-              <li><a href="{{ route('demo.page') }}">{{ __('ui.footer.demo') }}</a></li>
+              <li><a href="{{ \App\Http\Middleware\SendDemoGuestsToSignUp::link() }}">{{ __('ui.footer.demo') }}</a></li>
             @endif
             <li><a href="{{ route('browsers-extension.page') }}">{{ __('ui.nav.extension') }}</a></li>
             <li><a href="{{ route('developers') }}">{{ __('developers.footer_link') }}</a></li>

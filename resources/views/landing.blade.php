@@ -1376,7 +1376,7 @@
           <p class="lead">{{ __('ui.landing.hero_subtitle') }}</p>
           <div class="hero-cta">
             @guest
-              <a class="btn btn-primary" href="{{ route('demo.page') }}">{{ __('ui.landing.try_demo') }}</a>
+              <a class="btn btn-primary" href="{{ \App\Http\Middleware\SendDemoGuestsToSignUp::link() }}">{{ __('ui.landing.try_demo') }}</a>
               @if(!empty($trialPromo['show']))
                 <a class="btn btn-trial" href="{{ route('trial.start') }}">{{ __('ui.landing.trial_button', ['days' => (int) ($trialPromo['days'] ?? 7)]) }}</a>
               @else

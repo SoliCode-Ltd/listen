@@ -169,8 +169,8 @@ return Application::configure(basePath: dirname(__DIR__))
             before: AuthenticatesRequests::class,
             prepend: CaptureReferralVisit::class,
         );
-        // A signed-out visitor at the free demo is sent to sign-up before 'auth' can send them to
-        // sign-in, and after the two above: the app is known and the referral is kept by then.
+        // A signed-out visitor who tapped "Try the demo" on the site is sent to sign-up before 'auth'
+        // can send them to sign-in, and after the two above: the app is known and the referral is kept.
         $middleware->prependToPriorityList(
             before: AuthenticatesRequests::class,
             prepend: SendDemoGuestsToSignUp::class,
