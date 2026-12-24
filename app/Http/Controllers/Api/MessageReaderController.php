@@ -182,7 +182,7 @@ class MessageReaderController extends Controller
         }
 
         if ($dialogueEnabled && ($validated['is_dialogue'] ?? false)) {
-            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''));
+            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''), 'content', $validated['target_language'], $user, $activePlan);
         }
 
         $voiceKey = trim((string) ($validated['voice_key'] ?? ''));
@@ -229,13 +229,14 @@ class MessageReaderController extends Controller
         // short, and it needs no queue worker. The extension checks on it. A shorter one
         // is too when the extension asks not to wait (prefer_sync false), as Chrome may
         // stop an extension while one request takes over 30 seconds.
-        $afterResponse = ! $runAsync && (
-            GenerateAudioJob::runsAfterResponse($estimate['chars']) || ! (bool) ($validated['prefer_sync'] ?? true)
-        );
-        $initialStatus = $runAsync ? 'queued' : 'processing';
         $isDialogue = $dialogueEnabled
             && $requestedTier !== VoiceTier::STANDARD
             && ($validated['is_dialogue'] ?? false);
+        $takesLong = $isDialogue && DialogueSpeakers::takesLong((array) ($validated['dialogue_speakers'] ?? []), $studioOptions['dialect'], $text);
+        $afterResponse = ! $runAsync && (
+            GenerateAudioJob::runsAfterResponse($estimate['chars'], $takesLong) || ! (bool) ($validated['prefer_sync'] ?? true)
+        );
+        $initialStatus = $runAsync ? 'queued' : 'processing';
         $dialogueMetadata = $isDialogue && ! empty($validated['dialogue_speakers'])
             ? ['speakers' => $validated['dialogue_speakers']]
             : null;

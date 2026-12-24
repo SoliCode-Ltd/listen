@@ -179,8 +179,10 @@ class KeepWordsTest extends TestCase
 
         $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
         $this->assertSame([], $this->rewrites, 'nothing went to the text model');
-        $this->assertSame($lines, array_column($this->speech[0]['contents'][0]['parts'], 'text'));
-        $this->assertStringContainsString(KeepWords::direction(true), json_encode($this->speech[0], JSON_UNESCAPED_UNICODE));
+        $this->assertSame($lines, array_map(fn (array $body): string => $body['contents'][0]['parts'][0]['text'], $this->speech));
+        foreach ($this->speech as $turn) {
+            $this->assertStringContainsString(KeepWords::direction(true), json_encode($turn, JSON_UNESCAPED_UNICODE));
+        }
 
         // Off: each speaker's lines go to be rewritten into their dialect, as before.
         $this->rewrites = $this->speech = [];

@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 /**
@@ -76,6 +77,9 @@ class VoiceCloningService
 
     /** Only this key: the voice id in use exists in that key's project only. */
     private ?string $pinnedKeyName = null;
+
+    /** Seconds a pinned key's limit for the minute may still be waited for (piecesOnKey()). */
+    private int $minuteWait = 0;
 
     private const TRANSCRIPT_MODELS = [
         'gemini-3.5-flash',
@@ -399,6 +403,53 @@ class VoiceCloningService
      */
     public function synthesizeOnKey(string $text, string $voiceId, string $style, ?string $keyName): array
     {
+        return $this->onKey($keyName, fn (): array => $this->synthesizeClonedPieces($text, $voiceId, $style));
+    }
+
+    /**
+     * The same for a designed voice's turns of a dialogue: each written to a temp file as
+     * it comes (the caller removes them), for the dialogue to be joined in order. Many
+     * short requests to one key can meet its limit for the minute: they wait for it to
+     * pass, as no other key has the voice.
+     *
+     * @param  array<int, string>  $turns
+     * @param  array<int, string>  $styles
+     * @param  array<int, array<string, mixed>>  $texts  what each take is checked against (PieceCheck)
+     * @param  array<string, mixed>  $report
+     * @return array<int, string> the file of each turn
+     */
+    public function piecesOnKey(array $turns, string $voiceId, array $styles, ?string $keyName, array $texts, array &$report): array
+    {
+        $files = [];
+        $this->minuteWait = max(0, (int) config('services.gemini_tts.dialogue_minute_wait_seconds', 75));
+        try {
+            return $this->onKey($keyName, function () use ($turns, $voiceId, $styles, $texts, &$report, &$files): array {
+                foreach ($this->speakPieces($turns, $voiceId, $styles, $texts, $report) as $index => $audio) {
+                    $files[$index] = (string) tempnam(sys_get_temp_dir(), 'listen-turn-');
+                    if (file_put_contents($files[$index], $audio['bytes']) !== strlen($audio['bytes'])) {
+                        throw new \RuntimeException('The voice file could not be saved.');
+                    }
+                }
+
+                return $files;
+            });
+        } catch (\Throwable $e) {
+            foreach ($files as $file) {
+                @unlink($file);
+            }
+
+            throw $e;
+        } finally {
+            $this->minuteWait = 0;
+        }
+    }
+
+    /**
+     * @param  callable(): array<int|string, mixed>  $speak
+     * @return array<int|string, mixed>
+     */
+    private function onKey(?string $keyName, callable $speak): array
+    {
         $manager = app(GeminiKeyManager::class);
         $setAside = $keyName !== null && $manager->isOutForToday($keyName, self::MODEL);
         if ($setAside && ! Cache::add('designed_voice_key_probe:'.$keyName, 1, self::OUT_KEY_PROBE_SECONDS)) {
@@ -407,7 +458,7 @@ class VoiceCloningService
 
         $this->pinnedKeyName = $keyName;
         try {
-            $audio = $this->synthesizeClonedPieces($text, $voiceId, $style);
+            $audio = $speak();
         } catch (\RuntimeException $e) {
             // Its day ran out on this very request, or it was asked again and is still out:
             // the same answer as when it is not asked.
@@ -518,12 +569,26 @@ class VoiceCloningService
     private function speakPiece(string $text, string $voiceId, string $style): string
     {
         $response = $this->request('POST', '/interactions', $this->interactionPayload($text, $voiceId, $style), 90);
+        while ($this->minuteWait > 0 && self::isMinuteLimit($response)) {
+            $seconds = min($this->minuteWait, 15);
+            $this->minuteWait -= $seconds;
+            Sleep::for($seconds)->seconds();
+            $response = $this->request('POST', '/interactions', $this->interactionPayload($text, $voiceId, $style), 90);
+        }
 
         if (! $response->successful() && $this->shouldFallbackToGenerateContent($response)) {
             $response = $this->request('POST', '/models/'.self::MODEL.':generateContent', $this->generateContentPayload($text, $voiceId, $style), 90);
         }
 
         return $this->audioFromResponse($response);
+    }
+
+    /** The key's limit for the minute, which passes: not its day's, nor its spending cap. */
+    private static function isMinuteLimit(Response $response): bool
+    {
+        $body = (string) $response->body();
+
+        return $response->status() === 429 && ! GeminiKeyManager::isDailyQuotaError(429, $body) && ! GeminiKeyManager::isSpendingCapError(429, $body);
     }
 
     private function audioFromResponse(Response $response): string

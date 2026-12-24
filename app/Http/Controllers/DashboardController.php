@@ -403,7 +403,7 @@ class DashboardController extends Controller
         }
 
         if ($dialogueEnabled && ($validated['is_dialogue'] ?? false)) {
-            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''));
+            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''), 'content', $validated['target_language'], $request->user(), $activePlan);
         }
 
         // Check if user selected a cloned voice (key format: cloned_{id})
@@ -525,7 +525,8 @@ class DashboardController extends Controller
 
         // A long text is made after the reply, so no time limit of the web server can
         // cut it short: the member is answered at once and the page checks on it.
-        $madeAfterReply = GenerateAudioJob::runsAfterResponse($estimate['chars']);
+        $madeAfterReply = GenerateAudioJob::runsAfterResponse($estimate['chars'], $job->is_dialogue
+            && DialogueSpeakers::takesLong((array) ($job->dialogue_metadata['speakers'] ?? []), $job->dialect, $text));
         if ($madeAfterReply) {
             GenerateAudioJob::runAfterResponse((int) $job->id);
         } else {
@@ -936,7 +937,7 @@ class DashboardController extends Controller
             'status' => (string) $job->status,
             'source_language' => $job->source_language ?: '-',
             'target_language' => (string) $job->target_language,
-            'voice_label' => $this->localizedVoiceLabel($job->voice_name, $voiceNameMap),
+            'voice_label' => $job->dialogueNames() ?? $this->localizedVoiceLabel($job->voice_name, $voiceNameMap),
             'voice_tier' => VoiceTier::label((string) ($job->voice_tier ?: VoiceTier::STANDARD)),
             'translate' => (bool) $job->translate,
             'duration_seconds' => $job->duration_seconds ? (int) $job->duration_seconds : null,
@@ -1171,7 +1172,7 @@ class DashboardController extends Controller
      * @param  array<string, mixed>  $preset  AudioGeneration::reusableSettings() and the text
      * @param  array<string, mixed>  $locks  featureLocks()
      * @param  array<string, mixed>  $catalog  the plan's speakers by language
-     * @param  list<string>  $clonedKeys  the member's ready cloned voices (cloned_12)
+     * @param  list<string>  $clonedKeys  the member's ready cloned and designed voices (cloned_12, designed_3)
      * @return array<string, mixed> with plan_left_out: whether anything chosen was left out
      */
     private function reuseForPlan(array $preset, string $planTier, array $locks, array $catalog, array $clonedKeys, bool $customPrompt): array
@@ -1197,6 +1198,9 @@ class DashboardController extends Controller
         if ($voiceKey !== '' && ! in_array($voiceKey, $clonedKeys, true) && ! collect($speakers)->contains('key', $voiceKey)) {
             $leave[] = 'voice_key';
         }
+        // A dialogue's speaker whose designed voice is gone comes back with a studio voice in its place.
+        $lostSpeaker = collect((array) ($preset['dialogue_speakers'] ?? []))
+            ->contains(fn (mixed $speaker): bool => DesignedVoice::isKey((string) data_get($speaker, 'voice')) && ! in_array(data_get($speaker, 'voice'), $clonedKeys, true));
 
         // Only a real choice counts as left out: not "off", nor normal speed and pitch.
         $chosen = fn (string $key): bool => match ($key) {
@@ -1206,7 +1210,7 @@ class DashboardController extends Controller
         };
         $leftOut = array_filter(array_unique($leave), $chosen);
 
-        return ['plan_left_out' => $leftOut !== []] + array_diff_key($preset, array_flip($leave));
+        return ['plan_left_out' => $leftOut !== [] || $lostSpeaker] + array_diff_key($preset, array_flip($leave));
     }
 
     private function planAllowsCustomPrompt(?Plan $plan): bool

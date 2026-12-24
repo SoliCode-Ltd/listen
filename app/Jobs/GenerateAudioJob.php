@@ -30,6 +30,7 @@ use App\Support\AudioDuration;
 use App\Support\AudioEffects;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\DialogueScript;
 use App\Support\DialogueSpeakers;
 use App\Support\GeminiSpend;
 use App\Support\GenerationMessage;
@@ -110,14 +111,14 @@ class GenerateAudioJob implements ShouldQueue
     }
 
     /**
-     * Texts this long are made after the reply (listen.audio.force_async_chars;
-     * 0 makes every text in the request).
+     * Texts this long, and dialogues that take long (DialogueSpeakers::takesLong()), are
+     * made after the reply (listen.audio.force_async_chars; 0 makes every text in the request).
      */
-    public static function runsAfterResponse(int $chars): bool
+    public static function runsAfterResponse(int $chars, bool $takesLong = false): bool
     {
         $fromChars = max(0, (int) config('listen.audio.force_async_chars', 2500));
 
-        return $fromChars > 0 && $chars >= $fromChars;
+        return $fromChars > 0 && ($chars >= $fromChars || $takesLong);
     }
 
     /**
@@ -204,18 +205,25 @@ class GenerateAudioJob implements ShouldQueue
             // make a voice of stops here, with nothing charged.
             $this->checkContent($generation);
 
-            $textForSpeech = $translationService->maybeTranslate(
-                $generation->input_text,
+            // A dialogue's speakers' names are labels, not words to say: they are found as they
+            // were typed, written one way, and never translated.
+            $speakers = $generation->is_dialogue ? array_map('strval', array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'name')) : [];
+            $translated = fn (string $text): string => $translationService->maybeTranslate(
+                $text,
                 $generation->source_language ?? 'en',
                 $generation->target_language,
                 (bool) $generation->translate,
             );
+            $textForSpeech = match (true) {
+                $speakers === [] => $translated((string) $generation->input_text),
+                (bool) $generation->translate => DialogueScript::mapWords((string) $generation->input_text, $speakers, $translated),
+                default => DialogueScript::canonical((string) $generation->input_text, $speakers),
+            };
 
             // What the voice reads: abbreviations written out, then the member's own pronunciations
             // (App\Support\SpeechText::forVoice). Their text stays as they wrote it, for the history
             // and for what they are charged.
-            $speakers = $generation->is_dialogue ? array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'name') : [];
-            $forVoice = SpeechText::forVoice($textForSpeech, $generation->target_language, $generation->user_id ? (int) $generation->user_id : null, array_map('strval', $speakers));
+            $forVoice = SpeechText::forVoice($textForSpeech, $generation->target_language, $generation->user_id ? (int) $generation->user_id : null, $speakers);
             $spokenText = $forVoice['text'];
             $keepAsWritten = $forVoice['keep'];
             // The member's own words changed what the voice reads: that text is read too, by the
@@ -244,7 +252,7 @@ class GenerateAudioJob implements ShouldQueue
             $inDialect = SpeechText::forDialect(
                 $spokenText,
                 $studioOptions['dialect'] ?? null,
-                array_map('strval', $speakers),
+                $speakers,
                 $requestedTier !== VoiceTier::STANDARD && $generation->is_dialogue
                     ? array_column((array) (($generation->dialogue_metadata ?? [])['speakers'] ?? []), 'dialect', 'name')
                     : [],
@@ -253,13 +261,16 @@ class GenerateAudioJob implements ShouldQueue
             $keepAsWritten = array_values(array_unique(array_merge($keepAsWritten, $inDialect['keep'])));
             // "Keep my words exactly": the script is read as written, in the chosen accent (App\Support\KeepWords).
             $keepWords = KeepWords::on($generation);
+            // A dialogue is spoken by its speakers, whatever voice is chosen beside it: a designed or
+            // cloned voice chosen there used to read every speaker's lines itself, names included.
+            $isDialogue = $requestedTier !== VoiceTier::STANDARD && $generation->is_dialogue && $speakers !== [];
             // === Cloned voice detection ===
             // If voice_name is "cloned_{id}", use VoiceCloningService for synthesis
             // instead of the normal TTS routing pipeline.
-            $isClonedVoice = str_starts_with((string) $generation->voice_name, 'cloned_');
+            $isClonedVoice = ! $isDialogue && str_starts_with((string) $generation->voice_name, 'cloned_');
             // A designed voice ("designed_{id}", App\Support\VoiceDesign) is spoken the same way,
             // on the one key whose project holds it.
-            $designedVoiceId = DesignedVoice::idFromKey($generation->voice_name);
+            $designedVoiceId = $isDialogue ? null : DesignedVoice::idFromKey($generation->voice_name);
             $audio = null;
 
             if ($designedVoiceId !== null) {
@@ -346,18 +357,14 @@ class GenerateAudioJob implements ShouldQueue
                     'auto_readings' => AutoReadings::allowsMember($generation->user_id ? (int) $generation->user_id : null),
                 ] + ($keepWords ? [KeepWords::KEY => true] : []);
 
-                // Add dialogue speakers if applicable
-                if (
-                    $requestedTier !== VoiceTier::STANDARD
-                    && $generation->is_dialogue
-                    && is_array($generation->dialogue_metadata)
-                ) {
-                    $provider = is_string($voiceOptions['provider']) ? $voiceOptions['provider'] : null;
-                    $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
-                        $generation->dialogue_metadata['speakers'] ?? [],
+                if ($isDialogue) {
+                    $voiceOptions['speakers'] = DialogueSpeakers::cast(
+                        $generation->dialogue_metadata['speakers'],
                         $generation->target_language,
                         $requestedTier,
-                        $provider,
+                        is_string($voiceOptions['provider']) ? $voiceOptions['provider'] : null,
+                        $generation->user,
+                        $plan,
                     );
                 }
 
@@ -667,8 +674,9 @@ class GenerateAudioJob implements ShouldQueue
         if ($e instanceof TranslationFailedException) {
             return $e->getMessage();
         }
-        // A cloned or designed voice has no other engine to fall back on.
-        if (str_starts_with((string) $generation->voice_name, 'cloned_') || DesignedVoice::isKey($generation->voice_name)) {
+        // A cloned or designed voice has no other engine to fall back on (a dialogue is
+        // spoken by its speakers, not by the voice chosen beside it).
+        if (! $generation->is_dialogue && (str_starts_with((string) $generation->voice_name, 'cloned_') || DesignedVoice::isKey($generation->voice_name))) {
             if ($e instanceof GeminiKeysOutException) {
                 return GenerationMessage::stored(DesignedVoice::isKey($generation->voice_name) ? 'ui.backend.designed_voices_our_limit' : 'ui.backend.cloned_voices_our_limit');
             }

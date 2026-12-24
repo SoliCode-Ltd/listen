@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Services\Tts\ArabicVoiceMapper;
 use App\Services\Tts\TtsRoutingService;
 use App\Support\ArabicDialects;
+use App\Support\DialogueSpeakers;
 use App\Support\GeminiTtsModel;
 use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
@@ -254,6 +255,11 @@ class TtsService
             if ($provider === 'gemini' && in_array(strtolower($lang), ['ar', 'ar-xa'], true)
                 && (trim((string) ($config['dialect'] ?? '')) !== '' || (is_string($encoded) && str_contains($encoded, '"dialect"')))) {
                 $parts[] = 'script:dialect';
+            }
+
+            // Speakers in different dialects (or a designed voice) are now read turn by turn.
+            if ($provider === 'gemini' && DialogueSpeakers::spokenInTurns($speakers, (string) ($config['dialect'] ?? ''))) {
+                $parts[] = 'dialogue:turns';
             }
 
             // A mood or delivery tag in a dialogue now directs its own turn, not every line.

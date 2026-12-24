@@ -503,6 +503,16 @@ html[lang="ar"] .vs-select-group { letter-spacing: 0; font-size: .84rem; }
 }
 .dialogue-speaker-dialect { grid-column: 1 / -1; }
 .dialogue-guide { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.6; }
+.dialogue-notice {
+  margin: 0;
+  padding: .6rem .75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, #F59E0B 14%, transparent);
+  color: var(--text);
+  font-size: .82rem;
+  line-height: 1.6;
+}
+.dialogue-notice[hidden] { display: none; }
 .dialogue-example-btn { justify-self: start; }
 @media (max-width: 560px) {
   .dialogue-speaker-row { grid-template-columns: minmax(0, 1fr); }

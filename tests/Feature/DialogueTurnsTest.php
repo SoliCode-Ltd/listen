@@ -1,0 +1,416 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AudioGeneration;
+use App\Models\DesignedVoice;
+use App\Models\Plan;
+use App\Models\SiteSetting;
+use App\Models\Subscription;
+use App\Models\UsageCounter;
+use App\Models\User;
+use App\Services\Tts\GeminiKeyManager;
+use App\Services\Tts\TtsRoutingService;
+use App\Services\VoiceDesignService;
+use App\Support\DialogueSpeakers;
+use App\Support\SpeechJoin;
+use App\Support\VoiceCatalog;
+use App\Support\VoiceDesign;
+use Database\Seeders\VoiceSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+/**
+ * A dialogue in two dialects, or with a voice the member designed: every turn is read by
+ * its own speaker's voice, in its own dialect, and the recording holds them in order.
+ * It used to be one request for both speakers (the dialects mixed), or, with a designed
+ * voice chosen in the library, that voice alone reading everybody's lines.
+ */
+class DialogueTurnsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const LINES = [
+        ['سلطان', 'هلا والله، كيف الحال اليوم؟'], ['منى', 'الحمد لله، وإنت عامل إيه؟'],
+        ['سلطان', 'أبشرك كل شيء تمام.'], ['منى', 'طب كويس قوي.'],
+        ['سلطان', 'وش رايك نبدأ الحلقة؟'], ['منى', 'يلا بينا، أنا جاهزة.'],
+        ['سلطان', 'ضيفنا اليوم مميز.'], ['منى', 'آه، ومستنياه من بدري.'],
+        ['سلطان', 'خلونا نرحب فيه.'], ['منى', 'أهلاً وسهلاً بيك.'],
+    ];
+
+    /** @var list<array{path: string, key: ?string, body: array<string, mixed>, voice: string, text: string, style: string}> */
+    private array $spoken = [];
+
+    /** @var array<string, int> the tone each voice answers with, in Hz */
+    private array $tones = [];
+
+    /** How many of a designed voice's requests meet the limit for the minute first. */
+    private int $minuteLimits = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('public');
+        Storage::fake('local');
+        Sleep::fake();
+        $this->seed(VoiceSeeder::class);
+        SiteSetting::set('tts_mode', TtsRoutingService::MODE_HYBRID, 'tts');
+        SiteSetting::set('voice_design_audience', VoiceDesign::AUDIENCE_EVERYONE);
+        config([
+            'services.gemini_tts.api_key' => '', 'services.gemini_tts.voice_retry_pause' => false,
+            'services.gemini_tts.retry_pause_ms' => 0, 'services.gemini_tts.dialect_rewrite' => false,
+            'listen.content_check.enabled' => false,
+        ]);
+
+        // Three speech keys, as the site has several; a designed voice lives on the first.
+        $manager = \Mockery::mock(GeminiKeyManager::class)->makePartial();
+        $manager->shouldReceive('getAllKeys')->andReturn(array_map(fn (int $n): array => ['key' => 'k'.$n, 'name' => 'GEMINI_TTS_API_KEY'.($n > 1 ? '_'.$n : ''), 'index' => $n], [1, 2, 3]));
+        $this->app->instance(GeminiKeyManager::class, $manager);
+
+        Http::fake(function (Request $request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $body = $request->data();
+            if (str_ends_with($path, '/interactions')) {
+                if ($this->minuteLimits > 0) {
+                    $this->minuteLimits--;
+
+                    return Http::response(['error' => ['code' => 429, 'message' => 'Rate limit exceeded (limit: 10 requests per minute).', 'status' => 'RESOURCE_EXHAUSTED']], 429);
+                }
+                $content = $body['input'][0]['content'][0];
+                $audio = $this->answer($path, $request, (string) preg_match('/voice_[a-z0-9_]+/', (string) json_encode($body), $m) ? $m[0] : '?', $content['text'], $content['annotations'][0]['style'] ?? '');
+
+                return Http::response(['steps' => [['type' => 'model_output', 'content' => [['type' => 'audio', 'data' => base64_encode($audio)]]]]]);
+            }
+            $speech = $body['generationConfig']['speechConfig'] ?? null;
+            if ($speech === null) {
+                return Http::response(['candidates' => [['content' => ['parts' => [['text' => '{}']]]]]]);
+            }
+            $part = $body['contents'][0]['parts'][0];
+            $voice = $speech['voiceConfig'] ?? [];
+            $audio = $this->answer($path, $request, $voice['prebuiltVoiceConfig']['voiceName'] ?? $voice['voice'] ?? 'BOTH', $part['text'], $part['speech_metadata']['style'] ?? '');
+
+            return Http::response(['candidates' => [['content' => ['parts' => [['inlineData' => ['mimeType' => 'audio/wav', 'data' => base64_encode($audio)]]]]]]]);
+        });
+    }
+
+    public function test_two_dialects_are_read_turn_by_turn_each_in_its_own_voice_whatever_voice_the_library_has(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        $designed = $this->designed($member);
+
+        foreach ([$sultan, $designed->voiceKey()] as $chosen) {
+            $this->spoken = [];
+            $generation = $this->make($member, $this->dialogue($sultan, $mona, ['voice_key' => $chosen]));
+
+            $this->assertSame('done', $generation->status, (string) $generation->error_message);
+            $this->assertEqualsCanonicalizing(array_column(self::LINES, 1), array_column($this->spoken, 'text'), 'every line once, without its name');
+            $voices = [];
+            foreach ($this->spoken as $turn) {
+                $who = $this->speakerOf($turn['text']);
+                $voices[$who][$turn['voice']] = true;
+                $this->assertStringContainsString($who === 'سلطان' ? 'Saudi Arabic' : 'Cairene Egyptian', $turn['style']);
+                $this->assertStringNotContainsString($who === 'سلطان' ? 'Cairene' : 'Saudi Arabic', $turn['style']);
+            }
+            $this->assertCount(1, $voices['سلطان']);
+            $this->assertCount(1, $voices['منى']);
+            $this->assertNotSame($voices['سلطان'], $voices['منى']);
+            $this->assertArrayNotHasKey('voice_captain', $voices['سلطان'] + $voices['منى'], 'the voice in the library does not speak');
+        }
+    }
+
+    public function test_the_recording_holds_every_turn_in_order_at_one_level(): void
+    {
+        if (trim((string) shell_exec('command -v ffmpeg')) === '') {
+            $this->markTestSkipped('Needs ffmpeg.');
+        }
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $designed = $this->designed($member);
+
+        $generation = $this->make($member, $this->dialogue($sultan, $designed->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $heard = $this->heard(Storage::disk('public')->path($generation->audio_path));
+        $this->assertCount(10, $heard, 'ten turns with a pause between each');
+        $studio = array_values(array_diff(array_keys($this->tones), ['voice_captain']))[0];
+        foreach ($heard as $i => $turn) {
+            $this->assertEqualsWithDelta($this->tones[$i % 2 === 0 ? $studio : 'voice_captain'], $turn['hz'], 12, 'turn '.($i + 1));
+        }
+        $levels = array_column($heard, 'db');
+        $this->assertLessThan(2.5, max($levels) - min($levels), 'the designed voice came back 9 dB quieter');
+    }
+
+    public function test_a_designed_voice_speaks_only_its_own_turns(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $designed = $this->designed($member);
+
+        $generation = $this->make($member, $this->dialogue($sultan, $designed->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(array_column(array_filter(self::LINES, fn (array $l): bool => $l[0] === 'منى'), 1), array_values(array_column(array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_captain'), 'text')));
+        $this->assertCount(5, array_filter($this->spoken, fn (array $t): bool => $t['voice'] !== 'voice_captain'));
+        $this->assertNotNull($designed->fresh()->last_used_at);
+        $this->assertSame('سلطان + منى', $generation->dialogueNames());
+        // Its saved settings bring the designed voice back in "Reuse".
+        $this->assertSame($designed->voiceKey(), $generation->reusableSettings()['dialogue_speakers'][1]['voice']);
+    }
+
+    public function test_two_designed_voices_can_talk_to_each_other(): void
+    {
+        $member = $this->member();
+        $a = $this->designed($member);
+        $b = $this->designed($member, 'voice_queen');
+
+        $generation = $this->make($member, $this->dialogue($a->voiceKey(), $b->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['voice_captain' => 5, 'voice_queen' => 5], array_count_values(array_column($this->spoken, 'voice')));
+    }
+
+    public function test_the_same_dialect_for_both_is_still_one_request(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        $request = $this->dialogue($sultan, $mona);
+        $request['dialogue_speakers'][1]['dialect'] = 'ar-SA';
+
+        $this->make($member, $request);
+
+        $this->assertSame(['BOTH'], array_column($this->spoken, 'voice'));
+    }
+
+    public function test_only_the_members_own_designed_voices_on_a_plan_with_them_can_speak(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $theirs = $this->designed(User::factory()->create());
+        $draft = $this->designed($member, 'voice_draft', DesignedVoice::DRAFT);
+
+        foreach ([$theirs->voiceKey(), $draft->voiceKey(), 'designed_999999', 'cloned_1', 'voice_999999'] as $voice) {
+            $this->actingAs($member)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $voice))
+                ->assertStatus(422)->assertJsonValidationErrors(['dialogue_speakers']);
+        }
+        $plain = $this->member(['voice_design_enabled' => false]);
+        $this->actingAs($plain)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $this->designed($plain)->voiceKey()))
+            ->assertStatus(422)->assertJsonValidationErrors(['dialogue_speakers']);
+
+        $this->assertSame([], $this->spoken);
+        $this->assertSame(0, AudioGeneration::count());
+    }
+
+    public function test_a_speaker_whose_voice_is_gone_fails_the_dialogue_and_gives_the_credits_back(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $designed = $this->designed($member);
+        // Deleted between the request and the voice being made.
+        AudioGeneration::created(fn () => $designed->delete());
+
+        $generation = $this->make($member, $this->dialogue($sultan, $designed->voiceKey()));
+
+        $this->assertSame('failed', $generation->status);
+        $this->assertSame([], $this->spoken, 'no part of it is read by another voice');
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'));
+    }
+
+    public function test_a_speaker_without_a_line_is_named_before_anything_is_charged(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+
+        $this->actingAs($member)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $mona, ['content' => "سلطان: هلا والله.\nمونى: أهلاً بيك."]))
+            ->assertStatus(422)->assertJsonPath('errors.content.0', __('ui.backend.dialogue_speaker_silent', ['name' => 'منى']));
+
+        $this->assertSame([], $this->spoken);
+    }
+
+    public function test_names_typed_loosely_still_find_their_speaker(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+
+        $generation = $this->make($member, $this->dialogue($sultan, $mona, ['content' => "- سُلطان : هلا والله.\n\u{200F}مني： أهلاً بيك."]));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['هلا والله.', 'أهلاً بيك.'], array_column($this->spoken, 'text'));
+        $this->assertCount(2, array_unique(array_column($this->spoken, 'voice')));
+    }
+
+    public function test_a_designed_voices_limit_for_the_minute_is_waited_out(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $designed = $this->designed($member);
+        $this->minuteLimits = 6;
+
+        $generation = $this->make($member, $this->dialogue($sultan, $designed->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(5, array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_captain'));
+        Sleep::assertSleptTimes(2);
+    }
+
+    public function test_a_mood_stays_with_its_own_turn(): void
+    {
+        [$sultan, $mona] = $this->studioVoices();
+        $member = $this->member();
+
+        $this->make($member, $this->dialogue($sultan, $mona, ['content' => "سلطان: [غاضب] وش هالكلام؟\nمنى: اهدى شوية.\nسلطان: طيب."]));
+
+        $byText = array_column($this->spoken, 'style', 'text');
+        $this->assertStringContainsString('Delivery cues', $byText['وش هالكلام؟']);
+        $this->assertStringNotContainsString('Delivery cues', $byText['اهدى شوية.']);
+        $this->assertStringNotContainsString('Delivery cues', $byText['طيب.']);
+    }
+
+    public function test_the_studio_offers_designed_voices_to_the_speakers(): void
+    {
+        $member = $this->member();
+        $designed = $this->designed($member);
+
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertSee('"key":"'.$designed->voiceKey().'"', false)
+            ->assertSee('own: function () { return designedVoices || []; }', false);
+    }
+
+    public function test_long_ones_and_those_with_a_designed_voice_are_made_after_the_reply(): void
+    {
+        $script = fn (int $turns): string => implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'A' : 'B').": line {$i}", range(1, $turns)));
+        $speakers = fn (string $voice, ?string $dialect): array => [['name' => 'A', 'voice' => 'voice_1'], ['name' => 'B', 'voice' => $voice, 'dialect' => $dialect]];
+
+        $this->assertFalse(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-EG'), 'ar-SA', $script(8)));
+        $this->assertTrue(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-EG'), 'ar-SA', $script(9)));
+        $this->assertFalse(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-SA'), 'ar-SA', $script(40)), 'read in one go');
+        $this->assertTrue(DialogueSpeakers::takesLong($speakers('designed_1', null), 'ar-SA', $script(2)));
+    }
+
+    public function test_pieces_at_two_sample_rates_are_never_joined(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        SpeechJoin::toFile([['bytes' => $this->tone(200, 0.5, 24000), 'mime_type' => 'audio/wav'], ['bytes' => $this->tone(200, 0.5, 16000), 'mime_type' => 'audio/wav']]);
+    }
+
+    /** What the engine answers: a second of the voice's own tone, a designed voice's 9 dB quieter. */
+    private function answer(string $path, Request $request, string $voice, string $text, string $style): string
+    {
+        $this->spoken[] = ['path' => $path, 'key' => $request->header('x-goog-api-key')[0] ?? null, 'body' => $request->data(), 'voice' => $voice, 'text' => $text, 'style' => $style];
+        $this->tones[$voice] ??= 180 + 90 * count($this->tones);
+
+        return $this->tone($this->tones[$voice], 1.0, 24000, str_starts_with($voice, 'voice_c') ? 2100 : 6000);
+    }
+
+    private function tone(int $hz, float $seconds, int $rate, int $amplitude = 6000): string
+    {
+        $pcm = '';
+        for ($i = 0; $i < $rate * $seconds; $i++) {
+            $pcm .= pack('v', ((int) (sin(2 * M_PI * $hz * $i / $rate) * $amplitude)) & 0xFFFF);
+        }
+
+        return 'RIFF'.pack('V', 36 + strlen($pcm)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, $rate, $rate * 2, 2, 16).'data'.pack('V', strlen($pcm)).$pcm;
+    }
+
+    /**
+     * The stretches of sound in a recording: how high and how loud each is.
+     *
+     * @return list<array{hz: float, db: float}>
+     */
+    private function heard(string $file): array
+    {
+        $process = new Process(['ffmpeg', '-v', 'error', '-i', $file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-']);
+        $process->mustRun();
+        $samples = array_values(unpack('s*', $process->getOutput()));
+        $stretches = [];
+        $run = [];
+        foreach (array_chunk($samples, 160) as $frame) {
+            if (max(array_map('abs', $frame)) > 300) {
+                array_push($run, ...$frame);
+            } elseif ($run !== []) {
+                $stretches[] = $run;
+                $run = [];
+            }
+        }
+        $stretches[] = $run;
+
+        return array_values(array_map(function (array $s): array {
+            $middle = array_slice($s, 2000, -2000);
+            $crossings = 0;
+            for ($i = 1; $i < count($middle); $i++) {
+                $crossings += ($middle[$i - 1] < 0) !== ($middle[$i] < 0) ? 1 : 0;
+            }
+
+            return ['hz' => $crossings / 2 / (count($middle) / 16000), 'db' => 10 * log10(array_sum(array_map(fn (int $x): int => $x * $x, $middle)) / count($middle))];
+        }, array_filter($stretches, fn (array $s): bool => count($s) > 8000)));
+    }
+
+    private function speakerOf(string $text): string
+    {
+        foreach (self::LINES as [$who, $line]) {
+            if ($line === $text) {
+                return $who;
+            }
+        }
+        $this->fail('A line nobody has: '.$text);
+    }
+
+    /** @param  array<string, mixed>  $request */
+    private function make(User $member, array $request): AudioGeneration
+    {
+        $this->actingAs($member)->postJsonLocalizedRoute('dashboard.generate', $request);
+
+        return AudioGeneration::query()->latest('id')->firstOrFail();
+    }
+
+    /** @return array<string, mixed> the reviewer's dialogue: ten lines, a Saudi and an Egyptian */
+    private function dialogue(string $voiceA, string $voiceB, array $with = []): array
+    {
+        return $with + [
+            'content' => implode("\n", array_map(fn (array $l): string => $l[0].': '.$l[1], self::LINES)),
+            'target_language' => 'ar', 'translate' => false, 'voice_key' => $voiceA, 'dialect' => 'ar-SA',
+            'performance_style' => 'neutral', 'emotion' => 'neutral', 'is_dialogue' => true,
+            'dialogue_speakers' => [
+                ['name' => 'سلطان', 'voice' => $voiceA, 'dialect' => 'ar-SA'],
+                ['name' => 'منى', 'voice' => $voiceB, 'dialect' => 'ar-EG'],
+            ],
+        ];
+    }
+
+    /** @return array{string, string} the keys of a man's and a woman's voice */
+    private function studioVoices(): array
+    {
+        $voices = collect(VoiceCatalog::publicCatalog()['ar'])->where('tier', 'hd');
+
+        return [$voices->firstWhere('gender', 'male')['key'], $voices->firstWhere('gender', 'female')['key']];
+    }
+
+    private function designed(User $user, string $id = 'voice_captain', string $status = DesignedVoice::SAVED): DesignedVoice
+    {
+        return DesignedVoice::query()->create([
+            'user_id' => $user->id, 'status' => $status, 'batch' => 'b-'.$id, 'name' => 'القبطان', 'description' => 'A calm captain.',
+            'language' => 'ar', 'preview_text' => 'أهلاً', 'preview_audio_path' => 'audio/designed/t/'.$id.'.wav', 'provider_voice_key' => $id,
+            'key_name' => 'GEMINI_TTS_API_KEY', 'take' => 1, 'kept_at' => now(), 'metadata' => ['site' => VoiceDesignService::siteTag()],
+        ]);
+    }
+
+    /** @param  array<string, mixed>  $plan */
+    private function member(array $plan = []): User
+    {
+        $plan = Plan::factory()->create($plan + [
+            'price_cents' => 2999, 'voice_tier' => 'hd', 'tts_provider_policy' => 'auto', 'dialogue_enabled' => true,
+            'monthly_chars' => 500000, 'monthly_requests' => 0, 'max_chars_per_request' => 10000,
+            'voice_design_enabled' => true, 'voice_design_max_voices' => 5, 'voice_design_monthly_voices' => 0,
+        ]);
+        $user = User::factory()->create();
+        Subscription::query()->create(['user_id' => $user->id, 'plan_id' => $plan->id, 'status' => 'active']);
+
+        return $user;
+    }
+}

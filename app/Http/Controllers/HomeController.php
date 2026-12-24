@@ -35,6 +35,7 @@ use App\Support\AudioEffects;
 use App\Support\AudioUrl;
 use App\Support\DemoAllowance;
 use App\Support\DemoOffer;
+use App\Support\DialogueScript;
 use App\Support\DialogueSpeakers;
 use App\Support\DiscountTerms;
 use App\Support\EmailVerification;
@@ -921,7 +922,7 @@ class HomeController extends Controller
                 throw ValidationException::withMessages(['target_language' => __('ui.backend.dashboard_language_not_available_for_tier')]);
             }
             if ($validated['is_dialogue'] ?? false) {
-                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text');
+                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language']);
             }
             $voiceName = $this->normalizeVoiceSelection(
                 $validated['target_language'],
@@ -1044,7 +1045,7 @@ class HomeController extends Controller
         }
         $isDialogue = (bool) ($validated['is_dialogue'] ?? false);
         if ($isDialogue) {
-            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text');
+            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language']);
         }
         $demoRoutingPlan = $this->demoRoutingPlan($demoPlan, $tier);
         $voiceName = $this->normalizeVoiceSelection(
@@ -1075,12 +1076,19 @@ class HomeController extends Controller
             $quota = $this->enforceDemoPolicy($request, $estimate['chars'], true, true);
             $quotaReserved = true;
 
-            $textForSpeech = $translationService->maybeTranslate(
-                $text,
+            $translated = fn (string $words): string => $translationService->maybeTranslate(
+                $words,
                 $sourceLanguage,
                 $validated['target_language'],
                 (bool) ($validated['translate'] ?? false),
             );
+            // As in the studio: a dialogue's names are labels, written one way and never translated.
+            $speakerNames = $isDialogue ? array_map('strval', array_column((array) ($validated['dialogue_speakers'] ?? []), 'name')) : [];
+            $textForSpeech = match (true) {
+                $speakerNames === [] => $translated($text),
+                (bool) ($validated['translate'] ?? false) => DialogueScript::mapWords($text, $speakerNames, $translated),
+                default => DialogueScript::canonical($text, $speakerNames),
+            };
 
             $studioOptions = $this->sanitizeStudioOptionsForTier($tier, [
                 'dialect' => SpeechLanguages::premiumOnly($validated['target_language']) ? null : ($validated['dialect'] ?? null),
@@ -1110,7 +1118,7 @@ class HomeController extends Controller
                 'pitch' => $studioOptions['pitch'],
             ] + ($keepWords ? [KeepWords::KEY => true] : []);
             if ($isDialogue) {
-                $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
+                $voiceOptions['speakers'] = DialogueSpeakers::cast(
                     $validated['dialogue_speakers'] ?? [],
                     $validated['target_language'],
                     $tier,
