@@ -14,6 +14,7 @@ use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\PaidWelcomeEmail;
 use App\Services\PlanAccessService;
 use App\Support\LiveServer;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\SendingService;
 use App\Support\StripeInvoice;
 use App\Support\TitanMailbox;
@@ -1120,7 +1121,7 @@ class PurchaseFollowUps
         // Amazon when those are ticked (Emails → Mailbox). The reminder to someone who opened the
         // checkout and left is not an email they asked for, so it always leaves through the mailbox.
         $via = $row->kind === PurchaseFollowUp::KIND_CHECKOUT_LEFT
-            ? SendingService::mailbox()
+            ? SendingService::mailbox(EmailsSent::REMINDER)
             : SendingService::for(SendingService::ACCOUNT);
 
         $mail = new PurchaseFollowUpMail(
@@ -1133,7 +1134,7 @@ class PurchaseFollowUps
         );
 
         try {
-            $via->mailer()->to($to)->send($mail);
+            $via->send($to, $mail);
         } catch (\Throwable $e) {
             throw new RuntimeException($via->explain($e->getMessage()), 0, $e);
         }

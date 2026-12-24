@@ -19,6 +19,7 @@ use App\Services\Newsletter\NewsletterSender;
 use App\Services\StripeWebhookEmailService;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
@@ -160,6 +161,7 @@ class SendingServiceTest extends TestCase
 
         // Not an email its reader asked for: the mailbox, though account emails are ticked for Amazon.
         $followUps->send($case(PurchaseFollowUp::KIND_CHECKOUT_LEFT), 'left@example.test');
+        $this->assertDatabaseHas(EmailsSent::TABLE, ['kind' => EmailsSent::REMINDER, 'via' => 'mailbox']);
         $this->assertCount(0, $this->throughAmazon());
         $this->assertSame(['left@example.test'], $this->recipients($this->throughTheMailbox()->sole()));
 

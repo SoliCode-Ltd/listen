@@ -7,12 +7,14 @@
     use App\Services\Newsletter\AmazonShare;
     use App\Support\Mail\SendingService;
 
+    $sent = $this->emailsSent();
     $newsletters = $this->newsletterFigures();
     $notices = $this->noticeFigures();
     $label = 'text-sm text-gray-500 dark:text-gray-400';
     $number = 'mt-1 text-2xl font-semibold tabular-nums';
     $figure = $number.' text-gray-950 dark:text-white';
     $detail = 'mt-1 text-xs text-gray-500 dark:text-gray-400';
+    $count = 'py-3 ps-1.5 text-end tabular-nums sm:ps-3';
 @endphp
 <x-filament-panels::page>
     <div class="flex flex-col gap-4" data-mailbox-overview>
@@ -35,6 +37,39 @@
                 </div>
             @endforeach
         </dl>
+
+        <x-filament::section>
+            <x-slot name="heading">Emails sent</x-slot>
+            <x-slot name="description">The last two columns split the 7 days by sender</x-slot>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm" data-emails-sent>
+                    <thead class="border-b border-gray-200 text-[11px] text-gray-500 sm:text-xs dark:border-white/10 dark:text-gray-400">
+                        <tr>
+                            <td></td>
+                            @foreach (['24 hours', '7 days', 'Amazon', 'Mailbox'] as $column)
+                                <th scope="col" class="pb-2 ps-1.5 text-end font-medium whitespace-nowrap sm:ps-3">{{ $column }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+                        @foreach ($sent['lines'] as $kind => $line)
+                            <tr data-sent="{{ $kind }}">
+                                <th scope="row" class="py-3 text-start text-gray-950 dark:text-white {{ $kind === 'all' ? 'font-semibold' : 'font-normal' }}">{{ $line['label'] }}</th>
+                                <td class="{{ $count }} text-[13px] font-semibold text-gray-950 sm:text-lg dark:text-white">{{ $line['day'] }}</td>
+                                <td class="{{ $count }} text-[13px] font-semibold text-gray-950 sm:text-lg dark:text-white">{{ $line['week'] }}</td>
+                                <td class="{{ $count }} text-xs text-gray-500 sm:text-sm dark:text-gray-400">{{ $line['amazon'] }}</td>
+                                <td class="{{ $count }} text-xs text-gray-500 sm:text-sm dark:text-gray-400">{{ $line['mailbox'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+
+            @if ($sent['note'] !== null)
+                <p class="mt-3 text-xs text-gray-500 dark:text-gray-400" data-sent-note>{{ $sent['note'] }}</p>
+            @endif
+        </x-filament::section>
 
         <div class="grid gap-4 xl:grid-cols-3">
             <x-filament::section>
@@ -126,6 +161,10 @@
                 <h3>Amazon</h3>
                 <p>With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox.</p>
                 <p class="mt-2">Send a test through Amazon before you tick anything. If Amazon answers that an address is not verified, its account is still in test mode, where it only sends to addresses confirmed in Amazon: tick nothing until Amazon has allowed sending to everyone.</p>
+            </div>
+            <div>
+                <h3>Emails sent</h3>
+                <p>An email is counted once Amazon or the mailbox has taken it, whether or not it comes back later. Test messages from this page and newsletter examples are not counted; a test copy of an account email is. The checkout reminder goes to someone who opened the checkout and left.</p>
             </div>
             <div>
                 <h3>Sign-in emails</h3>

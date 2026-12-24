@@ -123,24 +123,26 @@ class SendingService
      */
     public static function for(string $kind): Outgoing
     {
-        return self::usesAmazon($kind) ? self::throughAmazon() : self::mailbox();
+        return self::usesAmazon($kind) ? self::throughAmazon($kind) : self::mailbox($kind);
     }
 
     /**
      * The mailbox, whatever is ticked. For an email its reader did not ask for (the reminder to
      * someone who opened the checkout and left): the owner confirmed to Amazon that its email
      * goes only to people who asked for it, so such an email never leaves through Amazon.
+     *
+     * @param  string  $kind  what is being sent, for the count (EmailsSent)
      */
-    public static function mailbox(): Outgoing
+    public static function mailbox(string $kind): Outgoing
     {
         if (self::inMemory()) {
-            return new Outgoing(fn () => Mail::mailer(), TitanMailbox::ADDRESS, TitanMailbox::fromName(), false, false);
+            return new Outgoing(fn () => Mail::mailer(), $kind, TitanMailbox::ADDRESS, TitanMailbox::fromName(), false, false);
         }
 
         TitanMailbox::apply();
         TitanMailbox::requirePassword();
 
-        return new Outgoing(fn () => Mail::mailer('titan'), TitanMailbox::username(), TitanMailbox::fromName(), false, true);
+        return new Outgoing(fn () => Mail::mailer('titan'), $kind, TitanMailbox::username(), TitanMailbox::fromName(), false, true);
     }
 
     /**
@@ -150,24 +152,24 @@ class SendingService
     public static function html(string $kind, string $html, Closure $callback): void
     {
         if (! self::usesAmazon($kind)) {
-            Mail::html($html, $callback);
+            EmailsSent::sending($kind, fn () => Mail::html($html, $callback));
 
             return;
         }
 
-        self::inPlainWords(fn () => AmazonSes::mailer()->html($html, $callback));
+        self::inPlainWords(fn () => EmailsSent::sending($kind, fn () => AmazonSes::mailer()->html($html, $callback)));
     }
 
     /** The same for a plain-text email. */
     public static function raw(string $kind, string $text, Closure $callback): void
     {
         if (! self::usesAmazon($kind)) {
-            Mail::raw($text, $callback);
+            EmailsSent::sending($kind, fn () => Mail::raw($text, $callback));
 
             return;
         }
 
-        self::inPlainWords(fn () => AmazonSes::mailer()->raw($text, $callback));
+        self::inPlainWords(fn () => EmailsSent::sending($kind, fn () => AmazonSes::mailer()->raw($text, $callback)));
     }
 
     /**
@@ -182,7 +184,7 @@ class SendingService
     {
         if (self::usesAmazon(self::SIGN_IN)) {
             try {
-                self::withAmazonSender(fn () => AmazonSes::mailer()->to($to, $name)->send($mail()));
+                EmailsSent::sending(self::SIGN_IN, fn () => self::withAmazonSender(fn () => AmazonSes::mailer()->to($to, $name)->send($mail())));
 
                 return;
             } catch (\Throwable $e) {
@@ -194,7 +196,7 @@ class SendingService
             }
         }
 
-        Mail::to($to, $name)->send($mail());
+        EmailsSent::sending(self::SIGN_IN, fn () => Mail::to($to, $name)->send($mail()));
     }
 
     /**
@@ -247,9 +249,9 @@ class SendingService
         }
     }
 
-    private static function throughAmazon(): Outgoing
+    private static function throughAmazon(string $kind): Outgoing
     {
-        return new Outgoing(fn () => AmazonSes::mailer(), self::fromAddress(true), TitanMailbox::fromName(), true, true);
+        return new Outgoing(fn () => AmazonSes::mailer(), $kind, self::fromAddress(true), TitanMailbox::fromName(), true, true);
     }
 
     /**

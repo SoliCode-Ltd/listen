@@ -9,6 +9,7 @@ use App\Models\NewsletterSuppression;
 use App\Models\User;
 use App\Support\LiveServer;
 use App\Support\Mail\AmazonSes;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\Outgoing;
 use App\Support\Mail\SendingService;
@@ -722,7 +723,7 @@ class NewsletterSender
             }
 
             try {
-                $via ??= SendingService::mailbox();
+                $via ??= SendingService::mailbox(SendingService::NEWSLETTER);
                 $this->transmit($newsletter, [
                     'email' => strtolower((string) $row->email),
                     'name' => (string) ($user->name ?? ''),
@@ -846,7 +847,7 @@ class NewsletterSender
             // proved address while newsletters have an Amazon share that is not held, otherwise
             // through the mailbox.
             $amazon = $this->share->open() && $this->share->holdReason() === null && $this->audience->provedAddress($recipient['email']);
-            $via = $amazon ? SendingService::for(SendingService::NEWSLETTER) : SendingService::mailbox();
+            $via = $amazon ? SendingService::for(SendingService::NEWSLETTER) : SendingService::mailbox(SendingService::NEWSLETTER);
             $amazon = $via->amazon;
 
             $this->transmit($newsletter, $recipient, $locale, $via);
@@ -910,8 +911,8 @@ class NewsletterSender
 
         try {
             $mailer ??= $via->mailer();
-            $mailer->to($recipient['email'], $recipient['name'] !== '' ? $recipient['name'] : null)
-                ->send($pending);
+            EmailsSent::sending($via->kind, fn () => $mailer->to($recipient['email'], $recipient['name'] !== '' ? $recipient['name'] : null)
+                ->send($pending));
         } catch (\Throwable $exception) {
             if (! $via->amazon) {
                 throw $exception;

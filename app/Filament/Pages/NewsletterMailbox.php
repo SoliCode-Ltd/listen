@@ -7,6 +7,7 @@ use App\Services\Newsletter\AmazonShare;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
 use App\Support\Mail\AutomaticNeverEmail;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
@@ -42,7 +43,7 @@ use Throwable;
  * (App\Services\Newsletter\AmazonShare). Newsletters can be ticked only while the site is reading
  * those notices.
  *
- * The page opens with figures (alerts(), services(), newsletterFigures(), noticeFigures()), then the
+ * The page opens with figures (alerts(), services(), emailsSent(), newsletterFigures(), noticeFigures()), then the
  * fields with one short line each. What is set once is folded away when it is in order, and the
  * long explanations are under "How it works" at the foot of the page (the view).
  *
@@ -288,6 +289,42 @@ class NewsletterMailbox extends Page implements HasForms
     }
 
     /**
+     * Every kind of email that left the site, one line each, with the total last. A kind that is
+     * not counted yet (its database step has not been run) shows a dash, never a nought.
+     *
+     * @return array{lines: array<string, array{label: string, day: string, week: string, amazon: string, mailbox: string}>, note: ?string}
+     */
+    public function emailsSent(): array
+    {
+        $figures = EmailsSent::figures();
+        $labels = [
+            SendingService::SIGN_IN => 'Sign-in',
+            SendingService::ACCOUNT => 'Account',
+            SendingService::NEWSLETTER => 'Newsletters',
+            EmailsSent::REMINDER => 'Checkout reminder',
+            EmailsSent::OTHER => 'Other',
+            'all' => 'All emails',
+        ];
+
+        $lines = [];
+        foreach ($figures['kinds'] + ['all' => $figures['all']] as $kind => $numbers) {
+            $lines[$kind] = ['label' => $labels[$kind]] + array_map(
+                fn (?int $number): string => $number === null ? '–' : number_format($number),
+                $numbers ?? array_fill_keys(['day', 'week', 'amazon', 'mailbox'], null),
+            );
+        }
+
+        return [
+            'lines' => $lines,
+            'note' => match (true) {
+                ! $figures['counted'] => 'Only newsletters are counted so far: the database step for the other emails has not been run on this server.',
+                $figures['since'] !== null => 'Newsletters were always counted. The other emails are counted since '.$figures['since']->format('j F Y').'.',
+                default => null,
+            },
+        ];
+    }
+
+    /**
      * Newsletters through Amazon in figures, or the sentence that says why there are none.
      *
      * @return array{sent: int, limit: int, waiting: int}|string
@@ -399,14 +436,14 @@ class NewsletterMailbox extends Page implements HasForms
                     try {
                         TitanMailbox::apply();
                         TitanMailbox::requirePassword();
-                        Mail::mailer('titan')->raw(
+                        EmailsSent::uncounted(fn () => Mail::mailer('titan')->raw(
                             'This is a Listen mailbox test from '.TitanMailbox::username().'.',
                             function ($message) use ($data): void {
                                 $message->to($data['email'])
                                     ->from(TitanMailbox::username(), TitanMailbox::fromName())
                                     ->subject('Listen mailbox test');
                             }
-                        );
+                        ));
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('Mailbox test was not sent')
@@ -454,12 +491,12 @@ class NewsletterMailbox extends Page implements HasForms
                     }
 
                     try {
-                        AmazonSes::mailer()->raw(
+                        EmailsSent::uncounted(fn () => AmazonSes::mailer()->raw(
                             'This is a Listen test sent through Amazon ('.AmazonSes::host().').',
                             function ($message) use ($to): void {
                                 $message->to($to)->subject('Listen test through Amazon');
                             }
-                        );
+                        ));
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('The Amazon test was not sent')

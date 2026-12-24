@@ -19,6 +19,7 @@ use App\Support\EmailVerification;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
 use App\Support\Mail\AutomaticNeverEmail;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\SendingService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -168,6 +169,9 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertSame(1, $pace->dailyRemaining());
         $this->assertSame(0, $pace->hourlyRemaining());
         $this->assertSame(8, $this->share()->sentLastDay());
+        // The Mailbox page counts all ten from their own rows, and nothing writes them a second time.
+        $this->assertSame(['day' => 10, 'week' => 10, 'amazon' => 8, 'mailbox' => 2], EmailsSent::figures()['kinds'][SendingService::NEWSLETTER]);
+        $this->assertDatabaseCount(EmailsSent::TABLE, 0);
 
         // The mailbox's hour is used: nothing more goes that way, and the unproved are not moved to Amazon.
         $this->proved(2);
