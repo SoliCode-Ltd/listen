@@ -455,15 +455,22 @@ class DialogueTurnsTest extends TestCase
             $heard = $this->heard(Storage::disk('public')->path($generation->audio_path), 3000);
             $this->assertCount(4, $heard);
             $this->assertEqualsWithDelta($heard[0]['db'], $heard[1]['db'], 2.0, 'the one word');
-            $this->assertLessThan($heard[0]['db'] - 12, $heard[3]['db'], 'the laugh stays as quiet as it came');
+            $this->assertLessThan($heard[0]['db'] - 6, $heard[3]['db'], 'the laugh stays under the talk');
+            $this->assertGreaterThan($heard[0]['db'] - 14, $heard[3]['db'], 'and is heard: it came 21 dB quieter');
         }
 
-        // One who only laughs is not turned up to the level of the talk.
+        // The same for one who only laughs, and a laugh louder than the talk comes down to it.
         $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => "سلطان: تبين نكتة؟\nمنى: <laugh>\nسلطان: هذي هي."]));
         $this->assertSame('done', $generation->status, (string) $generation->error_message);
         $heard = $this->heard(Storage::disk('public')->path($generation->audio_path), 3000);
         $this->assertCount(3, $heard);
-        $this->assertLessThan($heard[0]['db'] - 12, $heard[1]['db']);
+        $this->assertLessThan($heard[0]['db'] - 6, $heard[1]['db']);
+        $this->assertGreaterThan($heard[0]['db'] - 14, $heard[1]['db']);
+
+        $this->takes = ['تبين نكتة؟' => [3.0, 3000], '<laugh>' => [1.2, 9000], 'هذي هي.' => [3.0, 3000]];
+        $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => "سلطان: تبين نكتة؟\nمنى: <laugh>\nسلطان: هذي هي."]));
+        $heard = $this->heard(Storage::disk('public')->path($generation->audio_path), 3000);
+        $this->assertEqualsWithDelta($heard[0]['db'], $heard[1]['db'], 2.0);
     }
 
     public function test_a_speaker_with_only_a_tiny_plain_word_is_still_brought_level(): void

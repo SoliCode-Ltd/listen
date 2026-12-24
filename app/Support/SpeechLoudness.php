@@ -63,10 +63,13 @@ final class SpeechLoudness
     public const SPEAKER = 1_000_000;
 
     /**
-     * In place of the mood, a turn that is only a sound (a laugh, a sigh): far quieter than speech,
-     * it goes with its speaker and never tells how loud they talk.
+     * In place of the mood, a turn that is only a sound (a laugh, a sigh): often far quieter
+     * than speech, it never tells how loud its speaker talks.
      */
     public const SOUNDS = 500_000;
+
+    /** Such a sound is heard under the talk: not louder than it, nor more than this much quieter. */
+    private const SOUND_UNDER_DB = 8.0;
 
     /** A turn of a dialogue with fewer 400 ms blocks than this (about 0.6 s) is not measured on its own. */
     private const TURN_BLOCKS = 3;
@@ -285,6 +288,11 @@ final class SpeechLoudness
         $shared = self::median(array_values($speakers));
         foreach ($pieces as $k => [, , $part]) {
             $moves[$k] += max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $shared - ($speakers[intdiv($part, self::SPEAKER)] ?? $shared)));
+            $sound = $part % self::SPEAKER === self::SOUNDS ? self::gated(array_column(self::within($blocks, [$pieces[$k][0], $pieces[$k][1]], $rate), 1)) : null;
+            if ($sound !== null && $sound >= self::QUIETEST_LUFS) {
+                $heard = max($shared - self::SOUND_UNDER_DB, min($shared, $sound));
+                $moves[$k] = max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $heard - $sound));
+            }
             $moves[$k] = abs($moves[$k]) < self::SAME_LEVEL_DB ? 0.0 : $moves[$k];
         }
 
