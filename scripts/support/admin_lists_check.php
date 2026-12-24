@@ -491,6 +491,45 @@ if (class_exists(App\Filament\Pages\SalesFigures::class)) {
 } else {
     echo "  --    this site does not have the Sign-up and sales figures page yet\n";
 }
+
+echo "\n== Never email page ==\n";
+if (class_exists(App\Filament\Pages\NeverEmailList::class)) {
+    // The page lists addresses: status, size and time only are printed here, never an address or how many.
+    $open('/admin/never-email', [200], 'Addresses the site never writes to');
+} else {
+    echo "  --    this site does not have the Never email page yet\n";
+}
+
+echo "\n== Newsletter recipients ==\n";
+if (class_exists(App\Support\Mail\NeverEmail::class)) {
+    // Who a newsletter would go to is worked out on this database, for each kind of audience. Nothing is
+    // sent or saved, and no number is printed: only that the query runs, and how long it takes.
+    foreach (['all', 'free', 'paid', 'former_paid', 'monthly_card'] as $audience) {
+        $started = microtime(true);
+        try {
+            $draft = new App\Models\Newsletter(array_merge(App\Models\Newsletter::defaultAttributes(), ['audience' => $audience]));
+            app(App\Services\Newsletter\NewsletterAudience::class)->count($draft);
+            printf("  ok    %-14s the recipients are worked out, %d ms\n", $audience, (int) round((microtime(true) - $started) * 1000));
+        } catch (Throwable $e) {
+            $failed++;
+            // Never the message: a failed query's text carries its values, and those can be addresses.
+            printf("  FAIL  %-14s %s %s\n", $audience, get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+        }
+    }
+    // The never-email list's two conditions with made-up values, so they are tried here even while the list is empty.
+    try {
+        Illuminate\Support\Facades\DB::table('users')
+            ->whereNotIn(Illuminate\Support\Facades\DB::raw('lower(email)'), ['nobody@example.test'])
+            ->whereRaw("lower(email) not like ? escape '!'", ['%@made!_up.example.test'])
+            ->limit(1)->get(['id']);
+        echo "  ok    the never-email list's two conditions run on this database\n";
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  the never-email list's two conditions: %s %s\n", get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+    }
+} else {
+    echo "  --    this site does not have the never-email list yet\n";
+}
 $app['auth']->guard('web')->forgetUser();
 
 printf("\nSlowest page: %d ms (%s).\n", $slowest['ms'], $slowest['uri']);

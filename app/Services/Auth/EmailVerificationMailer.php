@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\PaidWelcomeEmail;
 use App\Support\EmailVerification;
+use App\Support\Mail\NeverEmail;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -117,7 +118,8 @@ class EmailVerificationMailer
     public static function canReceive(string $email): bool
     {
         return filter_var($email, FILTER_VALIDATE_EMAIL) !== false
-            && ! PaidWelcomeEmail::isPhoneSignupAddress($email);
+            && ! PaidWelcomeEmail::isPhoneSignupAddress($email)
+            && ! NeverEmail::holds($email);
     }
 
     /**
