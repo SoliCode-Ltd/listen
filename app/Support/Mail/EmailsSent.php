@@ -106,7 +106,7 @@ final class EmailsSent
 
     /**
      * What left in the last 24 hours and the last 7 days, and which service took those 7 days'.
-     * A kind is null while its table is not there yet, and so is the total.
+     * A kind is null while its table is not there yet or cannot be read, and so is the total.
      *
      * @return array{kinds: array<string, array{day: int, week: int, amazon: int, mailbox: int}|null>, all: array{day: int, week: int, amazon: int, mailbox: int}|null, since: ?Carbon, counted: bool}
      */
@@ -132,12 +132,13 @@ final class EmailsSent
         }, false, false);
 
         // Shown beside account emails, before the reminders.
-        $newsletters = self::add(self::newsletters());
+        // The page these are on also holds the button that releases a hold: a fault here shows a dash, never an error.
+        $newsletters = rescue(fn (): array => self::add(self::newsletters()), null, false);
         $kinds = array_slice($kinds, 0, 2, true) + [SendingService::NEWSLETTER => $newsletters] + $kinds;
 
         return [
             'kinds' => $kinds,
-            'all' => $counted ? self::add($kinds) : null,
+            'all' => $counted && $newsletters !== null ? self::add($kinds) : null,
             // Only while the seven days are not full yet.
             'since' => $since !== null && $since->greaterThan(now()->subDays(7)) ? $since : null,
             'counted' => $counted,
@@ -171,8 +172,8 @@ final class EmailsSent
     {
         return $query
             ->where('sent_at', '>=', now()->subDays(7))
-            ->selectRaw('count(*) as week')
-            ->selectRaw('sum(case when sent_at >= ? then 1 else 0 end) as day', [now()->subDay()])
+            ->selectRaw('count(*) as in_seven_days')
+            ->selectRaw('sum(case when sent_at >= ? then 1 else 0 end) as in_one_day', [now()->subDay()])
             ->get();
     }
 
@@ -187,9 +188,9 @@ final class EmailsSent
         $sum = ['day' => 0, 'week' => 0, 'amazon' => 0, 'mailbox' => 0];
         foreach ($rows as $row) {
             if (is_object($row)) {
-                $week = (int) $row->week;
+                $week = (int) $row->in_seven_days;
                 $amazon = ($row->via ?? null) === AmazonShare::AMAZON;
-                $row = ['day' => (int) $row->day, 'week' => $week, 'amazon' => $amazon ? $week : 0, 'mailbox' => $amazon ? 0 : $week];
+                $row = ['day' => (int) $row->in_one_day, 'week' => $week, 'amazon' => $amazon ? $week : 0, 'mailbox' => $amazon ? 0 : $week];
             }
             foreach ($sum as $name => $number) {
                 $sum[$name] = $number + $row[$name];

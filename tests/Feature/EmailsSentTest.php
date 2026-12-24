@@ -112,6 +112,11 @@ class EmailsSentTest extends TestCase
         $this->assertSame(['–', '–', '–', '–'], $this->line($page->html(), 'sign_in'));
         $this->assertSame(['–', '–', '–', '–'], $this->line($page->html(), 'all'));
         $this->assertSame(['1', '1', '0', '1'], $this->line($page->html(), 'newsletter'));
+
+        // Nor does a fault in reading the newsletters' own rows fail the page's figures.
+        Schema::drop('newsletter_deliveries');
+        $this->assertNull(EmailsSent::figures()['kinds'][SendingService::NEWSLETTER]);
+        $this->assertNull(EmailsSent::figures()['all']);
     }
 
     public function test_newsletters_are_counted_from_their_own_rows_and_never_twice(): void
