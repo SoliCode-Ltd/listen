@@ -70,6 +70,9 @@ class DialogueTurnsTest extends TestCase
     private string $failsOnce = '';
 
     /** Seconds of sound each answer holds. */
+    /** @var array<string, array{0: float, 1: int}> how long and how loud the take of a text comes back */
+    private array $takes = [];
+
     private float $seconds = 1.0;
 
     protected function setUp(): void
@@ -440,6 +443,29 @@ class DialogueTurnsTest extends TestCase
         $this->assertLessThan($heard[0]['db'] - 10, $heard[1]['db'], 'the whisper stays a whisper');
     }
 
+    public function test_a_laugh_never_tells_how_loud_its_speaker_talks(): void
+    {
+        [$sultan, $mona] = $this->studioVoices();
+        // Mona says one word, then only laughs, quietly: the laugh used to make all she says shout.
+        $this->takes = ['تبين نكتة؟' => [3.0, 6000], 'أيوة.' => [0.45, 6000], '<laugh>' => [1.2, 500], 'هذي هي.' => [3.0, 6000]];
+        foreach (['<laugh>', '[ضحكة]', '(ضحك)'] as $laugh) {
+            $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => "سلطان: تبين نكتة؟\nمنى: أيوة.\nسلطان: هذي هي.\nمنى: {$laugh}"]));
+
+            $this->assertSame('done', $generation->status, (string) $generation->error_message);
+            $heard = $this->heard(Storage::disk('public')->path($generation->audio_path), 3000);
+            $this->assertCount(4, $heard);
+            $this->assertEqualsWithDelta($heard[0]['db'], $heard[1]['db'], 2.0, 'the one word');
+            $this->assertLessThan($heard[0]['db'] - 12, $heard[3]['db'], 'the laugh stays as quiet as it came');
+        }
+
+        // One who only laughs is not turned up to the level of the talk.
+        $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => "سلطان: تبين نكتة؟\nمنى: <laugh>\nسلطان: هذي هي."]));
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $heard = $this->heard(Storage::disk('public')->path($generation->audio_path), 3000);
+        $this->assertCount(3, $heard);
+        $this->assertLessThan($heard[0]['db'] - 12, $heard[1]['db']);
+    }
+
     public function test_a_speaker_with_only_a_tiny_plain_word_is_still_brought_level(): void
     {
         $rate = 24000;
@@ -599,7 +625,9 @@ class DialogueTurnsTest extends TestCase
         $this->spoken[] = ['path' => $path, 'key' => $request->header('x-goog-api-key')[0] ?? null, 'body' => $request->data(), 'voice' => $voice, 'text' => $text, 'style' => $style];
         $this->tones[$voice] ??= 180 + 90 * count($this->tones);
 
-        return $this->tone($this->tones[$voice], $this->seconds, 24000, str_starts_with($voice, 'voice_c') ? 2100 : 6000);
+        [$seconds, $amplitude] = $this->takes[$text] ?? [$this->seconds, str_starts_with($voice, 'voice_c') ? 2100 : 6000];
+
+        return $this->tone($this->tones[$voice], $seconds, 24000, $amplitude);
     }
 
     private function tone(int $hz, float $seconds, int $rate, int $amplitude = 6000): string

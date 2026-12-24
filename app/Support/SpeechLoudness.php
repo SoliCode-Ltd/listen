@@ -62,6 +62,12 @@ final class SpeechLoudness
      */
     public const SPEAKER = 1_000_000;
 
+    /**
+     * In place of the mood, a turn that is only a sound (a laugh, a sigh): far quieter than speech,
+     * it goes with its speaker and never tells how loud they talk.
+     */
+    public const SOUNDS = 500_000;
+
     /** A turn of a dialogue with fewer 400 ms blocks than this (about 0.6 s) is not measured on its own. */
     private const TURN_BLOCKS = 3;
 
@@ -233,6 +239,9 @@ final class SpeechLoudness
     {
         $levels = [];
         foreach ($pieces as $k => [$start, $end, $part]) {
+            if ($part % self::SPEAKER === self::SOUNDS) {
+                continue;
+            }
             $own = array_column(self::within($blocks, [$start, $end], $rate), 1);
             $level = count($own) >= self::TURN_BLOCKS ? self::gated($own) : null;
             if ($level !== null && $level >= self::QUIETEST_LUFS) {

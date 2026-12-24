@@ -1379,7 +1379,8 @@ class GeminiTtsProvider implements TtsProviderInterface
                 $mood = count($moods[$stretch['speaker']]);
                 $moods[$stretch['speaker']][] = $stretch['cues'];
             }
-            $part = $speaker['number'] * SpeechLoudness::SPEAKER + $mood;
+            $part = $speaker['number'] * SpeechLoudness::SPEAKER
+                + (GeminiVocalTags::hasWords($stretch['text']) ? $mood : SpeechLoudness::SOUNDS);
             foreach ($pieces as $n => $piece) {
                 $parts[$next] = $part;
                 $pauses[$next] = $piece['pause'];
