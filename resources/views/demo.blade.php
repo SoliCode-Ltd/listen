@@ -1301,7 +1301,7 @@
       if (!targetLanguage || !textInput || isTranslateEnabled()) return false;
       const text = String(textInput.value||'').trim();
       if (!text) { const fallback = fallbackLanguage ? normalizeLanguage(fallbackLanguage) : null; if (!fallback || !['ar', 'en'].includes(normalizeLanguage(targetLanguage.value))) return false; const currentLanguage = normalizeLanguage(targetLanguage.value); if (currentLanguage === fallback) return false; rememberCurrentVoiceSelection(currentLanguage); targetLanguage.value = fallback; renderVoiceOptions(); renderDialectOptions(); applyStudioTierState(); return true; }
-      const sourceLanguage = detectSourceLanguage(text);
+      const sourceLanguage = detectSourceLanguage(window.ListenDialogue?.words(text) ?? text);
       const currentLanguage = normalizeLanguage(targetLanguage.value);
       if (textFitsLanguage(sourceLanguage, currentLanguage)) return false;
       const sourceOption = Array.from(targetLanguage.options || []).find((opt) => opt.value === sourceLanguage);

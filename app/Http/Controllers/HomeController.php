@@ -935,7 +935,7 @@ class HomeController extends Controller
             if (! GeminiVocalTags::hasWords($text)) {
                 throw ValidationException::withMessages(['text' => __('ui.backend.dashboard_text_needs_words')]);
             }
-            $sourceLanguage = SpeechLanguages::detect($text);
+            $sourceLanguage = DialogueSpeakers::language($text, ($validated['is_dialogue'] ?? false) ? ($validated['dialogue_speakers'] ?? null) : null);
             $estimate = UsageEstimator::estimate($text);
             if ($estimate['chars'] > $maxChars) {
                 throw ValidationException::withMessages([
@@ -1059,7 +1059,7 @@ class HomeController extends Controller
         if (! GeminiVocalTags::hasWords($text)) {
             throw ValidationException::withMessages(['text' => __('ui.backend.dashboard_text_needs_words')]);
         }
-        $sourceLanguage = SpeechLanguages::detect($text);
+        $sourceLanguage = DialogueSpeakers::language($text, $isDialogue ? ($validated['dialogue_speakers'] ?? null) : null);
         $estimate = UsageEstimator::estimate($text);
         if ($estimate['chars'] > $maxChars) {
             throw ValidationException::withMessages([

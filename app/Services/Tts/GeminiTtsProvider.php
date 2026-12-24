@@ -3,6 +3,7 @@
 namespace App\Services\Tts;
 
 use App\Contracts\TtsProviderInterface;
+use App\Models\ClonedVoice;
 use App\Models\DesignedVoice;
 use App\Services\VoiceCloningService;
 use App\Services\VoiceDesignService;
@@ -1324,7 +1325,7 @@ class GeminiTtsProvider implements TtsProviderInterface
 
     /**
      * A dialogue whose speakers cannot share one request: they speak in different
-     * dialects, or one of them is a voice the member designed (DialogueSpeakers::spokenInTurns()).
+     * dialects, or one of them is a voice the member designed or cloned (DialogueSpeakers::spokenInTurns()).
      *
      * One request holds one accent for everyone in it: asked for a Saudi and an Egyptian
      * together, the voices drift into each other's dialect. So each turn is read on its
@@ -1354,6 +1355,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         $moods = [];
         $payloads = [];
         $designed = [];
+        $cloned = [];
         $parts = [];
         $pauses = [];
         $checks = [];
@@ -1368,8 +1370,10 @@ class GeminiTtsProvider implements TtsProviderInterface
                 'vocal_parts' => [['text' => $stretch['text'], 'cues' => $stretch['cues']]],
             ] + $voiceConfig;
             $own = DesignedVoice::idFromKey($config['voice_name']);
-            $pieces = $own !== null
-                ? $this->designedVoicePieces($text, $config, $setting)
+            $clone = ClonedVoice::idFromKey($config['voice_name']);
+            // The accent is part of a design; a cloned voice is told it, or keeps its recording's.
+            $pieces = $own !== null || $clone !== null
+                ? $this->ownVoicePieces($text, $config, $setting, $clone !== null ? $config['dialect'] : null)
                 : $this->singleVoicePieces($text, $targetLanguage, $config, $setting);
 
             // Each speaker's pace, pitch and level are their own, and so are those of a mood.
@@ -1390,6 +1394,8 @@ class GeminiTtsProvider implements TtsProviderInterface
                 $checks[$next] = ['part' => $part, 'turn' => max(1, $piece['check']['words'])] + $piece['check'];
                 if ($own !== null) {
                     $designed[$own][$next] = $piece;
+                } elseif ($clone !== null) {
+                    $cloned[$clone][$next] = $piece;
                 } else {
                     $payloads[$next] = $piece['payload'];
                 }
@@ -1414,6 +1420,16 @@ class GeminiTtsProvider implements TtsProviderInterface
                     $checked,
                 );
             }
+            // So are a cloned voice's, on one key with room.
+            foreach ($cloned as $id => $pieces) {
+                $files += app(VoiceCloningService::class)->speakTurns(
+                    ClonedVoice::query()->ready()->findOrFail($id),
+                    array_map(fn (array $piece): string => $piece['text'], $pieces),
+                    array_map(fn (array $piece): string => $piece['style'], $pieces),
+                    array_intersect_key($checks, $pieces),
+                    $checked,
+                );
+            }
             $read = $payloads !== [] ? $this->requestAudioParts($this->buildEndpoint($model), $payloads, array_intersect_key($checks, $payloads), $checked) : null;
             $filename = $this->saveJoinedAudio($this->joinAudioParts($this->inOrder($next, $files, $read), $parts, $pauses));
         } finally {
@@ -1431,7 +1447,7 @@ class GeminiTtsProvider implements TtsProviderInterface
 
     /**
      * A dialogue's pieces in the order they are heard: those waiting on the disk
-     * (designed voices) between those still coming in ($read, in the same order).
+     * (the member's own voices) between those still coming in ($read, in the same order).
      *
      * @param  array<int, string>  $files
      * @param  \Generator<int, array{bytes:string,mime_type:?string}>|null  $read
@@ -1456,15 +1472,16 @@ class GeminiTtsProvider implements TtsProviderInterface
     }
 
     /**
-     * A designed voice's turn, in the pieces it is read in: the direction it has when it
-     * reads a text alone (GenerateAudioJob), its accent being part of the design.
+     * A designed or cloned voice's turn, in the pieces it is read in: the direction it has
+     * when it reads a text alone (GenerateAudioJob), with $dialect for the accent (none for a
+     * designed voice, whose accent is part of the design).
      *
      * @return list<array{text: string, style: string, pause: float, check: array<string, mixed>}>
      */
-    private function designedVoicePieces(string $text, array $voiceConfig, string $setting): array
+    private function ownVoicePieces(string $text, array $voiceConfig, string $setting, ?string $dialect): array
     {
         $style = app(VoiceCloningService::class)->deliveryStyle(
-            null,
+            $dialect,
             (string) ($voiceConfig['performance_style'] ?? $voiceConfig['style'] ?? 'neutral'),
             (string) ($voiceConfig['emotion'] ?? 'neutral'),
             $voiceConfig['style_prompt'] ?? null,

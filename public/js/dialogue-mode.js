@@ -9,10 +9,13 @@
  *     voices: (lang) => [],  // premium voices for that language, already sorted
  *     dialects: (lang) => [],// [{value, label}] for that language
  *     voiceLabel: (voice) => '',
- *     own: () => [],         // the member's designed voices [{key, name, avatar}], first in both lists (optional)
- *     groups: {own, studio}, // the two groups' headings, shown when there are own voices
+ *     own: () => [],         // the member's own voices, first in both lists (optional):
+ *                            // [{label, voices: [{key, name, avatar}]}], designed then cloned
+ *     studioLabel: '',       // the studio voices' heading, shown when there are own voices
  *     allowed: () => true,   // false hides and disables the panel (e.g. standard voices)
  *   })
+ *
+ * ListenDialogue.words(script) is the script without its speakers' names while the mode is on.
  *
  * Returns { refresh(), isOn(), settle() }: refresh() when the language, the voice quality or
  * the member's own voices change; settle() after the page set the language itself and before
@@ -20,6 +23,8 @@
  */
 (function () {
   'use strict';
+
+  var wordsOf = null;
 
   function init(opts) {
     var root = document.querySelector('[data-dialogue]');
@@ -99,6 +104,12 @@
     function scriptLabels() {
       var labels = [];
       lines().forEach(function (line) {
+        // A speaker's own name is taken whole, whatever it holds («Omar (work)»).
+        var speaker = names().find(function (name) { return afterName(line, name) > 0; });
+        if (speaker) {
+          if (!uses(labels, speaker)) labels.push(speaker);
+          return;
+        }
         var at = line.search(COLON);
         if (at < 1 || /^\/\//.test(line.slice(at + 1))) return;
         var label = line.slice(0, at).replace(BEFORE, '').replace(AFTER, '');
@@ -111,25 +122,41 @@
       return labels;
     }
 
-    // Whether a line of the script starts with this name and a colon, whatever the name holds.
-    function hasLine(name) {
-      var wanted = key(name);
-      return wanted !== '' && lines().some(function (line) {
-        for (var at = 0; at < Math.min(line.length, 300); at++) { // a name and its tags sit at the start
-          if (!COLON.test(line[at])) continue;
-          var before = line.slice(0, at);
-          if (key(before) === wanted) return true;
-          // What follows the name is taken off one by one: it may end in round brackets of its own («علي (الأب)»).
-          var name = before.replace(BEFORE, '');
-          for (var shorter = name; name; name = shorter) {
-            name = name.replace(/[\s\p{Cf}*_]+$/u, '');
-            if (key(name) === wanted) return true;
-            shorter = name.replace(LAST_TAG, '');
-            if (shorter === name) break;
-          }
+    // Where a line that starts with this name and a colon goes on, whatever the name holds; 0 when it does not.
+    function afterName(line, called) {
+      var wanted = key(called);
+      if (wanted === '') return 0;
+      for (var at = 0; at < Math.min(line.length, 300); at++) { // a name and its tags sit at the start
+        if (!COLON.test(line[at])) continue;
+        var before = line.slice(0, at);
+        if (key(before) === wanted) return at + 1;
+        // What follows the name is taken off one by one: it may end in round brackets of its own («علي (الأب)»).
+        var name = before.replace(BEFORE, '');
+        for (var shorter = name; name; name = shorter) {
+          name = name.replace(/[\s\p{Cf}*_]+$/u, '');
+          if (key(name) === wanted) return at + 1;
+          shorter = name.replace(LAST_TAG, '');
+          if (shorter === name) break;
         }
-        return false;
-      });
+      }
+      return 0;
+    }
+
+    // Whether a line of the script starts with this name and a colon.
+    function hasLine(name) {
+      return lines().some(function (line) { return afterName(line, name) > 0; });
+    }
+
+    // The script without its speakers' names and its tags («سلطان: <ضحكة>»): they tell nothing of
+    // its language. Two names of the script's own are about to be the speakers' (matchScript()).
+    function words(script) {
+      if (root.hidden || !toggle.checked) return script;
+      var labels = scriptLabels();
+      var known = labels.length === 2 ? names().concat(labels) : names();
+      var said = String(script || '').split(/\r\n|\n|\r/).map(function (line) {
+        return line.slice(Math.max.apply(null, known.map(function (name) { return afterName(line, name); })));
+      }).join('\n').replace(/<[^<>]{1,40}>|\[[^\[\]]{1,40}\]/g, ' ');
+      return /\p{L}/u.test(said) ? said : script;
     }
 
     function uses(labels, name) {
@@ -185,26 +212,29 @@
     function renderVoices() {
       shownLanguage = opts.language();
       var voices = opts.voices(opts.language()) || [];
-      var own = (opts.own ? opts.own() : []) || [];
+      var groups = ((opts.own ? opts.own() : []) || []).filter(function (group) { return group.voices.length; });
+      var own = groups.reduce(function (all, group) { return all.concat(group.voices); }, []);
       voiceSelects.forEach(function (select, i) {
         var previous = String(select.value || select.dataset.initial || '').trim();
         select.innerHTML = '';
-        // The member's designed voices first, as in the voice library.
+        // The member's own voices first, as in the voice library.
         var studio = select;
         if (own.length) {
-          var mine = document.createElement('optgroup');
-          mine.label = (opts.groups && opts.groups.own) || '';
-          own.forEach(function (voice) {
-            var option = document.createElement('option');
-            option.value = voice.key;
-            option.textContent = voice.name;
-            option.dataset.avatar = voice.avatar || '';
-            option.dataset.name = voice.name;
-            mine.appendChild(option);
+          groups.forEach(function (group) {
+            var mine = document.createElement('optgroup');
+            mine.label = group.label || '';
+            group.voices.forEach(function (voice) {
+              var option = document.createElement('option');
+              option.value = voice.key;
+              option.textContent = voice.name;
+              option.dataset.avatar = voice.avatar || '';
+              option.dataset.name = voice.name;
+              mine.appendChild(option);
+            });
+            select.appendChild(mine);
           });
-          select.appendChild(mine);
           studio = document.createElement('optgroup');
-          studio.label = (opts.groups && opts.groups.studio) || '';
+          studio.label = opts.studioLabel || '';
           select.appendChild(studio);
         }
         voices.forEach(function (voice) {
@@ -221,8 +251,11 @@
           select.value = previous;
         } else {
           // Speaker 1 starts with a voice of one gender, speaker 2 with the other.
+          // Never the other speaker's: two people would talk in one voice.
           var wanted = i === 0 ? 'male' : 'female';
-          var pick = voices.find(function (v) { return v.gender === wanted; }) || voices[i] || voices[0];
+          var other = voiceSelects[i === 0 ? 1 : 0];
+          var free = voices.filter(function (v) { return !other || v.key !== String(other.value || other.dataset.initial || ''); });
+          var pick = free.find(function (v) { return v.gender === wanted; }) || free[0] || voices[0];
           select.value = pick ? pick.key : '';
         }
         select.dataset.initial = '';
@@ -277,9 +310,11 @@
       });
     }
 
+    wordsOf = words;
     refresh();
     return { refresh: refresh, settle: settle, isOn: function () { return !root.hidden && toggle.checked; } };
   }
 
-  window.ListenDialogue = { init: init };
+  // What is said in a script, for the page to tell its language by; the script itself without a dialogue.
+  window.ListenDialogue = { init: init, words: function (script) { return wordsOf ? wordsOf(script) : script; } };
 })();

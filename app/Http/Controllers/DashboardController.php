@@ -462,7 +462,7 @@ class DashboardController extends Controller
         }
 
         $text = trim((string) ($validated['content'] ?? $validated['text'] ?? ''));
-        $sourceLanguage = SpeechLanguages::detect($text);
+        $sourceLanguage = DialogueSpeakers::language($text, $dialogueEnabled && ($validated['is_dialogue'] ?? false) ? ($validated['dialogue_speakers'] ?? null) : null);
         // A slower speed makes longer audio, so the reservation allows for it (as in the developer API).
         $estimate = ApiSpeechService::estimate($text, (float) $studioOptions['speed'], $requestedTier, $studioOptions);
         if ($estimate['chars'] > $maxChars) {
@@ -1198,9 +1198,9 @@ class DashboardController extends Controller
         if ($voiceKey !== '' && ! in_array($voiceKey, $clonedKeys, true) && ! collect($speakers)->contains('key', $voiceKey)) {
             $leave[] = 'voice_key';
         }
-        // A dialogue's speaker whose designed voice is gone comes back with a studio voice in its place.
+        // A dialogue's speaker whose designed or cloned voice is gone comes back with a studio voice in its place.
         $lostSpeaker = collect((array) ($preset['dialogue_speakers'] ?? []))
-            ->contains(fn (mixed $speaker): bool => DesignedVoice::isKey((string) data_get($speaker, 'voice')) && ! in_array(data_get($speaker, 'voice'), $clonedKeys, true));
+            ->contains(fn (mixed $speaker): bool => DialogueSpeakers::isOwnVoice((string) data_get($speaker, 'voice')) && ! in_array(data_get($speaker, 'voice'), $clonedKeys, true));
 
         // Only a real choice counts as left out: not "off", nor normal speed and pitch.
         $chosen = fn (string $key): bool => match ($key) {

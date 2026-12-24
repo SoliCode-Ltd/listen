@@ -2,7 +2,6 @@
 
 namespace App\Support;
 
-use App\Models\DesignedVoice;
 use App\Models\User;
 use App\Models\VoiceRating;
 use App\Models\VoiceRatingEvent;
@@ -51,7 +50,7 @@ final class VoiceRatingLabels
 
     private static function voiceName(string $voice): string
     {
-        if (DesignedVoice::isKey($voice)) {
+        if (DialogueSpeakers::isOwnVoice($voice)) {
             return 'Own voice';
         }
         $meta = $voice !== '' ? VoiceCatalog::voiceMeta($voice) : null;

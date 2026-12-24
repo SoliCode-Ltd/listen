@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ClonedVoice;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
 use App\Models\User;
@@ -13,7 +14,7 @@ use Illuminate\Validation\ValidationException;
  * the speech request takes. A dialogue has no length limit of its own (only the
  * plan's per-request one): a long one is made in pieces split at speaker turns
  * (GeminiTtsProvider::dialoguePieces()), and one whose speakers differ in dialect, or
- * has a voice the member designed, turn by turn (synthesizeDialogueInTurns()).
+ * has a voice the member designed or cloned, turn by turn (synthesizeDialogueInTurns()).
  */
 class DialogueSpeakers
 {
@@ -22,7 +23,7 @@ class DialogueSpeakers
 
     /**
      * Turns read one by one that one recording may have. Each is a request to the speech keys,
-     * whose requests for the day the whole site shares (and a designed voice has one key):
+     * whose requests for the day the whole site shares (a designed voice has one key, and a cloned one speaks on one at a time):
      * this many is about what the longest single-voice text takes.
      */
     public const MOST_TURNS = 60;
@@ -50,7 +51,7 @@ class DialogueSpeakers
      *
      * @param  array<int, mixed>  $speakers
      * @param  string|null  $language  the voices' language, to check that each voice is on sale in it
-     * @param  User|null  $user  whose designed voices may speak, on $plan (none without a member)
+     * @param  User|null  $user  whose designed and cloned voices may speak, on $plan (none without a member)
      * @param  string|null  $dialect  the script's, for a speaker without their own
      */
     public static function ensureUsable(string $tier, array $speakers, string $script, string $scriptField = 'content', ?string $language = null, ?User $user = null, ?Plan $plan = null, ?string $dialect = null): void
@@ -112,8 +113,7 @@ class DialogueSpeakers
     }
 
     /**
-     * A studio voice, or a voice this member designed and may use on their plan.
-     * (A cloned voice does not speak in dialogues.)
+     * A studio voice, or a voice this member designed or cloned and may use on their plan.
      */
     private static function mayUse(string $voice, ?User $user, ?Plan $plan): bool
     {
@@ -123,7 +123,33 @@ class DialogueSpeakers
                 && DesignedVoice::query()->ownedBy((int) $user->id)->saved()->whereKey($designed)->exists();
         }
 
+        $cloned = ClonedVoice::idFromKey($voice);
+        if ($cloned !== null) {
+            return $user !== null && VoiceCloningAccess::allows($user, $plan)
+                && ClonedVoice::query()->ownedBy((int) $user->id)->ready()->whereKey($cloned)->exists();
+        }
+
         return ! str_starts_with($voice, 'cloned_') && ! DesignedVoice::isKey($voice);
+    }
+
+    /** The language a dialogue is written in, whatever letters its speakers' names and its tags (<ضحكة>, [هادئ]) have. */
+    public static function language(string $script, mixed $speakers): string
+    {
+        $names = is_array($speakers) ? array_map(fn (mixed $speaker): string => trim((string) data_get($speaker, 'name')), array_values($speakers)) : [];
+
+        if ($names === []) {
+            return SpeechLanguages::detect($script);
+        }
+        $said = DialogueScript::words($script, $names);
+        $words = (string) preg_replace('/<[^<>]{1,40}>|\[[^\[\]]{1,40}\]/u', ' ', $said);
+
+        return SpeechLanguages::detect(preg_match('/\p{L}/u', $words) === 1 ? $words : $said);
+    }
+
+    /** A voice of the member's own, designed or cloned: it only speaks alone, on one speech key. */
+    public static function isOwnVoice(?string $voice): bool
+    {
+        return DesignedVoice::isKey((string) $voice) || ClonedVoice::idFromKey($voice) !== null;
     }
 
     /**
@@ -150,8 +176,8 @@ class DialogueSpeakers
 
     /**
      * Whether each turn is read on its own: the speakers speak in different dialects
-     * (one request drifts between them), or one is a voice the member designed (which
-     * only speaks alone). $dialect is the script's, for a speaker without their own.
+     * (one request drifts between them), or one is a voice the member designed or cloned
+     * (which only speaks alone). $dialect is the script's, for a speaker without their own.
      *
      * @param  array<int, mixed>  $speakers  as forSpeech() gives them, or as the form sent them
      */
@@ -159,7 +185,7 @@ class DialogueSpeakers
     {
         $dialects = [];
         foreach ($speakers as $speaker) {
-            if (DesignedVoice::isKey((string) (data_get($speaker, 'voice_name') ?? data_get($speaker, 'voice')))) {
+            if (self::isOwnVoice((string) (data_get($speaker, 'voice_name') ?? data_get($speaker, 'voice')))) {
                 return true;
             }
             $dialects[trim((string) data_get($speaker, 'dialect')) ?: trim((string) $dialect)] = true;
@@ -170,7 +196,7 @@ class DialogueSpeakers
 
     /**
      * Whether a dialogue takes too long for the reply to wait (GenerateAudioJob::runsAfterResponse()):
-     * many turns read or translated one by one, or a designed voice, whose one key may have to wait
+     * many turns read or translated one by one, or a voice of the member's own, whose one key may have to wait
      * its minute out.
      *
      * @param  array<int, mixed>  $speakers
@@ -181,7 +207,7 @@ class DialogueSpeakers
             return false;
         }
         foreach ($speakers as $speaker) {
-            if (DesignedVoice::isKey((string) data_get($speaker, 'voice'))) {
+            if (self::isOwnVoice((string) data_get($speaker, 'voice'))) {
                 return true;
             }
         }

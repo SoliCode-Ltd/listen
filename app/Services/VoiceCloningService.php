@@ -247,6 +247,40 @@ class VoiceCloningService
      */
     public function synthesizeForVoice(ClonedVoice $voice, string $text, string $style = ''): array
     {
+        return $this->onKeyWithRoom($voice, fn (string $voiceId, ?string $keyName): array => $this->synthesizeWithClonedVoice($text, (string) $voice->language_code, $voiceId, $style, $keyName));
+    }
+
+    /**
+     * The same voice speaking its turns of a dialogue, all of them on one key (as
+     * piecesOnKey(), and each waits in a temp file the caller removes): when that key's
+     * day runs out part way, they are all read again on the next one with room.
+     *
+     * @param  array<int, string>  $turns
+     * @param  array<int, string>  $styles
+     * @param  array<int, array<string, mixed>>  $texts  what each take is checked against (PieceCheck)
+     * @param  array<string, mixed>  $report
+     * @return array<int, string> the file of each turn
+     */
+    public function speakTurns(ClonedVoice $voice, array $turns, array $styles, array $texts, array &$report): array
+    {
+        return $this->onKeyWithRoom($voice, function (string $voiceId) use ($turns, $styles, $texts, &$report): array {
+            $checked = $report;
+            $files = $this->piecesToFiles($turns, $voiceId, $styles, $texts, $checked);
+            // Only the reading that is kept is counted.
+            $report = $checked;
+
+            return $files;
+        });
+    }
+
+    /**
+     * Speaks with the voice on whichever key has room today, its own first.
+     *
+     * @param  callable(string, ?string): array<int|string, mixed>  $speak  with the engine's voice id and the key that holds it
+     * @return array<int|string, mixed>
+     */
+    private function onKeyWithRoom(ClonedVoice $voice, callable $speak): array
+    {
         $manager = app(GeminiKeyManager::class);
         $metadata = $voice->metadata ?? [];
         $copies = is_array($metadata['voice_copies'] ?? null) ? $metadata['voice_copies'] : [];
@@ -259,8 +293,8 @@ class VoiceCloningService
         $usable = fn (string $name) => ! $manager->isOutForToday($name, self::MODEL);
 
         // Order: copies on keys with room (the voice's own first), then the
-        // stored id on any key (older voices whose key was not saved), then a
-        // new copy on each key with room and no copy yet.
+        // stored id on each key in turn (older voices whose key was not saved), then
+        // a new copy on each key with room and no copy yet.
         $plan = [];
         foreach ($copies as $name => $id) {
             if ($usable($name) && in_array($name, $keyNames, true)) {
@@ -268,7 +302,11 @@ class VoiceCloningService
             }
         }
         if ($ownerKey === null) {
-            $plan[] = ['key' => null, 'voice' => (string) $voice->provider_voice_key];
+            foreach ($keyNames === [] ? [null] : array_filter($keyNames, $usable) as $name) {
+                if (! isset($copies[$name])) {
+                    $plan[] = ['key' => $name, 'voice' => (string) $voice->provider_voice_key, 'found' => true];
+                }
+            }
         }
         foreach ($keyNames as $name) {
             if (! isset($copies[$name]) && $usable($name)) {
@@ -277,7 +315,12 @@ class VoiceCloningService
         }
 
         $last = null;
+        $full = [];
         foreach ($plan as $step) {
+            // At its limit a moment ago: no room for a new copy either (and it may hold the voice already).
+            if ($step['voice'] === null && isset($full[$step['key']])) {
+                continue;
+            }
             try {
                 $voiceId = $step['voice'] ?? $this->copyVoiceTo($voice, (string) $step['key']);
                 if ($voiceId === null) {
@@ -285,11 +328,11 @@ class VoiceCloningService
                 }
 
                 $this->pinnedKeyName = $step['key'];
-                $result = $this->synthesizeWithClonedVoice($text, (string) $voice->language_code, $voiceId, $style, $step['key'] ?? $ownerKey);
+                $result = $speak($voiceId, $step['key'] ?? $ownerKey);
 
-                if ($step['key'] === null && $this->lastKeyName !== null && $ownerKey === null) {
+                if (($step['found'] ?? false) && $step['key'] !== null) {
                     // An older voice: remember which key it lives under.
-                    $voice->forceFill(['metadata' => array_merge($voice->metadata ?? [], ['key_name' => $this->lastKeyName])])->save();
+                    $voice->forceFill(['metadata' => array_merge($voice->metadata ?? [], ['key_name' => $step['key']])])->save();
                 }
 
                 return $result;
@@ -297,6 +340,9 @@ class VoiceCloningService
                 $last = $e;
                 if (! self::isQuotaOrMissing($e->getMessage())) {
                     throw $e;
+                }
+                if (preg_match('/\b404\b|not found|NOT_FOUND/i', $e->getMessage()) !== 1) {
+                    $full[$step['key']] = true;
                 }
                 Log::warning('Cloned voice could not be spoken on this key; trying the next one.', [
                     'cloned_voice_id' => $voice->id,
@@ -420,19 +466,31 @@ class VoiceCloningService
      */
     public function piecesOnKey(array $turns, string $voiceId, array $styles, ?string $keyName, array $texts, array &$report): array
     {
+        return $this->onKey($keyName, function () use ($turns, $voiceId, $styles, $texts, &$report): array {
+            return $this->piecesToFiles($turns, $voiceId, $styles, $texts, $report);
+        });
+    }
+
+    /**
+     * @param  array<int, string>  $turns
+     * @param  array<int, string>  $styles
+     * @param  array<int, array<string, mixed>>  $texts
+     * @param  array<string, mixed>  $report
+     * @return array<int, string>
+     */
+    private function piecesToFiles(array $turns, string $voiceId, array $styles, array $texts, array &$report): array
+    {
         $files = [];
         $this->waitsOutMinute = true;
         try {
-            return $this->onKey($keyName, function () use ($turns, $voiceId, $styles, $texts, &$report, &$files): array {
-                foreach ($this->speakPieces($turns, $voiceId, $styles, $texts, $report) as $index => $audio) {
-                    $files[$index] = (string) tempnam(sys_get_temp_dir(), 'listen-turn-');
-                    if (file_put_contents($files[$index], $audio['bytes']) !== strlen($audio['bytes'])) {
-                        throw new \RuntimeException('The voice file could not be saved.');
-                    }
+            foreach ($this->speakPieces($turns, $voiceId, $styles, $texts, $report) as $index => $audio) {
+                $files[$index] = (string) tempnam(sys_get_temp_dir(), 'listen-turn-');
+                if (file_put_contents($files[$index], $audio['bytes']) !== strlen($audio['bytes'])) {
+                    throw new \RuntimeException('The voice file could not be saved.');
                 }
+            }
 
-                return $files;
-            });
+            return $files;
         } catch (\Throwable $e) {
             foreach ($files as $file) {
                 @unlink($file);

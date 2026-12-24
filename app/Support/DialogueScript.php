@@ -111,6 +111,19 @@ final class DialogueScript
     }
 
     /**
+     * What is said, without the names: they tell nothing of the language it is said in
+     * (an English dialogue whose speaker has an Arabic name).
+     *
+     * @param  list<string>  $names
+     */
+    public static function words(string $script, array $names): string
+    {
+        $said = trim(implode("\n", array_column(self::turns($script, $names), 'text')));
+
+        return $said !== '' ? $said : $script;
+    }
+
+    /**
      * The speakers who have something to say (words, or a sound such as a laugh), in the order of $names.
      *
      * @param  list<string>  $names

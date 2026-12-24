@@ -11,6 +11,8 @@
  *   designed  the same with the member's own designed voice as a speaker and as the main voice, its laugh and its one-word turn.
  *   beside    ten longer lines, a Saudi and an Egyptian in studio voices, with the member's designed voice
  *             left as the main voice and "Keep my words exactly" on.
+ *   cloned    ten lines in two dialects with the member's own cloned voice as the Saudi. A person's voice:
+ *             the recording is heard on the server and deleted at once, never kept with the run.
  *   details   a turn that is only a laugh, one-word turns, a mood in round brackets, a number and bold names.
  *   same      two studio voices in one dialect (they share a request), with a turn that is only a laugh.
  *   long      24 short turns with a designed voice: more than its one key takes in a minute.
@@ -29,6 +31,7 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Models\AudioGeneration;
+use App\Models\ClonedVoice;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
 use App\Models\User;
@@ -134,6 +137,11 @@ $ownIsMan = $own !== null && $sex($own) !== 'female';
 $designedKey = $own?->voiceKey();
 echo 'Plan '.($plan?->slug ?? 'none').', dialogue '.(($plan?->dialogue_enabled || PlanFeatures::userHas($member, $plan, PlanFeatures::DIALOGUE)) ? 'on' : 'OFF')
     .', voice design '.(VoiceDesign::allows($member, $plan) ? 'on' : 'OFF').', designed voice '.($own ? $own->id.' ('.$sex($own).')' : 'NONE')."\n";
+// The member's cloned voice, one this server can still speak with; its sex is heard from its own recording.
+$clones = ClonedVoice::query()->ownedBy((int) $member->id)->ready()->latest('id')->get();
+$heardHere = fn (ClonedVoice $v): bool => filled($v->source_audio_path) && Storage::disk('local')->exists((string) $v->source_audio_path);
+echo 'Cloned voices: '.($clones->map(fn (ClonedVoice $v): string => $v->id.($heardHere($v) ? '' : ' (no recording here)').' key '.(data_get($v->metadata, 'key_name') ?? '?'))->implode(', ') ?: 'none')."\n";
+$clone = $clones->first($heardHere);
 echo 'Voices: '.($man['key'] ?? '?').' (man), '.($woman['key'] ?? '?').' (woman)'."\n";
 if ($case === 'dry') {
     foreach (app(GeminiKeyManager::class)->getAllKeys() as $key) {
@@ -183,6 +191,16 @@ switch ($case) {
         }
         $script = $write($lines, $names);
         break;
+    case 'cloned':
+        if ($clone === null) {
+            echo "This account has no cloned voice this server has the recording of.\n";
+            exit(1);
+        }
+        $speakers[0]['voice'] = $clone->voiceKey();
+        $main = $clone->voiceKey();
+        $lines = $ten;
+        $script = $write($lines, $names);
+        break;
     case 'beside':
         if ($own === null) {
             echo "This account has no designed Arabic voice: run voice-design-test first.\n";
@@ -214,7 +232,7 @@ switch ($case) {
         $script = "سلطان: {$lines[0][1]}\nمنى: <laugh>\nسلطان: {$lines[2][1]}\nمنى: {$lines[3][1]}";
         break;
     default:
-        echo "DT must be dry, dialects, designed, beside, details, same, long, again or clean.\n";
+        echo "DT must be dry, dialects, designed, cloned, beside, details, same, long, again or clean.\n";
         exit(1);
 }
 
@@ -270,9 +288,18 @@ $dir = storage_path('app/listen-deploy/dialogue-test');
 @mkdir($dir, 0700, true);
 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'mp3';
 array_map('unlink', glob($dir.'/'.$case.'.*') ?: []);
-copy($path, $dir.'/'.$case.'.'.$ext);
+if ($case !== 'cloned') {
+    copy($path, $dir.'/'.$case.'.'.$ext);
+}
 
 $answer = $listen($path, $ask);
+if ($case === 'cloned') {
+    $made->deleteWithAudio();
+    echo 'Recording deleted: '.(is_file($path) || AudioGeneration::query()->whereKey($made->id)->exists() ? 'NO' : 'yes')."\n";
+    // Whose voice it is, is not known here: it has to sound like one and the same person throughout.
+    $genders[1] = collect((array) ($answer['turns'] ?? []))->filter(fn (array $t, int $n): bool => ($lines[$n][0] ?? 0) === 1)->countBy('voice')->sortDesc()->keys()->first() ?? 'male';
+    echo 'The cloned voice is heard as '.$genders[1]."\n";
+}
 echo "== Heard ==\n";
 foreach ((array) ($answer['turns'] ?? []) as $n => $turn) {
     $wanted = $lines[$n] ?? null;
