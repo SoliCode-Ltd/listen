@@ -183,7 +183,8 @@ name: Server deploy
 #            of dialects, designed, cloned, beside, details, same and long, with commas. It prints
 #            each speech request and what the text model hears in the recording
 #            (who, which dialect, which words), and keeps the recordings with the
-#            run (scripts/support/dialogue_test.php). A request for each turn from
+#            run, all but cloned: a person's voice, deleted at once
+#            (scripts/support/dialogue_test.php). A request for each turn from
 #            the speech quota staging shares with live: only when the owner has
 #            said yes.
 #   content-check: makes no audio and changes nothing. Asks the reading of a

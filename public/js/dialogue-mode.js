@@ -15,12 +15,16 @@
  *     allowed: () => true,   // false hides and disables the panel (e.g. standard voices)
  *   })
  *
+ * ListenDialogue.words(script) is the script without its speakers' names while the mode is on.
+ *
  * Returns { refresh(), isOn(), settle() }: refresh() when the language, the voice quality or
  * the member's own voices change; settle() after the page set the language itself and before
  * the form is sent (voices in the text's language, names matched to the script once more).
  */
 (function () {
   'use strict';
+
+  var wordsOf = null;
 
   function init(opts) {
     var root = document.querySelector('[data-dialogue]');
@@ -131,6 +135,17 @@
         }
         return false;
       });
+    }
+
+    // The script without the names its lines start with: they tell nothing of its language.
+    function words(script) {
+      if (root.hidden || !toggle.checked) return script;
+      var known = names().concat(scriptLabels());
+      var said = String(script || '').split(/\r\n|\n|\r/).map(function (line) {
+        var at = line.search(COLON);
+        return at > 0 && uses(known, line.slice(0, at).replace(BEFORE, '').replace(AFTER, '')) ? line.slice(at + 1) : line;
+      }).join('\n');
+      return said.trim() ? said : script;
     }
 
     function uses(labels, name) {
@@ -281,9 +296,11 @@
       });
     }
 
+    wordsOf = words;
     refresh();
     return { refresh: refresh, settle: settle, isOn: function () { return !root.hidden && toggle.checked; } };
   }
 
-  window.ListenDialogue = { init: init };
+  // What is said in a script, for the page to tell its language by; the script itself without a dialogue.
+  window.ListenDialogue = { init: init, words: function (script) { return wordsOf ? wordsOf(script) : script; } };
 })();

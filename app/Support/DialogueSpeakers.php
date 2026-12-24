@@ -132,6 +132,14 @@ class DialogueSpeakers
         return ! str_starts_with($voice, 'cloned_') && ! DesignedVoice::isKey($voice);
     }
 
+    /** The language a dialogue is written in, whatever letters its speakers' names have. */
+    public static function language(string $script, mixed $speakers): string
+    {
+        $names = is_array($speakers) ? array_map(fn (mixed $speaker): string => trim((string) data_get($speaker, 'name')), array_values($speakers)) : [];
+
+        return SpeechLanguages::detect($names === [] ? $script : DialogueScript::words($script, $names));
+    }
+
     /** A voice of the member's own, designed or cloned: it only speaks alone, on one speech key. */
     public static function isOwnVoice(?string $voice): bool
     {

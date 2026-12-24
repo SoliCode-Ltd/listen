@@ -11,7 +11,8 @@
  *   designed  the same with the member's own designed voice as a speaker and as the main voice, its laugh and its one-word turn.
  *   beside    ten longer lines, a Saudi and an Egyptian in studio voices, with the member's designed voice
  *             left as the main voice and "Keep my words exactly" on.
- *   cloned    ten lines in two dialects with the member's own cloned voice as a speaker.
+ *   cloned    ten lines in two dialects with the member's own cloned voice as the Saudi. A person's voice:
+ *             the recording is heard on the server and deleted at once, never kept with the run.
  *   details   a turn that is only a laugh, one-word turns, a mood in round brackets, a number and bold names.
  *   same      two studio voices in one dialect (they share a request), with a turn that is only a laugh.
  *   long      24 short turns with a designed voice: more than its one key takes in a minute.
@@ -195,10 +196,8 @@ switch ($case) {
             echo "This account has no cloned voice this server has the recording of.\n";
             exit(1);
         }
-        $part = data_get($listen(Storage::disk('local')->path((string) $clone->source_audio_path), $ask), 'turns.0.voice') === 'female' ? 2 : 1;
-        $speakers[$part - 1]['voice'] = $clone->voiceKey();
+        $speakers[0]['voice'] = $clone->voiceKey();
         $main = $clone->voiceKey();
-        echo 'The cloned voice speaks as '.$genders[$part]."\n";
         $lines = $ten;
         $script = $write($lines, $names);
         break;
@@ -289,9 +288,18 @@ $dir = storage_path('app/listen-deploy/dialogue-test');
 @mkdir($dir, 0700, true);
 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'mp3';
 array_map('unlink', glob($dir.'/'.$case.'.*') ?: []);
-copy($path, $dir.'/'.$case.'.'.$ext);
+if ($case !== 'cloned') {
+    copy($path, $dir.'/'.$case.'.'.$ext);
+}
 
 $answer = $listen($path, $ask);
+if ($case === 'cloned') {
+    $made->deleteWithAudio();
+    echo 'Recording deleted: '.(is_file($path) || AudioGeneration::query()->whereKey($made->id)->exists() ? 'NO' : 'yes')."\n";
+    // Whose voice it is, is not known here: it has to sound like one and the same person throughout.
+    $genders[1] = collect((array) ($answer['turns'] ?? []))->filter(fn (array $t, int $n): bool => ($lines[$n][0] ?? 0) === 1)->countBy('voice')->sortDesc()->keys()->first() ?? 'male';
+    echo 'The cloned voice is heard as '.$genders[1]."\n";
+}
 echo "== Heard ==\n";
 foreach ((array) ($answer['turns'] ?? []) as $n => $turn) {
     $wanted = $lines[$n] ?? null;

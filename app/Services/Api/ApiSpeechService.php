@@ -145,7 +145,7 @@ class ApiSpeechService
             'tier' => $tier,
             'model_id' => ApiModels::PREMIUM,
             'language' => $language,
-            'source_language' => SpeechLanguages::detect($text),
+            'source_language' => DialogueSpeakers::language($text, $dialogue),
             'text' => $text,
             'title' => $validated['title'] ?? null,
             'translate' => (bool) ($validated['translate'] ?? false),

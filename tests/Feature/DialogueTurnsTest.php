@@ -79,6 +79,9 @@ class DialogueTurnsTest extends TestCase
     /** @var list<string> keys whose day is over for every voice */
     private array $outKeys = [];
 
+    /** @var array<string, int> how many answers a key still has today */
+    private array $keyLeft = [];
+
     /** @var array<string, array{0: float, 1: int}> how long and how loud the take of a text comes back */
     private array $takes = [];
 
@@ -129,7 +132,11 @@ class DialogueTurnsTest extends TestCase
                     return Http::response(['error' => ['code' => 429, 'message' => 'Rate limit exceeded (limit: 10 requests per minute).', 'status' => 'RESOURCE_EXHAUSTED']], 429);
                 }
             }
-            if (in_array($request->header('x-goog-api-key')[0] ?? '', $this->outKeys, true)) {
+            $asks = $request->header('x-goog-api-key')[0] ?? '';
+            if (isset($this->keyLeft[$asks]) && $this->keyLeft[$asks]-- <= 0) {
+                $this->outKeys[] = $asks;
+            }
+            if (in_array($asks, $this->outKeys, true)) {
                 return Http::response(['error' => ['code' => 429, 'message' => 'Quota exceeded for metric: requests per day, limit: 100.', 'status' => 'RESOURCE_EXHAUSTED']], 429);
             }
             if (str_ends_with($path, '/interactions')) {
@@ -281,6 +288,59 @@ class DialogueTurnsTest extends TestCase
         $hers = array_values(array_filter($this->spoken, fn (array $t): bool => $this->speakerOf($t['text']) === 'منى'));
         $this->assertSame(array_fill(0, 5, 'voice_mona_copy'), array_column($hers, 'voice'));
         $this->assertSame(array_fill(0, 5, 'k3'), array_column($hers, 'key'));
+    }
+
+    public function test_a_day_that_ends_part_way_has_every_turn_read_again_through_the_copy(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $cloned = $this->cloned($member, ['voice_copies' => ['GEMINI_TTS_API_KEY_3' => 'voice_mona_copy']]);
+        $this->keyLeft = ['k2' => 2];
+        $before = glob(sys_get_temp_dir().'/listen-turn-*') ?: [];
+
+        $generation = $this->make($member, $this->dialogue($sultan, $cloned->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $hers = array_column(array_filter(self::LINES, fn (array $l): bool => $l[0] === 'منى'), 1);
+        $copied = array_values(array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_mona_copy'));
+        $this->assertSame($hers, array_column($copied, 'text'), 'all five from one key, each once');
+        $this->assertSame(['k3'], array_values(array_unique(array_column($copied, 'key'))));
+        Sleep::assertNeverSlept();
+        $this->assertSame($before, glob(sys_get_temp_dir().'/listen-turn-*') ?: [], 'the first reading is thrown away');
+    }
+
+    public function test_a_cloned_voice_with_no_dialect_of_its_own_takes_the_main_one(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $request = $this->dialogue($sultan, $this->cloned($member)->voiceKey());
+        $request['dialogue_speakers'][1]['dialect'] = '';
+
+        $generation = $this->make($member, $request);
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        foreach (array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_mona') as $turn) {
+            $this->assertStringContainsString('Saudi colloquial Arabic', $turn['style']);
+        }
+    }
+
+    public function test_the_speakers_names_do_not_decide_the_language(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        $english = ['content' => "سلطان: Hello my friend.\nمنى: Good morning to you.", 'translate' => true];
+
+        // English words under Arabic names: translated for the Arabic voices, as English is.
+        $generation = $this->make($member, $this->dialogue($sultan, $mona, $english));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame('en', $generation->source_language);
+        $this->assertEqualsCanonicalizing(['Hello my friend.', 'Good morning to you.'], $this->translated);
+
+        $this->assertSame('ar', DialogueSpeakers::language("Sultan: هلا والله\nNoura: Hi", [['name' => 'Sultan'], ['name' => 'Noura']]));
+        $this->assertSame('en', DialogueSpeakers::language("**سُلطان**: Hi\n- مني: Hello", [['name' => 'سلطان'], ['name' => 'منى']]));
+        $this->assertSame('ar', DialogueSpeakers::language("سلطان:\nمنى:", [['name' => 'سلطان'], ['name' => 'منى']]), 'names alone: as written');
+        $this->assertSame('ar', DialogueSpeakers::language('سلطان: Hello', null), 'not a dialogue: every word is spoken');
     }
 
     public function test_a_cloned_voice_with_no_key_left_fails_the_dialogue_and_gives_the_credits_back(): void

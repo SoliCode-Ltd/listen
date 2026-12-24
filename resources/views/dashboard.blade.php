@@ -3964,7 +3964,7 @@
         applyStudioDefaults();
         return true;
       }
-      const sourceLanguage = detectSourceLanguage(text);
+      const sourceLanguage = detectSourceLanguage(window.ListenDialogue?.words(text) ?? text);
       const currentLanguage = normalizeLanguage(targetLanguage.value);
       if (textFitsLanguage(sourceLanguage, currentLanguage)) return false;
       // Without translation the voice reads the text as written: follow its language

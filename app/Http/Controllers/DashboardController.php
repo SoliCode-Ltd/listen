@@ -462,7 +462,7 @@ class DashboardController extends Controller
         }
 
         $text = trim((string) ($validated['content'] ?? $validated['text'] ?? ''));
-        $sourceLanguage = SpeechLanguages::detect($text);
+        $sourceLanguage = DialogueSpeakers::language($text, $dialogueEnabled && ($validated['is_dialogue'] ?? false) ? ($validated['dialogue_speakers'] ?? null) : null);
         // A slower speed makes longer audio, so the reservation allows for it (as in the developer API).
         $estimate = ApiSpeechService::estimate($text, (float) $studioOptions['speed'], $requestedTier, $studioOptions);
         if ($estimate['chars'] > $maxChars) {
