@@ -493,7 +493,7 @@ class ApiSpeechService
         }
 
         try {
-            DialogueSpeakers::ensureUsable(VoiceTier::HD, $speakers, $text, 'text');
+            DialogueSpeakers::ensureUsable(VoiceTier::HD, $speakers, $text, 'text', dialect: $validated['dialect'] ?? null);
         } catch (ValidationException $e) {
             $field = (string) array_key_first($e->errors());
             throw ApiError::invalid('invalid_dialogue', (string) ($e->errors()[$field][0] ?? 'The dialogue is not valid.'), $field === 'text' ? 'text' : 'dialogue.speakers');

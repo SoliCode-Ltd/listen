@@ -3,16 +3,22 @@
 namespace App\Services\Tts;
 
 use App\Contracts\TtsProviderInterface;
+use App\Models\DesignedVoice;
 use App\Services\VoiceCloningService;
+use App\Services\VoiceDesignService;
 use App\Support\ArabicDialects;
+use App\Support\DialogueScript;
+use App\Support\DialogueSpeakers;
 use App\Support\SpeechLanguages;
 use App\Support\EnglishAccents;
 use App\Support\GeminiSpend;
 use App\Support\GeminiTtsModel;
 use App\Support\SpeakerVoices;
+use App\Support\SpeechLoudness;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
 use App\Support\KeepWords;
+use App\Support\MinuteWait;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\Pronunciations;
@@ -483,6 +489,8 @@ class GeminiTtsProvider implements TtsProviderInterface
         // "Keep my words exactly" (App\Support\KeepWords): no rewrite, the dialect stays in the direction.
         $keepWords = ($voiceConfig[KeepWords::KEY] ?? false) === true;
         if ($isDialogue) {
+            // Each speaker's label as "Name: ", however it was typed: every step below finds the same turns.
+            $text = DialogueScript::canonical($text, array_map(self::speakerName(...), $speakers));
             // Each line is rewritten into its speaker's dialect, as a single voice's script is.
             if (! $keepWords && $this->isArabicLanguage($targetLanguage) && config('services.gemini_tts.dialect_rewrite', true)) {
                 $text = $this->dialogueInDialects($text, $speakers, trim((string) ($voiceConfig['dialect'] ?? '')), $keep);
@@ -513,9 +521,11 @@ class GeminiTtsProvider implements TtsProviderInterface
             throw new \RuntimeException('TTS text is empty.');
         }
 
-        $result = $isDialogue
-            ? $this->synthesizeDialogue($text, $targetLanguage, $speakers, $voiceConfig, $model)
-            : $this->synthesizeSingle($text, $targetLanguage, $voiceConfig, $model);
+        $result = match (true) {
+            ! $isDialogue => $this->synthesizeSingle($text, $targetLanguage, $voiceConfig, $model),
+            DialogueSpeakers::spokenInTurns($speakers, (string) ($voiceConfig['dialect'] ?? '')) => $this->synthesizeDialogueInTurns($text, $targetLanguage, $speakers, $voiceConfig, $model),
+            default => $this->synthesizeDialogue($text, $targetLanguage, $speakers, $voiceConfig, $model),
+        };
 
         // What the step did, for the voice's record: the words marked, and the text as it was read.
         return $result + (isset($autoReadings) ? ['auto_readings' => $autoReadings] : []);
@@ -536,6 +546,57 @@ class GeminiTtsProvider implements TtsProviderInterface
      * Single-speaker synthesis using Gemini TTS.
      */
     private function synthesizeSingle(string $text, string $targetLanguage, array $voiceConfig, string $model): array
+    {
+        $endpoint = $this->buildEndpoint($model);
+        $pieces = $this->singleVoicePieces($text, $targetLanguage, $voiceConfig);
+        $payloads = array_column($pieces, 'payload');
+
+        $checked = null;
+        if (count($payloads) === 1) {
+            $audio = $this->requestAudio($endpoint, $payloads[0]);
+            $filename = $this->saveAudioFile($audio['bytes'], $audio['mime_type']);
+        } else {
+            $checked = PieceCheck::emptyReport();
+            $texts = config('services.gemini_tts.check_pieces', true) ? array_column($pieces, 'check') : [];
+            $filename = $this->saveJoinedAudio($this->joinAudioParts($this->requestAudioParts($endpoint, $payloads, $texts, $checked), array_column($pieces, 'part'), array_column($pieces, 'pause')));
+            $checked = $this->piecesReport($checked);
+        }
+
+        return [
+            'audio_path' => $filename,
+            'duration_seconds' => $this->estimateDurationSeconds($text),
+        ] + ($checked !== null ? ['pieces_check' => $checked] : []);
+    }
+
+    /**
+     * What is kept with a voice read in pieces (Server deploy speed-check): what was taken
+     * again, how many pieces went out at once, and the most memory the process took,
+     * against live's fixed limit.
+     *
+     * @param  array<string, mixed>  $checked
+     * @return array<string, mixed>
+     */
+    private function piecesReport(array $checked): array
+    {
+        if ($checked['retaken'] > 0) {
+            Log::info('Gemini TTS: pieces of a long voice were taken again.', $checked);
+        }
+
+        return $checked + [
+            'pieces_at_once' => $this->piecesAtOnce(count($this->keysForRound())),
+            'peak_memory_mb' => (int) round(memory_get_peak_usage(true) / 1048576),
+        ];
+    }
+
+    /**
+     * What one voice is asked to read, in the pieces its text is cut into: each
+     * piece's request, the part of the script it reads, the pause after it and what
+     * its take is checked against (PieceCheck).
+     *
+     * @param  string  $setting  said after the delivery: where these words stand (a turn of a dialogue)
+     * @return list<array{payload: array<string, mixed>, part: int, pause: float, check: array<string, mixed>}>
+     */
+    private function singleVoicePieces(string $text, string $targetLanguage, array $voiceConfig, string $setting = ''): array
     {
         $voiceName = $this->resolveGeminiVoice(
             (string) ($voiceConfig['voice_name'] ?? ''),
@@ -560,9 +621,8 @@ class GeminiTtsProvider implements TtsProviderInterface
                 $dialect,
                 $pitch,
             );
-        $stylePrompt = self::asSpeaker((string) ($voiceConfig['voice_name'] ?? ''), $stylePrompt);
+        $stylePrompt = trim(self::asSpeaker((string) ($voiceConfig['voice_name'] ?? ''), $stylePrompt).' '.$setting);
         $stylePrompt = GeminiVocalTags::withCues($stylePrompt, $voiceConfig['vocal_cues'] ?? []);
-        $endpoint = $this->buildEndpoint($model);
 
         // Long outputs end with finishReason OTHER and no audio, so long
         // texts are read in pieces and the audio is joined. A child is read in
@@ -584,10 +644,7 @@ class GeminiTtsProvider implements TtsProviderInterface
             }
         }
 
-        $payloads = [];
-        $groups = [];
-        $pauses = [];
-        $texts = [];
+        $read = [];
         $inPart = array_count_values(array_column($pieces, 0));
         $seen = [];
         // The member's pronunciations in the whole text, told to every piece alike: a piece
@@ -604,36 +661,18 @@ class GeminiTtsProvider implements TtsProviderInterface
             $performed = GeminiVocalTags::forPerformance($chunk['text'], $style);
             // The member's own pronunciations lead the direction: placed after a dialect's markers,
             // a strong accent (Gulf) was followed over the saved word's marks.
-            $payloads[] = $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.trim($performed['style'].' '.$last)), $voiceName);
-            // The part of the script it reads ([whispering] …): each part keeps its own level.
-            $groups[] = $partIndex;
-            // The pause after it, from where its text ends: a sentence, a comma, a line, or mid-sentence.
-            $pauses[] = JoinPauses::after($chunk['text'], $chunk['gap']);
-            // What its take is checked against (PieceCheck): the seconds its text needs, and its part.
-            $texts[] = self::pieceText($chunk['text'], $speed, $voiceConfig) + ['part' => $partIndex] + $floor;
+            $read[] = [
+                'payload' => $this->buildSingleSpeakerPayload($performed['text'], trim($pronounce.' '.trim($performed['style'].' '.$last)), $voiceName),
+                // The part of the script it reads ([whispering] …): each part keeps its own level.
+                'part' => $partIndex,
+                // The pause after it, from where its text ends: a sentence, a comma, a line, or mid-sentence.
+                'pause' => JoinPauses::after($chunk['text'], $chunk['gap']),
+                // What its take is checked against (PieceCheck): the seconds its text needs, and its part.
+                'check' => self::pieceText($chunk['text'], $speed, $voiceConfig) + ['part' => $partIndex] + $floor,
+            ];
         }
 
-        $checked = null;
-        if (count($payloads) === 1) {
-            $audio = $this->requestAudio($endpoint, $payloads[0]);
-            $filename = $this->saveAudioFile($audio['bytes'], $audio['mime_type']);
-        } else {
-            $checked = PieceCheck::emptyReport();
-            $texts = config('services.gemini_tts.check_pieces', true) ? $texts : [];
-            $filename = $this->saveJoinedAudio($this->joinAudioParts($this->requestAudioParts($endpoint, $payloads, $texts, $checked), $groups, $pauses));
-            if ($checked['retaken'] > 0) {
-                Log::info('Gemini TTS: pieces of a long voice were taken again.', $checked);
-            }
-            // Kept with the voice (Server deploy speed-check): how many pieces went out
-            // at once, and the most memory the process took, against live's fixed limit.
-            $checked['pieces_at_once'] = $this->piecesAtOnce(count($this->keysForRound()));
-            $checked['peak_memory_mb'] = (int) round(memory_get_peak_usage(true) / 1048576);
-        }
-
-        return [
-            'audio_path' => $filename,
-            'duration_seconds' => $this->estimateDurationSeconds($text),
-        ] + ($checked !== null ? ['pieces_check' => $checked] : []);
+        return $read;
     }
 
     /**
@@ -669,6 +708,7 @@ class GeminiTtsProvider implements TtsProviderInterface
     {
         return [
             'expected' => UsageEstimator::rawSeconds(UsageEstimator::features($text), VoiceTier::HD, $speed > 0 ? $speed : 1.0, $voiceConfig),
+            'words' => (int) preg_match_all('/[\p{L}\p{N}][\p{L}\p{N}\p{M}\x{0640}\'’]*/u', (string) preg_replace('/<[^<>]*>|\[[^\[\]]*\]/u', ' ', $text)),
             'pauses' => preg_match('/<(?:short|long) pause>|\[(?:short|long) pause\]/u', $text) === 1,
         ];
     }
@@ -710,7 +750,9 @@ class GeminiTtsProvider implements TtsProviderInterface
             $batch = array_slice($payloads, $done, $this->piecesAtOnce(count($keys)), true);
             $keyOf = [];
             foreach (array_keys($batch) as $n => $index) {
-                $keyOf[$index] = $keys[$n % count($keys)];
+                // Each round goes on from the key the last one ended on, so many short
+                // pieces (a dialogue's turns) do not all land on the first keys.
+                $keyOf[$index] = $keys[($done + $n) % count($keys)];
             }
             $ready = [];
             // Each reply (3-4 MB of base64 a minute of audio) is written to its own file as it
@@ -720,6 +762,7 @@ class GeminiTtsProvider implements TtsProviderInterface
                 $sinks[$index] = tempnam(sys_get_temp_dir(), 'listen-piece-') ?: null;
             }
             $startedAt = microtime(true);
+            $waited = MinuteWait::waited();
             $responses = Http::pool(function (Pool $pool) use ($batch, $endpoint, $timeout, $verifySsl, $keyOf, $sinks) {
                 foreach ($batch as $index => $payload) {
                     $pool->as('part' . $index)
@@ -760,7 +803,8 @@ class GeminiTtsProvider implements TtsProviderInterface
                         $error = 'HTTP ' . $response->status() . ': ' . mb_substr($response->body(), 0, 200);
                     }
 
-                    $elapsed = microtime(true) - $startedAt;
+                    // Another turn's wait for the keys' next minute is no slow failure of this one.
+                    $elapsed = microtime(true) - $startedAt - (MinuteWait::waited() - $waited);
                     Log::warning('Gemini TTS piece failed.', [
                         'piece' => $index + 1,
                         'pieces' => count($payloads),
@@ -1203,10 +1247,7 @@ class GeminiTtsProvider implements TtsProviderInterface
 
     /**
      * Split a script into verbatim turns so Gemini 3.8 does not read speaker labels aloud.
-     * Every line is a part with its speaker and that speaker's direction. A mood or
-     * delivery tag ([angry]) directs its own turn only, from where it is written to
-     * the end of the turn (all of it when nothing follows the tag); a turn of tags
-     * alone directs the next turn. It never colours the rest of the dialogue.
+     * Every line is a part with its speaker and that speaker's direction (dialogueStretches()).
      *
      * @param  array<int, array<string, mixed>>  $speakers
      * @param  array<string, string>  $speakerStyles  direction per speaker name, for speakers with their own dialect
@@ -1214,67 +1255,19 @@ class GeminiTtsProvider implements TtsProviderInterface
      */
     private function structuredDialogueParts(string $text, array $speakers, string $stylePrompt, array $speakerStyles = []): array
     {
-        $names = [];
-        foreach ($speakers as $speaker) {
-            $name = trim((string) ($speaker['name'] ?? $speaker['id'] ?? ''));
-            if ($name !== '') {
-                $names[] = $name;
-            }
-        }
-
-        // The turns: a "Name:" line starts one, a line without a name goes on with it.
-        $currentSpeaker = $names[0] ?? 'Speaker';
-        $turns = [];
-        foreach (preg_split("/\r\n|\n|\r/", $text) ?: [] as $line) {
-            $line = trim((string) $line);
-            if ($line === '') {
-                continue;
-            }
-
-            $spoken = $line;
-            $named = false;
-            foreach ($names as $name) {
-                $prefix = $name.':';
-                if (str_starts_with($line, $prefix)) {
-                    $currentSpeaker = $name;
-                    $spoken = trim(substr($line, strlen($prefix)));
-                    $named = true;
-                    break;
-                }
-            }
-
-            if ($named || $turns === []) {
-                $turns[] = ['speaker' => $currentSpeaker, 'lines' => []];
-            }
-            if ($spoken !== '') {
-                $turns[array_key_last($turns)]['lines'][] = $spoken;
-            }
-        }
-
         $parts = [];
-        $carried = '';
-        foreach ($turns as $turn) {
-            $script = trim($carried.' '.implode("\n", $turn['lines']));
-            $pieces = GeminiVocalTags::parts($script, true);
-            $trailing = GeminiVocalTags::trailingDelivery($script);
-            $carried = $pieces === [] ? $trailing : '';
-            $turnCues = $pieces !== [] && $trailing !== '' ? GeminiVocalTags::prepare($trailing)['cues'] : [];
-            foreach ($pieces as $piece) {
-                $lineStyle = GeminiVocalTags::withCues(
-                    $speakerStyles[$turn['speaker']] ?? $stylePrompt,
-                    array_values(array_unique(array_merge($piece['cues'], $turnCues))),
-                );
-                // One part per line, as written.
-                foreach (preg_split("/\r\n|\n|\r/", $piece['text']) ?: [] as $spoken) {
-                    if (trim($spoken) === '') {
-                        continue;
-                    }
-                    $metadata = ['speaker' => $turn['speaker']];
-                    if (trim($lineStyle) !== '') {
-                        $metadata['style'] = $lineStyle;
-                    }
-                    $parts[] = ['text' => trim($spoken), 'speech_metadata' => $metadata];
+        foreach ($this->dialogueStretches($text, $speakers) as $stretch) {
+            $lineStyle = GeminiVocalTags::withCues($speakerStyles[$stretch['speaker']] ?? $stylePrompt, $stretch['cues']);
+            // One part per line, as written.
+            foreach (preg_split("/\r\n|\n|\r/", $stretch['text']) ?: [] as $spoken) {
+                if (trim($spoken) === '') {
+                    continue;
                 }
+                $metadata = ['speaker' => $stretch['speaker']];
+                if (trim($lineStyle) !== '') {
+                    $metadata['style'] = $lineStyle;
+                }
+                $parts[] = ['text' => trim($spoken), 'speech_metadata' => $metadata];
             }
         }
 
@@ -1283,13 +1276,225 @@ class GeminiTtsProvider implements TtsProviderInterface
         }
 
         $prepared = GeminiVocalTags::prepare($text);
-        $part = ['text' => $prepared['text'], 'speech_metadata' => ['speaker' => $currentSpeaker]];
+        $part = ['text' => $prepared['text'], 'speech_metadata' => ['speaker' => self::speakerName($speakers[0] ?? []) ?: 'Speaker']];
         $stylePrompt = GeminiVocalTags::withCues($stylePrompt, $prepared['cues']);
         if (trim($stylePrompt) !== '') {
             $part['speech_metadata']['style'] = $stylePrompt;
         }
 
         return [$part];
+    }
+
+    /**
+     * What each speaker says, in order, one stretch for each direction. A mood or
+     * delivery tag ([angry]) directs its own turn only, from where it is written to
+     * the end of the turn (all of it when nothing follows the tag); a turn of tags
+     * alone directs the next turn. It never colours the rest of the dialogue.
+     *
+     * @param  array<int, array<string, mixed>>  $speakers
+     * @return list<array{speaker: string, text: string, cues: list<string>}>
+     */
+    private function dialogueStretches(string $text, array $speakers): array
+    {
+        $stretches = [];
+        $carried = '';
+        foreach (DialogueScript::turns($text, array_map(self::speakerName(...), $speakers)) as $turn) {
+            $script = trim($carried.' '.$turn['text']);
+            $pieces = GeminiVocalTags::parts($script, true);
+            $trailing = GeminiVocalTags::trailingDelivery($script);
+            $carried = $pieces === [] ? $trailing : '';
+            $turnCues = $pieces !== [] && $trailing !== '' ? GeminiVocalTags::prepare($trailing)['cues'] : [];
+            foreach ($pieces as $piece) {
+                $stretches[] = [
+                    'speaker' => $turn['speaker'],
+                    'text' => $piece['text'],
+                    'cues' => array_values(array_unique(array_merge($piece['cues'], $turnCues))),
+                ];
+            }
+        }
+
+        return $stretches;
+    }
+
+    /** The name a speaker's lines start with. */
+    private static function speakerName(mixed $speaker): string
+    {
+        return is_array($speaker) ? trim((string) ($speaker['name'] ?? $speaker['id'] ?? '')) : '';
+    }
+
+    /**
+     * A dialogue whose speakers cannot share one request: they speak in different
+     * dialects, or one of them is a voice the member designed (DialogueSpeakers::spokenInTurns()).
+     *
+     * One request holds one accent for everyone in it: asked for a Saudi and an Egyptian
+     * together, the voices drift into each other's dialect. So each turn is read on its
+     * own, by its speaker's voice in its speaker's dialect, exactly as that voice reads a
+     * text alone, and the turns are joined in order with the pause people leave between them.
+     */
+    private function synthesizeDialogueInTurns(string $text, string $targetLanguage, array $speakers, array $voiceConfig, string $model): array
+    {
+        $cast = [];
+        foreach ($speakers as $speaker) {
+            $cast[self::speakerName($speaker)] ??= $speaker + ['number' => count($cast) + 1];
+        }
+
+        // Turns that follow each other in one voice and one direction are read together.
+        $stretches = [];
+        foreach ($this->dialogueStretches($text, $speakers) as $stretch) {
+            $last = array_key_last($stretches);
+            if ($last !== null && $stretches[$last]['speaker'] === $stretch['speaker'] && $stretches[$last]['cues'] === $stretch['cues']) {
+                $stretches[$last]['text'] .= "\n".$stretch['text'];
+            } elseif (GeminiVocalTags::hasWords($stretch['text']) || preg_match('/<[^<>]+>/u', $stretch['text']) === 1) {
+                $stretches[] = $stretch;
+            }
+        }
+
+        $setting = 'This is one turn in a conversation between '.count($cast).' people: say it as a natural part of the talk, '
+            .'in the same voice, accent and pace in every turn.';
+        $moods = [];
+        $payloads = [];
+        $designed = [];
+        $parts = [];
+        $pauses = [];
+        $checks = [];
+        $next = 0;
+        foreach ($stretches as $i => $stretch) {
+            $speaker = $cast[$stretch['speaker']];
+            $dialect = trim((string) ($speaker['dialect'] ?? '')) ?: trim((string) ($voiceConfig['dialect'] ?? ''));
+            $config = [
+                'voice_name' => (string) ($speaker['voice_name'] ?? $speaker['voice'] ?? ''),
+                'gender' => $speaker['gender'] ?? null,
+                'dialect' => $dialect !== '' ? $dialect : null,
+                'vocal_parts' => [['text' => $stretch['text'], 'cues' => $stretch['cues']]],
+            ] + $voiceConfig;
+            $own = DesignedVoice::idFromKey($config['voice_name']);
+            $pieces = $own !== null
+                ? $this->designedVoicePieces($text, $config, $setting)
+                : $this->singleVoicePieces($text, $targetLanguage, $config, $setting);
+
+            // Each speaker's pace, pitch and level are their own, and so are those of a mood.
+            $moods[$stretch['speaker']] ??= [[]];
+            $mood = array_search($stretch['cues'], $moods[$stretch['speaker']], true);
+            if ($mood === false) {
+                $mood = count($moods[$stretch['speaker']]);
+                $moods[$stretch['speaker']][] = $stretch['cues'];
+            }
+            $part = $speaker['number'] * SpeechLoudness::SPEAKER
+                + (GeminiVocalTags::hasWords($stretch['text']) ? $mood : SpeechLoudness::SOUNDS);
+            foreach ($pieces as $n => $piece) {
+                $parts[$next] = $part;
+                $pauses[$next] = $piece['pause'];
+                if ($n === array_key_last($pieces)) {
+                    $pauses[$next] = JoinPauses::betweenTurns($stretch['text'], ($stretches[$i + 1]['speaker'] ?? $stretch['speaker']) !== $stretch['speaker']);
+                }
+                $checks[$next] = ['part' => $part, 'turn' => max(1, $piece['check']['words'])] + $piece['check'];
+                if ($own !== null) {
+                    $designed[$own][$next] = $piece;
+                } else {
+                    $payloads[$next] = $piece['payload'];
+                }
+                $next++;
+            }
+        }
+        if ($next === 0) {
+            throw new \RuntimeException('TTS text is empty.');
+        }
+        $checks = config('services.gemini_tts.check_pieces', true) ? $checks : [];
+
+        $checked = PieceCheck::emptyReport();
+        $files = [];
+        try {
+            // A designed voice speaks on the one key that holds it: its turns are read first and wait on the disk.
+            foreach ($designed as $id => $pieces) {
+                $files += app(VoiceDesignService::class)->speakTurns(
+                    DesignedVoice::query()->saved()->findOrFail($id),
+                    array_map(fn (array $piece): string => $piece['text'], $pieces),
+                    array_map(fn (array $piece): string => $piece['style'], $pieces),
+                    array_intersect_key($checks, $pieces),
+                    $checked,
+                );
+            }
+            $read = $payloads !== [] ? $this->requestAudioParts($this->buildEndpoint($model), $payloads, array_intersect_key($checks, $payloads), $checked) : null;
+            $filename = $this->saveJoinedAudio($this->joinAudioParts($this->inOrder($next, $files, $read), $parts, $pauses));
+        } finally {
+            foreach ($files as $file) {
+                @unlink($file);
+            }
+        }
+
+        return [
+            'audio_path' => $filename,
+            'duration_seconds' => $this->estimateDurationSeconds($text),
+            'pieces_check' => $this->piecesReport($checked) + ['dialogue_turns' => count($stretches)],
+        ];
+    }
+
+    /**
+     * A dialogue's pieces in the order they are heard: those waiting on the disk
+     * (designed voices) between those still coming in ($read, in the same order).
+     *
+     * @param  array<int, string>  $files
+     * @param  \Generator<int, array{bytes:string,mime_type:?string}>|null  $read
+     * @return \Generator<int, array{bytes:string,mime_type:?string}>
+     */
+    private function inOrder(int $count, array $files, ?\Generator $read): \Generator
+    {
+        for ($index = 0; $index < $count; $index++) {
+            if (isset($files[$index])) {
+                yield $index => ['bytes' => (string) file_get_contents($files[$index]), 'mime_type' => null];
+
+                continue;
+            }
+            if ($read === null || ! $read->valid() || $read->key() !== $index) {
+                throw new \RuntimeException('A turn of the dialogue has no audio.');
+            }
+            $audio = $read->current();
+            yield $index => $audio;
+            unset($audio);
+            $read->next();
+        }
+    }
+
+    /**
+     * A designed voice's turn, in the pieces it is read in: the direction it has when it
+     * reads a text alone (GenerateAudioJob), its accent being part of the design.
+     *
+     * @return list<array{text: string, style: string, pause: float, check: array<string, mixed>}>
+     */
+    private function designedVoicePieces(string $text, array $voiceConfig, string $setting): array
+    {
+        $style = app(VoiceCloningService::class)->deliveryStyle(
+            null,
+            (string) ($voiceConfig['performance_style'] ?? $voiceConfig['style'] ?? 'neutral'),
+            (string) ($voiceConfig['emotion'] ?? 'neutral'),
+            $voiceConfig['style_prompt'] ?? null,
+            (float) ($voiceConfig['speed'] ?? 1.0),
+            (float) ($voiceConfig['pitch'] ?? 0.0),
+        );
+        // The pronunciations in the whole dialogue, told to every turn alike.
+        $style = trim(implode(' ', array_filter([
+            $style,
+            $setting,
+            Pronunciations::direction($text, (array) ($voiceConfig['pronounce'] ?? [])),
+            KeepWords::direction(($voiceConfig[KeepWords::KEY] ?? false) === true),
+        ])));
+
+        $pieces = [];
+        foreach ($voiceConfig['vocal_parts'] as $part) {
+            $chunks = TextChunker::pieces($part['text'], max(200, (int) config('services.gemini_tts.max_chars_per_request', 900)), 'mb_strlen');
+            foreach ($chunks as $n => $chunk) {
+                $direction = GeminiVocalTags::withCues($style, $part['cues']);
+                $performed = GeminiVocalTags::forPerformance($chunk['text'], count($chunks) > 1 ? self::continuing($direction, $n, count($chunks)) : $direction);
+                $pieces[] = [
+                    'text' => $performed['text'],
+                    'style' => $performed['style'],
+                    'pause' => JoinPauses::after($chunk['text'], $chunk['gap']),
+                    'check' => self::pieceText($chunk['text'], (float) ($voiceConfig['speed'] ?? 1.0), []),
+                ];
+            }
+        }
+
+        return $pieces;
     }
 
     /**
@@ -1386,7 +1591,18 @@ class GeminiTtsProvider implements TtsProviderInterface
 
         for ($attempt = 0; ; $attempt++) {
             try {
-                return $this->extractAudioFromResponse($this->callGeminiApi($endpoint, $payload));
+                $audio = $this->extractAudioFromResponse($this->callGeminiApi($endpoint, $payload));
+                MinuteWait::passed();
+
+                return $audio;
+            } catch (GeminiMinuteLimitException $e) {
+                // Every key is at its limit for the minute: waited out where nobody waits on the
+                // page (a long dialogue asks once a turn), and the same piece is sent again.
+                if (! MinuteWait::step()) {
+                    throw $e;
+                }
+                $startedAt = microtime(true);
+                $attempt--;
             } catch (TransientGeminiException $e) {
                 $elapsed = microtime(true) - $startedAt;
                 if ($attempt >= $retries || $elapsed >= $retryBudgetSeconds) {
@@ -1525,6 +1741,11 @@ class GeminiTtsProvider implements TtsProviderInterface
                 throw new GeminiKeysOutException('Every Gemini TTS API key is out (HTTP ' . $response->status() . '): ' . mb_substr($response->body(), 0, 200));
             }
 
+            // The last key tried, and not every one is out for the day: some only for this minute.
+            if ($response->status() === 429 || $spendingCap || $badKey) {
+                throw new GeminiMinuteLimitException('Gemini TTS keys are at their limit for the minute (HTTP ' . $response->status() . '): ' . mb_substr($response->body(), 0, 200));
+            }
+
             if ($response->serverError()) {
                 Log::warning('Gemini TTS API returned a server error', [
                     'status' => $response->status(),
@@ -1555,7 +1776,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         if ($keysOut > 0 && $keysOut === $attempts) {
             throw new GeminiKeysOutException('Every Gemini TTS API key is out (their daily quota, spending cap or a refused key).');
         }
-        throw new \RuntimeException('All Gemini TTS API keys exhausted (429 rate limit). Add more keys or wait for limits to reset.');
+        throw new GeminiMinuteLimitException('All Gemini TTS API keys exhausted (429 rate limit). Add more keys or wait for limits to reset.');
     }
 
     /**

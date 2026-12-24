@@ -125,7 +125,8 @@ class DialogueTagsTest extends TestCase
             ],
         ]);
 
-        $parts = $this->bodies[0]['contents'][0]['parts'];
+        // Two dialects: each turn is asked for on its own.
+        $parts = array_map(fn (array $body): array => $body['contents'][0]['parts'][0], $this->bodies);
         $this->assertSame(['وش هالكلام؟', 'اهدى شوية.'], array_column($parts, 'text'));
         $this->assertStringContainsString('Saudi Arabic', $parts[0]['speech_metadata']['style']);
         $this->assertStringContainsString(self::ANGRY, $parts[0]['speech_metadata']['style']);

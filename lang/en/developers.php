@@ -352,7 +352,7 @@ return [
 
         'dialogue' => [
             'title' => 'Dialogue',
-            'body' => 'Have several voices talk in one recording. List from 2 to 6 speakers in `dialogue.speakers`, each with a `name` and a `voice_id` (and, if you like, its own `dialect`), then start each line of the text with a speaker\'s name and a colon. Speakers are studio voices (not cloned ones) of the request\'s language (`language_code`, or else the language of the voice in the address), each with a different name. Dialogue is on some plans.',
+            'body' => 'Have several voices talk in one recording. List from 2 to 6 speakers in `dialogue.speakers`, each with a `name` and a `voice_id` (and, if you like, its own `dialect`), then start each line of the text with a speaker\'s name and a colon. Speakers are studio voices (not cloned ones) of the request\'s language (`language_code`, or else the language of the voice in the address), each with a different name. When the speakers have different dialects, a recording can have up to :turns turns. Dialogue is on some plans.',
         ],
 
         'plan_features' => [

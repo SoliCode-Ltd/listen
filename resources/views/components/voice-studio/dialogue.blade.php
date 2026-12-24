@@ -1,12 +1,14 @@
 {{--
-  Dialogue mode: two speakers, each a name used in the script, a premium voice and
-  their own dialect or accent. Used by the dashboard generator and the demo page;
+  Dialogue mode: two speakers, each a name used in the script, a premium voice (or, in the
+  studio, one the member designed) and their own dialect or accent. Used by the dashboard generator and the demo page;
   behaviour in js/dialogue-mode.js. The speaker fields are only sent while it is on.
 --}}
 @props(['on' => false, 'preset' => []])
 <div {{ $attributes->merge(['class' => 's-card']) }} data-dialogue
   data-guide="{{ __('ui.dashboard.dialogue_guide') }}"
   data-same-dialect="{{ __('ui.dashboard.dialogue_dialect_same') }}"
+  data-silent="{{ __('ui.dashboard.dialogue_silent') }}"
+  data-unknown="{{ __('ui.dashboard.dialogue_unknown') }}"
   data-example="{{ __('ui.dashboard.dialogue_example') }}">
   <label class="compact-toggle-row" for="dialogueToggle">
     <div class="txt">
@@ -41,6 +43,7 @@
       </div>
     @endforeach
     <p class="dialogue-guide" id="dialogueGuide"></p>
+    <p class="dialogue-notice" id="dialogueNotice" role="status" hidden></p>
     <button type="button" class="btn btn-secondary dialogue-example-btn" id="dialogueExampleBtn">{{ __('ui.dashboard.dialogue_example_btn') }}</button>
   </div>
 </div>

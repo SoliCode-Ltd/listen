@@ -2685,7 +2685,7 @@
                   $hxWhole = $loop->index < 10;
                   $hxTranslated = $job->translate && $job->source_language && $job->source_language !== $job->target_language;
                   $hxTitle = $job->textItem?->title ?: \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/u', ' ', (string) $job->input_text)), 110, '…');
-                  $hxSpeaker = $speakerDisplayLabel($job->voice_name);
+                  $hxSpeaker = $job->dialogueNames() ?? $speakerDisplayLabel($job->voice_name);
                   $hxLanguage = ($hxTranslated ? $languageLabelByCode($job->source_language).' → ' : '').$languageLabelByCode($job->target_language);
                   $hxSeconds = (int) round((float) ($job->duration_seconds ?? 0));
                   $hxLength = $hxSeconds > 0 ? intdiv($hxSeconds, 60).':'.str_pad((string) ($hxSeconds % 60), 2, '0', STR_PAD_LEFT) : '';
@@ -5363,6 +5363,7 @@
         syncLanguageToCurrentTextWhenTranslationOff();
       }
       syncKeepWords();
+      dialogueMode?.settle();
       const submittedText = String(contentInput?.value || '').trim();
       // Its last reply was lost and the page is still finding out whether it was made:
       // the same text is not sent (and charged) again meanwhile.
@@ -5481,6 +5482,7 @@
         preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value);
         syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage));
       }
+      dialogueMode?.settle();
       updateTranslateHint();
     });
     // "Keep my words exactly": remembered on this browser; a reused voice keeps what it was made with.
@@ -5578,6 +5580,7 @@
         history.replaceState(null, '', nextUrl);
       }
       showPickedSpeaker();
+      dialogueMode?.settle();
       return true;
     };
     updateTranslateHint();
@@ -5611,6 +5614,9 @@
       },
       dialects: function (lang) { return dialectsByLanguage[lang] || []; },
       voiceLabel: voiceDisplayLabel,
+      // A voice the member designed speaks in a dialogue too, whatever its language, as in the library.
+      own: function () { return designedVoices || []; },
+      groups: { own: designedVoiceGroupLabel, studio: pageLocale === 'ar' ? 'الأصوات المتاحة' : 'Available Voices' },
     });
     targetLanguage?.addEventListener('change', function () { dialogueMode?.refresh(); });
 
@@ -5627,7 +5633,8 @@
       } catch (e) { /* the button still names the voice */ }
       function refresh() {
         const option = select.options[select.selectedIndex];
-        if (!option || !option.value) { jump.hidden = true; return; }
+        // In a dialogue the two speakers speak, not the voice chosen in the library.
+        if (!option || !option.value || dialogueMode?.isOn()) { jump.hidden = true; return; }
         const label = String(option.textContent || '').trim();
         const avatar = String((voices[option.value] || {}).a || option.dataset.avatar || '');
         nameEl.textContent = label;
@@ -5645,6 +5652,7 @@
         jump.hidden = false;
       }
       select.addEventListener('change', refresh);
+      document.getElementById('dialogueToggle')?.addEventListener('change', refresh);
       new MutationObserver(refresh).observe(select, { childList: true });
       refresh();
       jump.addEventListener('click', function () {
@@ -5741,6 +5749,7 @@
       try { window.localStorage.setItem('dashboard_active_section', 'generateVoiceSection'); } catch (e) { /* no storage */ }
       history.replaceState(null, '', `${window.location.pathname}?designed_voice=${encodeURIComponent(id)}#generateVoiceSection`);
       showPickedSpeaker();
+      dialogueMode?.settle();
       return true;
     };
 
@@ -5758,6 +5767,7 @@
       const picked = String(voiceSelect?.value || '');
       renderVoiceOptions();
       if (picked && voiceSelect) setSelectValueIfAvailable(voiceSelect, picked);
+      dialogueMode?.refresh();
     });
 
     (function openRequestedDesignedVoice() {

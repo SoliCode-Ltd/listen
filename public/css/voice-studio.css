@@ -503,6 +503,16 @@ html[lang="ar"] .vs-select-group { letter-spacing: 0; font-size: .84rem; }
 }
 .dialogue-speaker-dialect { grid-column: 1 / -1; }
 .dialogue-guide { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.6; }
+.dialogue-notice {
+  margin: 0;
+  padding: .6rem .75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, #F59E0B 14%, transparent);
+  color: var(--text);
+  font-size: .82rem;
+  line-height: 1.6;
+}
+.dialogue-notice[hidden] { display: none; }
 .dialogue-example-btn { justify-self: start; }
 @media (max-width: 560px) {
   .dialogue-speaker-row { grid-template-columns: minmax(0, 1fr); }
@@ -1663,6 +1673,9 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 }
 .vs-panel [data-dialogue] .dialogue-speaker-row .vs-select-label,
 .vs-panel [data-dialogue] .dialogue-speaker-row input[type="text"] { font-size: .9rem; font-weight: 600; }
+/* A designed voice's long name ends in "…" beside its picture. */
+.vs-panel [data-dialogue] .vs-select-label:has(.vs-select-avatar) { display: block; line-height: 2; }
+.vs-panel [data-dialogue] .vs-select-label .vs-select-avatar { vertical-align: middle; margin-inline-end: .6rem; }
 .vs-panel [data-dialogue] .dialogue-guide { margin-top: 1rem; font-size: .8rem; }
 .vs-panel [data-dialogue] .dialogue-example-btn { margin-top: .75rem; }
 
