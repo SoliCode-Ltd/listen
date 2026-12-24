@@ -36,6 +36,7 @@ use App\Support\GeminiSpend;
 use App\Support\GenerationMessage;
 use App\Support\HiddenAudio;
 use App\Support\KeepWords;
+use App\Support\MinuteWait;
 use App\Support\Pronunciations;
 use App\Support\SpeechText;
 use App\Support\Tashkeel\AutoReadings;
@@ -103,6 +104,9 @@ class GenerateAudioJob implements ShouldQueue
     /** Time a voice made after the reply may take: the stuck-generation sweep fails one still running after 30 minutes anyway. */
     private const AFTER_RESPONSE_SECONDS = 1800;
 
+    /** Of which a dialogue may wait for the speech keys' limit for the minute, in all (App\Support\MinuteWait). */
+    private const WAITS_AFTER_RESPONSE = 1200;
+
     /** Memory a voice made after the reply may use: the longest texts are close to an hour of audio. */
     private const AFTER_RESPONSE_MEMORY = '1024M';
 
@@ -143,11 +147,14 @@ class GenerateAudioJob implements ShouldQueue
             }
             // The web server allows less memory than the queue worker (no limit).
             GenerateAudioJob::raiseMemoryLimit($memory);
+            app()->instance(MinuteWait::class, new MinuteWait((int) config('services.gemini_tts.dialogue_minute_wait_seconds', 75), self::WAITS_AFTER_RESPONSE));
 
             try {
                 GenerateAudioJob::dispatchSync($audioGenerationId);
             } catch (\Throwable) {
                 // Failed and refunded by the job itself: a run in this process is its last try.
+            } finally {
+                app()->forgetInstance(MinuteWait::class);
             }
 
             // One the job's own error handling never reached is failed and refunded here, exactly once.
@@ -214,6 +221,10 @@ class GenerateAudioJob implements ShouldQueue
                 $generation->target_language,
                 (bool) $generation->translate,
             );
+            if ($speakers !== [] && $generation->translate) {
+                // Turn by turn, so no name is ever translated: asked for together, then read from there.
+                $translationService->prefetch(array_column(DialogueScript::turns((string) $generation->input_text, $speakers), 'text'), $generation->source_language ?? 'en', $generation->target_language);
+            }
             $textForSpeech = match (true) {
                 $speakers === [] => $translated((string) $generation->input_text),
                 (bool) $generation->translate => DialogueScript::mapWords((string) $generation->input_text, $speakers, $translated),
@@ -271,6 +282,13 @@ class GenerateAudioJob implements ShouldQueue
             // A designed voice ("designed_{id}", App\Support\VoiceDesign) is spoken the same way,
             // on the one key whose project holds it.
             $designedVoiceId = $isDialogue ? null : DesignedVoice::idFromKey($generation->voice_name);
+            // Only a dialogue waits for the keys' next minute; on the queue, within the worker's time.
+            if (! $isDialogue) {
+                app()->forgetInstance(MinuteWait::class);
+            } elseif ($this->job !== null && $this->job->getConnectionName() !== 'sync') {
+                $wait = (int) config('services.gemini_tts.dialogue_minute_wait_seconds', 75);
+                app()->instance(MinuteWait::class, new MinuteWait($wait, $wait));
+            }
             $audio = null;
 
             if ($designedVoiceId !== null) {
@@ -563,6 +581,7 @@ class GenerateAudioJob implements ShouldQueue
             throw $e;
         } finally {
             $spend->stop();
+            app()->forgetInstance(MinuteWait::class);
         }
     }
 

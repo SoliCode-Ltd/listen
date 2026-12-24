@@ -34,7 +34,14 @@ final class SpeechText
         $keepsDot = fn (string $word, string $after): bool => str_starts_with(self::smooth($word.'.'.$after, $language), $word.'.');
         $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot);
 
-        return ['text' => self::smooth($pronounced['text'], $language), 'keep' => $pronounced['spoken']];
+        // A dialogue's names are labels: only the words after them are written out, so «د. أحمد:» stays
+        // the name its lines are found by.
+        $smooth = fn (string $words): string => self::smooth($words, $language);
+
+        return [
+            'text' => $speakers === [] ? $smooth($pronounced['text']) : DialogueScript::mapWords($pronounced['text'], $speakers, $smooth),
+            'keep' => $pronounced['spoken'],
+        ];
     }
 
     /**

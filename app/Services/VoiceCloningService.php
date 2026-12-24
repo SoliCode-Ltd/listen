@@ -15,6 +15,7 @@ use App\Support\EnglishAccents;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
+use App\Support\MinuteWait;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\ShareableAudio;
@@ -32,7 +33,6 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 /**
@@ -78,8 +78,8 @@ class VoiceCloningService
     /** Only this key: the voice id in use exists in that key's project only. */
     private ?string $pinnedKeyName = null;
 
-    /** Seconds a pinned key's limit for the minute may still be waited for (piecesOnKey()). */
-    private int $minuteWait = 0;
+    /** Whether a pinned key's limit for the minute may be waited out (piecesOnKey(), MinuteWait). */
+    private bool $waitsOutMinute = false;
 
     private const TRANSCRIPT_MODELS = [
         'gemini-3.5-flash',
@@ -421,7 +421,7 @@ class VoiceCloningService
     public function piecesOnKey(array $turns, string $voiceId, array $styles, ?string $keyName, array $texts, array &$report): array
     {
         $files = [];
-        $this->minuteWait = max(0, (int) config('services.gemini_tts.dialogue_minute_wait_seconds', 75));
+        $this->waitsOutMinute = true;
         try {
             return $this->onKey($keyName, function () use ($turns, $voiceId, $styles, $texts, &$report, &$files): array {
                 foreach ($this->speakPieces($turns, $voiceId, $styles, $texts, $report) as $index => $audio) {
@@ -440,7 +440,7 @@ class VoiceCloningService
 
             throw $e;
         } finally {
-            $this->minuteWait = 0;
+            $this->waitsOutMinute = false;
         }
     }
 
@@ -569,11 +569,11 @@ class VoiceCloningService
     private function speakPiece(string $text, string $voiceId, string $style): string
     {
         $response = $this->request('POST', '/interactions', $this->interactionPayload($text, $voiceId, $style), 90);
-        while ($this->minuteWait > 0 && self::isMinuteLimit($response)) {
-            $seconds = min($this->minuteWait, 15);
-            $this->minuteWait -= $seconds;
-            Sleep::for($seconds)->seconds();
+        while ($this->waitsOutMinute && self::isMinuteLimit($response) && MinuteWait::step()) {
             $response = $this->request('POST', '/interactions', $this->interactionPayload($text, $voiceId, $style), 90);
+        }
+        if ($this->waitsOutMinute && $response->successful()) {
+            MinuteWait::passed();
         }
 
         if (! $response->successful() && $this->shouldFallbackToGenerateContent($response)) {

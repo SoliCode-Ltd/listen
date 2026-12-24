@@ -526,7 +526,7 @@ class DashboardController extends Controller
         // A long text is made after the reply, so no time limit of the web server can
         // cut it short: the member is answered at once and the page checks on it.
         $madeAfterReply = GenerateAudioJob::runsAfterResponse($estimate['chars'], $job->is_dialogue
-            && DialogueSpeakers::takesLong((array) ($job->dialogue_metadata['speakers'] ?? []), $job->dialect, $text));
+            && DialogueSpeakers::takesLong((array) ($job->dialogue_metadata['speakers'] ?? []), $job->dialect, $text, (bool) $job->translate));
         if ($madeAfterReply) {
             GenerateAudioJob::runAfterResponse((int) $job->id);
         } else {

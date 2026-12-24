@@ -533,12 +533,16 @@ class GeminiVocalTagsTest extends TestCase
         $this->assertSame('low', $rewrites[0]['body']['generationConfig']['thinkingConfig']['thinkingLevel']);
         $this->assertStringNotContainsString('فهد:', $rewrites[0]['body']['contents'][0]['parts'][0]['text'], 'labels are not sent');
 
-        $speech = collect($bodies)->first(fn ($b) => str_contains($b['url'], 'gemini-3.8-flash-tts'));
-        $parts = $speech['body']['contents'][0]['parts'];
-        $this->assertSame(['إزيك يا صاحبي؟', 'شلونك؟', 'أنا كويس أوي'], array_column($parts, 'text'));
-        $this->assertSame(['فهد', 'سارة', 'فهد'], array_map(fn ($p) => $p['speech_metadata']['speaker'], $parts));
-        $this->assertStringContainsString('Egyptian', $parts[0]['speech_metadata']['style']);
-        $this->assertStringContainsString('Kuwaiti', $parts[1]['speech_metadata']['style']);
+        // Two dialects: each turn is a request of its own, in its speaker's voice.
+        $turns = collect($bodies)->filter(fn ($b) => str_contains($b['url'], 'gemini-3.8-flash-tts'))->map(function ($b): array {
+            $voice = $b['body']['generationConfig']['speechConfig']['voiceConfig'];
+
+            return [...$b['body']['contents'][0]['parts'][0], 'voice' => $voice['prebuiltVoiceConfig']['voiceName'] ?? $voice['voice']];
+        })->keyBy('text');
+        $this->assertSame(['إزيك يا صاحبي؟' => 'Iapetus', 'شلونك؟' => 'Kore', 'أنا كويس أوي' => 'Iapetus'], $turns->map(fn ($t) => $t['voice'])->all());
+        $this->assertStringContainsString('Egyptian', $turns['إزيك يا صاحبي؟']['speech_metadata']['style']);
+        $this->assertStringContainsString('Kuwaiti', $turns['شلونك؟']['speech_metadata']['style']);
+        $this->assertStringNotContainsString('Egyptian', $turns['شلونك؟']['speech_metadata']['style']);
     }
 
     public function test_dialogue_keeps_its_lines_when_the_rewrite_loses_one(): void

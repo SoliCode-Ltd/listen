@@ -1507,6 +1507,7 @@
           if (!synced) return;
         }
         if (!isTranslateEnabled()) syncLanguageToCurrentTextWhenTranslationOff();
+        dialogueMode?.settle();
         const rawText = String(textInput?.value || '');
         const trimmed = rawText.trim();
         const selectedChars = currentDraftBillableChars();
@@ -1621,6 +1622,7 @@
       if (translateSelect) translateSelect.value = translateToggle.checked ? '1' : '0';
       if (translateToggle.checked) restorePreferredTranslationLanguage();
       else { preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value); syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage)); }
+      dialogueMode?.settle();
       updateTranslateHint();
       syncKeepWords();
     });

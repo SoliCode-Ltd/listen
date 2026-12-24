@@ -137,13 +137,14 @@ class DialogueSpeakers
 
     /**
      * Whether a dialogue takes too long for the reply to wait (GenerateAudioJob::runsAfterResponse()):
-     * many turns read one by one, or a designed voice, whose one key may have to wait its minute out.
+     * many turns read or translated one by one, or a designed voice, whose one key may have to wait
+     * its minute out.
      *
      * @param  array<int, mixed>  $speakers
      */
-    public static function takesLong(array $speakers, ?string $dialect, string $script): bool
+    public static function takesLong(array $speakers, ?string $dialect, string $script, bool $translated = false): bool
     {
-        if (! self::spokenInTurns($speakers, $dialect)) {
+        if (! $translated && ! self::spokenInTurns($speakers, $dialect)) {
             return false;
         }
         foreach ($speakers as $speaker) {

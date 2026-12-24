@@ -232,7 +232,7 @@ class MessageReaderController extends Controller
         $isDialogue = $dialogueEnabled
             && $requestedTier !== VoiceTier::STANDARD
             && ($validated['is_dialogue'] ?? false);
-        $takesLong = $isDialogue && DialogueSpeakers::takesLong((array) ($validated['dialogue_speakers'] ?? []), $studioOptions['dialect'], $text);
+        $takesLong = $isDialogue && DialogueSpeakers::takesLong((array) ($validated['dialogue_speakers'] ?? []), $studioOptions['dialect'], $text, (bool) ($validated['translate'] ?? false));
         $afterResponse = ! $runAsync && (
             GenerateAudioJob::runsAfterResponse($estimate['chars'], $takesLong) || ! (bool) ($validated['prefer_sync'] ?? true)
         );

@@ -15,8 +15,8 @@
  *   })
  *
  * Returns { refresh(), isOn(), settle() }: refresh() when the language, the voice quality or
- * the member's own voices change; settle() before the form is sent (the names are matched
- * to the script once more).
+ * the member's own voices change; settle() after the page set the language itself and before
+ * the form is sent (voices in the text's language, names matched to the script once more).
  */
 (function () {
   'use strict';
@@ -42,7 +42,7 @@
 
     function names() {
       return Array.prototype.map.call(nameInputs, function (input, i) {
-        return String(input.value || '').trim() || (i === 0 ? 'A' : 'B');
+        return String(input.value || '').replace(/[\s:\uFF1A\uFE55]+$/, '').trim() || (i === 0 ? 'A' : 'B');
       });
     }
 
@@ -72,34 +72,52 @@
       });
     }
 
-    // Names compared as the server compares them (App\Support\DialogueScript): without vowel
-    // marks, with the letters people write for one another taken as one.
+    // Names compared as the server compares them (App\Support\DialogueScript): without spaces,
+    // vowel marks and a colon at the end, with the letters and digits people write for one
+    // another taken as one.
     function key(name) {
       return String(name || '').normalize('NFC').toLowerCase()
+        .replace(/[\s:\uFF1A\uFE55]+$/, '')
         .replace(/[\p{Mn}\p{Cf}\u0640\s]+/gu, '')
-        .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647');
+        .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647')
+        .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) & 15); });
+    }
+
+    // Before a name: a dash, bullet or number, bold text's stars, a sound or a mood
+    // («3. <ضحكة> **سلطان**:»); after it, the same but the number.
+    var BEFORE = /^[\s\p{Cf}*_\u2022\-\u2013\u2014]*(?:\p{Nd}{1,3}[.)\-][\s\p{Cf}*_]*)?(?:(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\])[\s\p{Cf}*_]*)*/u;
+    var AFTER = /(?:[\s\p{Cf}*_]|<[^<>]{1,40}>|\[[^\[\]]{1,40}\])+$/u;
+    var COLON = /[:\uFF1A\uFE55]/;
+
+    function lines() {
+      return String((opts.textarea && opts.textarea.value) || '').split(/\r\n|\n|\r/);
     }
 
     // The names lines of the script start with ("Name: …"), each once, in order: up to four
     // words with a letter in them, so a time or a link is not taken for one.
     function scriptLabels() {
       var labels = [];
-      String((opts.textarea && opts.textarea.value) || '').split(/\r\n|\n|\r/).forEach(function (line) {
-        var m = line.match(/^[\s\p{Cf}*_\u2022\-\u2013\u2014]*([^:\uFF1A\uFE55]{1,50}?)[\s\p{Cf}*_]*[:\uFF1A\uFE55](?!\/\/)/u);
-        if (!m || !/\p{L}/u.test(m[1]) || /[<>\[\].,\u060C!?\u061F]/.test(m[1]) || m[1].trim().split(/\s+/).length > 4) return;
-        if (/\d$/.test(m[1]) && /^\d/.test(line.slice(m[0].length))) return; // «الساعة 10:30»
-        var label = m[1].trim();
-        if (!labels.some(function (l) { return key(l) === key(label); })) labels.push(label);
+      lines().forEach(function (line) {
+        var at = line.search(COLON);
+        if (at < 1 || /^\/\//.test(line.slice(at + 1))) return;
+        var label = line.slice(0, at).replace(BEFORE, '').replace(AFTER, '');
+        if (!/\p{L}/u.test(label) || label.length > 50 || label.split(/\s+/).length > 4) return;
+        // A sentence before the colon is no name; a title is part of one («د. أحمد»).
+        if (/[<>\[\],\u060C!?\u061F]|\p{L}{4,}\./u.test(label)) return;
+        if (/\p{Nd}$/u.test(label) && /^\p{Nd}/u.test(line.slice(at + 1))) return; // «الساعة 10:30»
+        if (!uses(labels, label)) labels.push(label);
       });
       return labels;
     }
 
-    // Whether a line of the script starts with this name and a colon, whatever the name holds («د. أحمد»).
+    // Whether a line of the script starts with this name and a colon, whatever the name holds.
     function hasLine(name) {
       var wanted = key(name);
-      return wanted !== '' && String((opts.textarea && opts.textarea.value) || '').split(/\r\n|\n|\r/).some(function (line) {
-        for (var at = line.search(/[:\uFF1A\uFE55]/), from = at; from !== -1 && at !== -1; from = line.slice(at + 1).search(/[:\uFF1A\uFE55]/), at = from === -1 ? -1 : at + 1 + from) {
-          if (key(line.slice(0, at).replace(/^[\s\p{Cf}*_\u2022\-\u2013\u2014]+|[\s\p{Cf}*_]+$/gu, '')) === wanted) return true;
+      return wanted !== '' && lines().some(function (line) {
+        for (var at = 0; at < line.length; at++) {
+          if (!COLON.test(line[at])) continue;
+          var before = line.slice(0, at);
+          if (key(before) === wanted || key(before.replace(BEFORE, '').replace(AFTER, '')) === wanted) return true;
         }
         return false;
       });
@@ -154,7 +172,9 @@
       notice.hidden = said === '';
     }
 
+    var shownLanguage = null;
     function renderVoices() {
+      shownLanguage = opts.language();
       var voices = opts.voices(opts.language()) || [];
       var own = (opts.own ? opts.own() : []) || [];
       voiceSelects.forEach(function (select, i) {
@@ -230,7 +250,12 @@
       opts.textarea.addEventListener('input', function () { if (toggle.checked && notice && !notice.hidden) updateNotice(scriptLabels()); });
       opts.textarea.addEventListener('change', settle);
     }
-    function settle() { if (!root.hidden && toggle.checked) matchScript(); }
+    // The page also changes the language itself (it follows the text): the speakers' voices follow it.
+    function settle() {
+      if (root.hidden || !toggle.checked) return;
+      if (shownLanguage !== opts.language()) renderVoices();
+      else matchScript();
+    }
     var exampleBtn = document.getElementById('dialogueExampleBtn');
     if (exampleBtn) {
       exampleBtn.addEventListener('click', function () {

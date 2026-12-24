@@ -9,11 +9,15 @@ use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\UsageCounter;
 use App\Models\User;
+use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\VoiceDesignService;
 use App\Support\DialogueSpeakers;
+use App\Support\MinuteWait;
+use App\Support\ShareableAudio;
 use App\Support\SpeechJoin;
+use App\Support\SpeechLoudness;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceDesign;
 use Database\Seeders\VoiceSeeder;
@@ -52,13 +56,22 @@ class DialogueTurnsTest extends TestCase
     /** How many of a designed voice's requests meet the limit for the minute first. */
     private int $minuteLimits = 0;
 
+    /** Requests a key answers in a minute (0: no limit), and those of this minute by key. */
+    private int $perMinute = 0;
+
+    /** @var array<string, int> */
+    private array $asked = [];
+
+    /** Seconds of sound each answer holds. */
+    private float $seconds = 1.0;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         Storage::fake('public');
         Storage::fake('local');
-        Sleep::fake();
+        Sleep::fake(syncWithCarbon: true);
         $this->seed(VoiceSeeder::class);
         SiteSetting::set('tts_mode', TtsRoutingService::MODE_HYBRID, 'tts');
         SiteSetting::set('voice_design_audience', VoiceDesign::AUDIENCE_EVERYONE);
@@ -76,6 +89,13 @@ class DialogueTurnsTest extends TestCase
         Http::fake(function (Request $request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $body = $request->data();
+            if ($this->perMinute > 0 && (str_ends_with($path, '/interactions') || isset($body['generationConfig']['speechConfig']))) {
+                $minute = ($request->header('x-goog-api-key')[0] ?? '').'|'.intdiv(now()->getTimestamp(), 60);
+                $this->asked[$minute] = ($this->asked[$minute] ?? 0) + 1;
+                if ($this->asked[$minute] > $this->perMinute) {
+                    return Http::response(['error' => ['code' => 429, 'message' => 'Rate limit exceeded (limit: 10 requests per minute).', 'status' => 'RESOURCE_EXHAUSTED']], 429);
+                }
+            }
             if (str_ends_with($path, '/interactions')) {
                 if ($this->minuteLimits > 0) {
                     $this->minuteLimits--;
@@ -272,6 +292,110 @@ class DialogueTurnsTest extends TestCase
         $this->assertStringNotContainsString('Delivery cues', $byText['طيب.']);
     }
 
+    public function test_a_title_in_a_name_and_a_year_before_one_do_not_lose_the_speaker(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        foreach ([['د. أحمد', 'منى', "منى: أهلاً يا دكتور.\nد. أحمد: أهلاً بيكي.\nمنى: تمام."], ['Dr. Lee', 'Mona', "Mona: Hello.\nDr. Lee: Good to see you.\nMona: Sure."], ['ض', 'م', "م: طيب\nض: عام 2024\nم: تمام"]] as [$a, $b, $script]) {
+            foreach (['ar-EG', 'ar-SA'] as $dialect) {
+                $this->spoken = [];
+                $request = $this->dialogue($sultan, $mona, ['content' => $script]);
+                $request['dialogue_speakers'] = [['name' => $a, 'voice' => $sultan, 'dialect' => 'ar-SA'], ['name' => $b, 'voice' => $mona, 'dialect' => $dialect]];
+                $generation = $this->make($member, $request);
+
+                $this->assertSame('done', $generation->status, (string) $generation->error_message);
+                $said = $dialect === 'ar-SA'
+                    ? array_column($this->spoken[0]['body']['contents'][0]['parts'], 'text')
+                    : array_column($this->spoken, 'text');
+                $this->assertCount(3, $said, $script);
+                foreach ($said as $line) {
+                    $this->assertDoesNotMatchRegularExpression('/^(?:دكتور أحمد|د\. أحمد|Dr|Mona|منى|م|ض)\b.*:/u', $line);
+                }
+            }
+        }
+    }
+
+    public function test_a_long_dialogue_waits_for_the_keys_next_minute_instead_of_failing(): void
+    {
+        $this->perMinute = 10;
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        $lines = fn (int $turns): string => implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'سلطان' : 'منى').": هذا هو السطر رقم {$i} في الحوار.", range(1, $turns)));
+
+        // Three keys of ten a minute: forty turns need two minutes.
+        $generation = $this->make($member, $this->dialogue($sultan, $mona, ['content' => $lines(40)]));
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(40, $this->spoken);
+
+        // A designed voice has its one key: its thirty turns need three.
+        $this->spoken = [];
+        $generation = $this->make($member, $this->dialogue($sultan, $this->designed($member)->voiceKey(), ['content' => $lines(60)]));
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(30, array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_captain'));
+        $this->assertFalse(app()->bound(MinuteWait::class), 'nothing after it waits');
+    }
+
+    public function test_a_short_dialogue_made_in_the_reply_does_not_wait(): void
+    {
+        $this->perMinute = 1;
+        [$sultan, $mona] = $this->studioVoices();
+
+        $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => implode("\n", array_map(fn (array $l): string => $l[0].': '.$l[1], array_slice(self::LINES, 0, 6)))]));
+
+        $this->assertSame('failed', $generation->status);
+        Sleep::assertNeverSlept();
+        $this->assertSame(0, (int) UsageCounter::query()->sum('total_chars'));
+    }
+
+    public function test_one_word_answers_are_not_taken_twice(): void
+    {
+        config(['services.gemini_tts.check_pieces' => true]);
+        $this->seconds = 0.4;
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+
+        $generation = $this->make($member, $this->dialogue($sultan, $this->designed($member)->voiceKey(), ['content' => "سلطان: نعم.\nمنى: لا.\nسلطان: Yes.\nمنى: Okay."]));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(4, $this->spoken);
+    }
+
+    public function test_a_whisper_does_not_make_the_same_speakers_short_words_loud(): void
+    {
+        $rate = 24000;
+        $quiet = fn (float $seconds, int $hz, int $amplitude): array => ['bytes' => $this->tone($hz, $seconds, $rate, $amplitude), 'mime_type' => 'audio/wav'];
+        $omar = SpeechLoudness::SPEAKER;
+        $sara = 2 * SpeechLoudness::SPEAKER;
+        // Omar whispers for four seconds, then says one short word as loud as Sara.
+        $joined = SpeechJoin::toFile([$quiet(3, 300, 6000), $quiet(4, 200, 700), $quiet(3, 300, 6000), $quiet(0.5, 200, 6000)], [0.4, 0.4, 0.4], [$sara, $omar + 1, $sara, $omar], 0.4, true);
+        $made = ShareableAudio::packageFile($joined['path'], $joined['pieces']);
+        $heard = $this->heard($made['path'], 5000);
+        array_map(unlink(...), array_filter(array_unique([$joined['path'], $made['path']]), is_file(...)));
+
+        $this->assertCount(4, $heard);
+        $this->assertEqualsWithDelta($heard[0]['db'], $heard[3]['db'], 2.5, 'the short word');
+        $this->assertLessThan($heard[0]['db'] - 10, $heard[1]['db'], 'the whisper stays a whisper');
+    }
+
+    public function test_a_translated_dialogue_keeps_its_names_and_asks_for_its_turns_together(): void
+    {
+        $translator = \Mockery::mock(TranslationService::class);
+        $translator->shouldReceive('prefetch')->once()->withArgs(fn (array $turns): bool => $turns === ['Hello there', 'Welcome']);
+        $translator->shouldReceive('maybeTranslate')->andReturnUsing(fn (string $t): string => ['Hello there' => 'هلا والله', 'Welcome' => 'أهلاً بيك'][$t]);
+        $this->app->instance(TranslationService::class, $translator);
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+
+        $request = $this->dialogue($sultan, $mona, ['content' => "Omar: Hello there\nSara: Welcome", 'translate' => true]);
+        $request['dialogue_speakers'][0]['name'] = 'Omar';
+        $request['dialogue_speakers'][1]['name'] = 'Sara';
+        $generation = $this->make($member, $request);
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['هلا والله', 'أهلاً بيك'], array_column($this->spoken, 'text'));
+        $this->assertCount(2, array_unique(array_column($this->spoken, 'voice')));
+    }
+
     public function test_the_studio_offers_designed_voices_to_the_speakers(): void
     {
         $member = $this->member();
@@ -290,6 +414,7 @@ class DialogueTurnsTest extends TestCase
         $this->assertFalse(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-EG'), 'ar-SA', $script(8)));
         $this->assertTrue(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-EG'), 'ar-SA', $script(9)));
         $this->assertFalse(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-SA'), 'ar-SA', $script(40)), 'read in one go');
+        $this->assertTrue(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-SA'), 'ar-SA', $script(9), true), 'translated turn by turn');
         $this->assertTrue(DialogueSpeakers::takesLong($speakers('designed_1', null), 'ar-SA', $script(2)));
     }
 
@@ -305,7 +430,7 @@ class DialogueTurnsTest extends TestCase
         $this->spoken[] = ['path' => $path, 'key' => $request->header('x-goog-api-key')[0] ?? null, 'body' => $request->data(), 'voice' => $voice, 'text' => $text, 'style' => $style];
         $this->tones[$voice] ??= 180 + 90 * count($this->tones);
 
-        return $this->tone($this->tones[$voice], 1.0, 24000, str_starts_with($voice, 'voice_c') ? 2100 : 6000);
+        return $this->tone($this->tones[$voice], $this->seconds, 24000, str_starts_with($voice, 'voice_c') ? 2100 : 6000);
     }
 
     private function tone(int $hz, float $seconds, int $rate, int $amplitude = 6000): string
@@ -323,7 +448,7 @@ class DialogueTurnsTest extends TestCase
      *
      * @return list<array{hz: float, db: float}>
      */
-    private function heard(string $file): array
+    private function heard(string $file, int $atLeast = 8000): array
     {
         $process = new Process(['ffmpeg', '-v', 'error', '-i', $file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-']);
         $process->mustRun();
@@ -331,7 +456,7 @@ class DialogueTurnsTest extends TestCase
         $stretches = [];
         $run = [];
         foreach (array_chunk($samples, 160) as $frame) {
-            if (max(array_map('abs', $frame)) > 300) {
+            if (max(array_map('abs', $frame)) > 120) {
                 array_push($run, ...$frame);
             } elseif ($run !== []) {
                 $stretches[] = $run;
@@ -348,7 +473,7 @@ class DialogueTurnsTest extends TestCase
             }
 
             return ['hz' => $crossings / 2 / (count($middle) / 16000), 'db' => 10 * log10(array_sum(array_map(fn (int $x): int => $x * $x, $middle)) / count($middle))];
-        }, array_filter($stretches, fn (array $s): bool => count($s) > 8000)));
+        }, array_filter($stretches, fn (array $s): bool => count($s) > $atLeast)));
     }
 
     private function speakerOf(string $text): string

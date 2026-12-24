@@ -5482,6 +5482,7 @@
         preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value);
         syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage));
       }
+      dialogueMode?.settle();
       updateTranslateHint();
     });
     // "Keep my words exactly": remembered on this browser; a reused voice keeps what it was made with.
@@ -5579,6 +5580,7 @@
         history.replaceState(null, '', nextUrl);
       }
       showPickedSpeaker();
+      dialogueMode?.settle();
       return true;
     };
     updateTranslateHint();
@@ -5747,6 +5749,7 @@
       try { window.localStorage.setItem('dashboard_active_section', 'generateVoiceSection'); } catch (e) { /* no storage */ }
       history.replaceState(null, '', `${window.location.pathname}?designed_voice=${encodeURIComponent(id)}#generateVoiceSection`);
       showPickedSpeaker();
+      dialogueMode?.settle();
       return true;
     };
 

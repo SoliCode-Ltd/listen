@@ -22,6 +22,9 @@ class DialogueScriptTest extends TestCase
             'no hamza' => ['احمد: أهلاً'],
             'vowel marks' => ['أَحْمَد: أهلاً'],
             'a stretched letter' => ['أحـمد: أهلاً'],
+            'a number before it' => ['3. أحمد: أهلاً'],
+            'an Arabic number before it' => ['٣- أحمد: أهلاً'],
+            'a space inside it' => ['أح مد: أهلاً'],
         ];
     }
 
@@ -65,5 +68,40 @@ class DialogueScriptTest extends TestCase
     public function test_a_translation_changes_the_words_and_keeps_the_names(): void
     {
         $this->assertSame("سلطان: HELLO\nنورة: FINE", DialogueScript::mapWords("سلطان : hello\nنورة: fine", ['سلطان', 'نورة'], fn (string $t): string => strtoupper($t)));
+    }
+
+    public function test_a_sound_or_mood_beside_the_name_is_said_by_that_speaker(): void
+    {
+        $names = ['سلطان', 'نورة'];
+        $this->assertSame("سلطان: <ضحكة> ضحكتني\nنورة: [happily] وأنا\nسلطان: [غاضب] بس", DialogueScript::canonical("<ضحكة> سلطان: ضحكتني\n2) [happily] نورة: وأنا\nسلطان [غاضب]: بس", $names));
+    }
+
+    public function test_stars_the_speaker_says_stay(): void
+    {
+        foreach (['Sara: *888# is the code' => 'Sara: *888# is the code', 'Sara: *bold* x' => 'Sara: *bold* x', '**Sara:** *bold* x' => 'Sara: *bold* x', '**Sara**: hi' => 'Sara: hi'] as $line => $written) {
+            $this->assertSame($written, DialogueScript::canonical($line, ['Sara']));
+            $this->assertSame($written, DialogueScript::canonical($written, ['Sara']), 'read again, it stays');
+        }
+    }
+
+    public function test_a_name_with_or_without_its_space_and_in_either_digits(): void
+    {
+        $this->assertSame('عبدالله: أهلاً', DialogueScript::canonical('عبد الله: أهلاً', ['عبدالله', 'نورة']));
+        $this->assertSame('عبد الله: أهلاً', DialogueScript::canonical('عبدالله: أهلاً', ['عبد الله', 'نورة']));
+        $this->assertSame("متحدث 1: هلا\nمتحدث 2: أهلاً", DialogueScript::canonical("متحدث ١: هلا\nمتحدث ٢: أهلاً", ['متحدث 1', 'متحدث 2']));
+    }
+
+    public function test_a_name_typed_with_its_colon_finds_its_lines(): void
+    {
+        $names = ['سارة:', 'أحمد'];
+        $script = DialogueScript::canonical("سارة: كيفك\nأحمد: تمام", $names);
+        $this->assertSame([['سارة:', 'كيفك'], ['أحمد', 'تمام']], array_map(fn (array $t): array => [$t['speaker'], $t['text']], DialogueScript::turns($script, $names)));
+        $this->assertSame($names, DialogueScript::speaking($script, $names));
+    }
+
+    public function test_a_speaker_who_only_laughs_speaks(): void
+    {
+        $this->assertSame(['سلطان', 'نورة'], DialogueScript::speaking("سلطان: سمعت النكتة؟\nنورة: [ضحك]", ['سلطان', 'نورة']));
+        $this->assertSame(['سلطان'], DialogueScript::speaking("سلطان: سمعت النكتة؟\nنورة: [calm] ...", ['سلطان', 'نورة']));
     }
 }

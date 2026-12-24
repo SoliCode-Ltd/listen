@@ -18,6 +18,7 @@ use App\Support\SpeechLoudness;
 use App\Support\GeminiVocalTags;
 use App\Support\JoinPauses;
 use App\Support\KeepWords;
+use App\Support\MinuteWait;
 use App\Support\PaceAndPitch;
 use App\Support\PieceCheck;
 use App\Support\Pronunciations;
@@ -1382,7 +1383,7 @@ class GeminiTtsProvider implements TtsProviderInterface
                 if ($n === array_key_last($pieces)) {
                     $pauses[$next] = JoinPauses::betweenTurns($stretch['text'], ($stretches[$i + 1]['speaker'] ?? $stretch['speaker']) !== $stretch['speaker']);
                 }
-                $checks[$next] = ['part' => $part] + $piece['check'];
+                $checks[$next] = ['part' => $part, 'turn' => true] + $piece['check'];
                 if ($own !== null) {
                     $designed[$own][$next] = $piece;
                 } else {
@@ -1586,7 +1587,18 @@ class GeminiTtsProvider implements TtsProviderInterface
 
         for ($attempt = 0; ; $attempt++) {
             try {
-                return $this->extractAudioFromResponse($this->callGeminiApi($endpoint, $payload));
+                $audio = $this->extractAudioFromResponse($this->callGeminiApi($endpoint, $payload));
+                MinuteWait::passed();
+
+                return $audio;
+            } catch (GeminiMinuteLimitException $e) {
+                // Every key is at its limit for the minute: waited out where nobody waits on the
+                // page (a long dialogue asks once a turn), and the same piece is sent again.
+                if (! MinuteWait::step()) {
+                    throw $e;
+                }
+                $startedAt = microtime(true);
+                $attempt--;
             } catch (TransientGeminiException $e) {
                 $elapsed = microtime(true) - $startedAt;
                 if ($attempt >= $retries || $elapsed >= $retryBudgetSeconds) {
@@ -1725,6 +1737,11 @@ class GeminiTtsProvider implements TtsProviderInterface
                 throw new GeminiKeysOutException('Every Gemini TTS API key is out (HTTP ' . $response->status() . '): ' . mb_substr($response->body(), 0, 200));
             }
 
+            // The last key tried, and not every one is out for the day: some only for this minute.
+            if ($response->status() === 429 || $spendingCap || $badKey) {
+                throw new GeminiMinuteLimitException('Gemini TTS keys are at their limit for the minute (HTTP ' . $response->status() . '): ' . mb_substr($response->body(), 0, 200));
+            }
+
             if ($response->serverError()) {
                 Log::warning('Gemini TTS API returned a server error', [
                     'status' => $response->status(),
@@ -1755,7 +1772,7 @@ class GeminiTtsProvider implements TtsProviderInterface
         if ($keysOut > 0 && $keysOut === $attempts) {
             throw new GeminiKeysOutException('Every Gemini TTS API key is out (their daily quota, spending cap or a refused key).');
         }
-        throw new \RuntimeException('All Gemini TTS API keys exhausted (429 rate limit). Add more keys or wait for limits to reset.');
+        throw new GeminiMinuteLimitException('All Gemini TTS API keys exhausted (429 rate limit). Add more keys or wait for limits to reset.');
     }
 
     /**

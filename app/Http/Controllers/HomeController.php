@@ -1084,6 +1084,9 @@ class HomeController extends Controller
             );
             // As in the studio: a dialogue's names are labels, written one way and never translated.
             $speakerNames = $isDialogue ? array_map('strval', array_column((array) ($validated['dialogue_speakers'] ?? []), 'name')) : [];
+            if ($speakerNames !== [] && ($validated['translate'] ?? false)) {
+                $translationService->prefetch(array_column(DialogueScript::turns($text, $speakerNames), 'text'), $sourceLanguage, $validated['target_language']);
+            }
             $textForSpeech = match (true) {
                 $speakerNames === [] => $translated($text),
                 (bool) ($validated['translate'] ?? false) => DialogueScript::mapWords($text, $speakerNames, $translated),

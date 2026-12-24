@@ -251,6 +251,22 @@ final class SpeechLoudness
             // The parts come in order, so a speaker's turns without a mood are the first of theirs.
             $speakers[intdiv($part, self::SPEAKER)] ??= $middle;
         }
+        // A speaker whose turns without a mood are all too short to measure one by one is measured on
+        // them together, never on a whisper: that would lift the whisper and shout the short turns.
+        $plain = [];
+        foreach ($pieces as [$start, $end, $part]) {
+            if ($part % self::SPEAKER === 0 && ! isset($levels[$part])) {
+                $speaker = intdiv($part, self::SPEAKER);
+                $plain[$speaker] = [...($plain[$speaker] ?? []), ...array_column(self::within($blocks, [$start, $end], $rate), 1)];
+            }
+        }
+        foreach ($plain as $speaker => $own) {
+            $level = $own !== [] ? self::gated($own) : null;
+            unset($speakers[$speaker]);
+            if ($level !== null && $level >= self::QUIETEST_LUFS) {
+                $speakers[$speaker] = $level;
+            }
+        }
         if ($speakers === []) {
             return [];
         }

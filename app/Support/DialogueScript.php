@@ -7,9 +7,9 @@ namespace App\Support;
  * labels, for the studio's checks and for the voice.
  *
  * A label is found the way people really type it: with a space before the colon,
- * after a dash or bullet, in another letter case, with or without vowel marks and
- * hamzas («احمد :» for «أحمد»), with direction marks pasted from elsewhere. A line
- * without a label goes on with the speaker before it. canonical() writes each label
+ * after a dash, bullet or number, after a sound or a mood («<ضحكة> أحمد:»), in another
+ * letter case, with or without vowel marks, hamzas and inner spaces («احمد :» for «أحمد»),
+ * with direction marks pasted from elsewhere. A line without a label goes on with the speaker before it. canonical() writes each label
  * as "Name: ", so every later step finds the same speaker for the same line.
  * public/js/dialogue-mode.js reads labels by the same rules on the page.
  */
@@ -22,11 +22,20 @@ final class DialogueScript
     private const SAME_LETTERS = [
         'ا' => 'اأإآٱ', 'أ' => 'اأإآٱ', 'إ' => 'اأإآٱ', 'آ' => 'اأإآٱ', 'ٱ' => 'اأإآٱ',
         'ى' => 'ىي', 'ي' => 'ىي', 'ة' => 'ةه', 'ه' => 'ةه',
+        '0' => '0٠۰', '1' => '1١۱', '2' => '2٢۲', '3' => '3٣۳', '4' => '4٤۴', '5' => '5٥۵', '6' => '6٦۶', '7' => '7٧۷', '8' => '8٨۸', '9' => '9٩۹',
+        '٠' => '0٠۰', '١' => '1١۱', '٢' => '2٢۲', '٣' => '3٣۳', '٤' => '4٤۴', '٥' => '5٥۵', '٦' => '6٦۶', '٧' => '7٧۷', '٨' => '8٨۸', '٩' => '9٩۹',
     ];
+
+    /** A sound or a mood: <laugh>, [happily]. */
+    private const TAG = '(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\])';
+
+    /** Spaces, invisible marks and the stars of bold text. */
+    private const LOOSE = '\s\p{Cf}*_';
 
     /**
      * The speaker a line starts with, and what is left to say; null when the line
-     * starts with none of $names.
+     * starts with none of $names. A sound or mood written before the name, or between
+     * it and the colon, belongs to what that speaker says.
      *
      * @param  list<string>  $names
      * @return array{name: string, spoken: string}|null
@@ -36,9 +45,19 @@ final class DialogueScript
         // As written first, so two names that differ only in a hamza stay two people.
         foreach ([false, true] as $loosely) {
             foreach ($names as $name) {
-                $pattern = '/^[\s\p{Cf}*_•\-–—]*'.self::pattern($name, $loosely).'[\s\p{Cf}*_]*['.self::COLONS.'][\s\p{Cf}*_]*/u'.($loosely ? 'i' : '');
-                if ($name !== '' && preg_match($pattern, $line, $m) === 1) {
-                    return ['name' => $name, 'spoken' => trim(substr($line, strlen($m[0])))];
+                if ($name === '') {
+                    continue;
+                }
+                // A name typed with its colon («سارة:») is the name.
+                $bare = (string) preg_replace('/[\s'.self::COLONS.']+$/u', '', $name);
+                $bare = $bare === '' ? $name : $bare;
+                $pattern = '/^[\s\p{Cf}*_•\-–—]*?(?:\p{Nd}{1,3}[.)\-]['.self::LOOSE.']*?)?(?<before>(?:'.self::TAG.'['.self::LOOSE.']*?)*)(?<open>[*_]*)'
+                    .self::pattern($bare, $loosely)
+                    .'(?<after>(?:['.self::LOOSE.']|'.self::TAG.')*)['.self::COLONS.']'.($bare !== $name ? '+' : '').'(?:\k<open>)?[\s\p{Cf}]*/u'.($loosely ? 'i' : '');
+                if (preg_match($pattern, $line, $m) === 1) {
+                    preg_match_all('/'.self::TAG.'/u', $m['before'].$m['after'], $tags);
+
+                    return ['name' => $name, 'spoken' => trim(implode(' ', $tags[0]).' '.substr($line, strlen($m[0])))];
                 }
             }
         }
@@ -90,7 +109,7 @@ final class DialogueScript
     }
 
     /**
-     * The speakers who have words to say, in the order of $names.
+     * The speakers who have something to say (words, or a sound such as a laugh), in the order of $names.
      *
      * @param  list<string>  $names
      * @return list<string>
@@ -99,7 +118,7 @@ final class DialogueScript
     {
         $said = [];
         foreach (self::turns($script, $names) as $turn) {
-            if ($turn['named'] && GeminiVocalTags::hasWords($turn['text'])) {
+            if ($turn['named'] && (GeminiVocalTags::hasWords($turn['text']) || self::hasSound($turn['text']))) {
                 $said[$turn['speaker']] = true;
             }
         }
@@ -123,6 +142,18 @@ final class DialogueScript
         }, self::turns($script, $names)));
     }
 
+    private static function hasSound(string $text): bool
+    {
+        // Read part by part: "[laugh]" becomes a sound only there, "[calm]" a mood.
+        foreach (GeminiVocalTags::parts($text, true) as $part) {
+            if (preg_match('/<[^<>]+>/u', $part['text']) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param  array<int, mixed>  $names
      * @return list<string>
@@ -143,17 +174,13 @@ final class DialogueScript
         if (! $loosely) {
             return preg_quote($name, '/');
         }
-        $bare = trim((string) preg_replace('/[\p{Mn}\p{Cf}\x{0640}]+/u', '', $name));
+        $bare = (string) preg_replace('/[\s\p{Mn}\p{Cf}\x{0640}]+/u', '', $name);
         if ($bare === '') {
             return preg_quote($name, '/');
         }
 
         return implode('', array_map(function (string $letter): string {
-            if (trim($letter) === '') {
-                return '[\s\p{Cf}]*';
-            }
-
-            return (isset(self::SAME_LETTERS[$letter]) ? '['.self::SAME_LETTERS[$letter].']' : preg_quote($letter, '/')).'[\p{Mn}\p{Cf}\x{0640}]*';
+            return (isset(self::SAME_LETTERS[$letter]) ? '['.self::SAME_LETTERS[$letter].']' : preg_quote($letter, '/')).'[\s\p{Mn}\p{Cf}\x{0640}]*';
         }, mb_str_split($bare)));
     }
 }

@@ -32,6 +32,11 @@ final class PieceCheck
     /** A take over this share of what its text needs has repeated words or stalled. */
     public const LONGEST = 1.9;
 
+    /** A dialogue's turn may be this many seconds outside those shares, and holds at least this much sound. */
+    public const TURN_SLACK = 0.9;
+
+    public const SOUND_SECONDS = 0.12;
+
     /** Seconds of dead silence inside a take that no pause in its text asks for. */
     public const LONGEST_SILENCE = 3.0;
 
@@ -157,10 +162,19 @@ final class PieceCheck
      * @param  array{pace?: ?float, pitch?: ?float, floor?: ?float}  $voice
      * @return array<int, string>
      */
-    public static function problems(array $take, float $expected, array $voice = [], bool $pausesAsked = false): array
+    public static function problems(array $take, float $expected, array $voice = [], bool $pausesAsked = false, bool $turn = false): array
     {
         $problems = [];
         $share = $expected > 0 ? $take['seconds'] / $expected : null;
+        // A dialogue's turn can be one word («نعم.»), and what is expected of a text holds the breath
+        // around it as well: a second either way is no fault there, only a take with next to no sound.
+        if ($turn && $share !== null) {
+            $share = match (true) {
+                $take['seconds'] < max(self::SOUND_SECONDS, $expected * self::SHORTEST - self::TURN_SLACK) => 0.0,
+                $take['seconds'] > $expected * self::LONGEST + self::TURN_SLACK => INF,
+                default => 1.0,
+            };
+        }
         if ($share !== null && $share < self::SHORTEST) {
             $problems[] = 'short';
         }
@@ -233,7 +247,7 @@ final class PieceCheck
                 'floor' => $texts[$k]['floor'] ?? null,
             ];
             $expected = (float) ($texts[$k]['expected'] ?? 0);
-            $problems = $m === null ? [] : self::problems($m, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false));
+            $problems = $m === null ? [] : self::problems($m, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (bool) ($texts[$k]['turn'] ?? false));
             if ($problems !== []) {
                 foreach ($problems as $p) {
                     $report['reasons'][$p] = ($report['reasons'][$p] ?? 0) + 1;
@@ -247,7 +261,7 @@ final class PieceCheck
                     $again = null;
                 }
                 $second = $again === null ? null : self::measure((string) $again['bytes'], $again['mime_type'] ?? null);
-                $secondProblems = $second === null ? $problems : self::problems($second, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false));
+                $secondProblems = $second === null ? $problems : self::problems($second, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (bool) ($texts[$k]['turn'] ?? false));
                 if ($second !== null && (count($secondProblems) < count($problems)
                     || (count($secondProblems) === count($problems) && self::distance($second, $expected, $voice) < self::distance($m, $expected, $voice)))) {
                     $takes[$k] = $again;
