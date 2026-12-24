@@ -5,6 +5,7 @@ namespace App\Filament\Resources\NewsletterResource\Pages;
 use App\Filament\Resources\NewsletterResource;
 use App\Filament\Resources\NewsletterResource\Pages\Concerns\PreviewsNewsletter;
 use App\Models\Newsletter;
+use App\Services\Newsletter\AmazonShare;
 use App\Services\Newsletter\NewsletterAudience;
 use App\Services\Newsletter\NewsletterPace;
 use App\Services\Newsletter\NewsletterSender;
@@ -17,6 +18,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Components\Component;
 use Illuminate\Support\HtmlString;
 use Throwable;
 
@@ -34,6 +36,48 @@ class EditNewsletter extends EditRecord
         $state['preview_locale'] = $this->record->language ?: Newsletter::LANGUAGE_BOTH;
         $this->form->fill($state);
         $this->refreshPreview();
+    }
+
+    /**
+     * The "Send next batch" window while newsletters have a part that leaves through Amazon: two
+     * numbers, one for each service, because each has its own room. A proved address only ever
+     * counts in Amazon's number, everyone else only in the mailbox's.
+     *
+     * @return array<int, Component>
+     */
+    private function twoShares(string $summary, int $room, int $amazonRoom, NewsletterPace $pace, AmazonShare $share): array
+    {
+        $held = $share->holdReason();
+        $intro = 'This newsletter leaves two ways. Addresses a person has proved or pays with go through Amazon: lined up now, sent by themselves in the background at up to '.$share->perSecond().' a second, and not held to the mailbox\'s daily limit. Every other address goes through the mailbox, before this page finishes, inside Titan\'s limits ('.$pace->hourlyLimit().' an hour, '.$pace->dailyLimit().' a day). People who already received this newsletter are skipped. Spam reports arrive hours or days after an email: the first time, send a small number through Amazon and look at Emails → Mailbox the next day before sending the rest.';
+
+        return [
+            Placeholder::make('audience_count')
+                ->label('This newsletter')
+                ->content(new HtmlString(e($summary).'<br><br>'.e($intro))),
+            TextInput::make('amazon_size')
+                ->label('How many through Amazon this time')
+                ->integer()
+                ->required()
+                ->default($amazonRoom)
+                ->minValue(0)
+                ->maxValue($amazonRoom)
+                ->helperText($held !== null
+                    ? 'Held, so 0 for now: '.$held
+                    : 'Maximum '.number_format($amazonRoom).' right now: what is left of '.number_format($share->dailyLimit()).' in 24 hours (Emails → Mailbox). Fewer are lined up if fewer proved addresses are waiting.'),
+            TextInput::make('batch_size')
+                ->label('How many through the mailbox this time')
+                ->integer()
+                ->required()
+                ->default($room)
+                ->minValue(0)
+                ->maxValue($room)
+                ->helperText($room > 0
+                    ? 'Maximum '.$room.' right now. That is what Titan still allows ('.$pace->hourlyLimit().' per hour, '.$pace->dailyLimit().' per day). Keep this page open until these have gone.'
+                    : 'Titan\'s hourly or daily limit is already used, so 0 for now.'),
+            Checkbox::make('confirm')
+                ->label('I checked the preview and I want to send these now')
+                ->accepted(),
+        ];
     }
 
     protected function getHeaderActions(): array
@@ -115,8 +159,14 @@ class EditNewsletter extends EditRecord
                     $waiting = app(NewsletterAudience::class)->waitingCount($draft);
                     $pace = app(NewsletterPace::class);
                     $hold = $pace->holdReason();
-                    $room = $progress['queued'] > 0
-                        ? min($progress['queued'], $pace->hourlyRemaining())
+                    // What waits for Amazon goes out by itself: the mailbox's room is for the mailbox's own part.
+                    $share = app(AmazonShare::class);
+                    $amazonOpen = $share->open();
+                    $amazonRoom = $share->roomToQueue();
+                    $forAmazon = $share->queued((int) $this->record->getKey());
+                    $forMailbox = max(0, $progress['queued'] - $forAmazon);
+                    $room = $forMailbox > 0
+                        ? min($forMailbox, $pace->hourlyRemaining())
                         : $pace->availableNow();
 
                     $summary = 'Already sent: '.$progress['sent'].'.'
@@ -128,6 +178,11 @@ class EditNewsletter extends EditRecord
 
                     if ($hold !== null) {
                         $summary .= ' Paused: '.$hold;
+                    }
+                    $summary .= NewsletterResource::amazonSummary($share, $forAmazon);
+
+                    if ($amazonOpen) {
+                        return $this->twoShares($summary, $room, $amazonRoom, $pace, $share);
                     }
 
                     $limitNote = 'Titan allows '.$pace->hourlyLimit().' an hour and '.$pace->dailyLimit().' a day from this mailbox.';
@@ -155,13 +210,18 @@ class EditNewsletter extends EditRecord
                     ];
                 })
                 ->action(function (array $data): void {
+                    $forMailbox = (int) ($data['batch_size'] ?? app(NewsletterPace::class)->availableNow());
+                    // Only asked while newsletters have a part that leaves through Amazon.
+                    $forAmazon = (int) ($data['amazon_size'] ?? 0);
+                    if ($forMailbox < 1 && $forAmazon < 1) {
+                        Notification::make()->title('Nothing to send')->body('Both numbers are 0.')->warning()->send();
+
+                        return;
+                    }
+
                     try {
                         $newsletter = $this->persistDraft();
-                        $result = app(NewsletterSender::class)->sendNow(
-                            $newsletter,
-                            (int) ($data['batch_size'] ?? app(NewsletterPace::class)->availableNow()),
-                            true,
-                        );
+                        $result = app(NewsletterSender::class)->sendNow($newsletter, $forMailbox, true, $forAmazon);
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('Emails were not sent')
@@ -186,9 +246,12 @@ class EditNewsletter extends EditRecord
                         return;
                     }
 
-                    $body = 'Sent '.$result['sent'].'. Failed '.$result['failed'].'. Still queued: '.$result['queued'].'. Still waiting: '.$result['waiting'].'.';
+                    // What waits for Amazon is not this page's to finish: it goes out by itself.
+                    $forAmazon = (int) ($result['amazon_queued'] ?? 0);
+                    $stillQueued = max(0, $result['queued'] - $forAmazon);
+                    $body = 'Sent '.$result['sent'].'. Failed '.$result['failed'].'. Still queued: '.$stillQueued.'. Still waiting: '.$result['waiting'].'.';
                     $left = app(NewsletterPace::class)->availableNow();
-                    if ($result['queued'] > 0) {
+                    if ($stillQueued > 0) {
                         $body .= ' Press send again to finish the queued mail.';
                     } elseif ($result['waiting'] > 0 && $left > 0) {
                         $body .= ' Press send again. Titan still allows '.$left.' more right now.';
@@ -196,18 +259,42 @@ class EditNewsletter extends EditRecord
                     if ($result['hold'] !== null) {
                         $body .= ' Paused: '.$result['hold'];
                     }
+                    if ($forAmazon > 0) {
+                        $body .= ' Queued for Amazon: '.number_format($forAmazon).'. '.(($result['amazon_hold'] ?? null) !== null
+                            ? 'They wait because: '.$result['amazon_hold']
+                            : 'They go out by themselves in the background, starting within a minute. This page shows how far they are.');
+                    }
 
+                    $went = $result['sent'] > 0 || ($forAmazon > 0 && ($result['amazon_hold'] ?? null) === null);
                     $notification = Notification::make()
-                        ->title($result['sent'] > 0 ? 'Sent '.$result['sent'] : 'Nothing was sent')
+                        ->title($result['sent'] > 0 ? 'Sent '.$result['sent'] : ($forAmazon > 0 ? 'Queued for Amazon: '.number_format($forAmazon) : 'Nothing was sent'))
                         ->body($body)
                         ->persistent();
-                    if ($result['sent'] > 0) {
+                    if ($went) {
                         $notification->success();
                     } else {
                         $notification->danger();
                     }
                     $notification->send();
 
+                    $this->redirect(NewsletterResource::getUrl('edit', ['record' => $this->record]));
+                }),
+            Action::make('releaseAmazonShare')
+                ->label('Release newsletters through Amazon')
+                ->icon('heroicon-o-play')
+                ->color('warning')
+                ->visible(fn (): bool => app(AmazonShare::class)->holdReason() !== null)
+                ->requiresConfirmation()
+                ->modalHeading('Send newsletters through Amazon again')
+                ->modalDescription(fn (): string => (string) app(AmazonShare::class)->holdReason().' Releasing lets what waits for Amazon go on within a minute. What came back before now is not counted against it again.')
+                ->modalSubmitActionLabel('Release')
+                ->action(function (): void {
+                    app(AmazonShare::class)->release();
+                    Notification::make()
+                        ->title('Released')
+                        ->body('Newsletters go through Amazon again. What waits for Amazon goes on within a minute.')
+                        ->success()
+                        ->send();
                     $this->redirect(NewsletterResource::getUrl('edit', ['record' => $this->record]));
                 }),
             Action::make('resumeSending')

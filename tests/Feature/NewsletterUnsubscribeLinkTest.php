@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Newsletter;
 use App\Services\Newsletter\NewsletterRenderer;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
@@ -42,6 +45,42 @@ class NewsletterUnsubscribeLinkTest extends TestCase
         $this->get($link)->assertForbidden();
         $this->get($this->overHttp($link))->assertForbidden();
         $this->get($this->overHttp($this->httpsLink('reader@example.com')).'&lang=ar')->assertForbidden();
+
+        $this->assertDatabaseCount('newsletter_suppressions', 0);
+    }
+
+    public function test_a_mail_programs_own_unsubscribe_button_posts_to_the_same_link(): void
+    {
+        $link = $this->httpsLink('reader@example.com');
+
+        // One-click unsubscribe (RFC 8058): the mail program's servers post this one field, with no
+        // cookie and no form token. The address comes from the signed link, never from what is posted.
+        $this->post($this->overHttp($link), ['List-Unsubscribe' => 'One-Click', 'email' => 'someone-else@example.com'])
+            ->assertOk()
+            ->assertSee('Unsubscribed.');
+
+        $this->assertDatabaseHas('newsletter_suppressions', ['email' => 'reader@example.com']);
+        $this->assertDatabaseMissing('newsletter_suppressions', ['email' => 'someone-else@example.com']);
+
+        // No form token is asked for on this route (in a browser's own forms the site always asks).
+        $route = Route::getRoutes()->getByName('newsletter.unsubscribe');
+        $this->assertEqualsCanonicalizing(['GET', 'HEAD', 'POST'], $route->methods());
+        $this->assertContains(ValidateCsrfToken::class, $route->excludedMiddleware());
+        $this->assertContains(PreventRequestForgery::class, $route->excludedMiddleware());
+    }
+
+    public function test_a_changed_or_expired_link_is_refused_by_post_too(): void
+    {
+        $changed = str_replace('reader%40example.com', 'someone-else%40example.com', $this->httpsLink('reader@example.com'));
+        $this->post($changed, ['List-Unsubscribe' => 'One-Click'])->assertForbidden();
+        $this->post($this->overHttp($changed), ['List-Unsubscribe' => 'One-Click'])->assertForbidden();
+
+        $expired = URL::temporarySignedRoute('newsletter.unsubscribe', now()->subMinute(), ['email' => 'reader@example.com', 'lang' => 'en']);
+        $this->post($expired, ['List-Unsubscribe' => 'One-Click'])->assertForbidden();
+
+        // An unsigned post names an address and proves nothing.
+        $this->post('/newsletter/unsubscribe', ['email' => 'reader@example.com'])->assertForbidden();
+        $this->post('/newsletter/unsubscribe?email=reader%40example.com&lang=en', ['List-Unsubscribe' => 'One-Click'])->assertForbidden();
 
         $this->assertDatabaseCount('newsletter_suppressions', 0);
     }

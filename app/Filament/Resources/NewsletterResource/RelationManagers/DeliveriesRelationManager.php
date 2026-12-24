@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\NewsletterResource\RelationManagers;
 
 use App\Models\Newsletter;
+use App\Services\Newsletter\AmazonShare;
 use App\Services\Newsletter\NewsletterSender;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -60,6 +61,18 @@ class DeliveriesRelationManager extends RelationManager
                         'sending' => 'info',
                         default => 'danger',
                     }),
+                // Which service the email belongs to, and what Amazon reported about it afterwards.
+                TextColumn::make('via')
+                    ->label('Sent by')
+                    ->visible(fn (): bool => AmazonShare::routesKnown())
+                    ->formatStateUsing(fn (?string $state, $record): string => ($state === AmazonShare::AMAZON ? 'Amazon' : 'Mailbox')
+                        .match ($record->returned ?? null) {
+                            'bounce' => ' · came back',
+                            'complaint' => ' · reported as spam',
+                            default => '',
+                        })
+                    ->color(fn ($record): string => ($record->returned ?? null) !== null ? 'danger' : 'gray')
+                    ->toggleable(),
                 TextColumn::make('error')
                     ->limit(80)
                     ->tooltip(fn ($record): ?string => $record->error)

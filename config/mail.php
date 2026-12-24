@@ -128,13 +128,13 @@ return [
     ],
 
     /*
-    | Whether newsletters may be ticked for Amazon's sending service (Emails → Mailbox,
-    | App\Support\Mail\SendingService). Off on purpose: when sending through Amazon was opened,
-    | the owner confirmed to Amazon that its email goes only to people who asked for it, and
-    | members cannot yet ask for news emails. Turn it on in the same change that gives members
-    | that choice, not before.
+    | A plain off switch for newsletters through Amazon's sending service (Emails → Mailbox,
+    | App\Support\Mail\SendingService). On unless set to false. What really decides whether the
+    | Newsletters tick can be used is whether the site is reading Amazon's returned-email
+    | notices (App\Support\Mail\AmazonNotices::listening()): until a topic is saved and its
+    | subscription confirmed, the tick is shown and cannot be used.
     */
 
-    'amazon_newsletters' => false,
+    'amazon_newsletters' => (bool) env('MAIL_AMAZON_NEWSLETTERS', true),
 
 ];

@@ -25,6 +25,10 @@ class NewsletterDelivery extends Model
         'status',
         'error',
         'sent_at',
+        // "mailbox" or "amazon": which service the email belongs to (App\Services\Newsletter\AmazonShare).
+        'via',
+        // "bounce" or "complaint", when an email sent through Amazon came back or was reported.
+        'returned',
     ];
 
     protected $casts = [

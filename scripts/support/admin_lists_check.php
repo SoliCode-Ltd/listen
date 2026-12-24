@@ -531,6 +531,34 @@ if (class_exists(App\Support\Mail\NeverEmail::class)) {
         $failed++;
         printf("  FAIL  the never-email list's two conditions: %s %s\n", get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
     }
+    // The addresses the site holds by itself (Amazon's notices) are left out by a sub-question that
+    // compares two tables' text columns, and newsletters through Amazon are counted by service: both
+    // are tried here, so a fault of this database (a mix of collations, a missing column) shows now
+    // and not when a newsletter goes out. No number and no address is printed.
+    if (class_exists(App\Support\Mail\AutomaticNeverEmail::class)) {
+        if (! App\Support\Mail\AutomaticNeverEmail::ready()) {
+            echo "  --    the returned-email tables are not made yet (migration not run): nothing is read from Amazon, newsletters go by the mailbox\n";
+        } else {
+            try {
+                $members = App\Models\User::query();
+                App\Support\Mail\AutomaticNeverEmail::leaveOut($members);
+                $members->limit(1)->get(['id']);
+                // Asked directly: the site's own way of asking never fails, by design, so it would hide a fault here.
+                App\Models\NeverEmailEntry::query()->whereNull('allowed_at')->where('email', 'nobody@example.test')->exists();
+                app(App\Services\Newsletter\NewsletterAudience::class)->provedAddress('nobody@example.test');
+                $share = app(App\Services\Newsletter\AmazonShare::class);
+                $share->sentLastDay();
+                $share->queued();
+                app(App\Services\Newsletter\NewsletterPace::class)->sentToday();
+                Illuminate\Support\Facades\DB::table('newsletter_deliveries')->where('via', 'amazon')->whereNotNull('returned')->limit(1)->get(['id']);
+                App\Models\EmailNotice::query()->where('received_at', '>=', now()->subDays(7))->selectRaw('kind, count(*) as notices')->groupBy('kind')->get();
+                echo "  ok    the held addresses are left out and each service's newsletter emails are counted on this database\n";
+            } catch (Throwable $e) {
+                $failed++;
+                printf("  FAIL  the returned-email tables: %s %s\n", get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+            }
+        }
+    }
 } else {
     echo "  --    this site does not have the never-email list yet\n";
 }
