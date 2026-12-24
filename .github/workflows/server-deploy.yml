@@ -176,6 +176,15 @@ name: Server deploy
 #            and each one's voices, dialects and, for every line, whose it is and
 #            its length. Counts, ids and codes only, never a text or a name
 #            (scripts/support/dialogue_check.php).
+#   dialogue-test: staging only. Real dialogues with this server's code, asked for
+#            as the studio asks for them, for the admin email's account: input
+#            "member" is dry (nothing made), clean (deletes them), or one or more
+#            of dialects, designed, details, same and long, with commas. It prints
+#            each speech request and what the text model hears in the recording
+#            (who, which dialect, which words), and keeps the recordings with the
+#            run (scripts/support/dialogue_test.php). A request for each turn from
+#            the speech quota staging shares with live: only when the owner has
+#            said yes.
 #   content-check: makes no audio and changes nothing. Asks the reading of a
 #            text's meaning (the content check that refuses sexual content before
 #            a voice is made) for real, on the server's own text model. Input
@@ -415,7 +424,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -458,7 +467,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     # A test dub takes the server several minutes (separation, hearing, a voice for each line).
-    timeout-minutes: ${{ (inputs.mode == 'dub-test' || inputs.mode == 'agent-redteam') && 45 || (inputs.mode == 'stt-test' || inputs.mode == 'stt-check') && 30 || 15 }}
+    timeout-minutes: ${{ (inputs.mode == 'dub-test' || inputs.mode == 'dialogue-test' || inputs.mode == 'agent-redteam') && 45 || (inputs.mode == 'stt-test' || inputs.mode == 'stt-check') && 30 || 15 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -952,6 +961,19 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
+          if [ "$MODE" = dialogue-test ]; then
+            [ "$TARGET" = staging ] || { echo "dialogue-test runs on staging only"; exit 1; }
+            printf '%s' "$MEMBER" | grep -qE '^(dry|clean|(dialects|designed|details|same|long)(,(dialects|designed|details|same|long)){0,4})$' || { echo "member must be dry, clean, or some of dialects,designed,details,same,long"; exit 1; }
+            failed=0
+            mkdir -p dialogue-test
+            for C in $(printf '%s' "$MEMBER" | tr , ' '); do
+              tool dialogue_test.php | $S "$FIND; DT='$C' php" || failed=1
+              $S "$FIND; cat storage/app/listen-deploy/dialogue-test/$C.* 2>/dev/null" > "dialogue-test/$C.mp3" || true
+              [ -s "dialogue-test/$C.mp3" ] || rm -f "dialogue-test/$C.mp3"
+            done
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = keep-words-test ]; then
             printf '%s' "$MEMBER" | grep -qE '^(clean|(dry|make):(sample|[0-9]+(,[0-9]+){0,4}))$' || { echo "member must be dry:<voice ids>, make:<voice ids> or clean"; exit 1; }
             failed=0
@@ -1303,6 +1325,14 @@ jobs:
         with:
           name: dub-test
           path: dub-test/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Keep the test dialogues with the run
+        if: always() && inputs.mode == 'dialogue-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dialogue-test
+          path: dialogue-test/
           if-no-files-found: ignore
           retention-days: 3
       - name: Keep the test design's takes with the run
