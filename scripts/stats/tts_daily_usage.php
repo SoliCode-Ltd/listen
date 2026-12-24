@@ -16,6 +16,8 @@
  * and is left out, as the limits leave it out.
  */
 
+use App\Support\DemoAllowance;
+use App\Support\FreeAllowance;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -111,6 +113,42 @@ if (Schema::hasTable('demo_voice_generations')) {
         });
 }
 
+// What the speech provider was really asked, a day: a long text or a dialogue is several calls.
+foreach (['audio_generations' => 'paid', 'demo_voice_generations' => 'demo'] as $table => $source) {
+    if (! Schema::hasColumn($table, 'api_calls')) {
+        continue;
+    }
+    DB::table($table)->where('created_at', '>=', $since)->whereNotNull('api_calls')
+        ->selectRaw('date(created_at) as d, coalesce(sum(api_calls), 0) as n')->groupBy('d')->get()
+        ->each(function ($r) use (&$days, $source): void {
+            if (isset($days[$r->d])) {
+                $days[$r->d]['provider_calls'] = ($days[$r->d]['provider_calls'] ?? 0) + (int) $r->n;
+                $days[$r->d]['provider_calls_'.$source] = (int) $r->n;
+            }
+        });
+}
+$days = array_map(fn (array $d): array => $d + ['provider_calls' => 0, 'provider_calls_paid' => 0, 'provider_calls_demo' => 0], $days);
+
+// The free demo by person: how much of the allowance people use (counts and shares only).
+$demoPeople = [];
+if (Schema::hasTable('demo_voice_generations')) {
+    $allowance = DemoAllowance::chars();
+    $used = DB::table('demo_voice_generations')->where('created_at', '>=', $since)->whereNotNull('user_id')
+        ->selectRaw('user_id, sum(billable_chars) as chars, count(*) as voices')->groupBy('user_id')->get();
+    $people = max(1, $used->count());
+    $share = fn (callable $is): float => round(100 * $used->filter($is)->count() / $people, 1);
+    $demoPeople = [
+        'allowance_now' => $allowance,
+        'free_plan_gives_monthly_characters' => FreeAllowance::freePlanGivesMonthlyChars(),
+        'people' => $used->count(),
+        'voices_each' => round($used->sum('voices') / $people, 1),
+        'characters_each' => (int) round($used->sum('chars') / $people),
+        'percent_used_90_or_more' => $share(fn ($r): bool => $r->chars >= 0.9 * $allowance),
+        'percent_used_half_to_90' => $share(fn ($r): bool => $r->chars >= 0.5 * $allowance && $r->chars < 0.9 * $allowance),
+        'percent_used_under_half' => $share(fn ($r): bool => $r->chars < 0.5 * $allowance),
+    ];
+}
+
 ksort($days);
 $days = array_values($days);
 
@@ -150,7 +188,10 @@ echo json_encode([
         'gemini_requests' => $summarise('gemini_requests'),
         'google_chars' => $summarise('google_chars'),
         'demo_chars' => $summarise('demo_chars'),
+        'provider_calls' => $summarise('provider_calls'),
+        'provider_calls_demo' => $summarise('provider_calls_demo'),
     ],
+    'demo_people' => $demoPeople,
     'busiest_days' => array_slice($busiest, 0, 10),
     'days' => $days,
     'notes' => $notes,
