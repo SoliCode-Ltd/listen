@@ -83,6 +83,9 @@ class DialogueTurnsTest extends TestCase
     /** @var array<string, string> the one key that holds a voice */
     private array $livesOn = [];
 
+    /** @var array<string, int> how often a key without the voice was asked for it */
+    private array $askedInVain = [];
+
     /** @var array<string, int> how many answers a key still has today */
     private array $keyLeft = [];
 
@@ -139,6 +142,7 @@ class DialogueTurnsTest extends TestCase
             $asks = $request->header('x-goog-api-key')[0] ?? '';
             foreach ($this->livesOn as $voice => $home) {
                 if ($asks !== $home && str_contains((string) json_encode($body), '"'.$voice.'"')) {
+                    $this->askedInVain[$asks] = ($this->askedInVain[$asks] ?? 0) + 1;
                     return Http::response(['error' => ['code' => 404, 'message' => 'Voice not found.', 'status' => 'NOT_FOUND']], 404);
                 }
             }
@@ -325,7 +329,7 @@ class DialogueTurnsTest extends TestCase
         $member = $this->member();
         [$sultan] = $this->studioVoices();
         $cloned = $this->cloned($member, ['key_name' => null]);
-        $this->livesOn = ['voice_mona' => 'k2'];
+        $this->livesOn = ['voice_mona' => 'k3'];
         $this->perMinute = 10;
         $lines = implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'سلطان' : 'منى').": هذا هو السطر رقم {$i} في الحوار.", range(1, 50)));
 
@@ -334,8 +338,23 @@ class DialogueTurnsTest extends TestCase
         $this->assertSame('done', $generation->status, (string) $generation->error_message);
         $hers = array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_mona');
         $this->assertCount(25, $hers, 'each turn once');
-        $this->assertSame(['k2'], array_values(array_unique(array_column($hers, 'key'))));
-        $this->assertSame(['key_name' => 'GEMINI_TTS_API_KEY_2'], $cloned->fresh()->metadata, 'remembered, and no copy made');
+        $this->assertSame(['k3'], array_values(array_unique(array_column($hers, 'key'))));
+        $this->assertSame(['k1' => 6, 'k2' => 6], $this->askedInVain, 'the first turns only, not all twenty-five');
+        $this->assertSame(['key_name' => 'GEMINI_TTS_API_KEY_3'], $cloned->fresh()->metadata, 'remembered, and no copy made');
+    }
+
+    public function test_an_older_cloned_voice_read_alone_is_found_on_its_key_too(): void
+    {
+        $member = $this->member();
+        $cloned = $this->cloned($member, ['key_name' => null]);
+        $this->livesOn = ['voice_mona' => 'k3'];
+
+        $result = app(VoiceCloningService::class)->synthesizeForVoice($cloned, 'هذه جملة واحدة لوحدها.');
+
+        $this->assertNotSame('', $result['audio_content']);
+        $this->assertSame(['k3'], array_column($this->spoken, 'key'));
+        $this->assertSame(['k1' => 2, 'k2' => 2], $this->askedInVain);
+        $this->assertSame(['key_name' => 'GEMINI_TTS_API_KEY_3'], $cloned->fresh()->metadata, 'remembered, and no copy made');
     }
 
     public function test_a_cloned_voice_with_no_dialect_of_its_own_takes_the_main_one(): void
