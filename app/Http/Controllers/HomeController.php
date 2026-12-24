@@ -666,12 +666,17 @@ class HomeController extends Controller
             'pageContent' => $content,
             'faqItems' => $content['faqs'] ?? [],
             'ctaPrimaryUrl' => $request->user()
-                ? route('dashboard').($feature === 'speech-to-text' ? '#transcribeSection' : '')
+                ? route('dashboard').match ($feature) {
+                    'speech-to-text' => '#transcribeSection',
+                    'voice-design' => '#voiceDesignSection',
+                    default => '',
+                }
                 : route('register'),
             // Speech to text has no voices to play: the page is its words alone.
             'samples' => $feature === 'speech-to-text' ? null : $this->seoSamples(match ($feature) {
                 'two-voice-dialogue' => 'dialogue',
                 'voice-cloning' => 'cloning',
+                'voice-design' => 'design',
                 'text-to-speech-pronunciation' => 'pronunciation',
                 default => 'emotions',
             }, $locale),
@@ -2499,6 +2504,20 @@ class HomeController extends Controller
                 }
                 $title = $isArabic ? 'استمع إلى صوت مستنسخ' : 'Hear a cloned voice';
                 $note = '';
+            } elseif ($kind === 'design') {
+                // Voice Design's example characters, each beside the description it came from: the
+                // page's language first, then a taste of the other.
+                $order = $isArabic
+                    ? ['fusha_narrator', 'cairo_grandma', 'gulf_commentator', 'levant_storyteller', 'desert_ghoul', 'trailer_voice', 'british_ceo']
+                    : ['trailer_voice', 'british_ceo', 'southern_woman', 'angry_pirate', 'evil_ogre', 'little_mouse', 'cairo_grandma'];
+                $voices = array_column(VoiceDesign::examples($locale), null, 'key');
+                foreach ($order as $key) {
+                    if (($voices[$key]['clip'] ?? null) !== null) {
+                        $picked[] = $voices[$key] + ['kind' => 'designed', 'caption' => (string) __('ui.samples.designed_from')];
+                    }
+                }
+                $title = $isArabic ? 'من وصف مكتوب إلى صوت' : 'From a written description to a voice';
+                $note = $isArabic ? 'على كل بطاقة وصف الشخصية، ثم ما تقوله بصوتها.' : 'Each card shows the character\'s description, then what it says in its own voice.';
             } elseif ($kind === 'pronunciation') {
                 // The panel's own examples: one written word, said each way it can be saved.
                 $words = [

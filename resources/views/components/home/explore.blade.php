@@ -25,6 +25,8 @@
     'arabic_tts' => '<path d="M4 7V5h16v2M9 19h6M12 5v14"/>',
     'tts' => '<path d="M4 10v4h3l4 3.5v-11L7 10z"/><path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/>',
     'cloning' => '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    // A pencil writing a voice.
+    'design' => '<path d="M4 20l1-4L15.5 5.5l3 3L8 19l-4 1z"/><path d="M13.5 7.5l3 3M15 20h1M18 17.5v5M21 19v2"/>',
     'dialogue' => '<path d="M4 5h11v8H8l-4 3z"/><path d="M15 9h5v8l-3-2h-6v-2"/>',
     'pron' => '<path d="M4 6h10M4 11h7M4 16h5"/><path d="M14.5 19.5l5.6-5.6-2-2-5.6 5.6V19.5z"/>',
     'stt' => '<path d="M5 9v6M8.5 6v12M12 9v6"/><path d="M15 8h5M15 12h5M15 16h3"/>',
@@ -36,7 +38,7 @@
     ['key' => 'arabic_tts', 'url' => route('seo.text-to-speech-arabic')],
     ...($exAr ? [] : [['key' => 'tts', 'url' => route('seo.text-to-speech')]]),
   ];
-  foreach (['voice-cloning' => 'cloning', 'two-voice-dialogue' => 'dialogue', 'text-to-speech-pronunciation' => 'pron', 'speech-to-text' => 'stt'] as $exSlug => $exKey) {
+  foreach (['voice-cloning' => 'cloning', 'voice-design' => 'design', 'two-voice-dialogue' => 'dialogue', 'text-to-speech-pronunciation' => 'pron', 'speech-to-text' => 'stt'] as $exSlug => $exKey) {
     if (\App\Support\SeoFeaturePages::available($exSlug)) {
       $exUses[] = ['key' => $exKey, 'url' => route('seo.feature', ['feature' => $exSlug])];
     }

@@ -210,6 +210,24 @@ final class StudioFacts
     }
 
     /**
+     * The plans on sale with Voice Design, cheapest first, each with what it lets a member keep, as
+     * the pricing page says it: «Pro (10 voices)». Empty while designing is not public.
+     *
+     * @return array<int, string>
+     */
+    public static function voiceDesignPlans(string $locale): array
+    {
+        if (! self::voiceDesign()) {
+            return [];
+        }
+
+        return self::onSale()->filter(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan))
+            ->map(fn (Plan $plan): string => self::planName($plan, $locale).' ('.mb_strtolower(PlanPricingLines::designValue(
+                VoiceDesign::isUnlimited($plan), VoiceDesign::monthlyLimit($plan), VoiceDesign::maxVoices($plan), $locale,
+            )).')')->values()->all();
+    }
+
+    /**
      * Which of a member's own voices can speak in a dialogue: a kind counts while it is open to
      * everyone and one plan on sale has it together with dialogue. In the studio only; the
      * developer API takes studio voices as speakers.
