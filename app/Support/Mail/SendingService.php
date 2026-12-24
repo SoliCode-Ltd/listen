@@ -55,13 +55,31 @@ class SendingService
             return [];
         }
 
-        return array_values(array_intersect(self::KINDS, is_array($saved) ? $saved : []));
+        return array_values(array_intersect(self::offered(), is_array($saved) ? $saved : []));
+    }
+
+    /**
+     * Whether this kind can be sent through Amazon at all. Newsletters cannot yet: the owner
+     * confirmed to Amazon that its email goes only to people who asked for it, and members cannot
+     * yet ask for news emails (config mail.amazon_newsletters). A saved tick for a kind that is
+     * not on offer counts for nothing.
+     */
+    public static function offers(string $kind): bool
+    {
+        return in_array($kind, self::KINDS, true)
+            && ($kind !== self::NEWSLETTER || (bool) config('mail.amazon_newsletters', false));
+    }
+
+    /** @return list<string> */
+    public static function offered(): array
+    {
+        return array_values(array_filter(self::KINDS, fn (string $kind): bool => self::offers($kind)));
     }
 
     /** @param  array<int, mixed>  $kinds */
     public static function saveKinds(array $kinds): void
     {
-        SiteSetting::set(self::SETTING, json_encode(array_values(array_intersect(self::KINDS, $kinds))), AmazonSes::GROUP);
+        SiteSetting::set(self::SETTING, json_encode(array_values(array_intersect(self::offered(), $kinds))), AmazonSes::GROUP);
     }
 
     /** Whether this kind of email leaves through Amazon now: it is ticked, and Amazon's details are saved and readable. */

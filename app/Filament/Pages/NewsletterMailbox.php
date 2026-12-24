@@ -111,7 +111,7 @@ class NewsletterMailbox extends Page implements HasForms
                     ])
                     ->columns(2),
                 Section::make('2. Amazon sending service')
-                    ->description('Optional. Tick a kind of email to send it through Amazon instead of the mailbox. With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox. The mailbox\'s provider closes sending for the day after ten emails come back; email sent through Amazon comes back to Amazon instead. Tick nothing until Amazon has allowed sending to everyone: a new Amazon account is in test mode, where it only sends to addresses confirmed in Amazon, so account emails and newsletters would not reach members.')
+                    ->description('Optional. Tick a kind of email to send it through Amazon instead of the mailbox. With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox. The mailbox\'s provider closes sending for the day after ten emails come back; email sent through Amazon comes back to Amazon instead. Send a test through Amazon before you tick anything. If Amazon answers that an address is not verified, its account is still in test mode, where it only sends to addresses confirmed in Amazon: tick nothing until Amazon has allowed sending to everyone.')
                     ->schema([
                         CheckboxList::make('amazon_kinds')
                             ->label('What goes through Amazon')
@@ -123,8 +123,11 @@ class NewsletterMailbox extends Page implements HasForms
                             ->descriptions([
                                 SendingService::SIGN_IN => 'The link that confirms an address, and the link to choose a new password. If Amazon does not take one, that email is sent by the mailbox instead, so a member can always get in.',
                                 SendingService::ACCOUNT => 'About a member\'s own plan: welcome, plan change, cancellation, reminders, credits ended, purchase follow-ups, billing notices.',
-                                SendingService::NEWSLETTER => 'Every newsletter and its examples. The newsletter\'s own limits (a minute, an hour, a day) stay as they are.',
+                                SendingService::NEWSLETTER => SendingService::offers(SendingService::NEWSLETTER)
+                                    ? 'Every newsletter and its examples. The newsletter\'s own limits (a minute, an hour, a day) stay as they are.'
+                                    : 'Not available yet: newsletters are sent by the mailbox. Amazon was told that its email goes only to people who asked for it, and members cannot yet ask for news emails.',
                             ])
+                            ->disableOptionWhen(fn (string $value): bool => ! SendingService::offers($value))
                             ->columnSpanFull(),
                         Select::make('amazon_region')
                             ->label('Amazon region')

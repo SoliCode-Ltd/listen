@@ -127,4 +127,14 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Listen'),
     ],
 
+    /*
+    | Whether newsletters may be ticked for Amazon's sending service (Emails → Mailbox,
+    | App\Support\Mail\SendingService). Off on purpose: when sending through Amazon was opened,
+    | the owner confirmed to Amazon that its email goes only to people who asked for it, and
+    | members cannot yet ask for news emails. Turn it on in the same change that gives members
+    | that choice, not before.
+    */
+
+    'amazon_newsletters' => false,
+
 ];

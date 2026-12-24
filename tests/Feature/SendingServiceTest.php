@@ -56,6 +56,41 @@ class SendingServiceTest extends TestCase
 
         // What a server's own settings might say: Amazon must not send under this.
         config(['mail.from.address' => 'server@elsewhere.example', 'mail.from.name' => 'Server']);
+
+        // As it will be once members can ask for news emails. As it ships (newsletters not on
+        // offer for Amazon) is its own test below.
+        config(['mail.amazon_newsletters' => true]);
+    }
+
+    public function test_newsletters_cannot_be_ticked_for_amazon_until_members_can_ask_for_news_emails(): void
+    {
+        // The setting as it ships.
+        config(['mail.amazon_newsletters' => false]);
+        $this->assertFalse((bool) (require base_path('config/mail.php'))['amazon_newsletters']);
+        $this->amazonIsReady();
+
+        // Not on offer, so a tick for it is not saved...
+        $this->assertSame([SendingService::SIGN_IN, SendingService::ACCOUNT], SendingService::offered());
+        SendingService::saveKinds([SendingService::SIGN_IN, SendingService::NEWSLETTER]);
+        $this->assertSame([SendingService::SIGN_IN], SendingService::kinds());
+
+        // ...and one saved some other way counts for nothing: the mailbox sends the newsletter.
+        SiteSetting::set(SendingService::SETTING, json_encode([SendingService::NEWSLETTER, SendingService::ACCOUNT]), AmazonSes::GROUP);
+        SiteSetting::flushGroupCache(AmazonSes::GROUP);
+        $this->assertSame([SendingService::ACCOUNT], SendingService::kinds());
+        $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
+        $this->assertFalse(SendingService::for(SendingService::NEWSLETTER)->amazon);
+        $this->assertTrue(SendingService::for(SendingService::ACCOUNT)->amazon);
+
+        // The page shows the tick, says why it cannot be used, and saving it changes nothing.
+        $admin = User::factory()->create(['is_admin' => true]);
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->assertSee('Not available yet: newsletters are sent by the mailbox.')
+            ->assertDontSee('Every newsletter and its examples.')
+            ->fillForm(['password' => 'titan-secret-pass', 'amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
+            ->call('save');
+        $this->assertNotContains(SendingService::NEWSLETTER, SendingService::kinds());
+        $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
     }
 
     public function test_with_nothing_ticked_every_email_leaves_as_before(): void
