@@ -830,7 +830,7 @@ class SeoHelper
      */
     public const SITEMAP_CACHE = 'seo.sitemap_xml';
 
-    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing', 'agents', 'whatsapp', 'tts'];
+    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing', 'agents', 'whatsapp', 'tts', VoiceDesign::GROUP];
 
     /** Crawlers that only collect pages to train AI models: kept out. */
     public const AI_TRAINING_CRAWLERS = [
@@ -923,7 +923,7 @@ class SeoHelper
             '- Live sounds inside the text: <laugh>, <sigh>, <short pause> and '.(StudioFacts::soundTags() - 3).' more are performed where they are written. Tags can be written in English or Arabic.',
             $dialoguePlans !== [] ? '- Two-voice dialogue: one recording with two speakers, each in their own voice and dialect (on '.StudioFacts::planList($dialoguePlans, 'en').').'.($ownInDialogue !== '' ? ' '.$ownInDialogue : '') : null,
             $cloning !== null ? '- Voice cloning: clone a voice from a short recording, with the speaker\'s consent, and have it speak any dialect ('.($cloning[0] === $cloning[1] ? $cloning[1] : $cloning[0].' to '.$cloning[1]).' voices, depending on the plan).' : null,
-            StudioFacts::voiceDesign() ? '- Voice design (in the studio, on the plans that include it): describe a voice in words (age, tone, character), hear several takes, keep your favourite, and use it for anything you write. Each take uses credits.' : null,
+            StudioFacts::voiceDesign() ? "- Voice design (in the studio, on the plans that include it): describe a voice in words (age, tone, accent, character), hear it, keep the one you like, and use it for anything you write, in Arabic or English. It keeps the accent it was designed with. Each take uses credits ({$base}/en/voice-design)." : null,
             $pronunciation ? '- Saved pronunciations: pick a word, mark its letters or write it the way it sounds, and save it; every new voice then says that name, brand or term the same way, in the studio, the Chrome extension and the API. Up to '.Pronunciations::LIMIT." words, on every plan; saving uses no credits ({$base}/en/text-to-speech-pronunciation)." : null,
             StudioFacts::dubbing() ? "- Video dubbing: upload a short video and every line is re-voiced in the Arabic dialect or English accent you choose, on time with the picture; the music and sound effects stay. The first video is free with a small Listen mark; plans with dubbing download it without the mark ({$base}/en/dub-my-video)." : null,
             $speechToText ? '- Speech to text: upload audio or video, paste a link or record in the browser, and every word is written out with its speaker and time, in '.StudioFacts::speechToTextLanguages().' languages including Arabic dialects; an editor plays the audio in time with the text; translate it; download TXT, SRT, VTT or DOCX. It uses the plan\'s speech to text minutes ('.implode(', ', array_map(fn (array $p): string => $p['name'].' '.number_format($p['minutes']), $sttPlans)).' minutes a month), every second of the audio, not credits'.(Transcription\TranscriptionSettings::freeTrySeconds() > 0 ? '; members on other plans can try it with one short recording' : '')." ({$base}/en/speech-to-text)." : null,

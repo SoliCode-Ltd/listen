@@ -210,6 +210,42 @@ final class StudioFacts
     }
 
     /**
+     * The plans on sale with Voice Design, cheapest first, each with what it lets a member keep, as
+     * the pricing page says it: «Pro (10 voices)». Empty while designing is not public.
+     *
+     * @return array<int, string>
+     */
+    public static function voiceDesignPlans(string $locale): array
+    {
+        if (! self::voiceDesign()) {
+            return [];
+        }
+
+        return self::onSale()->filter(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan))
+            ->map(function (Plan $plan) use ($locale): string {
+                $monthly = VoiceDesign::monthlyLimit($plan);
+                $kept = VoiceDesign::maxVoices($plan);
+                // A monthly number the voices in all never go past says nothing.
+                $monthly = $monthly < $kept ? $monthly : 0;
+                $value = PlanPricingLines::designValue(VoiceDesign::isUnlimited($plan), $monthly, $kept, $locale);
+                if ($monthly > 0) {
+                    // Both numbers hold at once: the new voices of a month, and the voices kept in all.
+                    $value .= $locale === 'ar'
+                        ? '، و'.PlanPricingLines::designValue(false, 0, $kept, $locale).' إجمالاً'
+                        : ', '.PlanPricingLines::designValue(false, 0, $kept, $locale).' in all';
+                }
+
+                return self::planName($plan, $locale).' ('.mb_strtolower($value).')';
+            })->values()->all();
+    }
+
+    /** Whether a plan on sale with Voice Design counts the voices a member keeps (one without a limit does not). */
+    public static function voiceDesignCounted(): bool
+    {
+        return self::onSale()->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan) && ! VoiceDesign::isUnlimited($plan));
+    }
+
+    /**
      * Which of a member's own voices can speak in a dialogue: a kind counts while it is open to
      * everyone and one plan on sale has it together with dialogue. In the studio only; the
      * developer API takes studio voices as speakers.

@@ -2,12 +2,14 @@
 
 namespace App\Support;
 
+use App\Services\VoiceCloningService;
+use App\Services\VoiceDesignService;
 use App\Support\Transcription\TranscriptionSettings;
 
 /**
  * One page per studio feature that people (and AI assistants) search for by name:
  * emotions, laughs and whispers written into the text; two voices in one recording;
- * cloning your own voice; saying a word your way. Every number comes from the studio itself (StudioFacts), and
+ * cloning your own voice; a voice made from a description; saying a word your way. Every number comes from the studio itself (StudioFacts), and
  * a page about a plan feature is shown only while a plan on sale includes it (saved
  * pronunciations: while they are on for everyone).
  */
@@ -18,6 +20,7 @@ final class SeoFeaturePages
         'text-to-speech-with-emotions' => ['en' => 'Emotions, laughs and whispers', 'ar' => 'المشاعر والضحك والهمس'],
         'two-voice-dialogue' => ['en' => 'Two-voice dialogue', 'ar' => 'حوار بصوتين'],
         'voice-cloning' => ['en' => 'Voice cloning', 'ar' => 'استنساخ الصوت'],
+        'voice-design' => ['en' => 'Voice design', 'ar' => 'تصميم الصوت'],
         'text-to-speech-pronunciation' => ['en' => 'Pronunciation', 'ar' => 'النُطق'],
         'speech-to-text' => ['en' => 'Speech to text', 'ar' => 'تحويل الصوت إلى نص'],
     ];
@@ -39,6 +42,7 @@ final class SeoFeaturePages
             'text-to-speech-with-emotions' => StudioFacts::emotions() > 0 && StudioFacts::soundTags() > 0,
             'two-voice-dialogue' => StudioFacts::dialoguePlans('en') !== [],
             'voice-cloning' => StudioFacts::cloning(),
+            'voice-design' => StudioFacts::voiceDesign(),
             'text-to-speech-pronunciation' => Pronunciations::enabled(),
             'speech-to-text' => StudioFacts::speechToText(),
             default => false,
@@ -101,6 +105,9 @@ final class SeoFeaturePages
             'voice-cloning' => $ar
                 ? 'استنساخ الصوت بالذكاء الاصطناعي باللهجات العربية'
                 : 'AI Voice Cloning in Arabic Dialects and English',
+            'voice-design' => $ar
+                ? 'تصميم صوت بالذكاء الاصطناعي من وصف مكتوب'
+                : 'AI Voice Design: Create a Voice from a Description',
             'text-to-speech-pronunciation' => $ar
                 ? 'نُطق الأسماء والكلمات في تحويل النص إلى صوت'
                 : 'Text to Speech Pronunciation for Names and Brands',
@@ -125,6 +132,9 @@ final class SeoFeaturePages
             'voice-cloning' => $ar
                 ? 'سجّل صوتك مرة واحدة واستخدمه في كل ما تكتبه، باللهجة العربية التي تختارها أو بالإنجليزية.'
                 : 'Record your voice once and use it for anything you write, in the Arabic dialect you choose or in English.',
+            'voice-design' => $ar
+                ? 'صِف بكلماتك الصوت الذي تتخيله: العمر والنبرة واللهجة والطبع. استمع إليه، واحتفظ به، واستخدمه لأي نص بالعربية أو بالإنجليزية.'
+                : 'Describe the voice you imagine: its age, tone, accent and attitude. Hear it, keep it and use it for anything you write, in Arabic or English.',
             'text-to-speech-pronunciation' => $ar
                 ? 'اختر كلمة من نصك، وشكّل حروفها أو اكتبها كما تُسمع، واحفظها مرة واحدة: كل صوت جديد ينطق الاسم أو العلامة التجارية كما تريد.'
                 : 'Pick a word in your text, mark its letters or write it the way it sounds, and save it once: every new voice says the name or brand your way.',
@@ -154,6 +164,7 @@ final class SeoFeaturePages
             'text-to-speech-with-emotions' => self::emotionsContent($ar),
             'two-voice-dialogue' => self::dialogueContent($ar),
             'voice-cloning' => self::cloningContent($ar),
+            'voice-design' => self::voiceDesignContent($ar),
             'text-to-speech-pronunciation' => self::pronunciationContent($ar),
             'speech-to-text' => self::speechToTextContent($ar),
             default => [],
@@ -555,6 +566,110 @@ final class SeoFeaturePages
             ],
             'cta_title' => 'Have every name said your way',
             'cta_body' => 'Create your account and save your first word with the right pronunciation.',
+        ];
+    }
+
+    /**
+     * Voice Design: a new voice made from a written description. Its own words only: a designed
+     * voice keeps the accent it was designed with, lives in the studio, and is always an adult's.
+     *
+     * @return array<string, mixed>
+     */
+    private static function voiceDesignContent(bool $ar): array
+    {
+        $locale = $ar ? 'ar' : 'en';
+        $say = fn (string $key): string => (string) trans('voice_design.'.$key, [], $locale);
+        $takes = VoiceDesign::takes();
+        $letters = number_format(VoiceDesign::MAX_DESCRIPTION);
+        $emotions = StudioFacts::emotions();
+        $styles = StudioFacts::styles();
+        $plans = StudioFacts::voiceDesignPlans($locale);
+        $hours = intdiv(VoiceDesignService::DRAFT_MINUTES, 60);
+        // A plan without a limit counts nothing.
+        $counted = StudioFacts::voiceDesignCounted();
+        // Each only while it is open to everyone and on a plan on sale.
+        $cloning = StudioFacts::cloning() && VoiceCloningService::isEnabled()
+            && VoiceCloningAccess::audience() === VoiceCloningAccess::AUDIENCE_EVERYONE;
+        $inDialogue = StudioFacts::ownDialogueVoices()['designed'];
+
+        if ($ar) {
+            $listen = $takes === 1
+                ? 'يقول الصوت الجملة التي تكتبها أنت، أو جملة من منصة إسمع تناسب الشخصية.'
+                : 'تحصل على '.($takes === 2 ? 'نسختين تقولان' : StudioFacts::arabicCount($takes, 'نسخة', 'نسخ', 'نسخة').' تقول').' الجملة نفسها، وكل نسخة صوت مستقل. النسخة الأولى هي الأقرب إلى وصفك.';
+
+            return [
+                'facts' => [
+                    ...($takes > 2 ? [[$takes, 'نسخ لكل وصف']] : []), [$letters, 'حرف للوصف'], [$emotions, 'شعوراً'], [$styles, 'أسلوب أداء'],
+                ],
+                'intro' => 'صِف الصوت الذي تتخيله: العمر والنبرة واللهجة والطبع، فتصنع منصة إسمع من وصفك صوتاً جديداً يتكلم بالعربية أو بالإنجليزية، تحتفظ به وتستخدمه في الاستوديو لأي نص تكتبه، بلا تسجيل ولا مؤدٍّ صوتي.',
+                'highlights_title' => 'كيف يعمل',
+                'highlights_intro' => 'من قسم «'.$say('nav').'» في لوحة التحكم.',
+                'highlights' => [
+                    ['title' => 'صِف الصوت', 'body' => 'جملة أو جملتان تكفيان. ويمكنك كتابة فكرة قصيرة والضغط على «'.$say('write_for_me').'» لتتحول إلى وصف كامل.'],
+                    ['title' => 'اضبطه', 'body' => 'اختر اللغة والجنس، وحدد قوة الصوت والإيقاع كما تريد.'],
+                    ['title' => $takes === 1 ? 'استمع إليه' : 'استمع وقارن', 'body' => $listen],
+                    ['title' => 'احتفظ به واستخدمه', 'body' => 'سمِّ الصوت واحفظه، فيظهر في قائمة أصواتك في الاستوديو، وتختار له الشعور وأسلوب الأداء كأي صوت آخر.'],
+                ],
+                'use_cases_title' => 'أين تستخدمه',
+                'use_cases_intro' => 'حين لا تجد الصوت الذي في خيالك.',
+                'use_cases' => [
+                    ['title' => 'شخصيات القصص والرسوم المتحركة', 'body' => 'جدّة حنون أو قرصان غاضب أو غول من حكايات الصحراء، لكل شخصية صوتها.'],
+                    ['title' => 'الكتب الصوتية والوثائقيات', 'body' => 'راوٍ بالنبرة والإيقاع اللذين يناسبان كتابك أو فيلمك.'],
+                    ['title' => 'الإعلانات والعلامات التجارية', 'body' => 'صوت من تصميمك تعود إليه في كل إعلان.'],
+                    ['title' => 'الألعاب', 'body' => 'أصوات مميزة لشخصيات بالغة، من أبطال اللعبة إلى خصومهم، دون جلسات تسجيل.'],
+                ],
+                'faqs' => [
+                    ['question' => 'كيف أصمّم صوتاً بالذكاء الاصطناعي من وصف؟', 'answer' => 'افتح «'.$say('nav').'» في لوحة التحكم، واكتب وصف الصوت، واختر اللغة، ثم اضغط «'.$say('design_button').'». استمع إلى النتيجة واحتفظ بما يعجبك.'],
+                    ['question' => 'كيف أكتب وصفاً جيداً؟', 'answer' => 'قل من هو (العمر والجنس والشخصية)، وصِف الصوت نفسه (عميق أو مشرق، ناعم أو خشن)، وسمِّ اللهجة، وأضف الطبع والإيقاع. مثال: «'.$say('examples.cairo_grandma.description').'»'],
+                    ['question' => 'هل يتكلم الصوت المصمَّم باللهجات العربية؟', 'answer' => 'نعم. اذكر اللهجة في الوصف، مثل المصرية أو الخليجية أو الشامية أو الفصحى. ويبقى الصوت باللهجة التي صُمم بها، فإن أردت لهجة أخرى فصمّم لها صوتاً آخر.'],
+                    ...($cloning ? [['question' => 'ما الفرق بين تصميم الصوت واستنساخ الصوت؟', 'answer' => 'التصميم يصنع صوتاً جديداً من وصف مكتوب، ولا يحتاج إلى تسجيل. أما الاستنساخ فيصنع نسخة من صوتك أنت، من تسجيل قصير وجملة موافقة بصوتك.']] : []),
+                    ...($inDialogue ? [['question' => 'هل يمكن استخدام الصوت المصمَّم في حوار؟', 'answer' => 'نعم، يمكن أن يتكلم به أي من المتحدثين في وضع الحوار، في الباقات التي تشمل الحوار وتصميم الصوت.']] : []),
+                    ['question' => 'أي الباقات تشمل تصميم الصوت؟', 'answer' => 'يتوفر تصميم الصوت في: '.implode('، ', $plans).'.'.($counted ? ' في الباقات ذات العدد المحدد، يُحسب كل صوت تحتفظ به، حتى لو حذفته لاحقاً.' : '').' أما النسخ التي لا تحتفظ بها فلا تُحسب، وتُحذف بعد نحو '.($hours === 2 ? 'ساعتين' : StudioFacts::arabicCount($hours, 'ساعة', 'ساعات', 'ساعة')).'.'],
+                    ['question' => 'هل يستهلك التصميم رصيداً؟', 'answer' => 'نعم. تُحسب كل نسخة من رصيدك بطول الجملة، وترى التكلفة التقديرية قبل أن تبدأ. ولا يُخصم إلا مقابل النسخ التي تصل.'],
+                    ['question' => 'هل يمكن تصميم صوت طفل أو صوت شخص معروف؟', 'answer' => 'لا. لا يمكن تصميم أصوات الأطفال ولا تقليد أشخاص حقيقيين. صِف شخصية بالغة بكلماتك.'],
+                ],
+                'cta_title' => 'صِف الصوت الذي في خيالك',
+                'cta_body' => 'أنشئ حسابك واكتب أول وصف.',
+            ];
+        }
+
+        $listen = $takes === 1
+            ? 'The take speaks the line you write, or one Listen writes to suit the character.'
+            : 'You get '.$takes.' takes saying the same line, each a voice of its own. The first follows your description most closely.';
+
+        return [
+            'facts' => [
+                ...($takes > 1 ? [[$takes, 'takes for each description']] : []), [$letters, 'characters to describe it'], [$emotions, 'emotions'], [$styles, 'performance styles'],
+            ],
+            'intro' => 'Write what the voice in your head sounds like: its age, tone, accent and attitude. Listen turns that into a new voice that speaks Arabic or English, for you to keep and use in the studio for anything you write. No recording and no voice actor.',
+            'highlights_title' => 'How it works',
+            'highlights_intro' => 'From the '.$say('nav').' section of your dashboard.',
+            'highlights' => [
+                ['title' => 'Describe the voice', 'body' => 'One or two sentences is plenty. Or type a short idea and press "'.$say('write_for_me').'" to have it written out in full.'],
+                ['title' => 'Shape it', 'body' => 'Choose the language and gender, then set how powerful and how fast the voice should be.'],
+                ['title' => $takes === 1 ? 'Listen to it' : 'Listen and compare', 'body' => $listen],
+                ['title' => 'Keep it and use it', 'body' => 'Name the voice and save it. It joins your voice list in the studio, where you choose its emotion and performance style as with any other voice.'],
+            ],
+            'use_cases_title' => 'Where it is used',
+            'use_cases_intro' => 'When no ready-made voice is the one you imagine.',
+            'use_cases' => [
+                ['title' => 'Characters for stories and animation', 'body' => 'A warm grandmother, an angry pirate, an ogre under a bridge: each with a voice of its own.'],
+                ['title' => 'Audiobooks and documentaries', 'body' => 'A narrator with the tone and pace your book or film needs.'],
+                ['title' => 'Ads and brands', 'body' => 'A voice of your own design to come back to in every ad.'],
+                ['title' => 'Games', 'body' => 'Distinct voices for grown-up heroes and villains, with no recording sessions.'],
+            ],
+            'faqs' => [
+                ['question' => 'How do I create an AI voice from a description?', 'answer' => 'Open '.$say('nav').' in your dashboard, describe the voice, choose its language and press "'.$say('design_button').'". Listen to the result and keep what you like.'],
+                ['question' => 'What makes a good voice description?', 'answer' => 'Say who they are (age, gender, character), describe the sound (deep or bright, smooth or gravelly), name the accent, and add the attitude and pace. For example: "'.$say('examples.southern_woman.description').'"'],
+                ['question' => 'Can a designed voice speak Arabic dialects?', 'answer' => 'Yes. Name the dialect in the description, such as Egyptian, Gulf, Levantine or Modern Standard Arabic. The voice keeps the accent it was designed with, so design another voice for another accent.'],
+                ...($cloning ? [['question' => 'What is the difference between voice design and voice cloning?', 'answer' => 'Voice design makes a new voice from a written description and needs no recording. Voice cloning makes a copy of your own voice, from a short recording and a consent line you speak.']] : []),
+                ...($inDialogue ? [['question' => 'Can I use a designed voice in a dialogue?', 'answer' => 'Yes. Either speaker can have one in dialogue mode, on the plans that include both dialogue and Voice Design.']] : []),
+                ['question' => 'Which plans include Voice Design?', 'answer' => 'Voice Design is included in: '.implode(', ', $plans).'.'.($counted ? ' On plans with a set number of voices, every voice you keep counts, even if you delete it later.' : '').' Takes you do not keep are not counted, and are deleted after about '.($hours === 2 ? 'two' : $hours).' hours.'],
+                ['question' => 'Does designing a voice use credits?', 'answer' => 'Yes. Each take is charged for the length of the line, and you see an estimate before you start. Only takes that arrive are charged.'],
+                ['question' => 'Can I design a child\'s voice or a famous person\'s?', 'answer' => 'No. Voices of children and of real people cannot be designed. Describe an adult character in your own words.'],
+            ],
+            'cta_title' => 'Describe the voice you have in mind',
+            'cta_body' => 'Create your account and write your first description.',
         ];
     }
 }

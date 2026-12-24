@@ -169,6 +169,7 @@ final class HouseGuide
                 # تصميم صوت من وصف
                 - في الباقات التي تشمله: القائمة [[voice_design.nav]].
                 - الخطوات: اكتب الوصف في [[voice_design.prompt_label]] (أو [[voice_design.write_for_me]])، واختر اللغة والجنس، واترك [[voice_design.line_toggle]] أو اكتب الجملة بنفسك، ثم [[voice_design.design_button]]. تُصنع عدة نسخ بالجملة نفسها: اختر المفضلة، ثم [[voice_design.keep]]، وسمّها، و[[voice_design.save]]. يُستخدم بعدها في الاستوديو مثل أي صوت عبر [[voice_design.use_in_studio]].
+                - الصوت المصمَّم يبقى باللهجة التي صُمم بها. وفي الباقات ذات العدد المحدد، كل صوت يُحتفظ به يُحسب من عدد الأصوات المصمَّمة في الباقة حتى لو حُذف.
                 - التصميم يستهلك رصيدًا (الجملة مرة لكل نسخة). لا تُصمَّم أصوات أطفال ولا تقليد أشخاص حقيقيين.
                 TXT,
                 'dubbing:dubbing' => <<<TXT
@@ -303,6 +304,7 @@ final class HouseGuide
             # Designing a voice from a description
             - On plans that include it: the [[voice_design.nav]] menu.
             - Steps: describe it under [[voice_design.prompt_label]] (or [[voice_design.write_for_me]]), choose the language and gender, leave [[voice_design.line_toggle]] on or write the line yourself, then [[voice_design.design_button]]. Several takes speak the same line: pick the favourite, [[voice_design.keep]], name it and [[voice_design.save]]. It is then used in the studio like any voice, through [[voice_design.use_in_studio]].
+            - A designed voice keeps the accent it was designed with. On plans with a set number, every voice kept counts toward the plan's number of designed voices, even once deleted.
             - Designing uses credits (the line once per take). Children's voices and imitations of real people cannot be designed.
             TXT,
             'dubbing:dubbing' => <<<TXT
