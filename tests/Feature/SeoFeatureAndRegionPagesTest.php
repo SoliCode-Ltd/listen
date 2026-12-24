@@ -230,6 +230,8 @@ class SeoFeatureAndRegionPagesTest extends TestCase
         // A monthly number holds beside the number in all; with no limit nothing is counted.
         $pro->update(['voice_design_monthly_voices' => 3]);
         $this->assertSame(['Pro (3 voices a month, 10 voices in all)', 'Studio (unlimited)'], StudioFacts::voiceDesignPlans('en'));
+        $pro->update(['voice_design_monthly_voices' => 10]);
+        $this->assertSame('Pro (10 voices)', StudioFacts::voiceDesignPlans('en')[0], 'a month as large as the whole says nothing');
         $pro->update(['voice_design_unlimited' => true]);
         SiteSetting::set('voice_design_takes', 1, VoiceDesign::GROUP);
         $en = html_entity_decode((string) $this->page('en', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);

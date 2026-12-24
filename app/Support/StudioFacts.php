@@ -225,6 +225,8 @@ final class StudioFacts
             ->map(function (Plan $plan) use ($locale): string {
                 $monthly = VoiceDesign::monthlyLimit($plan);
                 $kept = VoiceDesign::maxVoices($plan);
+                // A monthly number the voices in all never go past says nothing.
+                $monthly = $monthly < $kept ? $monthly : 0;
                 $value = PlanPricingLines::designValue(VoiceDesign::isUnlimited($plan), $monthly, $kept, $locale);
                 if ($monthly > 0) {
                     // Both numbers hold at once: the new voices of a month, and the voices kept in all.
