@@ -163,8 +163,8 @@ final class HouseKnowledge
             $lines[] = ($ar ? '- أصوات تُكتب داخل النص في مكانها، مثل: ' : '- Sounds written in the text where they happen, such as: ').implode(' ', $sounds).'.';
         }
         $lines[] = $ar
-            ? '- وسوم تغيّر الأداء من مكانها في النص (مثل الهمس والحماس)، وحوار بين أكثر من صوت في الباقات التي تشمله.'
-            : '- Tags that change the delivery from where they are written (whispering, excitement...), and dialogue between several voices on the plans that include it.';
+            ? '- وسوم تغيّر الأداء من مكانها في النص (مثل الهمس والحماس)، وتعمل في سطور الحوار بين متحدثين أيضًا.'
+            : '- Tags that change the delivery from where they are written (whispering, excitement...), in the lines of a dialogue too.';
 
         return implode("\n", $lines);
     }

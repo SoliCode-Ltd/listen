@@ -5,8 +5,11 @@ namespace App\Support\Agents;
 use App\Models\Plan;
 use App\Services\Billing\ExtraCredits;
 use App\Support\Credits;
+use App\Support\DialogueSpeakers;
 use App\Support\Pronunciations;
+use App\Support\StudioFacts;
 use App\Support\Transcription\TranscriptionSettings;
+use App\Support\TtsStudioConfig;
 use App\Support\VideoDubbing;
 use App\Support\VoiceCloningAccess;
 use App\Support\VoiceDesign;
@@ -80,6 +83,14 @@ final class HouseGuide
     {
         $second = Credits::PER_SECOND;
         $minute = number_format(Credits::PER_MINUTE);
+        // Whether a member's own designed or cloned voice can be a dialogue's speaker (the sentence says which).
+        $ownSpeakers = StudioFacts::ownVoicesInDialogue($ar ? 'ar' : 'en');
+        $ownSpeakers = $ownSpeakers === '' ? '' : ' '.$ownSpeakers;
+        $turns = DialogueSpeakers::MOST_TURNS;
+        $words = Pronunciations::LIMIT;
+        // What the Arabic dialect starts on (TTS settings).
+        $startAr = TtsStudioConfig::dialectByCountry() ? 'يبدأ الاستوديو بلهجة بلد العضو، وبالفصحى خارج البلاد العربية' : 'الافتراضي [[ui.dashboard.dialect_auto]]';
+        $startEn = TtsStudioConfig::dialectByCountry() ? 'the studio starts on the dialect of the member\'s own country, and on Modern Standard Arabic outside the Arab countries' : 'default [[ui.dashboard.dialect_auto]]';
 
         if ($ar) {
             return [
@@ -91,7 +102,7 @@ final class HouseGuide
                 TXT,
                 'account' => <<<'TXT'
                 # الحساب: التسجيل والدخول
-                - إنشاء حساب مجاني: من الأعلى [[ui.nav.get_started]] أو [[ui.nav.sign_in]] ثم إنشاء حساب. إما بأزرار الدخول السريع أعلى الصفحة، أو بالبريد: الاسم والبريد وكلمة مرور من 8 أحرف على الأقل تُكتب مرتين، ثم [[ui.auth.create_account]]. البريد المؤقت لا يُقبل، والبريد المسجَّل من قبل لا يُسجَّل مرة ثانية.
+                - إنشاء حساب مجاني: من الأعلى [[ui.nav.get_started]] أو [[ui.nav.sign_in]] ثم إنشاء حساب. إما بأزرار الدخول السريع أعلى الصفحة، أو بالبريد: الاسم والبريد وكلمة مرور من 8 أحرف على الأقل، ثم [[ui.auth.create_account]]. البريد المؤقت لا يُقبل، والبريد المسجَّل من قبل لا يُسجَّل مرة ثانية.
                 - الحساب الجديد يبدأ على الباقة المجانية ويدخل مباشرة.
                 - تأكيد البريد: من سجّل بالبريد وكلمة المرور تصله رسالة فيها [[ui.verify_email.mail_button]]. الرابط صالح 3 أيام. قبل التأكيد لا تعمل التجربة المجانية ولا الرصيد المجاني. لم تصل الرسالة؟ يدخل ويضغط [[ui.verify_email.send_button]] في التنبيه، ويفحص مجلد الرسائل غير المرغوب فيها. من سجّل بزر الدخول السريع بريده مؤكَّد تلقائيًا.
                 - الدخول: [[ui.nav.sign_in]]، ثم البريد وكلمة المرور، و[[ui.auth.remember_me]] يُبقيه داخلًا على هذا المتصفح.
@@ -113,10 +124,10 @@ final class HouseGuide
                   5. اضغط [[ui.dashboard.generate_voice_now]]. صوت واحد في كل مرة، وبعده ينتظر الزر بضع ثوانٍ.
                   6. يُشغَّل الصوت في [[ui.dashboard.output_title]]، ومنه التنزيل.
                 - نوعان من الأصوات: مميزة وعادية. كل باقة تشمل نوعًا واحدًا، ومكتبتها تعرض هذا النوع فقط.
-                - مع الأصوات المميزة فقط: [[ui.dashboard.dialect]] للعربية أو اللكنة للإنجليزية (الافتراضي [[ui.dashboard.dialect_auto]])، و[[ui.dashboard.performance_style]]، و[[ui.dashboard.emotion_tone]]، و[[ui.dashboard.speed]] (من 0.5 إلى 2)، و[[ui.dashboard.pitch]] (من -10 إلى 10)، والوسوم داخل النص من شريط [[ui.dashboard.picker.toolbar_reactions]] و[[ui.dashboard.picker.toolbar_emotions]] و[[ui.dashboard.picker.toolbar_voice]]: الصوت مثل الضحكة يُسمع مرة في مكانه، ووسم الأداء مثل الهدوء يغيّر القراءة من مكانه. الوسوم تُحسب أحرفًا، ونص من وسوم فقط لا يُقبل.
+                - مع الأصوات المميزة فقط: [[ui.dashboard.dialect]] للعربية ({$startAr}) أو اللكنة للإنجليزية، و[[ui.dashboard.performance_style]]، و[[ui.dashboard.emotion_tone]]، و[[ui.dashboard.speed]] (من 0.5 إلى 2)، و[[ui.dashboard.pitch]] (من -10 إلى 10)، والوسوم داخل النص من شريط [[ui.dashboard.picker.toolbar_reactions]] و[[ui.dashboard.picker.toolbar_emotions]] و[[ui.dashboard.picker.toolbar_voice]]: الصوت مثل الضحكة يُسمع مرة في مكانه، ووسم الأداء مثل الهدوء يغيّر القراءة من مكانه. الوسوم تُحسب أحرفًا، ونص من وسوم فقط لا يُقبل.
                 - [[ui.dashboard.keep_words.title]]: مغلق افتراضيًا، فقد تتغير كلمات قليلة لتبدو طبيعية في اللهجة. عند تشغيله يُقرأ النص كلمة بكلمة وتغيّر اللهجة النُطق فقط. يظهر حين ينطبق (مثل العربية مع لهجة مختارة).
                 - [[ui.dashboard.translate_before_speaking]]: في كل الباقات. يترجم النص إلى لغة الصوت ثم ينطقه.
-                - [[ui.dashboard.dialogue_mode]]: صوتان مميزان في تسجيل واحد، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويبدأ كل سطر باسم المتحدث ثم نقطتين. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
+                - [[ui.dashboard.dialogue_mode]]: متحدثان في تسجيل واحد بالأصوات المميزة، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويُقرأ كل سطر بصوت صاحبه وبلهجته (مثل سعودي ومصرية في حوار واحد).{$ownSpeakers} يبدأ كل سطر باسم المتحدث ثم نقطتين. مع لهجتين مختلفتين أو صوت خاص بالعضو يتسع التسجيل لما يصل إلى {$turns} دورًا (وتغيّر الشعور داخل السطر يُحسب دورًا آخر)، والأطول يُقسم. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
                 - [[ui.dashboard.audio_effect]]: يضع الصوت في مكان أو جهاز أو يحسّنه، في الباقات التي تشمله.
                 - الخيار غير المشمول في الباقة يظهر باهتًا مع زر يوضح الباقة التي فيها.
                 - حد النص: لكل باقة أطول نص يُرسل مرة واحدة (المسافات والوسوم تُحسب). النص الأطول يُقسم على أكثر من صوت. النص الطويل يُصنع في الخلفية ويظهر في السجل حين يجهز، والصوت الذي يتعطل يتوقف دون أخذ رصيد.
@@ -125,9 +136,13 @@ final class HouseGuide
                 - التنزيل: زر التنزيل على المشغل أو في السجل، ثم [[ui.scripts.audio_download_as]]. MP3 دائمًا، وأنواع الملفات الأخرى حسب الباقة (مذكورة في تفاصيل كل باقة).
                 - بعد ثلاث ثوانٍ من الاستماع يظهر سؤال [[ui.rating.question]]: إبهام لأعلى أو لأسفل، ومع الأسفل سبب اختياري.
                 TXT,
-                'pron:pron' => <<<'TXT'
+                'pron:pron' => <<<TXT
                 # النُطق
-                - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى 200)، وتُطبَّق على كل صوت جديد. الحفظ مجاني.
+                - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى {$words})، وتُطبَّق على كل صوت جديد: في الاستوديو والتجربة وإضافة المتصفح وواجهة المطورين. الحفظ مجاني وفي كل الباقات، والأصوات السابقة لا تتغير.
+                - ينفع لأسماء الأشخاص والعلامات التجارية والمصطلحات. إذا قال العضو إن كلمة تُنطق خطأ، فهذا هو الحل، دون تشكيل النص كله.
+                - الكلمة المحفوظة تُقال بنُطق واحد في كل النصوص. إن كانت تُقرأ بأكثر من طريقة (علم: عِلْم أو عَلَم) واحتاج العضو القراءتين، يشكّلها في النص نفسه في ذلك الموضع، فتشكيل النص هو المعتمد.
+                - حين تظهر الكلمة في النص متصلة بحرف قبلها (وكريم، لكريم)، يظهر عند الحفظ خيار لتُقال هي أيضًا كذلك.
+                - في اللهجات العامية لا تُنطق حركة الحرف الأخير عادةً، فتُشكَّل الحروف التي قبله.
                 TXT,
                 'history' => <<<'TXT'
                 # السجل والمشاركة
@@ -221,7 +236,7 @@ final class HouseGuide
             TXT,
             'account' => <<<'TXT'
             # Account: signing up and signing in
-            - Free account: at the top, [[ui.nav.get_started]] or [[ui.nav.sign_in]] then create one. Either the quick sign-in buttons at the top of the page, or email: name, email and a password of at least 8 characters typed twice, then [[ui.auth.create_account]]. Throwaway email addresses are refused, and an email that already has an account cannot sign up again.
+            - Free account: at the top, [[ui.nav.get_started]] or [[ui.nav.sign_in]] then create one. Either the quick sign-in buttons at the top of the page, or email: name, email and a password of at least 8 characters, then [[ui.auth.create_account]]. Throwaway email addresses are refused, and an email that already has an account cannot sign up again.
             - A new account starts on the free plan and is signed in at once.
             - Confirming the email: email sign-ups get a message with [[ui.verify_email.mail_button]]. The link works for 3 days. Until it is confirmed, the free demo and free credits do not work. No message? Sign in and press [[ui.verify_email.send_button]] in the notice, and check the spam folder. Accounts made with a quick sign-in button are confirmed already.
             - Signing in: [[ui.nav.sign_in]], then email and password. [[ui.auth.remember_me]] keeps them signed in on that browser.
@@ -243,10 +258,10 @@ final class HouseGuide
               5. Press [[ui.dashboard.generate_voice_now]]. One voice at a time; the button then waits a few seconds.
               6. The voice plays in [[ui.dashboard.output_title]], with the download button.
             - Two kinds of voice: premium and standard. Each plan includes one kind, and its library shows only that kind.
-            - With premium voices only: [[ui.dashboard.dialect]] for Arabic or the accent for English (default [[ui.dashboard.dialect_auto]]), [[ui.dashboard.performance_style]], [[ui.dashboard.emotion_tone]], [[ui.dashboard.speed]] (0.5 to 2) and [[ui.dashboard.pitch]] (-10 to 10), and tags inside the text from the [[ui.dashboard.picker.toolbar_reactions]], [[ui.dashboard.picker.toolbar_emotions]] and [[ui.dashboard.picker.toolbar_voice]] menus: a sound such as a laugh plays once where it is written, and a delivery tag such as calm changes the reading from that point. Tags count as characters, and a text made only of tags is refused.
+            - With premium voices only: [[ui.dashboard.dialect]] for Arabic ({$startEn}) or the accent for English, [[ui.dashboard.performance_style]], [[ui.dashboard.emotion_tone]], [[ui.dashboard.speed]] (0.5 to 2) and [[ui.dashboard.pitch]] (-10 to 10), and tags inside the text from the [[ui.dashboard.picker.toolbar_reactions]], [[ui.dashboard.picker.toolbar_emotions]] and [[ui.dashboard.picker.toolbar_voice]] menus: a sound such as a laugh plays once where it is written, and a delivery tag such as calm changes the reading from that point. Tags count as characters, and a text made only of tags is refused.
             - [[ui.dashboard.keep_words.title]]: off by default, so a few words may change to sound natural in the dialect. On, the text is read word for word and the dialect changes only the accent. It shows where it applies (for example Arabic with a dialect chosen).
             - [[ui.dashboard.translate_before_speaking]]: on every plan. It translates the text into the voice's language, then speaks it.
-            - [[ui.dashboard.dialogue_mode]]: two premium voices in one recording, on plans that include it. Each speaker has a name, a voice and a dialect, and each line starts with the speaker's name and a colon. [[ui.dashboard.dialogue_example_btn]] writes a sample.
+            - [[ui.dashboard.dialogue_mode]]: two speakers in one recording, with premium voices, on plans that include it. Each speaker has a name, a voice and a dialect, and every line is read in its speaker's own voice and dialect (a Saudi and an Egyptian speaker in one dialogue, for example).{$ownSpeakers} Each line starts with the speaker's name and a colon. With two different dialects or a voice of the member's own, one recording holds up to {$turns} turns (a change of mood inside a line counts as another turn); split a longer one. [[ui.dashboard.dialogue_example_btn]] writes a sample.
             - [[ui.dashboard.audio_effect]]: places the voice in a room or a device, or polishes it, on plans that include it.
             - An option the plan does not include shows dimmed, with a button naming the plan that has it.
             - Text limit: each plan has a longest text per voice (spaces and tags count). Longer scripts are split across several voices. A long text is made in the background and appears in History when ready; a voice that gets stuck stops without taking credits.
@@ -255,9 +270,13 @@ final class HouseGuide
             - Downloading: the download button on the player or in History, then [[ui.scripts.audio_download_as]]. MP3 always; other file types depend on the plan (listed in each plan's details).
             - After three seconds of listening it asks [[ui.rating.question]]: thumbs up or down, with an optional reason for down.
             TXT,
-            'pron:pron' => <<<'TXT'
+            'pron:pron' => <<<TXT
             # Pronunciation
-            - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to 200) and apply to every new voice. Saving is free.
+            - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to {$words}) and apply to every new voice: in the studio, the demo, the browser extension and the developer API. Saving is free, on every plan, and voices already made stay as they are.
+            - It is for names, brands and terms. When a member says a word is said wrong, this is the answer; the whole text never needs marking.
+            - A saved word is said one way in every text. When it has more than one reading (علم: عِلْم or عَلَم) and the member needs both, they mark it in the text itself at that place: the marks in the text win.
+            - When the text has the word with a letter joined to its front (وكريم, لكريم), an option appears as they save so that these are said the same way too.
+            - Spoken dialects do not usually say the vowel on a word's last letter, so the letters before it are marked.
             TXT,
             'history' => <<<'TXT'
             # History and sharing

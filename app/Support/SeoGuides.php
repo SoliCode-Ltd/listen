@@ -26,7 +26,7 @@ class SeoGuides
      * @var array<string, array{published: string, updated: string, samples: array{0: string, 1?: array<string, mixed>}, shots: string, dialect?: string}>
      */
     public const PAGES = [
-        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions'], 'shots' => 'general'],
+        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-24', 'samples' => ['emotions'], 'shots' => 'general'],
         'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'egyptian', 'dialect' => 'egyptian'],
         'saudi-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'saudi', 'dialect' => 'saudi'],
         'moroccan-darija-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'moroccan', 'dialect' => 'moroccan'],
@@ -271,6 +271,9 @@ class SeoGuides
         $sounds = StudioFacts::soundTags();
         $dialogue = StudioFacts::dialoguePlans($locale) !== [];
         $cloning = StudioFacts::cloning();
+        $design = StudioFacts::voiceDesign();
+        $pronunciation = Pronunciations::enabled();
+        $button = (string) trans('ui.dashboard.pron.button', [], $locale);
         $l = self::labels($locale);
 
         if ($ar) {
@@ -369,11 +372,16 @@ class SeoGuides
                             'رسائل الرد الآلي والترحيب الهاتفي.',
                         ],
                     ],
-                    $dialogue || $cloning ? [
+                    $pronunciation ? [
+                        'title' => 'أسماء وعلامات تجارية تُنطق كما تريد',
+                        'body' => ['إن كان في النص اسم أو علامة تجارية أو مصطلح لا يُنطق كما تريد، افتح «'.$button.'» فوق النص، واختر الكلمة، وشكّل حروفها أو اكتبها كما تُسمع. تحفظها مرة واحدة، فيقولها كل صوت جديد كما حددتها.'],
+                    ] : null,
+                    $dialogue || $cloning || $design ? [
                         'title' => 'ما بعد الصوت الواحد',
                         'rows' => array_values(array_filter([
-                            $dialogue ? ['حوار بصوتين', 'للمقابلات والبودكاست والإعلانات الحوارية: تكتب لكل متحدث سطره.'] : null,
+                            $dialogue ? ['حوار بصوتين', 'للمقابلات والبودكاست والإعلانات الحوارية: تكتب لكل متحدث سطره، وتختار صوته ولهجته.'] : null,
                             $cloning ? ['استنساخ الصوت', 'تسجّل عينة قصيرة من صوتك وتستخدمه في أي نص.'] : null,
+                            $design ? ['تصميم الصوت', 'تصف الصوت الذي تتخيله بالكلمات، وتسمع عدة نسخ منه، وتحتفظ بما يعجبك.'] : null,
                         ])),
                     ] : null,
                 ])),
@@ -484,11 +492,16 @@ class SeoGuides
                         'Phone greetings and menu messages.',
                     ],
                 ],
-                $dialogue || $cloning ? [
+                $pronunciation ? [
+                    'title' => 'Names and brands said your way',
+                    'body' => ['When a name, a brand or a term is not said the way you want, open '.$button.' above the text, pick the word, and mark its letters or write it the way it sounds. You save it once, and every new voice says it that way.'],
+                ] : null,
+                $dialogue || $cloning || $design ? [
                     'title' => 'Beyond a single voice',
                     'rows' => array_values(array_filter([
-                        $dialogue ? ['Two-voice dialogue', 'For interviews, podcasts and conversational ads: you write each speaker\'s lines.'] : null,
+                        $dialogue ? ['Two-voice dialogue', 'For interviews, podcasts and conversational ads: you write each speaker\'s lines and choose their voice and dialect.'] : null,
                         $cloning ? ['Voice cloning', 'Record a short sample of your own voice and use it for any script.'] : null,
+                        $design ? ['Voice design', 'Describe the voice you imagine in words, hear several takes of it, and keep the one you like.'] : null,
                     ])),
                 ] : null,
             ])),
