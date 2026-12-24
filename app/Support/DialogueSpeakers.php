@@ -20,6 +20,13 @@ class DialogueSpeakers
     /** Turns read one by one that the reply still waits for. */
     private const TURNS_IN_REPLY = 8;
 
+    /**
+     * Turns read one by one that one recording may have. Each is a request to the speech keys,
+     * whose requests for the day the whole site shares (and a designed voice has one key):
+     * this many is about what the longest single-voice text takes.
+     */
+    public const MOST_TURNS = 60;
+
     public const DIALECT_PATTERN = '/^[a-z]{2}-[A-Za-z]{2}(-[A-Za-z]{2,3})?$/';
 
     /**
@@ -44,8 +51,9 @@ class DialogueSpeakers
      * @param  array<int, mixed>  $speakers
      * @param  string|null  $language  the voices' language, to check that each voice is on sale in it
      * @param  User|null  $user  whose designed voices may speak, on $plan (none without a member)
+     * @param  string|null  $dialect  the script's, for a speaker without their own
      */
-    public static function ensureUsable(string $tier, array $speakers, string $script, string $scriptField = 'content', ?string $language = null, ?User $user = null, ?Plan $plan = null): void
+    public static function ensureUsable(string $tier, array $speakers, string $script, string $scriptField = 'content', ?string $language = null, ?User $user = null, ?Plan $plan = null, ?string $dialect = null): void
     {
         if ($tier === VoiceTier::STANDARD) {
             throw ValidationException::withMessages(['is_dialogue' => __('ui.backend.dialogue_needs_hd')]);
@@ -76,6 +84,31 @@ class DialogueSpeakers
             $silent = array_values(array_diff($names, $speaking));
             throw ValidationException::withMessages([$scriptField => __($speaking === [] ? 'ui.backend.dialogue_needs_names' : 'ui.backend.dialogue_speaker_silent', ['name' => $silent[0]])]);
         }
+
+        if (self::spokenInTurns($speakers, $dialect) && ($turns = self::readings($script, $names)) > self::MOST_TURNS) {
+            throw ValidationException::withMessages([$scriptField => __('ui.backend.dialogue_too_many_turns', ['count' => $turns, 'max' => self::MOST_TURNS])]);
+        }
+    }
+
+    /**
+     * How many times a script read turn by turn asks for speech: once for each turn, and once
+     * more where the mood changes inside it. Lines that follow each other in one voice and mood count once.
+     *
+     * @param  list<string>  $names
+     */
+    private static function readings(string $script, array $names): int
+    {
+        $count = 0;
+        $last = null;
+        foreach (DialogueScript::turns($script, $names) as $turn) {
+            foreach (GeminiVocalTags::parts($turn['text'], true) as $part) {
+                $reading = [$turn['speaker'], $part['cues']];
+                $count += $reading === $last ? 0 : 1;
+                $last = $reading;
+            }
+        }
+
+        return $count;
     }
 
     /**

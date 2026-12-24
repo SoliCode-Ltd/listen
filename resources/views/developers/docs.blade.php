@@ -451,7 +451,7 @@
         <div class="docs-row">
           <div class="docs-text">
             <h3>{{ $plain('dialogue.title') }}{!! $anchor('dialogue') !!}</h3>
-            <p>{!! $t('dialogue.body') !!}</p>
+            <p>{!! $t('dialogue.body', [], ['turns' => \App\Support\DialogueSpeakers::MOST_TURNS]) !!}</p>
           </div>
           <div class="docs-code">
             @include('developers._docs-code', ['samples' => $docs['dialogue']])

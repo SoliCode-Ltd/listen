@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
+use App\Services\VoiceCloningService;
 use App\Services\VoiceDesignService;
 use App\Support\DialogueSpeakers;
 use App\Support\MinuteWait;
@@ -24,6 +26,7 @@ use Database\Seeders\VoiceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Process\Process;
@@ -62,6 +65,9 @@ class DialogueTurnsTest extends TestCase
     /** @var array<string, int> */
     private array $asked = [];
 
+    /** @var list<string> what the translator was asked for */
+    private array $translated = [];
+
     /** A turn the engine refuses once, with a passing error of its own. */
     private string $failsOnce = '';
 
@@ -92,6 +98,12 @@ class DialogueTurnsTest extends TestCase
         Http::fake(function (Request $request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $body = $request->data();
+            if (str_contains($request->url(), 'translate.googleapis.com')) {
+                $words = (string) ($body['q'] ?? '');
+                $this->translated[] = $words;
+
+                return Http::response([[['ترجمة '.count($this->translated), $words]], null, 'en']);
+            }
             if ($this->failsOnce !== '' && str_contains((string) json_encode($body, JSON_UNESCAPED_UNICODE), $this->failsOnce)) {
                 $this->failsOnce = '';
 
@@ -446,6 +458,95 @@ class DialogueTurnsTest extends TestCase
             $this->assertCount(4, $heard);
             $this->assertEqualsWithDelta($heard[0]['db'], $heard[1]['db'], 2.0, "a {$word} s word");
         }
+    }
+
+    public function test_each_turn_is_rewritten_and_read_in_its_own_speakers_dialect(): void
+    {
+        // The rewrite is on, as on the site; each line says which dialect it was asked for in.
+        config(['services.gemini_tts.dialect_rewrite' => true]);
+        $rewriter = \Mockery::mock(VoiceCloningService::class)->makePartial();
+        $rewriter->shouldReceive('speakableText')->andReturnUsing(fn (string $text, ?string $dialect): string => implode("\n", array_map(fn (string $line): string => $line.' '.$dialect, explode("\n", $text))));
+        $this->app->instance(VoiceCloningService::class, $rewriter);
+        [$sultan, $mona] = $this->studioVoices();
+
+        $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => "سلطان: قلت لك نكتة\nمنى (ضحك): والله ضحكتني\nوكمان مرة\nسلطان: عندي غيرها\n3. منى: قول"]));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(4, $this->spoken);
+        $voices = array_column($this->spoken, 'voice');
+        $this->assertSame([$voices[0], $voices[1], $voices[0], $voices[1]], $voices);
+        $this->assertNotSame($voices[0], $voices[1]);
+        foreach (['ar-SA', 'ar-EG', 'ar-SA', 'ar-EG'] as $n => $dialect) {
+            $this->assertStringContainsString($dialect, $this->spoken[$n]['text']);
+            $this->assertStringNotContainsString($dialect === 'ar-SA' ? 'ar-EG' : 'ar-SA', $this->spoken[$n]['text']);
+            $this->assertMatchesRegularExpression($dialect === 'ar-SA' ? '/Saudi/i' : '/Egypt/i', $this->spoken[$n]['style']);
+            $this->assertDoesNotMatchRegularExpression($dialect === 'ar-SA' ? '/Egypt/i' : '/Saudi/i', $this->spoken[$n]['style']);
+        }
+        $this->assertStringContainsString('وكمان مرة', $this->spoken[1]['text']);
+    }
+
+    public function test_a_dialogue_read_turn_by_turn_has_a_most_number_of_turns(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        $lines = fn (int $turns): string => implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'سلطان' : 'منى').': لا', range(1, $turns)));
+        $ask = fn (array $request) => $this->actingAs($member)->postJson(route('dashboard.generate'), $request);
+
+        foreach ([$mona, $this->designed($member)->voiceKey()] as $second) {
+            $request = $this->dialogue($sultan, $second, ['content' => $lines(DialogueSpeakers::MOST_TURNS + 1)]);
+            if ($second !== $mona) {
+                $request['dialogue_speakers'][1]['dialect'] = 'ar-SA';
+            }
+            $ask($request)->assertStatus(422)->assertJsonValidationErrors(['content' => (string) DialogueSpeakers::MOST_TURNS]);
+        }
+        $this->assertSame([], $this->spoken);
+        $this->assertSame(0, (int) UsageCounter::query()->sum('total_chars'));
+
+        // Speakers of one dialect share their requests: no such limit.
+        $request = $this->dialogue($sultan, $mona, ['content' => $lines(DialogueSpeakers::MOST_TURNS + 1)]);
+        $request['dialogue_speakers'][1]['dialect'] = 'ar-SA';
+        $this->assertSame('done', $this->make($member, $request)->status);
+        $this->assertLessThan(10, count($this->spoken));
+    }
+
+    public function test_the_extension_never_queues_a_dialogue_that_may_wait_for_its_key(): void
+    {
+        config(['listen.audio.processing' => 'queue']);
+        Queue::fake();
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+
+        $key = 'lk_live_'.str_repeat('d', 32);
+        $member->forceFill(['api_key_hash' => hash('sha256', $key)])->save();
+        $this->withHeaders(['X-Listen-Key' => $key])->postJson('/api/reader/queue', $this->dialogue($sultan, $this->designed($member)->voiceKey()))->assertSuccessful();
+
+        Queue::assertNotPushed(GenerateAudioJob::class);
+        $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
+        $this->assertCount(10, $this->spoken);
+    }
+
+    public function test_two_spellings_of_one_name_are_refused_before_anything_is_charged(): void
+    {
+        [$sultan, $mona] = $this->studioVoices();
+        $request = $this->dialogue($sultan, $mona, ['content' => "إيمان: أهلاً\nإيمان: كيفك"]);
+        $request['dialogue_speakers'][0]['name'] = 'إيمان';
+        $request['dialogue_speakers'][1]['name'] = 'ايمان';
+
+        $this->actingAs($this->member())->postJson(route('dashboard.generate'), $request)->assertStatus(422);
+        $this->assertSame([], $this->spoken);
+    }
+
+    public function test_the_real_translator_is_asked_once_for_each_turn(): void
+    {
+        [$sultan, $mona] = $this->studioVoices();
+        $request = $this->dialogue($sultan, $mona, ['content' => "Omar: Hello there my friend\nSara: Welcome to the show\nOmar: Thank you so much", 'translate' => true]);
+        $request['dialogue_speakers'][0]['name'] = 'Omar';
+        $request['dialogue_speakers'][1]['name'] = 'Sara';
+        $generation = $this->make($this->member(), $request);
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['Hello there my friend', 'Welcome to the show', 'Thank you so much'], $this->translated);
+        $this->assertSame(['ترجمة 1', 'ترجمة 2', 'ترجمة 3'], array_column($this->spoken, 'text'));
     }
 
     public function test_a_translated_dialogue_keeps_its_names_and_asks_for_its_turns_together(): void

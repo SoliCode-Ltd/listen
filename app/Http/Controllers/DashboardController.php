@@ -403,7 +403,7 @@ class DashboardController extends Controller
         }
 
         if ($dialogueEnabled && ($validated['is_dialogue'] ?? false)) {
-            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''), 'content', $validated['target_language'], $request->user(), $activePlan);
+            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''), 'content', $validated['target_language'], $request->user(), $activePlan, $validated['dialect'] ?? null);
         }
 
         // Check if user selected a cloned voice (key format: cloned_{id})

@@ -922,7 +922,7 @@ class HomeController extends Controller
                 throw ValidationException::withMessages(['target_language' => __('ui.backend.dashboard_language_not_available_for_tier')]);
             }
             if ($validated['is_dialogue'] ?? false) {
-                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language']);
+                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language'], dialect: $validated['dialect'] ?? null);
             }
             $voiceName = $this->normalizeVoiceSelection(
                 $validated['target_language'],
@@ -1045,7 +1045,7 @@ class HomeController extends Controller
         }
         $isDialogue = (bool) ($validated['is_dialogue'] ?? false);
         if ($isDialogue) {
-            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language']);
+            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language'], dialect: $validated['dialect'] ?? null);
         }
         $demoRoutingPlan = $this->demoRoutingPlan($demoPlan, $tier);
         $voiceName = $this->normalizeVoiceSelection(
