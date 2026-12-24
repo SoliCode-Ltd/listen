@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AudioGeneration;
+use App\Models\ClonedVoice;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -22,6 +23,7 @@ use App\Support\SpeakerVoices;
 use App\Support\SpeechJoin;
 use App\Support\SpeechLoudness;
 use App\Support\VoiceCatalog;
+use App\Support\VoiceCloningAccess;
 use App\Support\VoiceDesign;
 use Database\Seeders\VoiceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -74,6 +76,9 @@ class DialogueTurnsTest extends TestCase
     /** How many requests a designed voice's key still takes today; null: no limit. */
     private ?int $leftToday = null;
 
+    /** @var list<string> keys whose day is over for every voice */
+    private array $outKeys = [];
+
     /** @var array<string, array{0: float, 1: int}> how long and how loud the take of a text comes back */
     private array $takes = [];
 
@@ -90,6 +95,8 @@ class DialogueTurnsTest extends TestCase
         $this->seed(VoiceSeeder::class);
         SiteSetting::set('tts_mode', TtsRoutingService::MODE_HYBRID, 'tts');
         SiteSetting::set('voice_design_audience', VoiceDesign::AUDIENCE_EVERYONE);
+        SiteSetting::set('voice_cloning_audience', VoiceCloningAccess::AUDIENCE_EVERYONE);
+        SiteSetting::set('voice_cloning_enabled', '1');
         config([
             'services.gemini_tts.api_key' => '', 'services.gemini_tts.voice_retry_pause' => false,
             'services.gemini_tts.retry_pause_ms' => 0, 'services.gemini_tts.dialect_rewrite' => false,
@@ -121,6 +128,9 @@ class DialogueTurnsTest extends TestCase
                 if ($this->asked[$minute] > $this->perMinute) {
                     return Http::response(['error' => ['code' => 429, 'message' => 'Rate limit exceeded (limit: 10 requests per minute).', 'status' => 'RESOURCE_EXHAUSTED']], 429);
                 }
+            }
+            if (in_array($request->header('x-goog-api-key')[0] ?? '', $this->outKeys, true)) {
+                return Http::response(['error' => ['code' => 429, 'message' => 'Quota exceeded for metric: requests per day, limit: 100.', 'status' => 'RESOURCE_EXHAUSTED']], 429);
             }
             if (str_ends_with($path, '/interactions')) {
                 if ($this->minuteLimits > 0) {
@@ -225,6 +235,105 @@ class DialogueTurnsTest extends TestCase
         $this->assertSame(['voice_captain' => 5, 'voice_queen' => 5], array_count_values(array_column($this->spoken, 'voice')));
     }
 
+    public function test_a_cloned_voice_speaks_only_its_own_turns_in_its_dialect(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $cloned = $this->cloned($member);
+
+        $generation = $this->make($member, $this->dialogue($sultan, $cloned->voiceKey(), ['voice_key' => $cloned->voiceKey()]));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(10, $this->spoken);
+        foreach ($this->spoken as $turn) {
+            $this->assertSame($this->speakerOf($turn['text']) === 'منى', $turn['voice'] === 'voice_mona', $turn['text']);
+            if ($turn['voice'] === 'voice_mona') {
+                $this->assertSame('k2', $turn['key'], 'on the key that holds it');
+                $this->assertStringContainsString('Cairene Egyptian', $turn['style'], 'told its accent, or it keeps its recording\'s');
+            }
+        }
+        $this->assertSame($cloned->voiceKey(), $generation->reusableSettings()['dialogue_speakers'][1]['voice']);
+        $this->assertGreaterThan(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'));
+    }
+
+    public function test_a_cloned_and_a_designed_voice_can_talk_in_one_dialect(): void
+    {
+        $member = $this->member();
+        $request = $this->dialogue($this->designed($member)->voiceKey(), $this->cloned($member)->voiceKey());
+        $request['dialogue_speakers'][1]['dialect'] = 'ar-SA';
+
+        $generation = $this->make($member, $request);
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['voice_captain' => 5, 'voice_mona' => 5], array_count_values(array_column($this->spoken, 'voice')));
+    }
+
+    public function test_a_cloned_voice_whose_key_is_out_for_the_day_reads_every_turn_through_its_copy(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $cloned = $this->cloned($member, ['voice_copies' => ['GEMINI_TTS_API_KEY_3' => 'voice_mona_copy']]);
+        $this->outKeys = ['k2'];
+
+        $generation = $this->make($member, $this->dialogue($sultan, $cloned->voiceKey()));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $hers = array_values(array_filter($this->spoken, fn (array $t): bool => $this->speakerOf($t['text']) === 'منى'));
+        $this->assertSame(array_fill(0, 5, 'voice_mona_copy'), array_column($hers, 'voice'));
+        $this->assertSame(array_fill(0, 5, 'k3'), array_column($hers, 'key'));
+    }
+
+    public function test_a_cloned_voice_with_no_key_left_fails_the_dialogue_and_gives_the_credits_back(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $this->outKeys = ['k1', 'k2', 'k3'];
+        $before = glob(sys_get_temp_dir().'/listen-turn-*') ?: [];
+
+        $generation = $this->make($member, $this->dialogue($sultan, $this->cloned($member)->voiceKey()));
+
+        $this->assertSame('failed', $generation->status);
+        $this->assertNotSame('', trim((string) $generation->error_message));
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'), 'nothing is charged');
+        $this->assertSame($before, glob(sys_get_temp_dir().'/listen-turn-*') ?: []);
+    }
+
+    public function test_only_the_members_own_ready_cloned_voices_on_a_plan_with_them_can_speak(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $theirs = $this->cloned(User::factory()->create());
+        $pending = $this->cloned($member);
+        $pending->update(['status' => 'processing']);
+        $gone = $this->cloned($member);
+        $gone->delete();
+
+        foreach ([$theirs->voiceKey(), $pending->voiceKey(), $gone->voiceKey(), 'cloned_999999', 'cloned_', 'cloned_x'] as $voice) {
+            $this->actingAs($member)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $voice))
+                ->assertStatus(422)->assertJsonValidationErrors(['dialogue_speakers']);
+        }
+        $plain = $this->member(['voice_cloning_enabled' => false]);
+        $this->actingAs($plain)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $this->cloned($plain)->voiceKey()))
+            ->assertStatus(422)->assertJsonValidationErrors(['dialogue_speakers']);
+
+        $this->assertSame([], $this->spoken);
+        $this->assertSame(0, AudioGeneration::count());
+    }
+
+    public function test_a_cloned_speaker_deleted_before_the_voice_is_made_fails_the_dialogue(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $cloned = $this->cloned($member);
+        AudioGeneration::created(fn () => $cloned->delete());
+
+        $generation = $this->make($member, $this->dialogue($sultan, $cloned->voiceKey()));
+
+        $this->assertSame('failed', $generation->status);
+        $this->assertSame([], $this->spoken);
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'));
+    }
+
     public function test_the_same_dialect_for_both_is_still_one_request(): void
     {
         $member = $this->member();
@@ -281,7 +390,7 @@ class DialogueTurnsTest extends TestCase
         $theirs = $this->designed(User::factory()->create());
         $draft = $this->designed($member, 'voice_draft', DesignedVoice::DRAFT);
 
-        foreach ([$theirs->voiceKey(), $draft->voiceKey(), 'designed_999999', 'cloned_1', 'voice_999999'] as $voice) {
+        foreach ([$theirs->voiceKey(), $draft->voiceKey(), 'designed_999999', 'voice_999999'] as $voice) {
             $this->actingAs($member)->postJsonLocalizedRoute('dashboard.generate', $this->dialogue($sultan, $voice))
                 ->assertStatus(422)->assertJsonValidationErrors(['dialogue_speakers']);
         }
@@ -643,17 +752,20 @@ class DialogueTurnsTest extends TestCase
         $this->assertCount(2, array_unique(array_column($this->spoken, 'voice')));
     }
 
-    public function test_the_studio_offers_designed_voices_to_the_speakers(): void
+    public function test_the_studio_offers_the_members_own_voices_to_the_speakers(): void
     {
         $member = $this->member();
         $designed = $this->designed($member);
+        $cloned = $this->cloned($member);
 
         $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('"key":"'.$designed->voiceKey().'"', false)
-            ->assertSee('own: function () { return designedVoices || []; }', false);
+            ->assertSee('"key":"'.$cloned->voiceKey().'"', false)
+            ->assertSee('{ label: designedVoiceGroupLabel, voices: designedVoices || [] }', false)
+            ->assertSee('{ label: clonedVoiceGroupLabel, voices: clonedVoices || [] }', false);
     }
 
-    public function test_long_ones_and_those_with_a_designed_voice_are_made_after_the_reply(): void
+    public function test_long_ones_and_those_with_a_voice_of_the_members_own_are_made_after_the_reply(): void
     {
         $script = fn (int $turns): string => implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'A' : 'B').": line {$i}", range(1, $turns)));
         $speakers = fn (string $voice, ?string $dialect): array => [['name' => 'A', 'voice' => 'voice_1'], ['name' => 'B', 'voice' => $voice, 'dialect' => $dialect]];
@@ -663,6 +775,7 @@ class DialogueTurnsTest extends TestCase
         $this->assertFalse(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-SA'), 'ar-SA', $script(40)), 'read in one go');
         $this->assertTrue(DialogueSpeakers::takesLong($speakers('voice_2', 'ar-SA'), 'ar-SA', $script(9), true), 'translated turn by turn');
         $this->assertTrue(DialogueSpeakers::takesLong($speakers('designed_1', null), 'ar-SA', $script(2)));
+        $this->assertTrue(DialogueSpeakers::takesLong($speakers('cloned_1', null), 'ar-SA', $script(2)));
     }
 
     public function test_pieces_at_two_sample_rates_are_never_joined(): void
@@ -775,13 +888,22 @@ class DialogueTurnsTest extends TestCase
         ]);
     }
 
+    /** @param  array<string, mixed>  $metadata */
+    private function cloned(User $user, array $metadata = []): ClonedVoice
+    {
+        return ClonedVoice::factory()->forUser($user)->ready()->create([
+            'name' => 'منى', 'language_code' => 'ar-XA', 'provider_voice_key' => 'voice_mona',
+            'metadata' => $metadata + ['key_name' => 'GEMINI_TTS_API_KEY_2'],
+        ]);
+    }
+
     /** @param  array<string, mixed>  $plan */
     private function member(array $plan = []): User
     {
         $plan = Plan::factory()->create($plan + [
             'price_cents' => 2999, 'voice_tier' => 'hd', 'tts_provider_policy' => 'auto', 'dialogue_enabled' => true,
             'monthly_chars' => 500000, 'monthly_requests' => 0, 'max_chars_per_request' => 10000,
-            'voice_design_enabled' => true, 'voice_design_max_voices' => 5, 'voice_design_monthly_voices' => 0,
+            'voice_cloning_enabled' => true, 'voice_design_enabled' => true, 'voice_design_max_voices' => 5, 'voice_design_monthly_voices' => 0,
         ]);
         $user = User::factory()->create();
         Subscription::query()->create(['user_id' => $user->id, 'plan_id' => $plan->id, 'status' => 'active']);

@@ -2125,7 +2125,7 @@ return [
         'dashboard_speaker_not_available' => 'This speaker is not available for your plan.',
         'dialogue_needs_two_speakers' => 'Choose two different speakers for the dialogue.',
         'dialogue_needs_names' => 'Start each line of the dialogue with a speaker\'s name and a colon, for example ":name: Hello!".',
-        'dialogue_too_many_turns' => 'This dialogue has :count turns. One recording can have up to :max when the speakers have different dialects or one is a voice you designed. Split it into two or more.',
+        'dialogue_too_many_turns' => 'This dialogue has :count turns. One recording can have up to :max when the speakers have different dialects or one is a voice you designed or cloned. Split it into two or more.',
         'dialogue_speaker_silent' => 'No line in the text starts with ":name". Start their lines with the name and a colon, for example ":name: Hello!".',
         'dialogue_needs_hd' => 'Dialogue mode uses premium voices, which your plan does not include.',
         'dashboard_upgrade_for_quality' => 'Upgrade your plan for higher voice quality.',

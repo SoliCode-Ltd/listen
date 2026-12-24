@@ -5614,9 +5614,14 @@
       },
       dialects: function (lang) { return dialectsByLanguage[lang] || []; },
       voiceLabel: voiceDisplayLabel,
-      // A voice the member designed speaks in a dialogue too, whatever its language, as in the library.
-      own: function () { return designedVoices || []; },
-      groups: { own: designedVoiceGroupLabel, studio: pageLocale === 'ar' ? 'الأصوات المتاحة' : 'Available Voices' },
+      // The voices the member designed or cloned speak in a dialogue too, whatever their language, as in the library.
+      own: function () {
+        return [
+          { label: designedVoiceGroupLabel, voices: designedVoices || [] },
+          { label: clonedVoiceGroupLabel, voices: clonedVoices || [] },
+        ];
+      },
+      studioLabel: pageLocale === 'ar' ? 'الأصوات المتاحة' : 'Available Voices',
     });
     targetLanguage?.addEventListener('change', function () { dialogueMode?.refresh(); });
 
@@ -5764,6 +5769,22 @@
       } else if (at < 0) {
         designedVoices.unshift({ id: Number(voice.id), name: String(voice.name || ''), language: voice.language === 'en' ? 'en' : 'ar', key, preview: voice.url || '', avatar: voice.avatar || '', tag: voice.tag || '' });
       }
+      const picked = String(voiceSelect?.value || '');
+      renderVoiceOptions();
+      if (picked && voiceSelect) setSelectValueIfAvailable(voiceSelect, picked);
+      dialogueMode?.refresh();
+    });
+
+    // A cloned voice that is ready, or deleted, without a reload.
+    document.addEventListener('listen:cloned-voice', function (event) {
+      const voice = event.detail || {};
+      const id = String(voice.id || '');
+      if (!/^\d+$/.test(id)) return;
+      const key = `cloned_${id}`;
+      const at = clonedVoices.findIndex((entry) => String(entry.key) === key);
+      if (voice.removed ? at < 0 : at >= 0) return;
+      if (voice.removed) clonedVoices.splice(at, 1);
+      else clonedVoices.unshift({ id: Number(id), name: String(voice.name || '').trim() || `Voice ${id}`, language_code: String(voice.language_code || 'ar-XA'), key });
       const picked = String(voiceSelect?.value || '');
       renderVoiceOptions();
       if (picked && voiceSelect) setSelectValueIfAvailable(voiceSelect, picked);
@@ -6284,6 +6305,11 @@
         else if (payload.failure_detail !== undefined) ensureTechDetail(card, payload.failure_detail);
         updateProgressUI(card, status, elapsedSeconds, isDelayed, serverProgress);
         setUseButton(card, payload.id || card.dataset.voiceId, status === 'ready');
+        if (status === 'ready') {
+          document.dispatchEvent(new CustomEvent('listen:cloned-voice', {
+            detail: { id: payload.id || card.dataset.voiceId, name: card.dataset.voiceName, language_code: card.dataset.languageCode },
+          }));
+        }
         setDeleteButton(card, true);
         if (status !== 'failed') setRetryButton(card, payload.id || card.dataset.voiceId, false);
         else if (payload.can_retry !== undefined) setRetryButton(card, payload.id || card.dataset.voiceId, Boolean(payload.can_retry));
@@ -7252,6 +7278,7 @@
           const data = await response.json().catch(() => ({}));
           if (response.ok && data?.success) {
             stopPolling(voiceId);
+            document.dispatchEvent(new CustomEvent('listen:cloned-voice', { detail: { id: voiceId, removed: true } }));
             const card = voiceGrid.querySelector(`.vc-card[data-voice-id="${escapeSelector(voiceId)}"]`);
             if (card) {
               const occupying = String(card.dataset.status || '') !== 'failed';

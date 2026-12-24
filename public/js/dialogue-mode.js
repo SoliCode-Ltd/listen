@@ -9,8 +9,9 @@
  *     voices: (lang) => [],  // premium voices for that language, already sorted
  *     dialects: (lang) => [],// [{value, label}] for that language
  *     voiceLabel: (voice) => '',
- *     own: () => [],         // the member's designed voices [{key, name, avatar}], first in both lists (optional)
- *     groups: {own, studio}, // the two groups' headings, shown when there are own voices
+ *     own: () => [],         // the member's own voices, first in both lists (optional):
+ *                            // [{label, voices: [{key, name, avatar}]}], designed then cloned
+ *     studioLabel: '',       // the studio voices' heading, shown when there are own voices
  *     allowed: () => true,   // false hides and disables the panel (e.g. standard voices)
  *   })
  *
@@ -185,26 +186,29 @@
     function renderVoices() {
       shownLanguage = opts.language();
       var voices = opts.voices(opts.language()) || [];
-      var own = (opts.own ? opts.own() : []) || [];
+      var groups = ((opts.own ? opts.own() : []) || []).filter(function (group) { return group.voices.length; });
+      var own = groups.reduce(function (all, group) { return all.concat(group.voices); }, []);
       voiceSelects.forEach(function (select, i) {
         var previous = String(select.value || select.dataset.initial || '').trim();
         select.innerHTML = '';
-        // The member's designed voices first, as in the voice library.
+        // The member's own voices first, as in the voice library.
         var studio = select;
         if (own.length) {
-          var mine = document.createElement('optgroup');
-          mine.label = (opts.groups && opts.groups.own) || '';
-          own.forEach(function (voice) {
-            var option = document.createElement('option');
-            option.value = voice.key;
-            option.textContent = voice.name;
-            option.dataset.avatar = voice.avatar || '';
-            option.dataset.name = voice.name;
-            mine.appendChild(option);
+          groups.forEach(function (group) {
+            var mine = document.createElement('optgroup');
+            mine.label = group.label || '';
+            group.voices.forEach(function (voice) {
+              var option = document.createElement('option');
+              option.value = voice.key;
+              option.textContent = voice.name;
+              option.dataset.avatar = voice.avatar || '';
+              option.dataset.name = voice.name;
+              mine.appendChild(option);
+            });
+            select.appendChild(mine);
           });
-          select.appendChild(mine);
           studio = document.createElement('optgroup');
-          studio.label = (opts.groups && opts.groups.studio) || '';
+          studio.label = opts.studioLabel || '';
           select.appendChild(studio);
         }
         voices.forEach(function (voice) {

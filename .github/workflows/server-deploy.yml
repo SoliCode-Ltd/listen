@@ -180,7 +180,7 @@ name: Server deploy
 #            as the studio asks for them, for the admin email's account: input
 #            "member" is dry (nothing made), clean (deletes them), again (hears the
 #            kept recordings three more times, makes nothing), or one or more
-#            of dialects, designed, beside, details, same and long, with commas. It prints
+#            of dialects, designed, cloned, beside, details, same and long, with commas. It prints
 #            each speech request and what the text model hears in the recording
 #            (who, which dialect, which words), and keeps the recordings with the
 #            run (scripts/support/dialogue_test.php). A request for each turn from
@@ -964,7 +964,7 @@ jobs:
           fi
           if [ "$MODE" = dialogue-test ]; then
             [ "$TARGET" = staging ] || { echo "dialogue-test runs on staging only"; exit 1; }
-            printf '%s' "$MEMBER" | grep -qE '^(dry|clean|again|(dialects|designed|beside|details|same|long)(,(dialects|designed|beside|details|same|long)){0,5})$' || { echo "member must be dry, clean, again, or some of dialects,designed,beside,details,same,long"; exit 1; }
+            printf '%s' "$MEMBER" | grep -qE '^(dry|clean|again|(dialects|designed|cloned|beside|details|same|long)(,(dialects|designed|cloned|beside|details|same|long)){0,6})$' || { echo "member must be dry, clean, again, or some of dialects,designed,cloned,beside,details,same,long"; exit 1; }
             failed=0
             mkdir -p dialogue-test
             for C in $(printf '%s' "$MEMBER" | tr , ' '); do

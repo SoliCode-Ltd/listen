@@ -51,6 +51,22 @@ class ClonedVoice extends Model
     }
 
     /* ------------------------------------------------------------------ */
+    /*  Key helpers */
+    /* ------------------------------------------------------------------ */
+
+    /** The id in a voice key (cloned_12), or null when it is not one. */
+    public static function idFromKey(?string $key): ?int
+    {
+        return preg_match('/^cloned_(\d+)$/D', (string) $key, $match) === 1 ? (int) $match[1] : null;
+    }
+
+    /** What the studio and a saved generation call this voice: cloned_12. */
+    public function voiceKey(): string
+    {
+        return 'cloned_'.$this->id;
+    }
+
+    /* ------------------------------------------------------------------ */
     /*  Status helpers */
     /* ------------------------------------------------------------------ */
 
