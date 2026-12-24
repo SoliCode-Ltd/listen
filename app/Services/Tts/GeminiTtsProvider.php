@@ -708,6 +708,7 @@ class GeminiTtsProvider implements TtsProviderInterface
     {
         return [
             'expected' => UsageEstimator::rawSeconds(UsageEstimator::features($text), VoiceTier::HD, $speed > 0 ? $speed : 1.0, $voiceConfig),
+            'words' => (int) preg_match_all('/[\p{L}\p{N}][\p{L}\p{N}\p{M}\x{0640}\'’]*/u', (string) preg_replace('/<[^<>]*>|\[[^\[\]]*\]/u', ' ', $text)),
             'pauses' => preg_match('/<(?:short|long) pause>|\[(?:short|long) pause\]/u', $text) === 1,
         ];
     }
@@ -761,6 +762,7 @@ class GeminiTtsProvider implements TtsProviderInterface
                 $sinks[$index] = tempnam(sys_get_temp_dir(), 'listen-piece-') ?: null;
             }
             $startedAt = microtime(true);
+            $waited = MinuteWait::waited();
             $responses = Http::pool(function (Pool $pool) use ($batch, $endpoint, $timeout, $verifySsl, $keyOf, $sinks) {
                 foreach ($batch as $index => $payload) {
                     $pool->as('part' . $index)
@@ -801,7 +803,8 @@ class GeminiTtsProvider implements TtsProviderInterface
                         $error = 'HTTP ' . $response->status() . ': ' . mb_substr($response->body(), 0, 200);
                     }
 
-                    $elapsed = microtime(true) - $startedAt;
+                    // Another turn's wait for the keys' next minute is no slow failure of this one.
+                    $elapsed = microtime(true) - $startedAt - (MinuteWait::waited() - $waited);
                     Log::warning('Gemini TTS piece failed.', [
                         'piece' => $index + 1,
                         'pieces' => count($payloads),
@@ -1383,7 +1386,7 @@ class GeminiTtsProvider implements TtsProviderInterface
                 if ($n === array_key_last($pieces)) {
                     $pauses[$next] = JoinPauses::betweenTurns($stretch['text'], ($stretches[$i + 1]['speaker'] ?? $stretch['speaker']) !== $stretch['speaker']);
                 }
-                $checks[$next] = ['part' => $part, 'turn' => true] + $piece['check'];
+                $checks[$next] = ['part' => $part, 'turn' => max(1, $piece['check']['words'])] + $piece['check'];
                 if ($own !== null) {
                     $designed[$own][$next] = $piece;
                 } else {

@@ -156,21 +156,28 @@ final class PieceCheck
      * or 'pitch'. $expected is the seconds its text needs; $voice is the
      * median pace and pitch of the voice's pieces, when there are enough, and
      * the lowest pitch the voice may have ('floor': a child's, so a take that
-     * drifted to a grown-up's voice is taken again).
+     * drifted to a grown-up's voice is taken again). $turnWords is how many words
+     * a dialogue's turn has (0 for any other text).
      *
      * @param  array{seconds: float, silence: float, pace: ?float, pitch: ?float}  $take
      * @param  array{pace?: ?float, pitch?: ?float, floor?: ?float}  $voice
      * @return array<int, string>
      */
-    public static function problems(array $take, float $expected, array $voice = [], bool $pausesAsked = false, bool $turn = false): array
+    public static function problems(array $take, float $expected, array $voice = [], bool $pausesAsked = false, int $turnWords = 0): array
     {
         $problems = [];
         $share = $expected > 0 ? $take['seconds'] / $expected : null;
         // A dialogue's turn can be one word («نعم.»), and what is expected of a text holds the breath
-        // around it as well: a second either way is no fault there, only a take with next to no sound.
-        if ($turn && $share !== null) {
+        // around it as well: a second either way is no fault there. The more words a turn has, the less
+        // of it may be missing, so one cut off after its first word is still taken again.
+        if ($turnWords > 0 && $share !== null) {
+            $slack = match ($turnWords) {
+                1 => self::TURN_SLACK,
+                2 => self::TURN_SLACK * 2 / 3,
+                default => min(self::TURN_SLACK, $expected / 5),
+            };
             $share = match (true) {
-                $take['seconds'] < max(self::SOUND_SECONDS, $expected * self::SHORTEST - self::TURN_SLACK) => 0.0,
+                $take['seconds'] < max(self::SOUND_SECONDS, $expected * self::SHORTEST - $slack) => 0.0,
                 $take['seconds'] > $expected * self::LONGEST + self::TURN_SLACK => INF,
                 default => 1.0,
             };
@@ -247,7 +254,7 @@ final class PieceCheck
                 'floor' => $texts[$k]['floor'] ?? null,
             ];
             $expected = (float) ($texts[$k]['expected'] ?? 0);
-            $problems = $m === null ? [] : self::problems($m, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (bool) ($texts[$k]['turn'] ?? false));
+            $problems = $m === null ? [] : self::problems($m, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (int) ($texts[$k]['turn'] ?? 0));
             if ($problems !== []) {
                 foreach ($problems as $p) {
                     $report['reasons'][$p] = ($report['reasons'][$p] ?? 0) + 1;
@@ -261,7 +268,7 @@ final class PieceCheck
                     $again = null;
                 }
                 $second = $again === null ? null : self::measure((string) $again['bytes'], $again['mime_type'] ?? null);
-                $secondProblems = $second === null ? $problems : self::problems($second, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (bool) ($texts[$k]['turn'] ?? false));
+                $secondProblems = $second === null ? $problems : self::problems($second, $expected, $voice, (bool) ($texts[$k]['pauses'] ?? false), (int) ($texts[$k]['turn'] ?? 0));
                 if ($second !== null && (count($secondProblems) < count($problems)
                     || (count($secondProblems) === count($problems) && self::distance($second, $expected, $voice) < self::distance($m, $expected, $voice)))) {
                     $takes[$k] = $again;

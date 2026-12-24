@@ -26,8 +26,8 @@ final class DialogueScript
         '٠' => '0٠۰', '١' => '1١۱', '٢' => '2٢۲', '٣' => '3٣۳', '٤' => '4٤۴', '٥' => '5٥۵', '٦' => '6٦۶', '٧' => '7٧۷', '٨' => '8٨۸', '٩' => '9٩۹',
     ];
 
-    /** A sound or a mood: <laugh>, [happily]. */
-    private const TAG = '(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\])';
+    /** A sound, a mood or an aside: <laugh>, [happily], (بصوت منخفض). */
+    private const TAG = '(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\]|\((?=[^()]*\p{L})[^()]{1,40}\))';
 
     /** Spaces, invisible marks and the stars of bold text. */
     private const LOOSE = '\s\p{Cf}*_';
@@ -42,6 +42,8 @@ final class DialogueScript
      */
     public static function label(string $line, array $names): ?array
     {
+        // The longer name first, so «علي (الأب)» is not taken for «علي».
+        usort($names, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         // As written first, so two names that differ only in a hamza stay two people.
         foreach ([false, true] as $loosely) {
             foreach ($names as $name) {
@@ -51,13 +53,13 @@ final class DialogueScript
                 // A name typed with its colon («سارة:») is the name.
                 $bare = (string) preg_replace('/[\s'.self::COLONS.']+$/u', '', $name);
                 $bare = $bare === '' ? $name : $bare;
-                $pattern = '/^[\s\p{Cf}*_•\-–—]*?(?:\p{Nd}{1,3}[.)\-]['.self::LOOSE.']*?)?(?<before>(?:'.self::TAG.'['.self::LOOSE.']*?)*)(?<open>[*_]*)'
+                $pattern = '/^[\s\p{Cf}*_•\-–—]*?(?:(?<lead>\*\*|__)?\p{Nd}{1,3}[.)\-]['.self::LOOSE.']*?)?(?<before>(?:'.self::TAG.'['.self::LOOSE.']*?)*)(?<open>[*_]*)'
                     .self::pattern($bare, $loosely)
-                    .'(?<after>(?:['.self::LOOSE.']|'.self::TAG.')*)['.self::COLONS.']'.($bare !== $name ? '+' : '').'(?:\k<open>)?[\s\p{Cf}]*/u'.($loosely ? 'i' : '');
+                    .'(?<after>(?:['.self::LOOSE.']|'.self::TAG.')*)['.self::COLONS.']'.($bare !== $name ? '+' : '').'(?:\k<lead>)?(?:\k<open>)?[\s\p{Cf}]*/u'.($loosely ? 'i' : '');
                 if (preg_match($pattern, $line, $m) === 1) {
                     preg_match_all('/'.self::TAG.'/u', $m['before'].$m['after'], $tags);
 
-                    return ['name' => $name, 'spoken' => trim(implode(' ', $tags[0]).' '.substr($line, strlen($m[0])))];
+                    return ['name' => $name, 'spoken' => trim(self::directions($tags[0]).' '.substr($line, strlen($m[0])))];
                 }
             }
         }
@@ -140,6 +142,26 @@ final class DialogueScript
 
             return ($turn['named'] ? $turn['speaker'].': ' : '').$words;
         }, self::turns($script, $names)));
+    }
+
+    /**
+     * The tags beside a name as the voice takes them: an aside in round brackets is a sound or a
+     * mood («(ضحك)»), or it only tells the reader who speaks («(المذيعة)») and is not said.
+     *
+     * @param  list<string>  $tags
+     */
+    private static function directions(array $tags): string
+    {
+        $kept = [];
+        foreach ($tags as $tag) {
+            $aside = $tag[0] === '(';
+            $tag = $aside ? '['.trim(substr($tag, 1, -1)).']' : $tag;
+            if (! $aside || ! GeminiVocalTags::hasWords($tag)) {
+                $kept[] = $tag;
+            }
+        }
+
+        return implode(' ', $kept);
     }
 
     private static function hasSound(string $text): bool

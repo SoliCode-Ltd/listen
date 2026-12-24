@@ -104,4 +104,13 @@ class DialogueScriptTest extends TestCase
         $this->assertSame(['سلطان', 'نورة'], DialogueScript::speaking("سلطان: سمعت النكتة؟\nنورة: [ضحك]", ['سلطان', 'نورة']));
         $this->assertSame(['سلطان'], DialogueScript::speaking("سلطان: سمعت النكتة؟\nنورة: [calm] ...", ['سلطان', 'نورة']));
     }
+
+    public function test_an_aside_in_round_brackets_beside_the_name_is_not_said(): void
+    {
+        $names = ['سلطان', 'منى'];
+        $this->assertSame("منى: [ضحك] والله\nمنى: [بصوت منخفض] قول\nمنى (1): لا", DialogueScript::canonical("منى (ضحك): والله\n(بصوت منخفض) منى: قول\nمنى (1): لا", $names));
+        $script = "علي (الأب): هلا\nعلي (الابن): أهلين\nعلي: نعم";
+        $this->assertSame($script, DialogueScript::canonical($script, ['علي', 'علي (الأب)', 'علي (الابن)']));
+        $this->assertSame("سلطان: أهلاً\nمنى: أهلاً بيك", DialogueScript::canonical("**1. سلطان:** أهلاً\n**2. منى:** أهلاً بيك", $names));
+    }
 }

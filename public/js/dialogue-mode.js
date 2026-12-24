@@ -84,9 +84,9 @@
     }
 
     // Before a name: a dash, bullet or number, bold text's stars, a sound or a mood
-    // («3. <ضحكة> **سلطان**:»); after it, the same but the number.
-    var BEFORE = /^[\s\p{Cf}*_\u2022\-\u2013\u2014]*(?:\p{Nd}{1,3}[.)\-][\s\p{Cf}*_]*)?(?:(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\])[\s\p{Cf}*_]*)*/u;
-    var AFTER = /(?:[\s\p{Cf}*_]|<[^<>]{1,40}>|\[[^\[\]]{1,40}\])+$/u;
+    // («3. <ضحكة> **سلطان**:», «منى (بصوت منخفض):»); after it, the same but the number.
+    var BEFORE = /^[\s\p{Cf}*_\u2022\-\u2013\u2014]*(?:\p{Nd}{1,3}[.)\-][\s\p{Cf}*_]*)?(?:(?:<[^<>]{1,40}>|\[[^\[\]]{1,40}\]|\((?=[^()]*\p{L})[^()]{1,40}\))[\s\p{Cf}*_]*)*/u;
+    var AFTER = /(?:[\s\p{Cf}*_]|<[^<>]{1,40}>|\[[^\[\]]{1,40}\]|\((?=[^()]*\p{L})[^()]{1,40}\))+$/u;
     var COLON = /[:\uFF1A\uFE55]/;
 
     function lines() {
@@ -117,7 +117,9 @@
         for (var at = 0; at < line.length; at++) {
           if (!COLON.test(line[at])) continue;
           var before = line.slice(0, at);
-          if (key(before) === wanted || key(before.replace(BEFORE, '').replace(AFTER, '')) === wanted) return true;
+          var name = before.replace(BEFORE, '');
+          // The name may hold round brackets of its own («علي (الأب)»).
+          if ([before, name, name.replace(/[\s\p{Cf}*_]+$/u, ''), name.replace(AFTER, '')].some(function (n) { return key(n) === wanted; })) return true;
         }
         return false;
       });

@@ -254,10 +254,12 @@ final class SpeechLoudness
         // A speaker whose turns without a mood are all too short to measure one by one is measured on
         // them together, never on a whisper: that would lift the whisper and shout the short turns.
         $plain = [];
-        foreach ($pieces as [$start, $end, $part]) {
+        foreach ($pieces as $k => [$start, $end, $part]) {
             if ($part % self::SPEAKER === 0 && ! isset($levels[$part])) {
                 $speaker = intdiv($part, self::SPEAKER);
-                $plain[$speaker] = [...($plain[$speaker] ?? []), ...array_column(self::within($blocks, [$start, $end], $rate), 1)];
+                $own = array_column(self::within($blocks, [$start, $end], $rate), 1)
+                    ?: self::around($blocks, [$start, $end], [$pieces[$k - 1][1] ?? 0, $pieces[$k + 1][0] ?? PHP_INT_MAX], $rate);
+                $plain[$speaker] = [...($plain[$speaker] ?? []), ...$own];
             }
         }
         foreach ($plain as $speaker => $own) {
@@ -340,6 +342,32 @@ final class SpeechLoudness
         $to = $range[1] / $rate - $length + 0.001;
 
         return array_values(array_filter($entries, fn (array $e): bool => $e[0] >= $from && $e[0] <= $to));
+    }
+
+    /**
+     * The level of a word shorter than one 400 ms block («لا.»): the block that holds
+     * most of it and nothing of the turns beside it ($free, frames), without the
+     * quiet around the word. Empty when there is none.
+     *
+     * @param  array<int, array{0: float, 1: float}>  $blocks
+     * @param  array{0: int, 1: int}  $range
+     * @param  array{0: int, 1: int}  $free
+     * @return array<int, float>
+     */
+    private static function around(array $blocks, array $range, array $free, int $rate): array
+    {
+        [$start, $end] = [$range[0] / $rate, $range[1] / $rate];
+        $most = 0.05;
+        $level = null;
+        foreach (self::within($blocks, $free, $rate) as [$at, $loud]) {
+            $held = min($end, $at + 0.4) - max($start, $at);
+            if ($held > $most + 0.001) {
+                $most = $held;
+                $level = $loud + 10 * log10(0.4 / min(0.4, $held));
+            }
+        }
+
+        return $level === null ? [] : [$level];
     }
 
     /**

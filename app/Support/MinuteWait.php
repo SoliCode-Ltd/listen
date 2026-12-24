@@ -19,6 +19,8 @@ final class MinuteWait
 
     private int $left;
 
+    private int $waited = 0;
+
     /**
      * @param  int  $each  seconds one limit may be waited for
      * @param  int  $total  seconds all of them together
@@ -43,6 +45,12 @@ final class MinuteWait
         }
     }
 
+    /** Seconds waited so far: they are not time a request took. */
+    public static function waited(): int
+    {
+        return app()->bound(self::class) ? app(self::class)->waited : 0;
+    }
+
     private function wait(): bool
     {
         $seconds = min(self::STEP, $this->left, $this->total);
@@ -51,6 +59,7 @@ final class MinuteWait
         }
         $this->left -= $seconds;
         $this->total -= $seconds;
+        $this->waited += $seconds;
         Sleep::for($seconds)->seconds();
 
         return true;

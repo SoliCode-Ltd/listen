@@ -62,6 +62,9 @@ class DialogueTurnsTest extends TestCase
     /** @var array<string, int> */
     private array $asked = [];
 
+    /** A turn the engine refuses once, with a passing error of its own. */
+    private string $failsOnce = '';
+
     /** Seconds of sound each answer holds. */
     private float $seconds = 1.0;
 
@@ -89,6 +92,11 @@ class DialogueTurnsTest extends TestCase
         Http::fake(function (Request $request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $body = $request->data();
+            if ($this->failsOnce !== '' && str_contains((string) json_encode($body, JSON_UNESCAPED_UNICODE), $this->failsOnce)) {
+                $this->failsOnce = '';
+
+                return Http::response(['error' => ['code' => 500, 'message' => 'Internal error.', 'status' => 'INTERNAL']], 500);
+            }
             if ($this->perMinute > 0 && (str_ends_with($path, '/interactions') || isset($body['generationConfig']['speechConfig']))) {
                 $minute = ($request->header('x-goog-api-key')[0] ?? '').'|'.intdiv(now()->getTimestamp(), 60);
                 $this->asked[$minute] = ($this->asked[$minute] ?? 0) + 1;
@@ -335,6 +343,51 @@ class DialogueTurnsTest extends TestCase
         $this->assertFalse(app()->bound(MinuteWait::class), 'nothing after it waits');
     }
 
+    public function test_waiting_for_the_next_minute_does_not_use_up_another_turns_retry(): void
+    {
+        // The clock really moves while one turn waits, past the time a failed turn may still be sent again in.
+        config(['services.gemini_tts.retry_budget_seconds' => 1]);
+        $slept = false;
+        Sleep::whenFakingSleep(function ($duration) use (&$slept): void {
+            if (! $slept && $duration->totalSeconds >= 5) {
+                $slept = true;
+                usleep(1_200_000);
+            }
+        });
+        $this->perMinute = 10;
+        $this->failsOnce = 'السطر رقم 36 في';
+        [$sultan, $mona] = $this->studioVoices();
+
+        $generation = $this->make($this->member(), $this->dialogue($sultan, $mona, ['content' => implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'سلطان' : 'منى').": هذا هو السطر رقم {$i} في الحوار.", range(1, 40)))]));
+
+        $this->assertTrue($slept);
+        $this->assertSame('', $this->failsOnce);
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertCount(40, $this->spoken);
+    }
+
+    public function test_a_direction_in_round_brackets_beside_a_name_keeps_the_speaker(): void
+    {
+        $member = $this->member();
+        [$sultan, $mona] = $this->studioVoices();
+        foreach (['ar-SA', 'ar-EG'] as $dialect) {
+            $this->spoken = [];
+            $request = $this->dialogue($sultan, $mona, ['content' => "سلطان: قلت لك نكتة\nمنى (ضحك): والله ضحكتني\nسلطان: عندي غيرها\nمنى (بصوت منخفض): قول"]);
+            $request['dialogue_speakers'][0]['dialect'] = 'ar-SA';
+            $request['dialogue_speakers'][1]['dialect'] = $dialect;
+            $generation = $this->make($member, $request);
+
+            $this->assertSame('done', $generation->status, (string) $generation->error_message);
+            $this->assertStringNotContainsString('منى', implode(' ', array_column($this->spoken, 'text')));
+            if ($dialect === 'ar-EG') {
+                $this->assertCount(4, $this->spoken);
+                $voices = array_column($this->spoken, 'voice');
+                $this->assertSame([$voices[0], $voices[1], $voices[0], $voices[1]], $voices);
+                $this->assertNotSame($voices[0], $voices[1]);
+            }
+        }
+    }
+
     public function test_a_short_dialogue_made_in_the_reply_does_not_wait(): void
     {
         $this->perMinute = 1;
@@ -375,6 +428,24 @@ class DialogueTurnsTest extends TestCase
         $this->assertCount(4, $heard);
         $this->assertEqualsWithDelta($heard[0]['db'], $heard[3]['db'], 2.5, 'the short word');
         $this->assertLessThan($heard[0]['db'] - 10, $heard[1]['db'], 'the whisper stays a whisper');
+    }
+
+    public function test_a_speaker_with_only_a_tiny_plain_word_is_still_brought_level(): void
+    {
+        $rate = 24000;
+        $take = fn (float $seconds, int $hz, int $amplitude): array => ['bytes' => $this->tone($hz, $seconds, $rate, $amplitude), 'mime_type' => 'audio/wav'];
+        $omar = SpeechLoudness::SPEAKER;
+        $sara = 2 * SpeechLoudness::SPEAKER;
+        foreach ([0.2, 0.3] as $word) {
+            // Omar's voice is 9 dB quieter: a cheerful turn, and one plain word shorter than a measure.
+            $joined = SpeechJoin::toFile([$take(3, 300, 6000), $take(4, 300, 2130), $take(3, 300, 6000), $take($word, 300, 2130)], [0.4, 0.4, 0.4], [$sara, $omar + 1, $sara, $omar], 0.4, true);
+            $made = ShareableAudio::packageFile($joined['path'], $joined['pieces']);
+            $heard = $this->heard($made['path'], 2000);
+            array_map(unlink(...), array_filter(array_unique([$joined['path'], $made['path']]), is_file(...)));
+
+            $this->assertCount(4, $heard);
+            $this->assertEqualsWithDelta($heard[0]['db'], $heard[1]['db'], 2.0, "a {$word} s word");
+        }
     }
 
     public function test_a_translated_dialogue_keeps_its_names_and_asks_for_its_turns_together(): void
@@ -466,7 +537,8 @@ class DialogueTurnsTest extends TestCase
         $stretches[] = $run;
 
         return array_values(array_map(function (array $s): array {
-            $middle = array_slice($s, 2000, -2000);
+            $edge = min(2000, intdiv(count($s), 4));
+            $middle = array_slice($s, $edge, -$edge);
             $crossings = 0;
             for ($i = 1; $i < count($middle); $i++) {
                 $crossings += ($middle[$i - 1] < 0) !== ($middle[$i] < 0) ? 1 : 0;

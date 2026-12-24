@@ -335,4 +335,19 @@ class PieceCheckTest extends TestCase
 
         return $bytes;
     }
+
+    public function test_a_dialogue_turn_cut_after_its_first_word_is_still_short(): void
+    {
+        $short = function (string $text, float $seconds): bool {
+            $check = \App\Services\Tts\GeminiTtsProvider::pieceText($text, 1.0, []);
+
+            return in_array('short', PieceCheck::problems(['seconds' => $seconds, 'silence' => 0.0, 'pace' => null, 'pitch' => null], $check['expected'], [], false, max(1, $check['words'])), true);
+        };
+        foreach ([['أبشرك كل شيء تمام.', 0.19], ['يلا بينا، أنا جاهزة.', 0.43], ['هلا والله، كيف الحال اليوم؟', 0.67], ['وش رايك نبدأ الحلقة اليوم مع ضيفنا الجديد؟', 1.05]] as [$text, $cut]) {
+            $this->assertTrue($short($text, $cut), $text);
+        }
+        foreach ([['نعم.', 0.3], ['Okay.', 0.35], ['لا والله.', 0.55], ['أبشرك كل شيء تمام.', 1.1]] as [$text, $whole]) {
+            $this->assertFalse($short($text, $whole), $text);
+        }
+    }
 }
