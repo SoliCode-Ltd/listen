@@ -244,6 +244,13 @@ curl -s -X POST {$base}/transcriptions \
 
 
 STT : '';
+        $pronunciation = Pronunciations::enabled() ? <<<'PRON'
+## Words said your way
+
+A name, a brand or a term the person saved is said their way in every new recording, with no change to the request, so do not respell it in the text. With a key that has the `pronunciations_read` and `pronunciations_write` permissions, `GET /v1/pronunciations` lists the saved words, `POST /v1/pronunciations` with `{"word": "...", "spoken": "..."}` saves one, and `DELETE /v1/pronunciations/{pronunciation_id}` removes one. Save a word only when the person asks: it changes all their future recordings. For Arabic, write `spoken` with vowel marks.
+
+
+PRON : '';
         $minutesNote = StudioFacts::speechToText() ? ' (for speech to text: `minutes_exceeded`)' : '';
         $mcp = self::mcpAvailable()
             ? '- An app that supports MCP can connect to `'.url('/mcp').'` instead: it signs in with Listen (the person allows it) or sends the same key as `Authorization: Bearer <key>`. Its tools list voices, make speech and return a link to play it.'."\n"
@@ -315,7 +322,7 @@ On plans that include it, up to {$dialogue} characters: start each line with a s
 {"text": "Sara: Welcome back!\\nOmar: Thanks, it's great to be here.", "dialogue": {"speakers": [{"name": "Sara", "voice_id": "VOICE_ID"}, {"name": "Omar", "voice_id": "OTHER_VOICE_ID"}]}}
 ```
 
-## When something goes wrong
+{$pronunciation}## When something goes wrong
 
 Errors are JSON: `{"error": {"type": "...", "code": "...", "message": "...", "param": null, "request_id": "..."}}`.
 

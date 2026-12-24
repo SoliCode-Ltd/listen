@@ -891,6 +891,8 @@ class SeoHelper
 
         $dialoguePlans = StudioFacts::dialoguePlans('en');
         $cloning = StudioFacts::cloningRange();
+        $ownInDialogue = StudioFacts::ownVoicesInDialogue('en');
+        $pronunciation = Pronunciations::enabled();
         $speechToText = StudioFacts::speechToText();
         $sttPlans = $speechToText ? StudioFacts::speechToTextPlans('en') : [];
         $formats = StudioFacts::downloadFormats();
@@ -919,15 +921,17 @@ class SeoHelper
             '- Emotions and performance styles: '.StudioFacts::emotions().' emotions and '.StudioFacts::styles().' styles for a whole script (ads, trailers, audiobooks, bedtime stories, news, lessons and more).',
             '- Delivery tags inside the text: [excited], [whispering], [sad] and '.(StudioFacts::deliveryTags() - 3).' more change the delivery from where they are written.',
             '- Live sounds inside the text: <laugh>, <sigh>, <short pause> and '.(StudioFacts::soundTags() - 3).' more are performed where they are written. Tags can be written in English or Arabic.',
-            $dialoguePlans !== [] ? '- Two-voice dialogue: one recording with two speakers, each in their own voice and dialect (on '.StudioFacts::planList($dialoguePlans, 'en').').' : null,
+            $dialoguePlans !== [] ? '- Two-voice dialogue: one recording with two speakers, each in their own voice and dialect (on '.StudioFacts::planList($dialoguePlans, 'en').').'.($ownInDialogue !== '' ? ' '.$ownInDialogue : '') : null,
             $cloning !== null ? '- Voice cloning: clone a voice from a short recording, with the speaker\'s consent, and have it speak any dialect ('.($cloning[0] === $cloning[1] ? $cloning[1] : $cloning[0].' to '.$cloning[1]).' voices, depending on the plan).' : null,
+            StudioFacts::voiceDesign() ? '- Voice design: describe a voice in words (age, tone, character), hear several takes of it, and keep the one you like to use like any other voice, on the plans that include it.' : null,
+            $pronunciation ? '- Saved pronunciations: pick a word, mark its letters or write it the way it sounds, and save it; every new voice then says that name, brand or term the same way, in the studio, the Chrome extension and the API. Up to '.Pronunciations::LIMIT." words, on every plan; saving uses no credits ({$base}/en/text-to-speech-pronunciation)." : null,
             StudioFacts::dubbing() ? "- Video dubbing: upload a short video and every line is re-voiced in the Arabic dialect or English accent you choose, on time with the picture; the music and sound effects stay. The first video is free with a small Listen mark; plans with dubbing download it without the mark ({$base}/en/dub-my-video)." : null,
             $speechToText ? '- Speech to text: upload audio or video, paste a link or record in the browser, and every word is written out with its speaker and time, in '.StudioFacts::speechToTextLanguages().' languages including Arabic dialects; an editor plays the audio in time with the text; translate it; download TXT, SRT, VTT or DOCX. It uses the plan\'s speech to text minutes ('.implode(', ', array_map(fn (array $p): string => $p['name'].' '.number_format($p['minutes']), $sttPlans)).' minutes a month), every second of the audio, not credits'.(Transcription\TranscriptionSettings::freeTrySeconds() > 0 ? '; members on other plans can try it with one short recording' : '')." ({$base}/en/speech-to-text)." : null,
             '- Sound environments: '.StudioFacts::environments().' places, devices and creative spaces, plus a studio polish for the voice.',
             '- Speed and pitch control, and translation before speech.',
             '- Long scripts are read in parts and joined into one recording.',
             '- History: every voice is kept with its settings, to play again, reuse or download'.$downloads.'.',
-            '- API for developers: the same voices, dialects, emotions and tags from your own app'.($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
+            '- API for developers: the same voices, dialects, emotions and tags from your own app'.($pronunciation ? ', saved pronunciations' : '').($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
             "- Chrome extension: reads selected text on any web page aloud ({$base}/en/browsers-extension).",
             self::voiceAgentsPublic() ? "- Voice agents for businesses: an AI voice agent that answers callers in their dialect, day and night (see Voice agents below, {$base}/en/voice-agents)." : null,
             "- Plans are monthly; every plan has all the dialects and accents; new members can try the voices once in the demo ({$base}/en/pricing).",
@@ -1945,6 +1949,15 @@ class SeoHelper
         if (StudioFacts::cloning()) {
             $list[] = $ar ? 'استنساخ الصوت بموافقة صاحبه، ويتكلم الصوت المستنسخ باللهجة التي تختارها' : 'Voice cloning with the speaker\'s consent, speaking the dialect you choose';
         }
+        if (StudioFacts::voiceDesign()) {
+            $list[] = $ar ? 'تصميم صوت جديد من وصف مكتوب' : 'Voice design: a new voice made from a written description';
+        }
+        if (StudioFacts::ownVoicesInDialogue($locale) !== '') {
+            $list[] = $ar ? 'اختيار صوت العضو نفسه لأي متحدث في الحوار' : 'A member\'s own voice as a speaker in a dialogue';
+        }
+        if (Pronunciations::enabled()) {
+            $list[] = $ar ? 'حفظ نُطق الأسماء والعلامات والمصطلحات بالتشكيل أو كما تُسمع، لكل صوت جديد' : 'Saved pronunciations for names, brands and terms, with vowel marks or spelled as they sound, used in every new voice';
+        }
         if (StudioFacts::dubbing()) {
             $list[] = $ar ? 'دبلجة الفيديو إلى اللهجة العربية أو اللكنة الإنجليزية التي تختارها، مع بقاء الموسيقى والمؤثرات' : 'Video dubbing into the Arabic dialect or English accent you choose, keeping the music and sound effects';
         }
@@ -2370,14 +2383,16 @@ HTML;
         $voices = StudioFacts::voices();
         $cloning = StudioFacts::cloning();
         $dubbing = StudioFacts::dubbing();
+        $design = StudioFacts::voiceDesign();
+        $pronunciation = Pronunciations::enabled();
 
         return $locale === 'ar'
             ? 'استوديو أصوات احترافي بالذكاء الاصطناعي للعربية والإنجليزية: '.($voices > 0 ? 'مكتبة من '.StudioFacts::arabicCount($voices, 'صوت', 'أصوات', 'صوتاً').'، و' : '').DialectCounts::arabic().' لهجة عربية وأكثر من '.DialectCounts::english().' لكنة إنجليزية'
-                .($cloning ? '، واستنساخ الصوت' : '').($dubbing ? '، ودبلجة الفيديو' : '')
-                .'، مع المشاعر وأساليب الأداء ووسوم داخل النص'.($dialogue ? ' وحوارات بصوتين' : '').' وواجهة برمجية.'
+                .($cloning ? '، واستنساخ الصوت' : '').($design ? '، وتصميم الأصوات' : '').($dubbing ? '، ودبلجة الفيديو' : '')
+                .'، مع المشاعر وأساليب الأداء ووسوم داخل النص'.($dialogue ? ' وحوارات بصوتين' : '').($pronunciation ? ' ونُطق محفوظ للأسماء' : '').' وواجهة برمجية.'
             : 'Professional AI voice studio for Arabic and English: '.($voices > 0 ? $voices.' voices, ' : '').DialectCounts::arabic().'+ Arabic dialects and '.DialectCounts::english().'+ English accents'
-                .($cloning ? ', voice cloning' : '').($dubbing ? ', video dubbing' : '')
-                .', with emotions, performance styles, tags inside the text, '.($dialogue ? 'two-voice dialogue ' : '').'and an API.';
+                .($cloning ? ', voice cloning' : '').($design ? ', voice design' : '').($dubbing ? ', video dubbing' : '')
+                .', with emotions, performance styles, tags inside the text, '.implode(', ', array_filter([$dialogue ? 'two-voice dialogue' : '', $pronunciation ? 'saved pronunciations' : ''])).($dialogue || $pronunciation ? ' ' : '').'and an API.';
     }
 
     public static function currentLocale(): string

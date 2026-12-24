@@ -201,6 +201,43 @@ final class StudioFacts
         return self::cloningRange() !== null;
     }
 
+    /** Whether designing a voice from a description is public: open to everyone and on a plan on sale. */
+    public static function voiceDesign(): bool
+    {
+        return VoiceDesign::audience() === VoiceDesign::AUDIENCE_EVERYONE
+            && self::onSale()->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan));
+    }
+
+    /**
+     * That a member's own voices can speak in a dialogue (in the studio; the developer API takes
+     * studio voices only), as one sentence; '' while no plan on sale has dialogue together with
+     * voices of the member's own, or they are not open to everyone yet.
+     */
+    public static function ownVoicesInDialogue(string $locale): string
+    {
+        $dialogue = self::onSale()->filter(fn (Plan $plan): bool => (bool) $plan->dialogue_enabled);
+        $designed = VoiceDesign::audience() === VoiceDesign::AUDIENCE_EVERYONE
+            && $dialogue->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan));
+        $cloned = VoiceCloningAccess::audience() === VoiceCloningAccess::AUDIENCE_EVERYONE
+            && $dialogue->contains(fn (Plan $plan): bool => (bool) $plan->voice_cloning_enabled);
+        if (! $designed && ! $cloned) {
+            return '';
+        }
+        if ($locale === 'ar') {
+            return 'يمكن أن يتكلم أي من المتحدثين '.match (true) {
+                $designed && $cloned => 'بصوت صمّمته أو بصوتك المستنسخ، في الباقات التي تشمل ذلك.',
+                $designed => 'بصوت صمّمته، في الباقات التي تشمل ذلك.',
+                default => 'بصوتك المستنسخ، في الباقات التي تشمل ذلك.',
+            };
+        }
+
+        return 'Either speaker can be '.match (true) {
+            $designed && $cloned => 'a voice you designed or your own cloned voice',
+            $designed => 'a voice you designed',
+            default => 'your own cloned voice',
+        }.', on the plans that include it.';
+    }
+
     /** Whether "Dub my video" is open to everyone (until then only the admin sees it). */
     public static function dubbing(): bool
     {
