@@ -143,6 +143,7 @@ class DialogueTurnsTest extends TestCase
             foreach ($this->livesOn as $voice => $home) {
                 if ($asks !== $home && str_contains((string) json_encode($body), '"'.$voice.'"')) {
                     $this->askedInVain[$asks] = ($this->askedInVain[$asks] ?? 0) + 1;
+
                     return Http::response(['error' => ['code' => 404, 'message' => 'Voice not found.', 'status' => 'NOT_FOUND']], 404);
                 }
             }
