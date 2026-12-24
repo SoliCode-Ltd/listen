@@ -12,10 +12,12 @@ use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Auth\PasswordResetMailer;
 use App\Services\Billing\BillingLifecycleMail;
 use App\Services\Billing\PurchaseFollowUps;
+use App\Services\Newsletter\AmazonShare;
 use App\Services\Newsletter\ApologyEmail;
 use App\Services\Newsletter\NewsletterPace;
 use App\Services\Newsletter\NewsletterSender;
 use App\Services\StripeWebhookEmailService;
+use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\SendingService;
@@ -52,6 +54,9 @@ class SendingServiceTest extends TestCase
 
     private const PASSWORD = 'smtp-secret-pass-1234';
 
+    // The account number Amazon's own documentation uses in its examples.
+    private const TOPIC = 'arn:aws:sns:eu-central-1:123456789012:listen-email-notices';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -59,16 +64,16 @@ class SendingServiceTest extends TestCase
         // What a server's own settings might say: Amazon must not send under this.
         config(['mail.from.address' => 'server@elsewhere.example', 'mail.from.name' => 'Server']);
 
-        // As it will be once members can ask for news emails. As it ships (newsletters not on
-        // offer for Amazon) is its own test below.
-        config(['mail.amazon_newsletters' => true]);
+        // The site is reading Amazon's returned-email notices, which is what puts newsletters on
+        // offer for Amazon. Before that (the tick cannot be used) is its own test below.
+        $this->siteIsListening();
     }
 
-    public function test_newsletters_cannot_be_ticked_for_amazon_until_members_can_ask_for_news_emails(): void
+    public function test_newsletters_cannot_be_ticked_for_amazon_until_the_site_is_reading_amazons_notices(): void
     {
-        // The setting as it ships.
-        config(['mail.amazon_newsletters' => false]);
-        $this->assertFalse((bool) (require base_path('config/mail.php'))['amazon_newsletters']);
+        // A plain off switch that is on unless a server turns it off; what decides is below.
+        $this->assertTrue((bool) (require base_path('config/mail.php'))['amazon_newsletters']);
+        $this->siteIsListening(false);
         $this->amazonIsReady();
 
         // Not on offer, so a tick for it is not saved...
@@ -83,13 +88,14 @@ class SendingServiceTest extends TestCase
         $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
         $this->assertFalse(SendingService::for(SendingService::NEWSLETTER)->amazon);
         $this->assertTrue(SendingService::for(SendingService::ACCOUNT)->amazon);
+        $this->assertFalse(app(AmazonShare::class)->open());
 
         // The page shows the tick and says why it cannot be used. A browser cannot tick it; a save
         // that carries it all the same is refused whole, and nothing changes.
         $admin = User::factory()->create(['is_admin' => true]);
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
-            ->assertSee('Not available yet: newsletters are sent by the mailbox.')
-            ->assertDontSee('Every newsletter and its examples.')
+            ->assertSee('Cannot be ticked yet: the site must be reading Amazon\'s returned-email notices first.')
+            ->assertDontSee('Only to addresses a person has proved or pays with')
             ->fillForm(['password' => 'titan-secret-pass', 'amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
             ->call('save')
             ->assertHasFormErrors(['amazon_kinds.1']);
@@ -103,6 +109,43 @@ class SendingServiceTest extends TestCase
             ->assertNotified('Saved');
         $this->assertSame([SendingService::SIGN_IN], SendingService::kinds());
         $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
+
+        // A topic saved but not confirmed is still not listening.
+        SiteSetting::set(AmazonNotices::TOPIC, self::TOPIC, AmazonNotices::GROUP);
+        $this->assertFalse(SendingService::offers(SendingService::NEWSLETTER));
+
+        // Once Amazon's subscription is confirmed, the tick can be used, and the page says what it does.
+        $this->siteIsListening();
+        $this->assertSame(SendingService::KINDS, SendingService::offered());
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->assertSee('Only to addresses a person has proved or pays with')
+            ->assertSee('not held to the mailbox\'s daily limit')
+            ->assertSee('still gets its newsletter from the mailbox, slowly')
+            ->assertSee('The stop rule:')
+            ->assertDontSee('Cannot be ticked yet')
+            ->fillForm(['amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame([SendingService::SIGN_IN, SendingService::NEWSLETTER], SendingService::kinds());
+        $this->assertTrue(SendingService::usesAmazon(SendingService::NEWSLETTER));
+        $this->assertTrue(app(AmazonShare::class)->open());
+
+        // Typing another topic means it is not confirmed any more: the same save drops the tick.
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->fillForm(['amazon_notices_topic' => 'arn:aws:sns:eu-central-1:123456789012:another-topic'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertFormSet(['amazon_kinds' => [SendingService::SIGN_IN]])
+            ->assertSee('Cannot be ticked yet');
+        $this->assertSame([SendingService::SIGN_IN], SendingService::kinds());
+        $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
+
+        // And the server's off switch wins over everything.
+        $this->siteIsListening();
+        config(['mail.amazon_newsletters' => false]);
+        $this->assertFalse(SendingService::offers(SendingService::NEWSLETTER));
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->assertSee('newsletters through Amazon are switched off on this server');
     }
 
     public function test_the_reminder_to_someone_who_left_the_checkout_always_leaves_through_the_mailbox(): void
@@ -261,13 +304,17 @@ class SendingServiceTest extends TestCase
         $this->amazonIsReady();
         SendingService::saveKinds([SendingService::NEWSLETTER]);
         $this->amazonAnswers('Expected response code "250" but got code "454", with message "454 Throttling failure: Maximum sending rate exceeded.".');
-        $rows = $this->queueTwo();
+        $rows = $this->queueTwo(AmazonShare::AMAZON);
 
+        $this->assertSame(0, app(NewsletterSender::class)->drainAmazon());
+
+        // Nothing burned as failed: both wait for Amazon, and the page says why in plain words.
+        $this->assertSame(2, NewsletterDelivery::query()->whereKey($rows)->where('status', NewsletterDelivery::STATUS_QUEUED)->where('via', AmazonShare::AMAZON)->count());
+        $this->assertStringStartsWith(AmazonSes::MARK.'Amazon says email is being sent too fast (454).', (string) app(AmazonShare::class)->holdReason());
+        // It is Amazon's share that waits: the mailbox's own sending is not paused, and it does not take these.
+        $this->assertNull(app(NewsletterPace::class)->holdReason());
         $this->assertSame(0, app(NewsletterSender::class)->drain(3, true));
-
-        // Nothing burned as failed: both wait, and the page says why in plain words.
         $this->assertSame(2, NewsletterDelivery::query()->whereKey($rows)->where('status', NewsletterDelivery::STATUS_QUEUED)->count());
-        $this->assertStringStartsWith(AmazonSes::MARK.'Amazon says email is being sent too fast (454).', (string) app(NewsletterPace::class)->holdReason());
         $this->assertCount(0, $this->throughTheMailbox());
     }
 
@@ -277,12 +324,13 @@ class SendingServiceTest extends TestCase
         SendingService::saveKinds([SendingService::NEWSLETTER]);
         // "421" and "452" in an answer the site does not recognise must not read as the mailbox's rate limits.
         $this->amazonAnswers('554 Transaction failed: odd thing 421 452 about this one message');
-        $rows = $this->queueTwo();
+        $rows = $this->queueTwo(AmazonShare::AMAZON);
 
-        app(NewsletterSender::class)->drain(3, true);
+        app(NewsletterSender::class)->drainAmazon();
 
         $this->assertSame(2, NewsletterDelivery::query()->whereKey($rows)->where('status', NewsletterDelivery::STATUS_FAILED)->count());
         $this->assertNull(app(NewsletterPace::class)->holdReason());
+        $this->assertNull(app(AmazonShare::class)->holdReason());
         $this->assertStringStartsWith(AmazonSes::MARK.'Amazon answered: ', (string) NewsletterDelivery::query()->whereKey($rows)->value('error'));
         $this->assertCount(0, $this->throughTheMailbox());
     }
@@ -592,6 +640,8 @@ class SendingServiceTest extends TestCase
             'subject_en' => 'Newsletter example',
             'body_en' => 'Hello',
         ]));
+        // A member whose address is confirmed: an example leaves the way that address's newsletter would.
+        User::query()->where('email', 'reader@example.test')->first() ?? User::factory()->create(['email' => 'reader@example.test']);
         app(NewsletterSender::class)->sendExample($newsletter, 'reader@example.test', Newsletter::LANGUAGE_EN);
 
         $everything = $this->throughAmazon()->merge($this->throughTheMailbox());
@@ -610,7 +660,7 @@ class SendingServiceTest extends TestCase
     }
 
     /** @return list<int> the two rows' ids */
-    private function queueTwo(): array
+    private function queueTwo(string $via = AmazonShare::MAILBOX): array
     {
         $newsletter = Newsletter::query()->create(Newsletter::defaultAttributes());
         $ids = [];
@@ -622,10 +672,19 @@ class SendingServiceTest extends TestCase
                 'locale' => 'en',
                 'is_test' => false,
                 'status' => NewsletterDelivery::STATUS_QUEUED,
+                'via' => $via,
             ])->id;
         }
 
         return $ids;
+    }
+
+    /** As after Amazon confirmed its subscription to the notices topic (or, with false, before any topic was saved). */
+    private function siteIsListening(bool $listening = true): void
+    {
+        SiteSetting::set(AmazonNotices::TOPIC, $listening ? self::TOPIC : '', AmazonNotices::GROUP);
+        SiteSetting::set(AmazonNotices::CONFIRMED_TOPIC, $listening ? self::TOPIC : '', AmazonNotices::GROUP);
+        SiteSetting::set(AmazonNotices::CONFIRMED_AT, $listening ? now()->subDay()->toIso8601String() : '', AmazonNotices::GROUP);
     }
 
     /** Both mailers start again with nothing kept. */

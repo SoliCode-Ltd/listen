@@ -22,6 +22,11 @@ use RuntimeException;
  *
  * A kind that is ticked while Amazon's details are missing, or can no longer be read, goes through
  * the mailbox and says so in the log: the site never stops emailing because of this setting.
+ *
+ * Newsletters are the one kind that is split: with the tick on, only the addresses a person has
+ * proved or pays with leave through Amazon, each batch decided as it is queued, with limits and a
+ * stop rule of their own (App\Services\Newsletter\AmazonShare). Everyone else's newsletter still
+ * leaves through the mailbox, inside the mailbox's limits.
  */
 class SendingService
 {
@@ -50,24 +55,33 @@ class SendingService
     {
         try {
             $saved = json_decode((string) SiteSetting::get(self::SETTING, '[]'), true);
+
+            return array_values(array_intersect(self::offered(), is_array($saved) ? $saved : []));
         } catch (\Throwable) {
             // The settings cannot be read (a table not there yet, the database away): as if nothing were ticked.
             return [];
         }
-
-        return array_values(array_intersect(self::offered(), is_array($saved) ? $saved : []));
     }
 
     /**
-     * Whether this kind can be sent through Amazon at all. Newsletters cannot yet: the owner
-     * confirmed to Amazon that its email goes only to people who asked for it, and members cannot
-     * yet ask for news emails (config mail.amazon_newsletters). A saved tick for a kind that is
-     * not on offer counts for nothing.
+     * Whether this kind can be sent through Amazon at all. Newsletters can only while the site is
+     * reading Amazon's returned-email notices (App\Support\Mail\AmazonNotices::listening(): a
+     * topic is saved and Amazon's subscription to it is confirmed). A newsletter reaches far more
+     * addresses than any other email, and those notices are how a dead address or a spam report
+     * stops being written to, and what the stop rule counts (App\Services\Newsletter\AmazonShare).
+     * config mail.amazon_newsletters is a plain off switch on top of that, on unless set to false.
+     *
+     * A saved tick for a kind that is not on offer counts for nothing: if the site stops
+     * listening, newsletters go back to the mailbox by themselves.
      */
     public static function offers(string $kind): bool
     {
-        return in_array($kind, self::KINDS, true)
-            && ($kind !== self::NEWSLETTER || (bool) config('mail.amazon_newsletters', false));
+        if (! in_array($kind, self::KINDS, true)) {
+            return false;
+        }
+
+        return $kind !== self::NEWSLETTER
+            || ((bool) config('mail.amazon_newsletters', true) && AmazonNotices::listening());
     }
 
     /** @return list<string> */

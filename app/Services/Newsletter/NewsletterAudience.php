@@ -9,6 +9,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\RenewalGrace;
 use App\Support\EmailVerification;
+use App\Support\Mail\AutomaticNeverEmail;
 use App\Support\Mail\NeverEmail;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -16,12 +17,18 @@ use Illuminate\Support\Facades\DB;
 class NewsletterAudience
 {
     /**
-     * @param  callable(array{email: string, name: string, user_id: int|null}): (void|bool)  $callback
+     * @param  callable(array{email: string, name: string, user_id: int|null, proved?: bool}): (void|bool)  $callback
+     * @param  bool  $withProof  also say, for each person, whether their address is proved (provedAddress())
      */
-    public function each(Newsletter $newsletter, callable $callback): void
+    public function each(Newsletter $newsletter, callable $callback, bool $withProof = false): void
     {
         if ($newsletter->audience === Newsletter::AUDIENCE_CUSTOM) {
-            foreach ($this->customRecipients($newsletter) as $recipient) {
+            $recipients = $this->customRecipients($newsletter);
+            $proved = $withProof ? $this->provedAmong(array_column($recipients, 'email')) : [];
+            foreach ($recipients as $recipient) {
+                if ($withProof) {
+                    $recipient['proved'] = isset($proved[$recipient['email']]);
+                }
                 if ($callback($recipient) === false) {
                     return;
                 }
@@ -33,22 +40,106 @@ class NewsletterAudience
         $this->userQuery($newsletter)
             ->select(['id', 'name', 'email'])
             ->orderBy('id')
-            ->chunkById(200, function ($users) use ($callback) {
+            ->chunkById(200, function ($users) use ($callback, $withProof) {
+                // One question to the database for each 200 people, never one each.
+                $proved = $withProof
+                    ? User::query()->whereIn('id', $users->modelKeys())->where(fn (Builder $query) => $this->proved($query))->pluck('id')->flip()->all()
+                    : [];
+
                 foreach ($users as $user) {
                     $email = strtolower(trim((string) $user->email));
                     if (! $this->isDeliverableEmail($email)) {
                         continue;
                     }
 
-                    if ($callback([
+                    $recipient = [
                         'email' => $email,
                         'name' => (string) $user->name,
                         'user_id' => (int) $user->id,
-                    ]) === false) {
+                    ];
+                    if ($withProof) {
+                        $recipient['proved'] = isset($proved[$user->id]);
+                    }
+
+                    if ($callback($recipient) === false) {
                         return false;
                     }
                 }
             });
+    }
+
+    /**
+     * The next people for one batch, each with the service their email leaves through ("via"):
+     * Amazon for a proved address while newsletters have an Amazon share, the mailbox for everyone
+     * else. Each service takes only as many as it has room for. Someone whose service has no room
+     * left is passed over and waits for a later batch: never moved to the other service.
+     *
+     * @return list<array{email: string, name: string, user_id: int|null, via: string}>
+     */
+    public function pendingByRoute(Newsletter $newsletter, int $mailboxRoom, int $amazonRoom, bool $amazonOpen): array
+    {
+        $mailboxRoom = max(0, $mailboxRoom);
+        $amazonRoom = $amazonOpen ? max(0, $amazonRoom) : 0;
+        if ($mailboxRoom + $amazonRoom < 1) {
+            return [];
+        }
+
+        $skip = $this->queuedAddresses($newsletter) + $this->sentThisRound($newsletter);
+        $found = [];
+
+        $this->each($newsletter, function (array $recipient) use (&$found, &$mailboxRoom, &$amazonRoom, $amazonOpen, $skip): bool {
+            if (isset($skip[$recipient['email']])) {
+                return true;
+            }
+
+            $amazon = $amazonOpen && ($recipient['proved'] ?? false);
+            unset($recipient['proved']);
+            if ($amazon && $amazonRoom > 0) {
+                $amazonRoom--;
+                $found[] = $recipient + ['via' => AmazonShare::AMAZON];
+            } elseif (! $amazon && $mailboxRoom > 0) {
+                $mailboxRoom--;
+                $found[] = $recipient + ['via' => AmazonShare::MAILBOX];
+            }
+
+            return $mailboxRoom + $amazonRoom > 0;
+        }, $amazonOpen);
+
+        return $found;
+    }
+
+    /**
+     * Whether a person has proved this address or pays with it: the email was confirmed by its
+     * link, the account signs in with Google or Apple (they confirm it), or the member holds a
+     * paid plan or has paid. Only such an address gets a newsletter through Amazon; every other
+     * one (an older account that was never asked to confirm, a typed address with no account)
+     * gets it from the mailbox.
+     */
+    public function provedAddress(string $email): bool
+    {
+        $email = strtolower(trim($email));
+
+        return $email !== '' && isset($this->provedAmong([$email])[$email]);
+    }
+
+    /**
+     * @param  list<string>  $emails  lower case
+     * @return array<string, true>
+     */
+    public function provedAmong(array $emails): array
+    {
+        $proved = [];
+        foreach (array_chunk(array_values(array_unique($emails)), 500) as $chunk) {
+            $found = User::query()
+                ->whereIn(DB::raw('lower(email)'), $chunk)
+                ->where(fn (Builder $query) => $this->proved($query))
+                ->pluck('email');
+            foreach ($found as $email) {
+                $proved[strtolower((string) $email)] = true;
+            }
+        }
+
+        return $proved;
     }
 
     /**
@@ -301,16 +392,13 @@ class NewsletterAudience
         // a bounce or a spam report against the mailbox every email leaves from.
         $query->where(function (Builder $known): void {
             $known->where('users.created_at', '<', EmailVerification::SINCE)
-                ->orWhereNotNull('users.email_verified_at')
                 ->orWhereNotNull('users.phone_verified_at')
-                ->orWhereNotNull('users.google_id')
-                ->orWhereNotNull('users.apple_id')
-                // A paid plan now, also one given by the team or still in its trial.
-                ->orWhereIn('users.id', $this->paidUserIdsQuery())
-                ->orWhereExists(function ($paid): void {
-                    $paid->selectRaw('1')->from('payments')->whereColumn('payments.user_id', 'users.id');
-                });
+                ->orWhere(fn (Builder $proved) => $this->proved($proved));
         });
+
+        // Addresses the site stopped writing to by itself: an email came back for good, or its
+        // reader reported one as spam (asked of the database, the list is never read into memory).
+        AutomaticNeverEmail::leaveOut($query);
 
         if ($newsletter->exclude_unsubscribed) {
             $query->whereNotExists(function ($sub): void {
@@ -328,7 +416,11 @@ class NewsletterAudience
                     ->where('newsletter_deliveries.newsletter_id', $newsletterId)
                     ->where('newsletter_deliveries.is_test', false)
                     ->where('newsletter_deliveries.status', NewsletterDelivery::STATUS_SENT)
-                    ->whereRaw('lower(newsletter_deliveries.email) = lower(users.email)');
+                    // The send log keeps every address in lower case (each(), customRecipients()), so
+                    // only the member's side is lowered: the log's index on the address can answer.
+                    // Lowering both sides made each member's check read the newsletter's whole log,
+                    // which a newsletter sent to thousands cannot afford.
+                    ->whereRaw('newsletter_deliveries.email = lower(users.email)');
             });
         }
 
@@ -357,6 +449,23 @@ class NewsletterAudience
         }
 
         return $query;
+    }
+
+    /**
+     * The conditions of a proved address (provedAddress()), as one group of "or"s.
+     *
+     * @param  Builder<User>  $query
+     */
+    private function proved(Builder $query): void
+    {
+        $query->whereNotNull('users.email_verified_at')
+            ->orWhereNotNull('users.google_id')
+            ->orWhereNotNull('users.apple_id')
+            // A paid plan now, also one given by the team or still in its trial.
+            ->orWhereIn('users.id', $this->paidUserIdsQuery())
+            ->orWhereExists(function ($paid): void {
+                $paid->selectRaw('1')->from('payments')->whereColumn('payments.user_id', 'users.id');
+            });
     }
 
     private function paidUserIdsQuery(): Builder

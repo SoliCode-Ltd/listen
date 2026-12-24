@@ -361,7 +361,15 @@ Route::get('/favicon.ico', function () {
 
 // A signed link: the controller checks the signature itself, so the https links
 // in emails still work when the proxy hands the request over as http.
-Route::get('/newsletter/unsubscribe', NewsletterUnsubscribeController::class)
+// Also by POST, with no form token: a mail program's own "Unsubscribe" button posts to this same
+// link (one-click unsubscribe, RFC 8058), from its servers and without the reader's browser. The
+// link's signature is what proves the request, as it does for the GET.
+Route::match(['get', 'post'], '/newsletter/unsubscribe', NewsletterUnsubscribeController::class)
+    ->withoutMiddleware([
+        // Laravel 13's name, and 12's: the servers run either for a minute while a deploy's packages go in.
+        PreventRequestForgery::class,
+        ValidateCsrfToken::class,
+    ])
     ->name('newsletter.unsubscribe');
 
 // The button in the email after a declined first payment: on to Stripe's page for that

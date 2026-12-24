@@ -21,6 +21,9 @@ use App\Models\SiteSetting;
  *
  * Kept with the site's settings, so there is no table to add, and read through their
  * one-minute cache.
+ *
+ * Beside the owner's list there is the one the site keeps by itself, from Amazon's notices
+ * (App\Support\Mail\AutomaticNeverEmail): holds() asks both.
  */
 final class NeverEmail
 {
@@ -49,7 +52,9 @@ final class NeverEmail
 
         return in_array($email, $held, true)
             // A whole domain: "@example.com".
-            || ($at !== false && $at > 0 && in_array(substr($email, $at), $held, true));
+            || ($at !== false && $at > 0 && in_array(substr($email, $at), $held, true))
+            // Held by the site itself: an email to it came back for good, or was reported as spam.
+            || AutomaticNeverEmail::holds($email);
     }
 
     /**
