@@ -111,7 +111,7 @@ class NewsletterMailbox extends Page implements HasForms
                     ])
                     ->columns(2),
                 Section::make('2. Amazon sending service')
-                    ->description('Optional. Tick a kind of email to send it through Amazon instead of the mailbox. With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox. The mailbox\'s provider closes sending for the day after ten emails come back; email sent through Amazon comes back to Amazon instead.')
+                    ->description('Optional. Tick a kind of email to send it through Amazon instead of the mailbox. With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox. The mailbox\'s provider closes sending for the day after ten emails come back; email sent through Amazon comes back to Amazon instead. Tick nothing until Amazon has allowed sending to everyone: a new Amazon account is in test mode, where it only sends to addresses confirmed in Amazon, so account emails and newsletters would not reach members.')
                     ->schema([
                         CheckboxList::make('amazon_kinds')
                             ->label('What goes through Amazon')
@@ -237,7 +237,7 @@ class NewsletterMailbox extends Page implements HasForms
                 ->label('Send a test through Amazon')
                 ->icon('heroicon-o-paper-airplane')
                 ->color('gray')
-                ->modalDescription('Saves Amazon\'s region, username and password as typed in part 2, then sends one plain message through Amazon. It works whatever is ticked, it does not change the ticks, and it does not email your members.')
+                ->modalDescription('Saves Amazon\'s region, username and password as typed in part 2, then sends one plain message through Amazon. It works whatever is ticked, it does not change the ticks, and it does not email your members. A test to help@ passes even while Amazon is in test mode, so try an address outside the domain too: if Amazon refuses that one, it is not yet sending to everyone.')
                 ->modalSubmitActionLabel('Send test')
                 ->schema([
                     TextInput::make('email')
