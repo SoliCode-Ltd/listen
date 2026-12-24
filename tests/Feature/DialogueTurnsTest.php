@@ -9,6 +9,7 @@ use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\UsageCounter;
 use App\Models\User;
+use App\Models\Voice;
 use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
@@ -17,6 +18,7 @@ use App\Services\VoiceDesignService;
 use App\Support\DialogueSpeakers;
 use App\Support\MinuteWait;
 use App\Support\ShareableAudio;
+use App\Support\SpeakerVoices;
 use App\Support\SpeechJoin;
 use App\Support\SpeechLoudness;
 use App\Support\VoiceCatalog;
@@ -69,10 +71,13 @@ class DialogueTurnsTest extends TestCase
     /** A turn the engine refuses once, with a passing error of its own. */
     private string $failsOnce = '';
 
-    /** Seconds of sound each answer holds. */
+    /** How many requests a designed voice's key still takes today; null: no limit. */
+    private ?int $leftToday = null;
+
     /** @var array<string, array{0: float, 1: int}> how long and how loud the take of a text comes back */
     private array $takes = [];
 
+    /** Seconds of sound each answer holds. */
     private float $seconds = 1.0;
 
     protected function setUp(): void
@@ -122,6 +127,9 @@ class DialogueTurnsTest extends TestCase
                     $this->minuteLimits--;
 
                     return Http::response(['error' => ['code' => 429, 'message' => 'Rate limit exceeded (limit: 10 requests per minute).', 'status' => 'RESOURCE_EXHAUSTED']], 429);
+                }
+                if ($this->leftToday !== null && $this->leftToday-- <= 0) {
+                    return Http::response(['error' => ['code' => 429, 'message' => 'Quota exceeded for metric: requests per day, limit: 100.', 'status' => 'RESOURCE_EXHAUSTED']], 429);
                 }
                 $content = $body['input'][0]['content'][0];
                 $audio = $this->answer($path, $request, (string) preg_match('/voice_[a-z0-9_]+/', (string) json_encode($body), $m) ? $m[0] : '?', $content['text'], $content['annotations'][0]['style'] ?? '');
@@ -227,6 +235,43 @@ class DialogueTurnsTest extends TestCase
         $this->make($member, $request);
 
         $this->assertSame(['BOTH'], array_column($this->spoken, 'voice'));
+
+        // Whatever voice the library has: a designed one there used to read everybody's lines.
+        $this->spoken = [];
+        $generation = $this->make($member, ['voice_key' => $this->designed($member)->voiceKey(), 'keep_words' => true] + $request);
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $this->assertSame(['BOTH'], array_column($this->spoken, 'voice'));
+    }
+
+    public function test_a_voice_of_the_older_kind_reads_its_own_turns(): void
+    {
+        [, $mona] = $this->studioVoices();
+        $older = Voice::query()->where('language', 'ar')->where('internal_voice_id', 'like', 'ar-XA-Chirp3-HD-%')->where('is_active', true)->firstOrFail();
+
+        $generation = $this->make($this->member(), $this->dialogue('voice_'.$older->id, $mona));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $itsVoice = SpeakerVoices::find($older->internal_voice_id);
+        $this->assertNotNull($itsVoice);
+        foreach ($this->spoken as $turn) {
+            $this->assertSame($this->speakerOf($turn['text']) === 'سلطان', $turn['voice'] === $itsVoice, $turn['text']);
+        }
+        $this->assertCount(10, $this->spoken);
+    }
+
+    public function test_a_designed_voice_at_its_limit_for_the_day_fails_the_dialogue_and_gives_the_credits_back(): void
+    {
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $this->leftToday = 3;
+
+        $generation = $this->make($member, $this->dialogue($sultan, $this->designed($member)->voiceKey()));
+
+        $this->assertSame('failed', $generation->status);
+        $this->assertNotSame('', trim((string) $generation->error_message));
+        $this->assertCount(3, array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_captain'));
+        $this->assertSame(0, (int) UsageCounter::query()->where('user_id', $member->id)->sum('total_chars'), 'nothing is charged');
+        Sleep::assertNeverSlept();
     }
 
     public function test_only_the_members_own_designed_voices_on_a_plan_with_them_can_speak(): void
