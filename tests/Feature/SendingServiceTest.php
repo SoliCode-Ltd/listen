@@ -119,9 +119,9 @@ class SendingServiceTest extends TestCase
         $this->assertSame(SendingService::KINDS, SendingService::offered());
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
             ->assertSee('Only to addresses a person has proved or pays with')
-            ->assertSee('not held to the mailbox\'s daily limit')
+            ->assertSee('not held to the mailbox\'s daily limit', false)
             ->assertSee('still gets its newsletter from the mailbox, slowly')
-            ->assertSee('The stop rule:')
+            ->assertSee('The stop rule')
             ->assertDontSee('Cannot be ticked yet')
             ->fillForm(['amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
             ->call('save')

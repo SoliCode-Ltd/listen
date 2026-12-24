@@ -533,6 +533,8 @@ class NewsletterThroughAmazonTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
             ->assertSee('HELD: 10 of the 30 newsletter emails')
+            // Above the figures, in red: what went in the last 24 hours, and what waits (nothing: a held share lines nothing up).
+            ->assertSeeHtmlInOrder(['data-mailbox-alert="danger"', 'data-figure="newsletters-sent"', '>30</dd>', 'data-figure="newsletters-waiting"', '>0</dd>'])
             ->assertActionVisible('releaseAmazonShare');
         Livewire::actingAs($admin)->test(EditNewsletter::class, ['record' => $newsletter->getKey()])
             ->assertSee('Newsletters through Amazon are HELD')
