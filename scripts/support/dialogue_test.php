@@ -27,6 +27,7 @@
 use App\Http\Controllers\DashboardController;
 use App\Models\AudioGeneration;
 use App\Models\DesignedVoice;
+use App\Models\Plan;
 use App\Models\User;
 use App\Services\Dubbing\VideoDubber;
 use App\Services\PlanAccessService;
@@ -72,17 +73,31 @@ if ($case === 'clean') {
     exit(0);
 }
 
+// This run only, nothing saved: the member's plan reads as the dearest one, which has dialogues.
+$real = app(PlanAccessService::class)->resolveAccessPlanForUserId((int) $member->id);
+$dearest = Plan::query()->subscriptionPlans()->where('is_active', true)->where('dialogue_enabled', true)->orderByDesc('price_cents')->first();
+if ($real !== null && $dearest !== null && ! $real->dialogue_enabled) {
+    $lent = $dearest->only(['dialogue_enabled', 'voice_tier', 'tts_provider_policy', 'voice_design_enabled', 'monthly_minutes', 'monthly_chars', 'monthly_requests', 'daily_requests', 'max_chars_per_request']);
+    Plan::retrieved(fn (Plan $read) => (int) $read->id === (int) $real->id ? $read->forceFill($lent) : null);
+    Plan::saving(fn (): bool => false);
+    echo 'Plan read as '.$dearest->slug." for this run\n";
+}
 $plan = app(PlanAccessService::class)->resolveAccessPlanForUserId((int) $member->id);
 // Voices the studio's own check takes (DashboardController::normalizeVoiceSelection()).
 $catalog = collect(VoiceCatalog::publicCatalog()['ar'])->where('tier', 'hd')
     ->filter(fn (array $v): bool => (bool) VoiceCatalog::nameFromKeyForLanguageAndProvider('ar', $v['key'], 'hd', VoiceCatalog::preferredProviderForTier('hd')));
 $man = $catalog->firstWhere('gender', 'male');
 $woman = $catalog->firstWhere('gender', 'female');
-$own = DesignedVoice::query()->ownedBy((int) $member->id)->saved()->where('language', 'ar')->latest('id')->first();
-$ownIsMan = $own !== null && strtolower((string) $own->gender) !== 'female';
+// The member's designed voice whose sex is known: chosen when it was designed, or one of the examples.
+$examples = collect(VoiceDesign::examples('en'))->mapWithKeys(fn (array $e): array => [$e['description'] => preg_match('/\b(woman|grandmother|grandma|girl|her|she|female|lady)\b/i', $e['description']) ? 'female' : 'male']);
+$sex = fn (DesignedVoice $v): ?string => strtolower((string) $v->gender) ?: $examples->get((string) $v->description);
+$all = DesignedVoice::query()->ownedBy((int) $member->id)->saved()->where('language', 'ar')->latest('id')->get();
+echo 'Designed Arabic voices: '.($all->map(fn (DesignedVoice $v): string => $v->id.' '.($sex($v) ?? '?'))->implode(', ') ?: 'none')."\n";
+$own = $all->first(fn (DesignedVoice $v): bool => $sex($v) !== null);
+$ownIsMan = $own !== null && $sex($own) !== 'female';
 $designedKey = $own?->voiceKey();
 echo 'Plan '.($plan?->slug ?? 'none').', dialogue '.(($plan?->dialogue_enabled || PlanFeatures::userHas($member, $plan, PlanFeatures::DIALOGUE)) ? 'on' : 'OFF')
-    .', voice design '.(VoiceDesign::allows($member, $plan) ? 'on' : 'OFF').', designed voice '.($own ? 'yes ('.($own->gender ?: 'no gender').')' : 'NONE')."\n";
+    .', voice design '.(VoiceDesign::allows($member, $plan) ? 'on' : 'OFF').', designed voice '.($own ? $own->id.' ('.$sex($own).')' : 'NONE')."\n";
 echo 'Voices: '.($man['key'] ?? '?').' (man), '.($woman['key'] ?? '?').' (woman)'."\n";
 if ($case === 'dry') {
     foreach (app(GeminiKeyManager::class)->getAllKeys() as $key) {
