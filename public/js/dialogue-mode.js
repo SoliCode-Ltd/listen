@@ -115,7 +115,7 @@
     function hasLine(name) {
       var wanted = key(name);
       return wanted !== '' && lines().some(function (line) {
-        for (var at = 0; at < line.length; at++) {
+        for (var at = 0; at < Math.min(line.length, 300); at++) { // a name and its tags sit at the start
           if (!COLON.test(line[at])) continue;
           var before = line.slice(0, at);
           if (key(before) === wanted) return true;
