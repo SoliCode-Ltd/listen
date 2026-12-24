@@ -1673,6 +1673,9 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 }
 .vs-panel [data-dialogue] .dialogue-speaker-row .vs-select-label,
 .vs-panel [data-dialogue] .dialogue-speaker-row input[type="text"] { font-size: .9rem; font-weight: 600; }
+/* A designed voice's long name ends in "…" beside its picture. */
+.vs-panel [data-dialogue] .vs-select-label:has(.vs-select-avatar) { display: block; line-height: 2; }
+.vs-panel [data-dialogue] .vs-select-label .vs-select-avatar { vertical-align: middle; margin-inline-end: .6rem; }
 .vs-panel [data-dialogue] .dialogue-guide { margin-top: 1rem; font-size: .8rem; }
 .vs-panel [data-dialogue] .dialogue-example-btn { margin-top: .75rem; }
 

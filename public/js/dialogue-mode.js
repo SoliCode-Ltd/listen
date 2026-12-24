@@ -81,12 +81,13 @@
     }
 
     // The names lines of the script start with ("Name: …"), each once, in order: up to four
-    // words with a letter in them, so a time (10:30) or a link is not taken for one.
+    // words with a letter in them, so a time or a link is not taken for one.
     function scriptLabels() {
       var labels = [];
       String((opts.textarea && opts.textarea.value) || '').split(/\r\n|\n|\r/).forEach(function (line) {
         var m = line.match(/^[\s\p{Cf}*_\u2022\-\u2013\u2014]*([^:\uFF1A\uFE55]{1,50}?)[\s\p{Cf}*_]*[:\uFF1A\uFE55](?!\/\/)/u);
         if (!m || !/\p{L}/u.test(m[1]) || /[<>\[\].,\u060C!?\u061F]/.test(m[1]) || m[1].trim().split(/\s+/).length > 4) return;
+        if (/\d$/.test(m[1]) && /^\d/.test(line.slice(m[0].length))) return; // «الساعة 10:30»
         var label = m[1].trim();
         if (!labels.some(function (l) { return key(l) === key(label); })) labels.push(label);
       });
