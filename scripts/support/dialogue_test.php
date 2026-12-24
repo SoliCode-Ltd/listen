@@ -8,7 +8,7 @@
  * DT says which (each in a process of its own):
  *   dry       nothing is made: the voices, the plan, and the keys' use as this server counts it.
  *   dialects  ten lines, a Saudi man and an Egyptian woman, both studio voices.
- *   designed  the same with the member's own designed voice as a speaker and as the main voice.
+ *   designed  the same with the member's own designed voice as a speaker and as the main voice, its laugh and its one-word turn.
  *   details   a turn that is only a laugh, one-word turns, a mood in round brackets, a number and bold names.
  *   same      two studio voices in one dialect (they share a request), with a turn that is only a laugh.
  *   long      24 short turns with a designed voice: more than its one key takes in a minute.
@@ -139,7 +139,7 @@ switch ($case) {
         $part = $ownIsMan ? 1 : 2;
         $speakers[$part - 1]['voice'] = $designedKey;
         $main = $designedKey;
-        $lines = $case === 'designed' ? array_slice($ten, 0, 6) : [];
+        $lines = $case === 'designed' ? [...array_slice($ten, 0, 6), [$part, '<laugh>'], [3 - $part, 'إيه اللي بيضحكك؟'], [$part, 'أبد.'], [3 - $part, 'طيب.']] : [];
         $counted = ['واحد', 'اثنين', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة', 'إحدى عشر', 'اثنا عشر'];
         foreach ($case === 'long' ? $counted : [] as $n) {
             $lines[] = [1, 'عطني الرقم اللي بعد '.$n.'.'];
