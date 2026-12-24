@@ -1162,8 +1162,9 @@ return [
         'left' => 'Free characters left',
         'button' => 'Try it free now',
         'plans' => 'Or see the plans',
-        'generate' => 'Your free characters are waiting in the demo. Make this voice there: your text goes with you.',
-        'generate_button' => 'Make it free',
+        'generate' => 'Your free characters are waiting in the demo. Your text goes with you: choose a speaker there and listen.',
+        'generate_long' => 'Your free characters are waiting in the demo, but your text is longer than it takes (:count characters). It goes with you to shorten there, or choose a plan to make all of it.',
+        'generate_button' => 'Make it for free',
     ],
     'demo' => [
         'hero_title' => 'Choose speaker, voice language, and translation - then preview instantly.',

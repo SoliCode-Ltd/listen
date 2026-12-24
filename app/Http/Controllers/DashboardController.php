@@ -252,7 +252,10 @@ class DashboardController extends Controller
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
             // Free characters still waiting in the demo: the studio leads there before it speaks of plans.
-            'demoInvite' => $planShowcase ? DemoInvite::for($request->user(), $request) : null,
+            // Should working it out fail, the page is as it was without it.
+            'demoInvite' => $planShowcase
+                ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
+                : null,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(

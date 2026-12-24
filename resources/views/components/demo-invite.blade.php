@@ -35,7 +35,7 @@
     @keyframes demoInviteWave { to { transform: scaleY(1); } }
     .demo-invite-plans { justify-self: center; padding: .1rem .4rem; border-radius: 6px; color: var(--accent-text, var(--a)); font-size: .9rem; font-weight: 600; text-decoration: none; }
     .demo-invite-plans:hover { text-decoration: underline; }
-    @media (max-width: 900px) {
+    @media (max-width: 1120px) {
       .demo-invite { grid-template-columns: minmax(0, 1fr); padding: 1.15rem; border-radius: 18px; }
       .demo-invite-side { min-width: 0; }
     }

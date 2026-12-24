@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
 use App\Models\Plan;
 use App\Models\SiteSetting;
@@ -12,6 +13,7 @@ use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
 use App\Support\FreeAllowance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -86,12 +88,65 @@ class DemoInviteTest extends TestCase
         $this->studio($this->member())->assertDontSee(self::CARD, false);
     }
 
+    public function test_an_admins_studio_does_not_have_it(): void
+    {
+        $this->studio(User::factory()->create(['is_admin' => true]))->assertDontSee(self::CARD, false);
+    }
+
+    public function test_someone_who_made_voices_in_the_studio_before_is_not_promised_a_first_voice(): void
+    {
+        $user = $this->member();
+        AudioGeneration::query()->create([
+            'user_id' => $user->id, 'input_text' => 'Hello.', 'target_language' => 'en', 'voice_tier' => 'hd', 'status' => 'done',
+        ]);
+
+        $this->studio($user)->assertSee(__('ui.demo_invite.title_started'))->assertDontSee(__('ui.demo_invite.title'));
+    }
+
+    public function test_one_text_is_never_longer_than_the_demo_takes(): void
+    {
+        $user = $this->member();
+        app(DemoRewardLedgerService::class)->grant($user, 500);
+
+        $invite = DemoInvite::for($user);
+        $this->assertSame([800, 300], [$invite['left'], $invite['longest']]);
+        $this->studio($user)->assertSee('.length <= 300;', false);
+    }
+
+    public function test_the_studio_still_opens_when_the_free_characters_cannot_be_read(): void
+    {
+        $this->app->bind(DemoRewardLedgerService::class, fn () => throw new \RuntimeException('It cannot be read.'));
+
+        $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('class="plan-showcase-note"', false);
+    }
+
+    public function test_the_demo_page_reads_the_text_the_studio_sends(): void
+    {
+        $user = $this->member();
+        $page = $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk();
+
+        $page->assertSee("sessionStorage.getItem('listen_demo_text')", false)->assertSee('kept?.member === '.$user->id, false);
+        $this->studio($user)->assertSee("sessionStorage.setItem('listen_demo_text'", false)->assertSee('member: '.$user->id, false);
+    }
+
+    public function test_the_card_is_in_arabic_on_the_arabic_site(): void
+    {
+        $this->app->setLocale('ar');
+
+        $this->studio($this->member())->assertSee('أول صوت لك هدية منا')->assertSee('الأحرف المجانية المتبقية');
+    }
+
     public function test_the_apps_keep_their_own_line(): void
     {
-        $this->actingAs($this->member())->withHeader('User-Agent', 'Mozilla/5.0 ListenApp/1.0 (android)')
+        $user = $this->member();
+        $this->actingAs($user)->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) ListenApp/1.4.0 (Android)')
             ->getLocalizedRoute('dashboard')->assertOk()
             ->assertDontSee(self::CARD, false)
             ->assertSee('id="inAppTryDemo"', false);
+
+        $iPhone = Request::create('/en/dashboard', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)']);
+        $this->assertNull(DemoInvite::for($user, $iPhone));
+        $this->assertNotNull(DemoInvite::for($user, Request::create('/en/dashboard')));
     }
 
     private function studio(User $user): TestResponse

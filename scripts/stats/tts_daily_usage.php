@@ -138,6 +138,7 @@ if (Schema::hasTable('demo_voice_generations')) {
     $people = max(1, $used->count());
     $share = fn (callable $is): float => round(100 * $used->filter($is)->count() / $people, 1);
     $demoPeople = [
+        'note' => "characters used in these {$daysBack} days only, against today's allowance",
         'allowance_now' => $allowance,
         'free_plan_gives_monthly_characters' => FreeAllowance::freePlanGivesMonthlyChars(),
         'people' => $used->count(),

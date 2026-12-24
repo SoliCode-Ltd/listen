@@ -5357,12 +5357,13 @@
       if (@json((bool) ($planShowcase ?? false))) {
         @if(!empty($demoInvite))
         // Free characters are left in the demo: this voice can be made there, with this text.
-        showFormMessage('note', @json(__('ui.demo_invite.generate')));
+        const fitsDemo = Array.from(String(contentInput?.value || '').trim()).length <= {{ (int) $demoInvite['longest'] }};
+        showFormMessage('note', fitsDemo ? @json(__('ui.demo_invite.generate')) : @json(__('ui.demo_invite.generate_long', ['count' => number_format($demoInvite['longest'])])));
         const toDemo = document.createElement('a');
         toDemo.className = 'btn btn-primary demo-invite-inline';
         toDemo.href = @json(route('demo.page'));
         toDemo.dataset.demoInviteGo = '';
-        toDemo.textContent = @json(__('ui.demo_invite.generate_button'));
+        toDemo.textContent = fitsDemo ? @json(__('ui.demo_invite.generate_button')) : @json(__('ui.demo_invite.button'));
         formMessage?.firstElementChild?.append(toDemo);
         return;
         @endif
@@ -5613,9 +5614,11 @@
     // On the way to the free demo, what is typed here goes along (demo.blade.php reads it once).
     document.addEventListener('click', (event) => {
       if (!event.target.closest?.('[data-demo-invite-go]')) return;
-      const text = String(contentInput?.value || '').trim();
+      // Opened in another tab, the demo could not read it, and it would stay behind in this one.
+      const travels = !(event.ctrlKey || event.metaKey || event.shiftKey);
+      const text = travels ? String(contentInput?.value || '').trim() : '';
       try {
-        if (text) sessionStorage.setItem('listen_demo_text', text);
+        if (text) sessionStorage.setItem('listen_demo_text', JSON.stringify({ text, member: {{ (int) auth()->id() }}, at: Date.now() }));
         else sessionStorage.removeItem('listen_demo_text');
       } catch (error) {}
     });
