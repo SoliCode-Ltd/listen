@@ -293,8 +293,8 @@ class VoiceCloningService
         $usable = fn (string $name) => ! $manager->isOutForToday($name, self::MODEL);
 
         // Order: copies on keys with room (the voice's own first), then the
-        // stored id on any key (older voices whose key was not saved), then a
-        // new copy on each key with room and no copy yet.
+        // stored id on each key in turn (older voices whose key was not saved), then
+        // a new copy on each key with room and no copy yet.
         $plan = [];
         foreach ($copies as $name => $id) {
             if ($usable($name) && in_array($name, $keyNames, true)) {
@@ -302,7 +302,11 @@ class VoiceCloningService
             }
         }
         if ($ownerKey === null) {
-            $plan[] = ['key' => null, 'voice' => (string) $voice->provider_voice_key];
+            foreach ($keyNames === [] ? [null] : array_filter($keyNames, $usable) as $name) {
+                if (! isset($copies[$name])) {
+                    $plan[] = ['key' => $name, 'voice' => (string) $voice->provider_voice_key, 'found' => true];
+                }
+            }
         }
         foreach ($keyNames as $name) {
             if (! isset($copies[$name]) && $usable($name)) {
@@ -311,7 +315,12 @@ class VoiceCloningService
         }
 
         $last = null;
+        $full = [];
         foreach ($plan as $step) {
+            // At its limit a moment ago: no room for a new copy either (and it may hold the voice already).
+            if ($step['voice'] === null && isset($full[$step['key']])) {
+                continue;
+            }
             try {
                 $voiceId = $step['voice'] ?? $this->copyVoiceTo($voice, (string) $step['key']);
                 if ($voiceId === null) {
@@ -321,9 +330,9 @@ class VoiceCloningService
                 $this->pinnedKeyName = $step['key'];
                 $result = $speak($voiceId, $step['key'] ?? $ownerKey);
 
-                if ($step['key'] === null && $this->lastKeyName !== null && $ownerKey === null) {
+                if (($step['found'] ?? false) && $step['key'] !== null) {
                     // An older voice: remember which key it lives under.
-                    $voice->forceFill(['metadata' => array_merge($voice->metadata ?? [], ['key_name' => $this->lastKeyName])])->save();
+                    $voice->forceFill(['metadata' => array_merge($voice->metadata ?? [], ['key_name' => $step['key']])])->save();
                 }
 
                 return $result;
@@ -331,6 +340,9 @@ class VoiceCloningService
                 $last = $e;
                 if (! self::isQuotaOrMissing($e->getMessage())) {
                     throw $e;
+                }
+                if (preg_match('/\b404\b|not found|NOT_FOUND/i', $e->getMessage()) !== 1) {
+                    $full[$step['key']] = true;
                 }
                 Log::warning('Cloned voice could not be spoken on this key; trying the next one.', [
                     'cloned_voice_id' => $voice->id,

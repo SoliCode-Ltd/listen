@@ -104,6 +104,12 @@
     function scriptLabels() {
       var labels = [];
       lines().forEach(function (line) {
+        // A speaker's own name is taken whole, whatever it holds («Omar (work)»).
+        var speaker = names().find(function (name) { return afterName(line, name) > 0; });
+        if (speaker) {
+          if (!uses(labels, speaker)) labels.push(speaker);
+          return;
+        }
         var at = line.search(COLON);
         if (at < 1 || /^\/\//.test(line.slice(at + 1))) return;
         var label = line.slice(0, at).replace(BEFORE, '').replace(AFTER, '');
@@ -116,36 +122,41 @@
       return labels;
     }
 
-    // Whether a line of the script starts with this name and a colon, whatever the name holds.
-    function hasLine(name) {
-      var wanted = key(name);
-      return wanted !== '' && lines().some(function (line) {
-        for (var at = 0; at < Math.min(line.length, 300); at++) { // a name and its tags sit at the start
-          if (!COLON.test(line[at])) continue;
-          var before = line.slice(0, at);
-          if (key(before) === wanted) return true;
-          // What follows the name is taken off one by one: it may end in round brackets of its own («علي (الأب)»).
-          var name = before.replace(BEFORE, '');
-          for (var shorter = name; name; name = shorter) {
-            name = name.replace(/[\s\p{Cf}*_]+$/u, '');
-            if (key(name) === wanted) return true;
-            shorter = name.replace(LAST_TAG, '');
-            if (shorter === name) break;
-          }
+    // Where a line that starts with this name and a colon goes on, whatever the name holds; 0 when it does not.
+    function afterName(line, called) {
+      var wanted = key(called);
+      if (wanted === '') return 0;
+      for (var at = 0; at < Math.min(line.length, 300); at++) { // a name and its tags sit at the start
+        if (!COLON.test(line[at])) continue;
+        var before = line.slice(0, at);
+        if (key(before) === wanted) return at + 1;
+        // What follows the name is taken off one by one: it may end in round brackets of its own («علي (الأب)»).
+        var name = before.replace(BEFORE, '');
+        for (var shorter = name; name; name = shorter) {
+          name = name.replace(/[\s\p{Cf}*_]+$/u, '');
+          if (key(name) === wanted) return at + 1;
+          shorter = name.replace(LAST_TAG, '');
+          if (shorter === name) break;
         }
-        return false;
-      });
+      }
+      return 0;
     }
 
-    // The script without the names its lines start with: they tell nothing of its language.
+    // Whether a line of the script starts with this name and a colon.
+    function hasLine(name) {
+      return lines().some(function (line) { return afterName(line, name) > 0; });
+    }
+
+    // The script without its speakers' names and its tags («سلطان: <ضحكة>»): they tell nothing of
+    // its language. Two names of the script's own are about to be the speakers' (matchScript()).
     function words(script) {
       if (root.hidden || !toggle.checked) return script;
-      var known = names().concat(scriptLabels());
+      var labels = scriptLabels();
+      var known = labels.length === 2 ? names().concat(labels) : names();
       var said = String(script || '').split(/\r\n|\n|\r/).map(function (line) {
-        var at = line.search(COLON);
-        return at > 0 && uses(known, line.slice(0, at).replace(BEFORE, '').replace(AFTER, '')) ? line.slice(at + 1) : line;
-      }).join('\n');
-      return said.trim() ? said : script;
+        return line.slice(Math.max.apply(null, known.map(function (name) { return afterName(line, name); })));
+      }).join('\n').replace(/<[^<>]{1,40}>|\[[^\[\]]{1,40}\]/g, ' ');
+      return /\p{L}/u.test(said) ? said : script;
     }
 
     function uses(labels, name) {
@@ -240,8 +251,11 @@
           select.value = previous;
         } else {
           // Speaker 1 starts with a voice of one gender, speaker 2 with the other.
+          // Never the other speaker's: two people would talk in one voice.
           var wanted = i === 0 ? 'male' : 'female';
-          var pick = voices.find(function (v) { return v.gender === wanted; }) || voices[i] || voices[0];
+          var other = voiceSelects[i === 0 ? 1 : 0];
+          var free = voices.filter(function (v) { return !other || v.key !== String(other.value || other.dataset.initial || ''); });
+          var pick = free.find(function (v) { return v.gender === wanted; }) || free[0] || voices[0];
           select.value = pick ? pick.key : '';
         }
         select.dataset.initial = '';

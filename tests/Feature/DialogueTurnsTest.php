@@ -11,6 +11,7 @@ use App\Models\Subscription;
 use App\Models\UsageCounter;
 use App\Models\User;
 use App\Models\Voice;
+use App\Services\Analytics\UsageInsights;
 use App\Services\TranslationService;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
@@ -79,6 +80,9 @@ class DialogueTurnsTest extends TestCase
     /** @var list<string> keys whose day is over for every voice */
     private array $outKeys = [];
 
+    /** @var array<string, string> the one key that holds a voice */
+    private array $livesOn = [];
+
     /** @var array<string, int> how many answers a key still has today */
     private array $keyLeft = [];
 
@@ -133,6 +137,11 @@ class DialogueTurnsTest extends TestCase
                 }
             }
             $asks = $request->header('x-goog-api-key')[0] ?? '';
+            foreach ($this->livesOn as $voice => $home) {
+                if ($asks !== $home && str_contains((string) json_encode($body), '"'.$voice.'"')) {
+                    return Http::response(['error' => ['code' => 404, 'message' => 'Voice not found.', 'status' => 'NOT_FOUND']], 404);
+                }
+            }
             if (isset($this->keyLeft[$asks]) && $this->keyLeft[$asks]-- <= 0) {
                 $this->outKeys[] = $asks;
             }
@@ -273,6 +282,7 @@ class DialogueTurnsTest extends TestCase
 
         $this->assertSame('done', $generation->status, (string) $generation->error_message);
         $this->assertSame(['voice_captain' => 5, 'voice_mona' => 5], array_count_values(array_column($this->spoken, 'voice')));
+        $this->assertSame(1, app(UsageInsights::class)->breakdowns(AudioGeneration::query())['lists']['Studio features used']['items']['Their own cloned voice'] ?? 0, 'counted for the admin');
     }
 
     public function test_a_cloned_voice_whose_key_is_out_for_the_day_reads_every_turn_through_its_copy(): void
@@ -309,6 +319,25 @@ class DialogueTurnsTest extends TestCase
         $this->assertSame($before, glob(sys_get_temp_dir().'/listen-turn-*') ?: [], 'the first reading is thrown away');
     }
 
+    public function test_an_older_cloned_voice_is_found_on_its_key_and_waits_for_its_next_minute(): void
+    {
+        // Made before the key that holds a voice was written down.
+        $member = $this->member();
+        [$sultan] = $this->studioVoices();
+        $cloned = $this->cloned($member, ['key_name' => null]);
+        $this->livesOn = ['voice_mona' => 'k2'];
+        $this->perMinute = 10;
+        $lines = implode("\n", array_map(fn (int $i): string => ($i % 2 ? 'سلطان' : 'منى').": هذا هو السطر رقم {$i} في الحوار.", range(1, 50)));
+
+        $generation = $this->make($member, $this->dialogue($sultan, $cloned->voiceKey(), ['content' => $lines]));
+
+        $this->assertSame('done', $generation->status, (string) $generation->error_message);
+        $hers = array_filter($this->spoken, fn (array $t): bool => $t['voice'] === 'voice_mona');
+        $this->assertCount(25, $hers, 'each turn once');
+        $this->assertSame(['k2'], array_values(array_unique(array_column($hers, 'key'))));
+        $this->assertSame(['key_name' => 'GEMINI_TTS_API_KEY_2'], $cloned->fresh()->metadata, 'remembered, and no copy made');
+    }
+
     public function test_a_cloned_voice_with_no_dialect_of_its_own_takes_the_main_one(): void
     {
         $member = $this->member();
@@ -337,6 +366,16 @@ class DialogueTurnsTest extends TestCase
         $this->assertSame('en', $generation->source_language);
         $this->assertEqualsCanonicalizing(['Hello my friend.', 'Good morning to you.'], $this->translated);
 
+        // The browser extension's address too.
+        $key = 'lk_live_'.str_repeat('e', 32);
+        $member->forceFill(['api_key_hash' => hash('sha256', $key)])->save();
+        $this->withHeaders(['X-Listen-Key' => $key])->postJson('/api/reader/queue', $this->dialogue($sultan, $this->cloned($member)->voiceKey(), $english))->assertSuccessful();
+        $this->assertSame('en', AudioGeneration::query()->latest('id')->firstOrFail()->source_language);
+
+        // Nor do sounds and moods, which the Arabic studio writes in Arabic.
+        $this->assertSame('en', DialogueSpeakers::language("منى: <ضحكة> Hello there.\nسلطان (بصوت منخفض): [هادئ] Good morning.", [['name' => 'سلطان'], ['name' => 'منى']]));
+        $this->assertSame('ar', DialogueSpeakers::language("منى: <ضحكة>\nسلطان: [هادئ]", [['name' => 'سلطان'], ['name' => 'منى']]));
+        $this->assertSame('ar', DialogueSpeakers::language("Sara: Three words.\nمرحبا: hello", [['name' => 'Sara'], ['name' => 'Omar']]), 'a word that is said is no name');
         $this->assertSame('ar', DialogueSpeakers::language("Sultan: هلا والله\nNoura: Hi", [['name' => 'Sultan'], ['name' => 'Noura']]));
         $this->assertSame('en', DialogueSpeakers::language("**سُلطان**: Hi\n- مني: Hello", [['name' => 'سلطان'], ['name' => 'منى']]));
         $this->assertSame('ar', DialogueSpeakers::language("سلطان:\nمنى:", [['name' => 'سلطان'], ['name' => 'منى']]), 'names alone: as written');

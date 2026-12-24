@@ -214,7 +214,9 @@ class MessageReaderController extends Controller
         if (! \App\Support\GeminiVocalTags::hasWords($text)) {
             throw ValidationException::withMessages(['content' => __('ui.backend.dashboard_text_needs_words')]);
         }
-        $sourceLanguage = preg_match('/[\x{0600}-\x{06FF}]/u', $text) ? 'ar' : 'en';
+        $sourceLanguage = $dialogueEnabled && ($validated['is_dialogue'] ?? false)
+            ? DialogueSpeakers::language($text, $validated['dialogue_speakers'] ?? null)
+            : (preg_match('/[\x{0600}-\x{06FF}]/u', $text) ? 'ar' : 'en');
         // A slower speed makes longer audio, so the reservation allows for it, as in the dashboard.
         $estimate = ApiSpeechService::estimate($text, (float) $studioOptions['speed'], $requestedTier, $studioOptions);
         if ($estimate['chars'] > $maxChars) {
