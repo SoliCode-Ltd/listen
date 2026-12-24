@@ -931,7 +931,7 @@ class SeoHelper
             '- Speed and pitch control, and translation before speech.',
             '- Long scripts are read in parts and joined into one recording.',
             '- History: every voice is kept with its settings, to play again, reuse or download'.$downloads.'.',
-            '- API for developers: the same voices, dialects, emotions and tags from your own app'.($pronunciation ? ', saved pronunciations' : '').($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
+            '- API for developers: the same voices, dialects, emotions'.($pronunciation ? ', tags and saved pronunciations' : ' and tags').' from your own app'.($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
             "- Chrome extension: reads selected text on any web page aloud ({$base}/en/browsers-extension).",
             self::voiceAgentsPublic() ? "- Voice agents for businesses: an AI voice agent that answers callers in their dialect, day and night (see Voice agents below, {$base}/en/voice-agents)." : null,
             "- Plans are monthly; every plan has all the dialects and accents; new members can try the voices once in the demo ({$base}/en/pricing).",

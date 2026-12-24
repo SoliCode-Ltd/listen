@@ -2513,7 +2513,7 @@ class HomeController extends Controller
                     $picked[] = [
                         'kind' => 'designed', 'key' => 'pron-'.$key, 'orb' => str_starts_with($key, 'ar') ? 'arabic' : 'english', 'language' => substr($key, 0, 2),
                         'name' => $saved, 'caption' => (string) __('ui.dashboard.pron.'.$gloss),
-                        'description' => '', 'line' => $written.($isArabic ? ' ← ' : ' → ').$saved,
+                        'description' => '', 'line' => $written.(str_starts_with($key, 'ar') ? ' ← ' : ' → ').$saved,
                         'clip' => VersionedAsset::url($file),
                     ];
                 }
