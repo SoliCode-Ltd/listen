@@ -1116,8 +1116,12 @@ class PurchaseFollowUps
 
         $email = $this->emailFor($row);
 
-        // The mailbox, or Amazon when account emails are ticked for it (Emails → Mailbox).
-        $via = SendingService::for(SendingService::ACCOUNT);
+        // A declined payment or renewal is about the member's own payment: an account email, through
+        // Amazon when those are ticked (Emails → Mailbox). The reminder to someone who opened the
+        // checkout and left is not an email they asked for, so it always leaves through the mailbox.
+        $via = $row->kind === PurchaseFollowUp::KIND_CHECKOUT_LEFT
+            ? SendingService::mailbox()
+            : SendingService::for(SendingService::ACCOUNT);
 
         $mail = new PurchaseFollowUpMail(
             htmlBody: $email['html'],

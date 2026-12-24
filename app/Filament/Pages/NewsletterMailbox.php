@@ -122,7 +122,7 @@ class NewsletterMailbox extends Page implements HasForms
                             ])
                             ->descriptions([
                                 SendingService::SIGN_IN => 'The link that confirms an address, and the link to choose a new password. If Amazon does not take one, that email is sent by the mailbox instead, so a member can always get in.',
-                                SendingService::ACCOUNT => 'About a member\'s own plan: welcome, plan change, cancellation, reminders, credits ended, purchase follow-ups, billing notices.',
+                                SendingService::ACCOUNT => 'About a member\'s own plan or payment: welcome after paying, plan change, cancellation, reminders before a plan ends, credits ended, a declined payment or renewal, billing notices, and the apology after a voice failed. The reminder to someone who opened the checkout and left is always sent by the mailbox: it is not an email they asked for.',
                                 SendingService::NEWSLETTER => SendingService::offers(SendingService::NEWSLETTER)
                                     ? 'Every newsletter and its examples. The newsletter\'s own limits (a minute, an hour, a day) stay as they are.'
                                     : 'Not available yet: newsletters are sent by the mailbox. Amazon was told that its email goes only to people who asked for it, and members cannot yet ask for news emails.',

@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Filament\Pages\NewsletterMailbox;
 use App\Models\Newsletter;
 use App\Models\NewsletterDelivery;
+use App\Models\PurchaseFollowUp;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Auth\PasswordResetMailer;
 use App\Services\Billing\BillingLifecycleMail;
+use App\Services\Billing\PurchaseFollowUps;
 use App\Services\Newsletter\ApologyEmail;
 use App\Services\Newsletter\NewsletterPace;
 use App\Services\Newsletter\NewsletterSender;
@@ -82,15 +84,47 @@ class SendingServiceTest extends TestCase
         $this->assertFalse(SendingService::for(SendingService::NEWSLETTER)->amazon);
         $this->assertTrue(SendingService::for(SendingService::ACCOUNT)->amazon);
 
-        // The page shows the tick, says why it cannot be used, and saving it changes nothing.
+        // The page shows the tick and says why it cannot be used. A browser cannot tick it; a save
+        // that carries it all the same is refused whole, and nothing changes.
         $admin = User::factory()->create(['is_admin' => true]);
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
             ->assertSee('Not available yet: newsletters are sent by the mailbox.')
             ->assertDontSee('Every newsletter and its examples.')
             ->fillForm(['password' => 'titan-secret-pass', 'amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
-            ->call('save');
-        $this->assertNotContains(SendingService::NEWSLETTER, SendingService::kinds());
+            ->call('save')
+            ->assertHasFormErrors(['amazon_kinds.1']);
+        $this->assertSame([SendingService::ACCOUNT], SendingService::kinds());
+
+        // The ticks that are on offer save as usual.
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->fillForm(['password' => 'titan-secret-pass', 'amazon_kinds' => [SendingService::SIGN_IN]])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertNotified('Saved');
+        $this->assertSame([SendingService::SIGN_IN], SendingService::kinds());
         $this->assertFalse(SendingService::usesAmazon(SendingService::NEWSLETTER));
+    }
+
+    public function test_the_reminder_to_someone_who_left_the_checkout_always_leaves_through_the_mailbox(): void
+    {
+        $this->amazonIsReady();
+        SendingService::saveKinds([SendingService::ACCOUNT]);
+        $member = User::factory()->create();
+        $followUps = app(PurchaseFollowUps::class);
+        $case = fn (string $kind): PurchaseFollowUp => PurchaseFollowUp::query()->create([
+            'user_id' => $member->id, 'kind' => $kind, 'happened_at' => now(), 'email_status' => PurchaseFollowUp::WAITING,
+        ]);
+
+        // Not an email its reader asked for: the mailbox, though account emails are ticked for Amazon.
+        $followUps->send($case(PurchaseFollowUp::KIND_CHECKOUT_LEFT), 'left@example.test');
+        $this->assertCount(0, $this->throughAmazon());
+        $this->assertSame(['left@example.test'], $this->recipients($this->throughTheMailbox()->sole()));
+
+        // A declined first payment is about the member's own payment: an account email, through Amazon.
+        $this->forgetSent();
+        $followUps->send($case(PurchaseFollowUp::KIND_PAYMENT_FAILED), 'declined@example.test');
+        $this->assertSame(['declined@example.test'], $this->recipients($this->throughAmazon()->sole()));
+        $this->assertCount(0, $this->throughTheMailbox());
     }
 
     public function test_with_nothing_ticked_every_email_leaves_as_before(): void

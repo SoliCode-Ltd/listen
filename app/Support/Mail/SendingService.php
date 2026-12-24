@@ -109,10 +109,16 @@ class SendingService
      */
     public static function for(string $kind): Outgoing
     {
-        if (self::usesAmazon($kind)) {
-            return self::throughAmazon();
-        }
+        return self::usesAmazon($kind) ? self::throughAmazon() : self::mailbox();
+    }
 
+    /**
+     * The mailbox, whatever is ticked. For an email its reader did not ask for (the reminder to
+     * someone who opened the checkout and left): the owner confirmed to Amazon that its email
+     * goes only to people who asked for it, so such an email never leaves through Amazon.
+     */
+    public static function mailbox(): Outgoing
+    {
         if (self::inMemory()) {
             return new Outgoing(fn () => Mail::mailer(), TitanMailbox::ADDRESS, TitanMailbox::fromName(), false, false);
         }
