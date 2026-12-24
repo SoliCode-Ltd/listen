@@ -77,7 +77,9 @@ class AmazonShare
      *   fifth of the readers are at such providers. One report alone never stops it.
      *
      * Both are judged over the share's emails of the last 24 hours and of the last 7 days (spam
-     * reports can take days to arrive), never from before the owner's last release.
+     * reports can take days to arrive). After the owner releases a hold, what came back before
+     * the release is not counted again; what comes back after it is, whichever email it answers,
+     * and still against everything sent in those 24 hours or 7 days.
      */
     public const MIN_BOUNCES = 10;
 
@@ -186,12 +188,21 @@ class AmazonShare
     }
 
     /**
-     * How long the share waits after Amazon refused an email. Amazon's 24-hour quota rolls, so
-     * room comes back by the hour: a "daily limit" answer is tried again in an hour, not tomorrow.
+     * How long the share waits after Amazon refused an email, before it is tried again through
+     * Amazon. A passing trouble (too fast, Amazon busy, the connection lost) is tried again within
+     * minutes, so a blip does not stop a batch for long. Amazon's 24-hour quota rolls, so room
+     * comes back by the hour: a "daily limit" answer is tried again in an hour, not tomorrow.
+     * Where someone has to do something first (the sign-in refused, sending paused), half a day,
+     * or until the owner releases it.
      */
     public function holdUntilFor(string $message): Carbon
     {
-        return AmazonSes::category($message) === AmazonSes::DAILY_LIMIT ? now()->addHour() : AmazonSes::holdUntil($message);
+        return match (AmazonSes::category($message)) {
+            AmazonSes::TOO_FAST => now()->addMinutes(5),
+            AmazonSes::TRY_LATER, AmazonSes::CONNECT => now()->addMinutes(10),
+            AmazonSes::DAILY_LIMIT => now()->addHour(),
+            default => AmazonSes::holdUntil($message),
+        };
     }
 
     /** The stop rule's hold: no end, until the owner releases it. */
@@ -278,18 +289,16 @@ class AmazonShare
             return $this->holdReason();
         }
 
+        // What the site learned of before the last release was seen by the owner then: counted from the release on.
         $released = $this->time(self::RELEASED_AT);
+        $noticed = $released !== null ? ' and returned_at >= ?' : '';
         foreach (self::WINDOWS as $hours) {
-            $from = now()->subHours($hours);
-            if ($released !== null && $released->gt($from)) {
-                $from = $released;
-            }
             $counts = $this->rows()
                 ->where('status', NewsletterDelivery::STATUS_SENT)
-                ->where('sent_at', '>=', $from)
+                ->where('sent_at', '>=', now()->subHours($hours))
                 ->selectRaw('count(*) as sent')
-                ->selectRaw('sum(case when returned = ? then 1 else 0 end) as bounces', [NeverEmailEntry::BOUNCE])
-                ->selectRaw('sum(case when returned = ? then 1 else 0 end) as complaints', [NeverEmailEntry::COMPLAINT])
+                ->selectRaw('sum(case when returned = ?'.$noticed.' then 1 else 0 end) as bounces', array_filter([NeverEmailEntry::BOUNCE, $released]))
+                ->selectRaw('sum(case when returned = ?'.$noticed.' then 1 else 0 end) as complaints', array_filter([NeverEmailEntry::COMPLAINT, $released]))
                 ->toBase()
                 ->first();
             $sent = (int) ($counts->sent ?? 0);
@@ -322,8 +331,9 @@ class AmazonShare
     }
 
     /**
-     * Rows a dead sender left marked "going out": after a while they are marked failed, never
-     * sent again, because it is not known whether they went. Returns how many.
+     * Rows a dead sender left marked "going out": after a while they are marked failed, because
+     * it is not known whether they went. Like any failed email, a later batch lines the address
+     * up again, so in the rare case that the email did go, its reader gets it twice. Returns how many.
      */
     public function failStuck(): int
     {
@@ -336,7 +346,7 @@ class AmazonShare
             ->where('updated_at', '<', now()->subMinutes(self::STUCK_MINUTES))
             ->update([
                 'status' => NewsletterDelivery::STATUS_FAILED,
-                'error' => 'The sender stopped while this email was going out, so it is not known whether it went. It was not sent again.',
+                'error' => 'The sender stopped while this email was going out, so it is not known whether it went. Like any failed email, the next batch sends to this address again.',
             ]);
     }
 

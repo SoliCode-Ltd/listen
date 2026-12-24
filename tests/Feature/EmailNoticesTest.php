@@ -351,6 +351,11 @@ class EmailNoticesTest extends TestCase
         for ($i = 1; $i <= 30; $i++) {
             $row('reader-'.$i.'@example.test', AmazonShare::AMAZON, now()->subMinutes(10));
         }
+        // An example sent to one of them afterwards is not what a notice answers: the real email is.
+        NewsletterDelivery::query()->create([
+            'newsletter_id' => $newsletter->id, 'email' => 'reader-1@example.test', 'locale' => 'en', 'is_test' => true,
+            'status' => NewsletterDelivery::STATUS_SENT, 'sent_at' => now()->subMinutes(5), 'via' => AmazonShare::AMAZON,
+        ]);
         // Not Amazon's share: a newsletter the mailbox sent, one sent through Amazon long ago, and
         // an address that never had a newsletter (a sign-up's confirmation link that came back).
         $row('by-mailbox@example.test', AmazonShare::MAILBOX, now()->subMinutes(10));
@@ -363,12 +368,13 @@ class EmailNoticesTest extends TestCase
         for ($i = 1; $i <= 9; $i++) {
             $this->deliver($this->bounce(['reader-'.$i.'@example.test']))->assertOk();
         }
-        $this->assertSame(9, NewsletterDelivery::query()->where('returned', NeverEmailEntry::BOUNCE)->count());
+        $this->assertSame(9, NewsletterDelivery::query()->where('returned', NeverEmailEntry::BOUNCE)->where('is_test', false)->whereNotNull('returned_at')->count());
+        $this->assertSame(0, NewsletterDelivery::query()->where('is_test', true)->whereNotNull('returned')->count());
         $this->assertFalse($share->stopped());
 
         // A spam report from one of them is the stronger news, and one report alone holds nothing.
         $this->deliver($this->complaint(['reader-1@example.test']))->assertOk();
-        $this->assertSame(NeverEmailEntry::COMPLAINT, NewsletterDelivery::query()->where('email', 'reader-1@example.test')->value('returned'));
+        $this->assertSame(NeverEmailEntry::COMPLAINT, NewsletterDelivery::query()->where('email', 'reader-1@example.test')->where('is_test', false)->value('returned'));
         $this->assertFalse($share->stopped());
 
         // Two more returned: ten, a third of what went. The share is held as the notice arrives.
@@ -529,7 +535,10 @@ class EmailNoticesTest extends TestCase
         Schema::table('newsletter_deliveries', function ($table): void {
             $table->dropIndex('newsletter_deliveries_via_status_sent_at_index');
         });
-        Schema::table('newsletter_deliveries', fn ($table) => $table->dropColumn(['via', 'returned']));
+        Schema::table('newsletter_deliveries', function ($table): void {
+            $table->dropIndex('newsletter_deliveries_sent_lookup_index');
+        });
+        Schema::table('newsletter_deliveries', fn ($table) => $table->dropColumn(['via', 'returned', 'returned_at']));
         AutomaticNeverEmail::forgetReady();
     }
 

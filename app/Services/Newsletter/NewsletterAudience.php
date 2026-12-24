@@ -416,7 +416,11 @@ class NewsletterAudience
                     ->where('newsletter_deliveries.newsletter_id', $newsletterId)
                     ->where('newsletter_deliveries.is_test', false)
                     ->where('newsletter_deliveries.status', NewsletterDelivery::STATUS_SENT)
-                    ->whereRaw('lower(newsletter_deliveries.email) = lower(users.email)');
+                    // The send log keeps every address in lower case (each(), customRecipients()), so
+                    // only the member's side is lowered: the log's index on the address can answer.
+                    // Lowering both sides made each member's check read the newsletter's whole log,
+                    // which a newsletter sent to thousands cannot afford.
+                    ->whereRaw('newsletter_deliveries.email = lower(users.email)');
             });
         }
 

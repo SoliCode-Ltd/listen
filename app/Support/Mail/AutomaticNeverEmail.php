@@ -30,7 +30,7 @@ final class AutomaticNeverEmail
 
     /**
      * Whether everything its migration makes is there: the two tables, and the newsletter rows'
-     * "via" and "returned" (App\Services\Newsletter\AmazonShare reads those). Asked for every
+     * "via", "returned" and "returned_at" (App\Services\Newsletter\AmazonShare reads those). Asked for every
      * email, so the answer is kept for a while.
      */
     public static function ready(): bool
@@ -42,7 +42,8 @@ final class AutomaticNeverEmail
             }
             // Everything the one migration makes: a run that stopped half way counts as not there yet.
             $ready = Schema::hasTable(self::TABLE) && Schema::hasTable('email_notices')
-                && Schema::hasColumn('newsletter_deliveries', 'via') && Schema::hasColumn('newsletter_deliveries', 'returned');
+                && Schema::hasColumn('newsletter_deliveries', 'via') && Schema::hasColumn('newsletter_deliveries', 'returned')
+                && Schema::hasColumn('newsletter_deliveries', 'returned_at');
             // "Not yet" is asked again soon, so the list starts working within a minute of the migration.
             Cache::put(self::READY_CACHE, $ready ? 'yes' : 'no', $ready ? now()->addMinutes(10) : now()->addMinute());
 
@@ -99,7 +100,8 @@ final class AutomaticNeverEmail
     public static function hold(string $email, string $kind, ?string $detail, ?Carbon $when = null): bool
     {
         $email = self::clean($email);
-        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false || self::isOurs($email)) {
+        // Longer than the column that keeps it: no address the site writes to is.
+        if ($email === '' || strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false || self::isOurs($email)) {
             return false;
         }
         $when ??= now();

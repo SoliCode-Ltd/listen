@@ -425,6 +425,8 @@ final class AmazonNotices
         $row = NewsletterDelivery::query()
             ->where('email', $address)
             ->where('via', AmazonShare::AMAZON)
+            // Never an example: the stop rule counts real newsletter emails only.
+            ->where('is_test', false)
             ->where('status', NewsletterDelivery::STATUS_SENT)
             ->where('sent_at', '>=', now()->subDays(self::MATCH_DAYS))
             ->orderByDesc('id')
@@ -432,7 +434,7 @@ final class AmazonNotices
 
         // A spam report is the stronger of the two: it is not written over by a returned email.
         if ($row !== null && $row->returned !== NeverEmailEntry::COMPLAINT) {
-            NewsletterDelivery::query()->whereKey($row->getKey())->update(['returned' => $why]);
+            NewsletterDelivery::query()->whereKey($row->getKey())->update(['returned' => $why, 'returned_at' => now()]);
         }
     }
 

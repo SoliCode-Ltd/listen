@@ -261,13 +261,15 @@ class NewsletterThroughAmazonTest extends TestCase
     public static function refusals(): array
     {
         return [
-            'too fast' => ['454 Throttling failure: Maximum sending rate exceeded.', 'Amazon says email is being sent too fast', 60],
+            // Passing troubles are tried again within minutes.
+            'too fast' => ['454 Throttling failure: Maximum sending rate exceeded.', 'Amazon says email is being sent too fast', 5],
             // Amazon's quota rolls, so room comes back by the hour: tried again in an hour, not tomorrow.
             'daily quota' => ['454 Throttling failure: Daily message quota exceeded.', "Amazon's daily sending limit", 60],
+            // Someone has to do something in Amazon or in the admin first: half a day, or until released by hand.
             'paused' => ['554 Message rejected: Sending paused for this account.', 'Amazon has paused sending', 720],
-            'try later' => ['454 Temporary authentication failure', 'Amazon could not check', 60],
+            'try later' => ['454 Temporary authentication failure', 'Amazon could not check', 10],
             'sign-in refused' => ['535 Authentication Credentials Invalid', 'Amazon refused the sending username or password', 720],
-            'not reachable' => ['Connection could not be established with host "ssl://email-smtp.eu-central-1.amazonaws.com:465"', 'The site could not connect to Amazon', 60],
+            'not reachable' => ['Connection could not be established with host "ssl://email-smtp.eu-central-1.amazonaws.com:465"', 'The site could not connect to Amazon', 10],
         ];
     }
 
@@ -436,6 +438,31 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertSame(['sent' => 622, 'failed' => 0, 'queued' => 0], app(NewsletterSender::class)->progress($newsletter->fresh()));
     }
 
+    public function test_someone_already_sent_a_newsletter_is_skipped_whatever_the_case_of_their_address(): void
+    {
+        User::factory()->create(['email' => 'MiXed.Case@Example.test']);
+        $this->proved(1);
+        $newsletter = $this->newsletter();
+        $sender = app(NewsletterSender::class);
+        $sender->sendNow($newsletter, 0, true, 10);
+        $this->assertSame(2, $sender->drainAmazon());
+        $this->assertSame(['mixed.case@example.test', 'proved-1@example.test'], $this->recipients($this->throughAmazon()));
+
+        // Lined up again: nobody is left, and nobody gets it twice.
+        $this->assertSame(0, $sender->sendNow($newsletter, 0, true, 10)['amazon_queued']);
+        $this->assertSame(0, app(NewsletterAudience::class)->waitingCount($newsletter));
+        $this->assertSame(0, $sender->drainAmazon());
+        $this->assertCount(2, $this->throughAmazon());
+
+        // The check is asked for every member each time a batch is lined up, so it must be one the
+        // send log's index can answer: lowering the log's own column would make each member's
+        // check read the newsletter's whole log (measured: minutes at 50,000 members with 10,000 sent).
+        $sql = strtolower((string) (new \ReflectionMethod(NewsletterAudience::class, 'userQuery'))->invoke(app(NewsletterAudience::class), $newsletter)->toSql());
+        $this->assertStringContainsString('newsletter_deliveries.email = lower(users.email)', $sql);
+        $this->assertStringNotContainsString('lower(newsletter_deliveries.email)', $sql);
+        $this->assertTrue(Schema::hasIndex('newsletter_deliveries', 'newsletter_deliveries_sent_lookup_index'));
+    }
+
     public function test_the_stop_rules_lines(): void
     {
         // Returned for good: at least 10, and at least 2% of what was sent.
@@ -561,6 +588,40 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertCount(60, $this->throughAmazon());
     }
 
+    public function test_what_comes_back_after_a_release_counts_even_for_an_email_sent_before_it(): void
+    {
+        $this->proved(40);
+        $newsletter = $this->newsletter();
+        $sender = app(NewsletterSender::class);
+        $share = $this->share();
+        $sender->sendNow($newsletter, 0, true, 40);
+        $this->assertSame(40, $sender->drainAmazon());
+
+        // Two readers report it: held. The owner looks and releases.
+        $this->cameBack(2, NeverEmailEntry::COMPLAINT);
+        $this->assertNotNull($share->judge());
+        $this->travel(1)->hours();
+        $share->release();
+        $this->assertNull($share->judge());
+
+        // One more report for that same batch, after the release: seen, and one alone holds nothing.
+        $this->travel(1)->hours();
+        $this->cameBack(1, NeverEmailEntry::COMPLAINT);
+        $this->assertNull($share->judge());
+        // A second one: the rule is not blind to it because its email went out before the release.
+        $this->cameBack(1, NeverEmailEntry::COMPLAINT);
+        $this->assertStringContainsString('2 of the 40 newsletter emails sent through Amazon in the last 24 hours were reported as spam', (string) $share->judge());
+        $this->assertTrue($share->stopped());
+
+        // The same two days later, when only the 7-day look still holds that batch.
+        $this->travel(1)->hours();
+        $share->release();
+        $this->travel(2)->days();
+        $this->assertNull($share->judge());
+        $this->cameBack(2, NeverEmailEntry::COMPLAINT);
+        $this->assertStringContainsString('2 of the 40 newsletter emails sent through Amazon in the last 7 days were reported as spam', (string) $share->judge());
+    }
+
     public function test_spam_reports_that_arrive_days_later_hold_the_next_send(): void
     {
         $this->proved(12);
@@ -582,7 +643,7 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertCount(8, $this->throughAmazon());
     }
 
-    public function test_a_row_left_going_out_by_a_sender_that_died_is_marked_failed_and_never_sent_again(): void
+    public function test_a_row_left_going_out_by_a_sender_that_died_is_marked_failed_after_a_while(): void
     {
         $this->proved(2);
         $newsletter = $this->newsletter();
@@ -600,7 +661,9 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertSame(0, $sender->drainAmazon());
         $this->assertSame(NewsletterDelivery::STATUS_FAILED, $stuck->fresh()->status);
         $this->assertStringContainsString('not known whether it went', (string) $stuck->fresh()->error);
+        // This run did not send it again by itself; like any failed email, the owner's next batch lines the address up again.
         $this->assertCount(1, $this->throughAmazon());
+        $this->assertSame(1, $sender->sendNow($newsletter, 0, true, 5)['amazon_queued']);
     }
 
     public function test_only_the_live_site_sends_what_waits_for_amazon(): void
@@ -647,7 +710,8 @@ class NewsletterThroughAmazonTest extends TestCase
         Schema::dropIfExists('email_notices');
         Schema::dropIfExists('never_email_entries');
         Schema::table('newsletter_deliveries', fn ($table) => $table->dropIndex('newsletter_deliveries_via_status_sent_at_index'));
-        Schema::table('newsletter_deliveries', fn ($table) => $table->dropColumn(['via', 'returned']));
+        Schema::table('newsletter_deliveries', fn ($table) => $table->dropIndex('newsletter_deliveries_sent_lookup_index'));
+        Schema::table('newsletter_deliveries', fn ($table) => $table->dropColumn(['via', 'returned', 'returned_at']));
         AutomaticNeverEmail::forgetReady();
         config(['newsletter.daily_limit' => 3, 'newsletter.hourly_limit' => 3]);
         $this->proved(4);
@@ -770,7 +834,7 @@ class NewsletterThroughAmazonTest extends TestCase
             ->limit($count)
             ->pluck('id');
         $this->assertCount($count, $ids);
-        NewsletterDelivery::query()->whereKey($ids)->update(['returned' => $why]);
+        NewsletterDelivery::query()->whereKey($ids)->update(['returned' => $why, 'returned_at' => now()]);
     }
 
     private function amazonAnswers(string $failure): void
