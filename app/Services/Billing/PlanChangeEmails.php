@@ -10,10 +10,10 @@ use App\Services\LocalizedPricingService;
 use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\PaidWelcomeEmail;
 use App\Support\LiveServer;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * The emails of a lower plan booked for the end of the paid period (PlanChanges), in the
@@ -78,34 +78,32 @@ final class PlanChangeEmails
             return false;
         }
 
+        $via = null;
         try {
             $newsletter = $this->newsletter($change, $kind, $days);
             $renderer = app(NewsletterRenderer::class);
             $recipient = ['name' => (string) $user->name];
 
-            $fromAddress = TitanMailbox::ADDRESS;
-            if (! app()->environment('testing')) {
-                TitanMailbox::apply();
-                TitanMailbox::requirePassword();
-                $fromAddress = TitanMailbox::username();
-            }
+            // The mailbox, or Amazon when account emails are ticked for it (Emails → Mailbox).
+            $via = SendingService::for(SendingService::ACCOUNT);
 
             $mail = new PlanChangeMail(
                 htmlBody: $renderer->html($newsletter, Newsletter::LANGUAGE_BOTH, $recipient),
                 textBody: $renderer->text($newsletter, Newsletter::LANGUAGE_BOTH, $recipient),
                 subjectLine: $renderer->subject($newsletter, Newsletter::LANGUAGE_BOTH),
-                fromAddress: $fromAddress,
-                fromName: TitanMailbox::fromName(),
+                fromAddress: $via->fromAddress,
+                fromName: $via->fromName,
                 replyToAddress: TitanMailbox::ADDRESS,
             );
-            (app()->environment('testing') ? Mail::mailer() : Mail::mailer('titan'))->to($to)->send($mail);
+            $via->mailer()->to($to)->send($mail);
         } catch (\Throwable $exception) {
             // Not sent: a later run may try again.
             Cache::forget($key);
             Log::warning('A plan change email was not sent.', [
                 'plan_change_id' => $change->id,
                 'kind' => $kind,
-                'error' => $exception->getMessage(),
+                // Amazon's answer in plain words (the mail library's own text names the sending username); the mailbox's as it came.
+                'error' => $via?->amazon ? $via->explain($exception->getMessage()) : $exception->getMessage(),
             ]);
 
             return false;

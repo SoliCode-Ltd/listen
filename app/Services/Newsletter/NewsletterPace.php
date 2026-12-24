@@ -4,6 +4,7 @@ namespace App\Services\Newsletter;
 
 use App\Models\NewsletterDelivery;
 use App\Models\SiteSetting;
+use App\Support\Mail\AmazonSes;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Carbon;
 
@@ -62,6 +63,11 @@ class NewsletterPace
 
     public function isMailboxFailure(string $message): bool
     {
+        // Amazon's answer, already in plain words: decided by what it is about, not by the numbers in its text.
+        if (AmazonSes::said($message)) {
+            return AmazonSes::stopsABatch($message);
+        }
+
         if ($this->isAuthFailure($message)) {
             return true;
         }
@@ -124,6 +130,10 @@ class NewsletterPace
 
     public function holdUntilFor(string $message): Carbon
     {
+        if (AmazonSes::said($message)) {
+            return AmazonSes::holdUntil($message);
+        }
+
         if ($this->isAuthFailure($message)) {
             return now()->addHours(12);
         }

@@ -9,10 +9,10 @@ use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\PaidWelcomeEmail;
 use App\Support\EmailVerification;
 use App\Support\Mail\NeverEmail;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 
 use function Illuminate\Support\defer;
@@ -60,7 +60,8 @@ class EmailVerificationMailer
 
         try {
             $name = trim((string) $user->name);
-            Mail::to($address, $name !== '' ? $name : null)->send($this->mail($user, $this->verificationUrl($user), $locale));
+            // Through Amazon when sign-in emails are ticked for it, and through the mailbox as before if Amazon does not take it.
+            SendingService::sendSignIn($address, $name !== '' ? $name : null, fn () => $this->mail($user, $this->verificationUrl($user), $locale));
         } catch (\Throwable $e) {
             Cache::forget(self::sentKey((int) $user->id));
             Log::warning('The email confirmation link was not sent.', [

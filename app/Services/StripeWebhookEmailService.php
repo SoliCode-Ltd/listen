@@ -11,9 +11,9 @@ use App\Services\Billing\CancellationLog;
 use App\Services\Billing\RenewalGrace;
 use App\Services\Newsletter\CancellationEmail;
 use App\Support\LiveServer;
+use App\Support\Mail\SendingService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Laravel\Cashier\Cashier;
 
 class StripeWebhookEmailService
@@ -637,7 +637,8 @@ class StripeWebhookEmailService
         }
 
         try {
-            Mail::html($html, function ($message) use ($user, $subject): void {
+            // The site's default mailer as before, or Amazon when account emails are ticked for it.
+            SendingService::html(SendingService::ACCOUNT, $html, function ($message) use ($user, $subject): void {
                 $message->to($user->email, $user->name ?: null)->subject($subject);
             });
         } catch (\Throwable $exception) {

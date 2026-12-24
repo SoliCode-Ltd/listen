@@ -9,10 +9,10 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\PlanAccessService;
 use App\Support\LiveServer;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use RuntimeException;
@@ -167,26 +167,22 @@ class PaidWelcomeEmail
         $text = $renderer->text($newsletter, Newsletter::LANGUAGE_BOTH, $recipient);
         $subject = $renderer->subject($newsletter, Newsletter::LANGUAGE_BOTH);
 
-        $fromAddress = TitanMailbox::ADDRESS;
-        if (! app()->environment('testing')) {
-            TitanMailbox::apply();
-            TitanMailbox::requirePassword();
-            $fromAddress = TitanMailbox::username();
-        }
+        // The mailbox, or Amazon when account emails are ticked for it (Emails → Mailbox).
+        $via = SendingService::for(SendingService::ACCOUNT);
 
         $mail = new PaidWelcomeMail(
             htmlBody: $html,
             textBody: $text,
             subjectLine: $subject,
-            fromAddress: $fromAddress,
-            fromName: TitanMailbox::fromName(),
+            fromAddress: $via->fromAddress,
+            fromName: $via->fromName,
             replyToAddress: TitanMailbox::ADDRESS,
         );
 
         try {
-            (app()->environment('testing') ? Mail::mailer() : Mail::mailer('titan'))->to($to)->send($mail);
+            $via->mailer()->to($to)->send($mail);
         } catch (\Throwable $e) {
-            throw new RuntimeException(TitanMailbox::explainFailure($e->getMessage()), 0, $e);
+            throw new RuntimeException($via->explain($e->getMessage()), 0, $e);
         }
 
         if ($testTo === null && self::canTrack()) {
