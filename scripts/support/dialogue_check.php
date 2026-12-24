@@ -18,6 +18,7 @@
 
 use App\Models\AudioGeneration;
 use App\Models\DesignedVoice;
+use App\Services\Tts\GeminiKeyManager;
 use App\Support\DialogueSpeakers;
 use App\Support\KeepWords;
 use App\Support\VoiceTier;
@@ -107,6 +108,11 @@ AudioGeneration::query()->where('is_dialogue', true)->where('created_at', '>=', 
                 ."\n      lines ".implode(' ', array_slice($shape, 0, 40)).(count($shape) > 40 ? ' ... '.count($shape) : '');
         }
     });
+
+echo "== How much can be read at once ==\n";
+$limits = (array) config('services.gemini_tts');
+echo '  keys '.count(app(GeminiKeyManager::class)->getAllKeys()).', a key a minute '.$limits['rpm_limit'].' requests and '.$limits['tpm_limit'].' tokens, a day '.$limits['rpd_limit']
+    .'; at once '.$limits['max_parallel_requests'].' a key, '.$limits['max_parallel_total'].' in all; retry budget '.$limits['retry_budget_seconds']."s\n\n";
 
 echo "== Dialogues of the last {$days} day(s) ==\n";
 foreach ($sums as $what => $n) {
