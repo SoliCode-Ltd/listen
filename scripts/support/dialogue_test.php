@@ -9,6 +9,8 @@
  *   dry       nothing is made: the voices, the plan, and the keys' use as this server counts it.
  *   dialects  ten lines, a Saudi man and an Egyptian woman, both studio voices.
  *   designed  the same with the member's own designed voice as a speaker and as the main voice, its laugh and its one-word turn.
+ *   beside    ten longer lines, a Saudi and an Egyptian in studio voices, with the member's designed voice
+ *             left as the main voice and "Keep my words exactly" on.
  *   details   a turn that is only a laugh, one-word turns, a mood in round brackets, a number and bold names.
  *   same      two studio voices in one dialect (they share a request), with a turn that is only a laugh.
  *   long      24 short turns with a designed voice: more than its one key takes in a minute.
@@ -181,6 +183,27 @@ switch ($case) {
         }
         $script = $write($lines, $names);
         break;
+    case 'beside':
+        if ($own === null) {
+            echo "This account has no designed Arabic voice: run voice-design-test first.\n";
+            exit(1);
+        }
+        $main = $designedKey;
+        $keep = true;
+        $lines = [
+            [1, 'يا هلا والله ومرحبا بكم في حلقة جديدة، اليوم بنتكلم عن الذكاء الاصطناعي وكيف صار جزء من يومنا، ومعي منى من القاهرة.'],
+            [2, 'أهلاً بيك وبكل اللي بيسمعونا، أنا مبسوطة جداً إني معاكم النهارده، والموضوع ده بالذات أنا بحبه أوي وعندي حاجات كتير عايزة أقولها.'],
+            [1, 'زين، خلينا نبدأ من البداية، وش أول شي استخدمتي فيه هالأدوات؟ وهل كنتي متحمسة ولا خايفة منها في البداية؟'],
+            [2, 'بصراحة كنت خايفة شوية، قلت دي هتاخد شغلنا كلنا، وبعدين جربتها في كتابة الإيميلات، ولقيت إنها بتوفر عليا ساعات طويلة كل أسبوع.'],
+            [1, 'صدقتي والله، أنا بعد كنت أقول هذي موضة وتعدي، لين شفت ولدي يذاكر فيها ويفهم الدرس أحسن مني.'],
+            [2, 'أيوة بالظبط، العيال دلوقتي بيتعلموا بسرعة رهيبة، بس لازم ناخد بالنا إنهم ما يعتمدوش عليها في كل حاجة، ولازم يفكروا بنفسهم كمان.'],
+            [1, 'كلامك سليم، وش نصيحتك للي يبغى يبدأ الحين وما يدري من وين يبدأ؟ كثير ناس يسألوني هالسؤال كل يوم.'],
+            [2, 'ابدأ بحاجة صغيرة بتعملها كل يوم، وجرب الأداة فيها أسبوع واحد بس، وشوف هي فرقت معاك ولا لأ قبل ما تدفع أي فلوس.'],
+            [1, 'نصيحة من ذهب، ما قصرتي يا منى، وإن شاء الله لنا لقاء ثاني قريب نتكلم فيه عن الصوت والتعليق الصوتي.'],
+            [2, 'إن شاء الله، شكراً ليك ولكل اللي سمعونا، ومع السلامة.'],
+        ];
+        $script = $write($lines, $names);
+        break;
     case 'details':
         $lines = [[1, 'عندي لك نكتة جديدة، تبين تسمعينها؟'], [2, 'أيوة.'], [1, 'واحد راح للدكتور وقال له: أنا أنسى كل شي. قال له الدكتور: من متى؟ قال: متى إيش؟'], [2, '<laugh>'], [1, 'عجبتك؟'], [2, 'جداً، بس وطي صوتك شوية، الناس نايمة.'], [1, 'طيب.']];
         $script = "سلطان: {$lines[0][1]}\n**منى:** {$lines[1][1]}\n3. سلطان: {$lines[2][1]}\nمنى: [ضحكة]\nسلطان: {$lines[4][1]}\nمنى (بصوت منخفض): {$lines[5][1]}\nسلطان: {$lines[6][1]}";
@@ -191,7 +214,7 @@ switch ($case) {
         $script = "سلطان: {$lines[0][1]}\nمنى: <laugh>\nسلطان: {$lines[2][1]}\nمنى: {$lines[3][1]}";
         break;
     default:
-        echo "DT must be dry, dialects, designed, details, same, long, again or clean.\n";
+        echo "DT must be dry, dialects, designed, beside, details, same, long, again or clean.\n";
         exit(1);
 }
 
@@ -214,7 +237,7 @@ Event::listen(ResponseReceived::class, function (ResponseReceived $event) use (&
 
 $request = Request::create('/ar/dashboard/generate', 'POST', [
     'title' => $title.': '.$case, 'content' => $script, 'target_language' => 'ar', 'translate' => 0, 'voice_tier' => 'hd', 'voice_key' => $main, 'dialect' => 'ar-SA',
-    'performance_style' => '', 'emotion' => '', 'is_dialogue' => 1, 'dialogue_speakers' => $speakers,
+    'performance_style' => '', 'emotion' => '', 'keep_words' => (int) ($keep ?? false), 'is_dialogue' => 1, 'dialogue_speakers' => $speakers,
 ], [], [], ['HTTP_ACCEPT' => 'application/json', 'REMOTE_ADDR' => '127.0.0.1']);
 $request->setUserResolver(fn () => $member);
 Auth::setUser($member);
