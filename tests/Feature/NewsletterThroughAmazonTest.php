@@ -248,6 +248,10 @@ class NewsletterThroughAmazonTest extends TestCase
         Livewire::actingAs($admin)->test(EditNewsletter::class, ['record' => $newsletter->getKey()])
             ->assertSee('waiting for Amazon: 3')
             ->assertSee('They are not sent by the mailbox instead');
+        // So does the Mailbox page, in yellow above the figures.
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->assertSeeHtmlInOrder(['data-mailbox-alert="warning"', 'Waiting because: ', 'data-newsletter-state', '3 queued earlier still wait for Amazon.'])
+            ->assertDontSee('HELD:');
 
         // Listening again: they go, through Amazon.
         SiteSetting::set(AmazonNotices::UNSUBSCRIBED_AT, '', AmazonNotices::GROUP);

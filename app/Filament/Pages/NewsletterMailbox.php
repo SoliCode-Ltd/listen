@@ -104,6 +104,7 @@ class NewsletterMailbox extends Page implements HasForms
                         TextInput::make('username')
                             ->label('Mailbox')
                             ->email()
+                            ->autocomplete('off')
                             ->required()
                             ->default(TitanMailbox::ADDRESS),
                         TextInput::make('from_name')
@@ -114,6 +115,8 @@ class NewsletterMailbox extends Page implements HasForms
                             ->label('Mailbox password')
                             ->password()
                             ->revealable()
+                            // In a folded part: a browser must not fill it in unseen, because a save keeps what is typed here.
+                            ->autocomplete('new-password')
                             ->helperText(fn (): string => TitanMailbox::hasPassword()
                                 ? 'Saved. Leave empty to keep it.'
                                 : 'Nothing can be sent until this is saved.'),
