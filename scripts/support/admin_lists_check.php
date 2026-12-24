@@ -500,6 +500,10 @@ if (class_exists(App\Filament\Pages\NeverEmailList::class)) {
     echo "  --    this site does not have the Never email page yet\n";
 }
 
+echo "\n== Mailbox and sending service page ==\n";
+// Status, size and time only: the page holds the mailbox's address and the sending username.
+$open('/admin/newsletter-mailbox', [200], class_exists(App\Support\Mail\SendingService::class) ? 'What goes through Amazon' : 'Mailbox');
+
 echo "\n== Newsletter recipients ==\n";
 if (class_exists(App\Support\Mail\NeverEmail::class)) {
     // Who a newsletter would go to is worked out on this database, for each kind of audience. Nothing is

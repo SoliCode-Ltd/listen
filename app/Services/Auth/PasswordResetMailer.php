@@ -7,9 +7,9 @@ use App\Models\Newsletter;
 use App\Models\PasswordResetRequest;
 use App\Models\User;
 use App\Services\Newsletter\NewsletterRenderer;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 
 use function Illuminate\Support\defer;
@@ -71,7 +71,8 @@ class PasswordResetMailer
     {
         try {
             $name = trim((string) $user->name);
-            Mail::to(trim((string) $user->email), $name !== '' ? $name : null)->send($this->mail($user, $url, $locale));
+            // Through Amazon when sign-in emails are ticked for it, and through the mailbox as before if Amazon does not take it.
+            SendingService::sendSignIn(trim((string) $user->email), $name !== '' ? $name : null, fn () => $this->mail($user, $url, $locale));
         } catch (\Throwable $e) {
             Log::warning('The password reset link was not sent.', ['user_id' => $user->id, 'error' => $e->getMessage()]);
             rescue(fn () => Password::broker()->deleteToken($user), null, false);

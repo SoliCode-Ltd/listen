@@ -9,11 +9,11 @@ use App\Models\NewsletterSuppression;
 use App\Models\User;
 use App\Support\LiveServer;
 use App\Support\Mail\NeverEmail;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
@@ -604,10 +604,10 @@ class NewsletterSender
             ? (string) $newsletter->from_address
             : TitanMailbox::ADDRESS;
 
-        if (! app()->environment('testing')) {
-            TitanMailbox::apply();
-            TitanMailbox::requirePassword();
-            $fromAddress = TitanMailbox::username();
+        // The mailbox, or Amazon when newsletters are ticked for it (Emails → Mailbox).
+        $via = SendingService::for(SendingService::NEWSLETTER);
+        if ($via->pinsFrom) {
+            $fromAddress = $via->fromAddress;
         }
 
         $pending = new NewsletterMail(
@@ -620,9 +620,18 @@ class NewsletterSender
             unsubscribeUrl: $unsubscribeUrl !== '' ? $unsubscribeUrl : null,
         );
 
-        $mailer = app()->environment('testing') ? Mail::mailer() : Mail::mailer('titan');
-        $mailer->to($recipient['email'], $recipient['name'] !== '' ? $recipient['name'] : null)
-            ->send($pending);
+        try {
+            $via->mailer()->to($recipient['email'], $recipient['name'] !== '' ? $recipient['name'] : null)
+                ->send($pending);
+        } catch (\Throwable $exception) {
+            if (! $via->amazon) {
+                throw $exception;
+            }
+
+            // Amazon's answer in plain words and marked as Amazon's, so the batch waits for the
+            // reasons it should and fails one row for the others (NewsletterPace::isMailboxFailure).
+            throw new RuntimeException($via->explain($exception->getMessage()), 0, $exception);
+        }
     }
 
     /**
