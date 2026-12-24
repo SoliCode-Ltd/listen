@@ -1,0 +1,114 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\DemoVoiceGeneration;
+use App\Models\Plan;
+use App\Models\SiteSetting;
+use App\Models\User;
+use App\Services\PlanAccessService;
+use App\Services\Referral\DemoRewardLedgerService;
+use App\Support\DemoAllowance;
+use App\Support\DemoInvite;
+use App\Support\FreeAllowance;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/** The studio leads a member without credits to the free demo while characters are left there (App\Support\DemoInvite). */
+class DemoInviteTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CARD = 'data-demo-invite>';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0, 'monthly_chars' => 10000]);
+        Plan::factory()->create(['slug' => 'starter', 'name' => 'Starter', 'price_cents' => 900, 'monthly_chars' => 500000, 'voice_tier' => 'hd']);
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
+    }
+
+    public function test_a_new_member_is_led_to_the_demo_from_the_studio_and_the_overview(): void
+    {
+        $page = $this->studio($this->member());
+
+        $this->assertSame(2, substr_count($page->getContent(), self::CARD));
+        $page->assertSee(__('ui.demo_invite.title'))
+            ->assertSee('<strong dir="ltr">300</strong>', false)
+            ->assertSee('href="'.route('demo.page').'"', false)
+            ->assertSee('listen_demo_text')
+            ->assertDontSee('class="plan-showcase-note"', false)
+            // The plans stay on the Overview, under it.
+            ->assertSee('id="packOffer"', false);
+    }
+
+    public function test_it_shows_what_is_really_left_and_follows_the_admins_number(): void
+    {
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '1000');
+        $user = $this->member();
+        $this->used($user, 180);
+        app(DemoRewardLedgerService::class)->grant($user, 50);
+
+        $invite = DemoInvite::for($user);
+        $this->assertSame([870, 1000, 87, true], [$invite['left'], $invite['limit'], $invite['percent'], $invite['started']]);
+        $this->studio($user)->assertSee(__('ui.demo_invite.title_started'))->assertSee('<strong dir="ltr">870</strong>', false);
+        // The demo page says the same.
+        $this->assertSame(870, $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk()->viewData('demoQuota')['total_remaining_chars']);
+    }
+
+    public function test_a_used_up_demo_leaves_the_plans_alone(): void
+    {
+        $user = $this->member();
+        $this->used($user, 300 - DemoInvite::LEAST_CHARS + 1);
+
+        $this->studio($user)
+            ->assertDontSee(self::CARD, false)
+            ->assertDontSee('listen_demo_text')
+            ->assertSee('class="plan-showcase-note"', false)
+            ->assertSee(__('ui.pack.showcase_note'));
+    }
+
+    public function test_only_members_who_can_use_the_demo_and_have_no_credits_see_it(): void
+    {
+        $paying = $this->member();
+        app(PlanAccessService::class)->assignPlan($paying, Plan::query()->where('slug', 'starter')->firstOrFail());
+        $this->studio($paying)->assertDontSee(self::CARD, false);
+
+        $this->assertNull(DemoInvite::for(null));
+        $this->assertNull(DemoInvite::for(User::factory()->create(['is_admin' => true])));
+
+        // While the free plan gives monthly characters, they are spent in the studio itself.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '1');
+        $this->studio($this->member())->assertDontSee(self::CARD, false);
+    }
+
+    public function test_the_apps_keep_their_own_line(): void
+    {
+        $this->actingAs($this->member())->withHeader('User-Agent', 'Mozilla/5.0 ListenApp/1.0 (android)')
+            ->getLocalizedRoute('dashboard')->assertOk()
+            ->assertDontSee(self::CARD, false)
+            ->assertSee('id="inAppTryDemo"', false);
+    }
+
+    private function studio(User $user): TestResponse
+    {
+        return $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk();
+    }
+
+    private function member(): User
+    {
+        return User::factory()->create(['subscription_status_checked_at' => now()]);
+    }
+
+    private function used(User $user, int $chars): void
+    {
+        DemoVoiceGeneration::query()->create([
+            'user_id' => $user->id, 'primary_identity_hash' => hash('sha256', 'member-'.$user->id), 'input_text' => 'Hello.', 'speech_text' => 'Hello.', 'source_language' => 'en', 'target_language' => 'en',
+            'voice_name' => 'Kore', 'voice_provider' => 'gemini', 'voice_tier' => 'hd', 'audio_path' => 'demo/a.wav', 'billable_chars' => $chars,
+        ]);
+    }
+}

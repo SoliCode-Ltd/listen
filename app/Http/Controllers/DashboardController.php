@@ -28,6 +28,7 @@ use App\Support\AudioFiles;
 use App\Support\AudioUrl;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\DemoInvite;
 use App\Support\DialogueSpeakers;
 use App\Support\EmailVerification;
 use App\Support\GeminiVocalTags;
@@ -250,6 +251,8 @@ class DashboardController extends Controller
                     : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
+            // Free characters still waiting in the demo: the studio leads there before it speaks of plans.
+            'demoInvite' => $planShowcase ? DemoInvite::for($request->user(), $request) : null,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(

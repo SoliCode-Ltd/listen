@@ -1557,6 +1557,7 @@
     .plan-offer-all:hover { background: color-mix(in oklab, var(--brand-accent) 10%, transparent); }
     .plan-showcase-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .9rem 1rem; border: 1px solid var(--brand-accent); border-radius: var(--radius, 12px); background: color-mix(in oklab, var(--brand-accent) 8%, transparent); }
     .plan-showcase-note p { margin: 0; font-weight: 600; }
+    .demo-invite-inline { display: flex; width: fit-content; margin-top: .75rem; }
     .plan-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
     .plan-offer-card { display: flex; flex-direction: column; padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg, 16px); background: var(--surface); }
     .plan-offer-card.is-highlighted { border-color: var(--brand-accent); box-shadow: 0 8px 28px color-mix(in oklab, var(--brand-accent) 18%, transparent); }
@@ -2217,6 +2218,10 @@
               @endif
             @endif
           @endinapp
+          {{-- Free characters are left in the demo: the way there comes before the plans. --}}
+          @if(!empty($demoInvite))
+            <x-demo-invite :invite="$demoInvite" />
+          @endif
           @if(!empty($packOffer) && ! \App\Support\InApp\InApp::hidesPlans())
             @php
               $offer = $packOffer;
@@ -2399,7 +2404,9 @@
     <section id="generateVoiceSection" class="dashboard-panel {{ $dashboardStartSection === 'generateVoiceSection' ? 'active' : '' }}" data-dashboard-section>
       <article class="page-card reveal queue-card" id="queueCardSection">
         <h1><span class="grad-text">{{ __('ui.dashboard.generate_new_voice') }}</span></h1>
-        @if($planShowcase ?? false)
+        @if(!empty($demoInvite))
+          <x-demo-invite :invite="$demoInvite" />
+        @elseif($planShowcase ?? false)
           <div class="plan-showcase-note">
             @inapp
               <p>{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</p>
@@ -5348,6 +5355,17 @@
       if (generateInFlight) return;
       // No plan and no characters: the options are shown, generating needs a plan.
       if (@json((bool) ($planShowcase ?? false))) {
+        @if(!empty($demoInvite))
+        // Free characters are left in the demo: this voice can be made there, with this text.
+        showFormMessage('note', @json(__('ui.demo_invite.generate')));
+        const toDemo = document.createElement('a');
+        toDemo.className = 'btn btn-primary demo-invite-inline';
+        toDemo.href = @json(route('demo.page'));
+        toDemo.dataset.demoInviteGo = '';
+        toDemo.textContent = @json(__('ui.demo_invite.generate_button'));
+        formMessage?.firstElementChild?.append(toDemo);
+        return;
+        @endif
         showFormMessage('error', @json(\App\Support\InApp\InApp::hidesPlans() ? \App\Support\InApp\InApp::noCreditsLine(auth()->id()) : __('ui.pack.showcase_note')));
         return;
       }
@@ -5591,6 +5609,17 @@
     const pageOpenedAtTs = {{ now()->getTimestamp() }};
     allJobs.filter((job) => !isDemoHistoryJob(job) && isJobRunning(job) && pageOpenedAtTs - Number(job.created_at_ts || 0) < 3600)
       .forEach((job) => watchJob(job.id));
+    @if(!empty($demoInvite))
+    // On the way to the free demo, what is typed here goes along (demo.blade.php reads it once).
+    document.addEventListener('click', (event) => {
+      if (!event.target.closest?.('[data-demo-invite-go]')) return;
+      const text = String(contentInput?.value || '').trim();
+      try {
+        if (text) sessionStorage.setItem('listen_demo_text', text);
+        else sessionStorage.removeItem('listen_demo_text');
+      } catch (error) {}
+    });
+    @endif
     // A text kept by "Reload page" comes back once, into an empty box.
     (function restoreStudioDraft() {
       let draft = null;

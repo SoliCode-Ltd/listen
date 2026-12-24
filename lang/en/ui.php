@@ -1154,6 +1154,17 @@ return [
     ],
 
     // ===== DEMO PAGE =====
+    // The studio's invitation to the free demo (App\Support\DemoInvite).
+    'demo_invite' => [
+        'title' => 'Your first voice is on us',
+        'title_started' => 'You still have free characters',
+        'body' => 'Write your text and hear it in the premium voice in the free demo, with every voice, dialect and emotion. No card needed.',
+        'left' => 'Free characters left',
+        'button' => 'Try it free now',
+        'plans' => 'Or see the plans',
+        'generate' => 'Your free characters are waiting in the demo. Make this voice there: your text goes with you.',
+        'generate_button' => 'Make it free',
+    ],
     'demo' => [
         'hero_title' => 'Choose speaker, voice language, and translation - then preview instantly.',
         'hero_subtitle' => 'This page is optimized for quick product validation. No clutter, only the controls that matter.',

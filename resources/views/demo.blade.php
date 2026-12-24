@@ -1678,6 +1678,18 @@
     applyStudioTierState();
     updateTranslateHint();
     syncKeepWords();
+    // Sent here by the studio's invitation (components/demo-invite): the text typed there comes along, once.
+    (function bringStudioText() {
+      let brought = '';
+      try {
+        brought = String(sessionStorage.getItem('listen_demo_text') || '');
+        sessionStorage.removeItem('listen_demo_text');
+      } catch (error) {}
+      if (!brought || !textInput || textInput.value.trim()) return;
+      textInput.value = brought;
+      textInput.dispatchEvent(new Event('input', { bubbles: true }));
+      syncLanguageToCurrentTextWhenTranslationOff();
+    })();
     renderQuota(currentQuota);
     updateCharCount(); // Initialize char counter on load
     if (toBoolean(currentQuota?.requires_client_sync)) {

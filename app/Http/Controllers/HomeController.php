@@ -2054,28 +2054,13 @@ class HomeController extends Controller
      */
     private function demoQuotaSnapshot(Request $request, bool $preview): array
     {
-        $user = $request->user();
-        $userId = (int) $user->id;
-        $limit = $this->demoCharAllowance($request);
-        $used = min($limit, max(0, $this->trialUsedCharsByUser($userId, $request)));
-        $remaining = max(0, $limit - $used);
-
-        $ledger = app(DemoRewardLedgerService::class);
-        $rewardRemaining = $ledger->balanceFor($user);
-        $rewardEarned = $ledger->totalGrantedFor($user);
-        $totalRemaining = $remaining + $rewardRemaining;
+        $quota = DemoAllowance::quota($request->user(), $request);
 
         return [
             'scope' => 'trial',
-            'limit_chars' => $limit,
-            'used_chars' => $used,
-            'remaining_chars' => $remaining,
-            'is_exhausted' => $totalRemaining <= 0,
+            'is_exhausted' => $quota['total_remaining_chars'] <= 0,
             'verification_source' => 'user_only',
-            'reward_chars_remaining' => $rewardRemaining,
-            'reward_chars_earned' => $rewardEarned,
-            'total_remaining_chars' => $totalRemaining,
-        ];
+        ] + $quota;
     }
 
     /** Demo characters the member has used, with every account that is the same person (App\Services\DemoSamePerson). */
