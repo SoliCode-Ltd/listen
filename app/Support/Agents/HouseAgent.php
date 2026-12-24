@@ -409,7 +409,7 @@ final class HouseAgent
         // Only the tools open to members on this site (the guide below has their steps).
         $open = HouseGuide::open();
         [$ownAr, $ownEn] = array_map(fn (string $l): string => ($line = StudioFacts::ownVoicesInDialogue($l)) === '' ? '' : ' '.$line, ['ar', 'en']);
-        $pronAr = $open['pron'] ? "\n- النُطق: يحفظ العضو كيف تُقال كلمة أو اسم أو علامة، بالتشكيل أو كما تُسمع، فيقولها كل صوت جديد كما حفظها. في كل الباقات." : '';
+        $pronAr = $open['pron'] ? "\n- النُطق: يحفظ العضو كيف تُقال كلمة أو اسم أو علامة تجارية، بالتشكيل أو كما تُسمع، فيقولها كل صوت جديد كما حفظها. في كل الباقات." : '';
         $pronEn = $open['pron'] ? "\n- Pronunciation: a member saves how a word, a name or a brand is said, with vowel marks or the way it sounds, and every new voice says it that way. On every plan." : '';
         $toolsAr = implode('، ', array_filter([$open['cloning'] ? 'استنساخ الصوت' : '', $open['design'] ? 'تصميم صوت من وصف' : '', $dubbing ? 'دبلجة الفيديو' : '', $open['stt'] ? 'تحويل الكلام إلى نص' : '']));
         $toolsAr = $toolsAr === '' ? '' : $toolsAr.'، ';

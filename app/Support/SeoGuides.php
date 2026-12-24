@@ -26,7 +26,7 @@ class SeoGuides
      * @var array<string, array{published: string, updated: string, samples: array{0: string, 1?: array<string, mixed>}, shots: string, dialect?: string}>
      */
     public const PAGES = [
-        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions'], 'shots' => 'general'],
+        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-24', 'samples' => ['emotions'], 'shots' => 'general'],
         'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'egyptian', 'dialect' => 'egyptian'],
         'saudi-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'saudi', 'dialect' => 'saudi'],
         'moroccan-darija-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'moroccan', 'dialect' => 'moroccan'],
@@ -373,8 +373,8 @@ class SeoGuides
                         ],
                     ],
                     $pronunciation ? [
-                        'title' => 'أسماء وعلامات تُنطق كما تريد',
-                        'body' => ['إن كان في النص اسم أو علامة أو مصطلح لا يُنطق كما تريد، افتح «'.$button.'» فوق النص، واختر الكلمة، وشكّل حروفها أو اكتبها كما تُسمع. تحفظها مرة واحدة، فيقولها كل صوت جديد كما حددتها.'],
+                        'title' => 'أسماء وعلامات تجارية تُنطق كما تريد',
+                        'body' => ['إن كان في النص اسم أو علامة تجارية أو مصطلح لا يُنطق كما تريد، افتح «'.$button.'» فوق النص، واختر الكلمة، وشكّل حروفها أو اكتبها كما تُسمع. تحفظها مرة واحدة، فيقولها كل صوت جديد كما حددتها.'],
                     ] : null,
                     $dialogue || $cloning || $design ? [
                         'title' => 'ما بعد الصوت الواحد',

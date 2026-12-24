@@ -113,8 +113,8 @@ class HouseGuideTest extends TestCase
         SiteSetting::set('tts_default_dialect_by_country', '1');
         $en = HouseAgent::knowledge('en');
         $ar = HouseAgent::knowledge('ar');
-        $this->assertSame(2, substr_count($en, 'Either speaker can be a voice you designed or your own cloned voice'), 'in the facts and in the guide');
-        $this->assertSame(2, substr_count($ar, 'بصوت صمّمته أو بصوتك المستنسخ'));
+        $this->assertSame(2, substr_count($en, 'either speaker can be a voice you designed or cloned'), 'in the facts and in the guide');
+        $this->assertSame(2, substr_count($ar, 'بصوت صمّمته أو استنسخته'));
         $this->assertStringContainsString('up to 60 turns', $en);
         $this->assertStringContainsString('every new voice says it that way. On every plan.', $en);
         $this->assertStringContainsString('فيقولها كل صوت جديد كما حفظها', $ar);
@@ -128,7 +128,7 @@ class HouseGuideTest extends TestCase
         SiteSetting::set('voice_design_audience', 'preview');
         SiteSetting::set('tts_default_dialect_by_country', '0');
         $en = HouseAgent::knowledge('en');
-        $this->assertStringNotContainsString('Either speaker can be', $en);
+        $this->assertStringNotContainsString('either speaker can be', $en);
         $this->assertStringNotContainsString('- Pronunciation:', $en);
         $this->assertStringNotContainsString("the member's own country", $en);
         $this->assertStringContainsString('Dialogue between two speakers', $en);

@@ -247,7 +247,7 @@ STT : '';
         $pronunciation = Pronunciations::enabled() ? <<<'PRON'
 ## Words said your way
 
-A name, a brand or a term the person saved is said their way in every new recording, with no change to the request, so do not respell it in the text. With a key that has the `pronunciations_read` and `pronunciations_write` permissions, `GET /v1/pronunciations` lists the saved words, `POST /v1/pronunciations` with `{"word": "...", "spoken": "..."}` saves one, and `DELETE /v1/pronunciations/{pronunciation_id}` removes one. Save a word only when the person asks: it changes all their future recordings. For Arabic, write `spoken` with vowel marks.
+A name, a brand or a term the person saved is said their way in every new recording, with no change to the request, so do not respell it in the text. It is said that one way wherever it appears; Arabic marks written in the text itself win. With a key that has the `pronunciations_read` and `pronunciations_write` permissions, `GET /v1/pronunciations` lists the saved words, `POST /v1/pronunciations` with `{"word": "...", "spoken": "..."}` saves one, and `DELETE /v1/pronunciations/{pronunciation_id}` removes one. Save a word only when the person asks: it changes all their future recordings. For Arabic, write `spoken` with vowel marks, and add `"joined_letters": true` when the word should also be said this way with a letter or the article joined to its front (و، ف، ب، ك، ل، ال); it is off by default.
 
 
 PRON : '';

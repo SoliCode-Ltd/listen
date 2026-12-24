@@ -127,7 +127,7 @@ final class HouseGuide
                 - مع الأصوات المميزة فقط: [[ui.dashboard.dialect]] للعربية ({$startAr}) أو اللكنة للإنجليزية، و[[ui.dashboard.performance_style]]، و[[ui.dashboard.emotion_tone]]، و[[ui.dashboard.speed]] (من 0.5 إلى 2)، و[[ui.dashboard.pitch]] (من -10 إلى 10)، والوسوم داخل النص من شريط [[ui.dashboard.picker.toolbar_reactions]] و[[ui.dashboard.picker.toolbar_emotions]] و[[ui.dashboard.picker.toolbar_voice]]: الصوت مثل الضحكة يُسمع مرة في مكانه، ووسم الأداء مثل الهدوء يغيّر القراءة من مكانه. الوسوم تُحسب أحرفًا، ونص من وسوم فقط لا يُقبل.
                 - [[ui.dashboard.keep_words.title]]: مغلق افتراضيًا، فقد تتغير كلمات قليلة لتبدو طبيعية في اللهجة. عند تشغيله يُقرأ النص كلمة بكلمة وتغيّر اللهجة النُطق فقط. يظهر حين ينطبق (مثل العربية مع لهجة مختارة).
                 - [[ui.dashboard.translate_before_speaking]]: في كل الباقات. يترجم النص إلى لغة الصوت ثم ينطقه.
-                - [[ui.dashboard.dialogue_mode]]: متحدثان في تسجيل واحد بالأصوات المميزة، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويُقرأ كل سطر بصوت صاحبه وبلهجته (مثل سعودي ومصرية في حوار واحد).{$ownSpeakers} يبدأ كل سطر باسم المتحدث ثم نقطتين. مع لهجتين مختلفتين أو صوت خاص بالعضو يتسع التسجيل حتى {$turns} دورًا، والأطول يُقسم. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
+                - [[ui.dashboard.dialogue_mode]]: متحدثان في تسجيل واحد بالأصوات المميزة، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويُقرأ كل سطر بصوت صاحبه وبلهجته (مثل سعودي ومصرية في حوار واحد).{$ownSpeakers} يبدأ كل سطر باسم المتحدث ثم نقطتين. مع لهجتين مختلفتين أو صوت خاص بالعضو يتسع التسجيل لما يصل إلى {$turns} دورًا (وتغيّر الشعور داخل السطر يُحسب دورًا آخر)، والأطول يُقسم. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
                 - [[ui.dashboard.audio_effect]]: يضع الصوت في مكان أو جهاز أو يحسّنه، في الباقات التي تشمله.
                 - الخيار غير المشمول في الباقة يظهر باهتًا مع زر يوضح الباقة التي فيها.
                 - حد النص: لكل باقة أطول نص يُرسل مرة واحدة (المسافات والوسوم تُحسب). النص الأطول يُقسم على أكثر من صوت. النص الطويل يُصنع في الخلفية ويظهر في السجل حين يجهز، والصوت الذي يتعطل يتوقف دون أخذ رصيد.
@@ -139,7 +139,9 @@ final class HouseGuide
                 'pron:pron' => <<<TXT
                 # النُطق
                 - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى {$words})، وتُطبَّق على كل صوت جديد: في الاستوديو والتجربة وإضافة المتصفح وواجهة المطورين. الحفظ مجاني وفي كل الباقات، والأصوات السابقة لا تتغير.
-                - ينفع لأسماء الأشخاص والعلامات والمصطلحات وللكلمة التي تُقرأ بأكثر من طريقة (علم: عِلْم أو عَلَم). إذا قال العضو إن كلمة تُنطق خطأ، فهذا هو الحل، دون تشكيل النص كله.
+                - ينفع لأسماء الأشخاص والعلامات التجارية والمصطلحات. إذا قال العضو إن كلمة تُنطق خطأ، فهذا هو الحل، دون تشكيل النص كله.
+                - الكلمة المحفوظة تُقال بنُطق واحد في كل النصوص. إن كانت تُقرأ بأكثر من طريقة (علم: عِلْم أو عَلَم) واحتاج العضو القراءتين، يشكّلها في النص نفسه في ذلك الموضع، فتشكيل النص هو المعتمد.
+                - حين تظهر الكلمة في النص متصلة بحرف قبلها (وكريم، لكريم)، يظهر عند الحفظ خيار لتُقال هي أيضًا كذلك.
                 - في اللهجات العامية لا تُنطق حركة الحرف الأخير عادةً، فتُشكَّل الحروف التي قبله.
                 TXT,
                 'history' => <<<'TXT'
@@ -259,7 +261,7 @@ final class HouseGuide
             - With premium voices only: [[ui.dashboard.dialect]] for Arabic ({$startEn}) or the accent for English, [[ui.dashboard.performance_style]], [[ui.dashboard.emotion_tone]], [[ui.dashboard.speed]] (0.5 to 2) and [[ui.dashboard.pitch]] (-10 to 10), and tags inside the text from the [[ui.dashboard.picker.toolbar_reactions]], [[ui.dashboard.picker.toolbar_emotions]] and [[ui.dashboard.picker.toolbar_voice]] menus: a sound such as a laugh plays once where it is written, and a delivery tag such as calm changes the reading from that point. Tags count as characters, and a text made only of tags is refused.
             - [[ui.dashboard.keep_words.title]]: off by default, so a few words may change to sound natural in the dialect. On, the text is read word for word and the dialect changes only the accent. It shows where it applies (for example Arabic with a dialect chosen).
             - [[ui.dashboard.translate_before_speaking]]: on every plan. It translates the text into the voice's language, then speaks it.
-            - [[ui.dashboard.dialogue_mode]]: two speakers in one recording, with premium voices, on plans that include it. Each speaker has a name, a voice and a dialect, and every line is read in its speaker's own voice and dialect (a Saudi and an Egyptian speaker in one dialogue, for example).{$ownSpeakers} Each line starts with the speaker's name and a colon. With two different dialects or a voice of the member's own, one recording holds up to {$turns} turns; split a longer one. [[ui.dashboard.dialogue_example_btn]] writes a sample.
+            - [[ui.dashboard.dialogue_mode]]: two speakers in one recording, with premium voices, on plans that include it. Each speaker has a name, a voice and a dialect, and every line is read in its speaker's own voice and dialect (a Saudi and an Egyptian speaker in one dialogue, for example).{$ownSpeakers} Each line starts with the speaker's name and a colon. With two different dialects or a voice of the member's own, one recording holds up to {$turns} turns (a change of mood inside a line counts as another turn); split a longer one. [[ui.dashboard.dialogue_example_btn]] writes a sample.
             - [[ui.dashboard.audio_effect]]: places the voice in a room or a device, or polishes it, on plans that include it.
             - An option the plan does not include shows dimmed, with a button naming the plan that has it.
             - Text limit: each plan has a longest text per voice (spaces and tags count). Longer scripts are split across several voices. A long text is made in the background and appears in History when ready; a voice that gets stuck stops without taking credits.
@@ -271,7 +273,9 @@ final class HouseGuide
             'pron:pron' => <<<TXT
             # Pronunciation
             - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to {$words}) and apply to every new voice: in the studio, the demo, the browser extension and the developer API. Saving is free, on every plan, and voices already made stay as they are.
-            - It is for names, brands, terms and words with more than one reading (علم: عِلْم or عَلَم). When a member says a word is said wrong, this is the answer; the whole text never needs marking.
+            - It is for names, brands and terms. When a member says a word is said wrong, this is the answer; the whole text never needs marking.
+            - A saved word is said one way in every text. When it has more than one reading (علم: عِلْم or عَلَم) and the member needs both, they mark it in the text itself at that place: the marks in the text win.
+            - When the text has the word with a letter joined to its front (وكريم, لكريم), an option appears as they save so that these are said the same way too.
             - Spoken dialects do not usually say the vowel on a word's last letter, so the letters before it are marked.
             TXT,
             'history' => <<<'TXT'

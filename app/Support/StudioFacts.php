@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Plan;
+use App\Services\VoiceCloningService;
 use App\Support\Transcription\TranscriptionAccess;
 use App\Support\Transcription\TranscriptionSettings;
 use Illuminate\Support\Collection;
@@ -209,33 +210,50 @@ final class StudioFacts
     }
 
     /**
-     * That a member's own voices can speak in a dialogue (in the studio; the developer API takes
-     * studio voices only), as one sentence; '' while no plan on sale has dialogue together with
-     * voices of the member's own, or they are not open to everyone yet.
+     * Which of a member's own voices can speak in a dialogue: a kind counts while it is open to
+     * everyone and one plan on sale has it together with dialogue. In the studio only; the
+     * developer API takes studio voices as speakers.
+     *
+     * @return array{designed: bool, cloned: bool}
      */
-    public static function ownVoicesInDialogue(string $locale): string
+    public static function ownDialogueVoices(): array
     {
         $dialogue = self::onSale()->filter(fn (Plan $plan): bool => (bool) $plan->dialogue_enabled);
-        $designed = VoiceDesign::audience() === VoiceDesign::AUDIENCE_EVERYONE
-            && $dialogue->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan));
-        $cloned = VoiceCloningAccess::audience() === VoiceCloningAccess::AUDIENCE_EVERYONE
-            && $dialogue->contains(fn (Plan $plan): bool => (bool) $plan->voice_cloning_enabled);
-        if (! $designed && ! $cloned) {
+
+        return [
+            'designed' => VoiceDesign::audience() === VoiceDesign::AUDIENCE_EVERYONE
+                && $dialogue->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan)),
+            'cloned' => VoiceCloningService::isEnabled()
+                && VoiceCloningAccess::audience() === VoiceCloningAccess::AUDIENCE_EVERYONE
+                && $dialogue->contains(fn (Plan $plan): bool => (bool) $plan->voice_cloning_enabled),
+        ];
+    }
+
+    /** What those voices are, in a few words ("a voice you designed or cloned"); '' while there are none. */
+    public static function ownDialogueVoice(string $locale): string
+    {
+        ['designed' => $designed, 'cloned' => $cloned] = self::ownDialogueVoices();
+
+        return match (true) {
+            $designed && $cloned => $locale === 'ar' ? 'صوت صمّمته أو استنسخته' : 'a voice you designed or cloned',
+            $designed => $locale === 'ar' ? 'صوت صمّمته' : 'a voice you designed',
+            $cloned => $locale === 'ar' ? 'صوتك المستنسخ' : 'your cloned voice',
+            default => '',
+        };
+    }
+
+    /** The same as whole sentences; a designed voice always keeps its own accent. '' while there are none. */
+    public static function ownVoicesInDialogue(string $locale): string
+    {
+        $voice = self::ownDialogueVoice($locale);
+        if ($voice === '') {
             return '';
         }
-        if ($locale === 'ar') {
-            return 'يمكن أن يتكلم أي من المتحدثين '.match (true) {
-                $designed && $cloned => 'بصوت صمّمته أو بصوتك المستنسخ، في الباقات التي تشمل ذلك.',
-                $designed => 'بصوت صمّمته، في الباقات التي تشمل ذلك.',
-                default => 'بصوتك المستنسخ، في الباقات التي تشمل ذلك.',
-            };
-        }
+        $designed = self::ownDialogueVoices()['designed'];
 
-        return 'Either speaker can be '.match (true) {
-            $designed && $cloned => 'a voice you designed or your own cloned voice',
-            $designed => 'a voice you designed',
-            default => 'your own cloned voice',
-        }.', on the plans that include it.';
+        return $locale === 'ar'
+            ? 'في الاستوديو، يمكن أن يتكلم أي من المتحدثين ب'.$voice.'، في الباقات التي تشمل ذلك.'.($designed ? ' والصوت المصمَّم يبقى بلكنته التي صُمم بها.' : '')
+            : 'In the studio, either speaker can be '.$voice.', on the plans that include it.'.($designed ? ' A designed voice keeps the accent it was designed with.' : '');
     }
 
     /** Whether "Dub my video" is open to everyone (until then only the admin sees it). */

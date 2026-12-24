@@ -2503,7 +2503,7 @@ class HomeController extends Controller
                 // The panel's own examples: one written word, said each way it can be saved.
                 $words = [
                     'ar-ilm' => ['علم', 'عِلْم', 'example_ar_gloss.ilm'], 'ar-alam' => ['علم', 'عَلَم', 'example_ar_gloss.alam'], 'ar-alima' => ['علم', 'عَلِمَ', 'example_ar_gloss.alima'],
-                    'en-reed' => ['read', 'reed', 'example_en_gloss.reed'], 'en-red' => ['read', 'red', 'example_en_gloss.red'],
+                    'en-reed' => ['read', 'reed', $isArabic ? 'read في المضارع' : 'read, present tense'], 'en-red' => ['read', 'red', $isArabic ? 'read في الماضي' : 'read, past tense'],
                 ];
                 foreach ($words as $key => [$written, $saved, $gloss]) {
                     $file = 'audio/pronunciation/'.$key.'.mp3';
@@ -2512,7 +2512,7 @@ class HomeController extends Controller
                     }
                     $picked[] = [
                         'kind' => 'designed', 'key' => 'pron-'.$key, 'orb' => str_starts_with($key, 'ar') ? 'arabic' : 'english', 'language' => substr($key, 0, 2),
-                        'name' => $saved, 'caption' => (string) __('ui.dashboard.pron.'.$gloss),
+                        'name' => $saved, 'caption' => str_starts_with($key, 'ar') ? (string) __('ui.dashboard.pron.'.$gloss) : $gloss,
                         'description' => '', 'line' => $written.(str_starts_with($key, 'ar') ? ' ← ' : ' → ').$saved,
                         'clip' => VersionedAsset::url($file),
                     ];

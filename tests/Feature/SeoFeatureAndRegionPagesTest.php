@@ -145,8 +145,6 @@ class SeoFeatureAndRegionPagesTest extends TestCase
     {
         $url = '/text-to-speech-pronunciation';
         $announced = function () use ($url): array {
-            Cache::forget(SeoHelper::SITEMAP_CACHE);
-
             return [
                 $this->page('en', 'seo.feature', ['feature' => ltrim($url, '/')])->status() === 200,
                 str_contains((string) $this->get('/sitemap.xml')->getContent(), '/ar'.$url.'<'),
@@ -158,10 +156,11 @@ class SeoFeatureAndRegionPagesTest extends TestCase
             ];
         };
         foreach ([Pronunciations::OFF, Pronunciations::TEST, Pronunciations::ADMINS] as $mode) {
-            SiteSetting::set(Pronunciations::SETTING, $mode);
+            SiteSetting::set(Pronunciations::SETTING, $mode, 'tts');
             $this->assertSame(array_fill(0, 7, false), $announced(), $mode);
         }
-        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON);
+        // Saved as the admin page saves it: the kept sitemap must not hold the old answer.
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
         $this->assertSame(array_fill(0, 7, true), $announced());
 
         $ar = (string) $this->page('ar', 'seo.feature', ['feature' => ltrim($url, '/')])->getContent();
@@ -176,8 +175,8 @@ class SeoFeatureAndRegionPagesTest extends TestCase
     {
         $says = fn (): array => [
             StudioFacts::ownVoicesInDialogue('en'),
-            str_contains((string) $this->page('en', 'seo.feature', ['feature' => 'two-voice-dialogue'])->getContent(), 'Can I use my own voice in a dialogue?'),
-            str_contains((string) $this->get('/llms.txt')->getContent(), 'Either speaker can be'),
+            str_contains((string) $this->page('en', 'seo.feature', ['feature' => 'two-voice-dialogue'])->getContent(), 'Can a speaker in the dialogue be '),
+            str_contains((string) $this->get('/llms.txt')->getContent(), 'either speaker can be'),
         ];
         $dialogue = Plan::factory()->create(['slug' => 'studio', 'name_en' => 'Studio', 'price_cents' => 4999, 'dialogue_enabled' => true, 'voice_cloning_enabled' => false, 'voice_design_enabled' => false]);
         Plan::factory()->create(['slug' => 'pro', 'name_en' => 'Pro', 'price_cents' => 1999, 'dialogue_enabled' => false, 'voice_cloning_enabled' => true, 'voice_cloning_max_voices' => 3, 'voice_design_enabled' => true]);
@@ -188,12 +187,18 @@ class SeoFeatureAndRegionPagesTest extends TestCase
         $this->assertTrue(StudioFacts::voiceDesign());
 
         $dialogue->update(['voice_cloning_enabled' => true, 'voice_cloning_max_voices' => 10]);
-        $this->assertSame(['Either speaker can be your own cloned voice, on the plans that include it.', true, true], $says());
+        $this->assertSame(['In the studio, either speaker can be your cloned voice, on the plans that include it.', true, true], $says());
         $this->assertStringContainsString('Can I use my cloned voice in a dialogue?', (string) $this->page('en', 'seo.feature', ['feature' => 'voice-cloning'])->getContent());
 
         $dialogue->update(['voice_design_enabled' => true]);
-        $this->assertSame(['Either speaker can be a voice you designed or your own cloned voice, on the plans that include it.', true, true], $says());
-        $this->assertStringContainsString('بصوت صمّمته أو بصوتك المستنسخ', StudioFacts::ownVoicesInDialogue('ar'));
+        $this->assertSame(['In the studio, either speaker can be a voice you designed or cloned, on the plans that include it. A designed voice keeps the accent it was designed with.', true, true], $says());
+        $this->assertStringContainsString('بصوت صمّمته أو استنسخته', StudioFacts::ownVoicesInDialogue('ar'));
+
+        // Voice cloning switched off for the whole site: only the designed voice is left.
+        SiteSetting::set('voice_cloning_enabled', '0', 'voice_cloning');
+        $this->assertSame(['designed' => true, 'cloned' => false], StudioFacts::ownDialogueVoices());
+        $this->assertStringNotContainsString('Can I use my cloned voice in a dialogue?', (string) $this->page('en', 'seo.feature', ['feature' => 'voice-cloning'])->getContent());
+        SiteSetting::set('voice_cloning_enabled', '1', 'voice_cloning');
 
         // Closed to members again: nothing is said.
         SiteSetting::set('voice_cloning_audience', 'preview');
