@@ -190,10 +190,13 @@ class SeoFeatureAndRegionPagesTest extends TestCase
         $old = Plan::factory()->create(['slug' => 'old', 'name_en' => 'Old', 'price_cents' => 999, 'is_active' => false, 'voice_design_enabled' => true]);
         $set(VoiceDesign::AUDIENCE_EVERYONE);
         $this->assertSame($none, $announced(), 'only a plan not on sale');
+        $pro = Plan::factory()->create(['slug' => 'pro', 'name_en' => 'Pro', 'name_ar' => 'برو', 'price_cents' => 1999,
+            'voice_design_enabled' => false, 'voice_design_max_voices' => 10]);
+        Cache::forget(SeoHelper::SITEMAP_CACHE);
+        $this->assertSame($none, $announced(), 'the plan on sale does not have it');
 
         $old->delete();
-        Plan::factory()->create(['slug' => 'pro', 'name_en' => 'Pro', 'name_ar' => 'برو', 'price_cents' => 1999,
-            'voice_design_enabled' => true, 'voice_design_max_voices' => 10]);
+        $pro->update(['voice_design_enabled' => true]);
         Plan::factory()->create(['slug' => 'studio', 'name_en' => 'Studio', 'name_ar' => 'ستوديو', 'price_cents' => 4999,
             'voice_design_enabled' => true, 'voice_design_unlimited' => true]);
         foreach ([VoiceDesign::AUDIENCE_OFF, VoiceDesign::AUDIENCE_PREVIEW] as $audience) {
@@ -206,7 +209,7 @@ class SeoFeatureAndRegionPagesTest extends TestCase
 
         $en = html_entity_decode((string) $this->page('en', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);
         $this->assertStringContainsString('<h1>AI Voice Design: Create a Voice from a Description</h1>', $en);
-        $this->assertStringContainsString('Pro (10 voices), Studio (unlimited). Every voice you keep counts', $en);
+        $this->assertStringContainsString('Voice Design is included in: Pro (10 voices), Studio (unlimited). On plans with a set number of voices, every voice you keep counts', $en);
         $this->assertStringContainsString('You get 3 takes saying the same line', $en);
         $this->assertSame(7, substr_count($en, 'data-src='), 'the example voices');
         $this->assertStringNotContainsString('voice cloning?', $en, 'no plan here has cloning');
@@ -219,11 +222,21 @@ class SeoFeatureAndRegionPagesTest extends TestCase
         $this->assertSame(7, substr_count($ar, 'data-src='));
 
         Plan::query()->where('slug', 'studio')->update(['dialogue_enabled' => true]);
+        SiteSetting::set('voice_design_takes', 2, VoiceDesign::GROUP);
+        $ar = (string) $this->page('ar', 'seo.feature', ['feature' => 'voice-design'])->getContent();
+        $this->assertStringContainsString('تحصل على نسختين تقولان الجملة نفسها', $ar);
+        $this->assertStringContainsString('ستوديو (غير محدود)', $ar);
+
+        // A monthly number holds beside the number in all; with no limit nothing is counted.
+        $pro->update(['voice_design_monthly_voices' => 3]);
+        $this->assertSame(['Pro (3 voices a month, 10 voices in all)', 'Studio (unlimited)'], StudioFacts::voiceDesignPlans('en'));
+        $pro->update(['voice_design_unlimited' => true]);
         SiteSetting::set('voice_design_takes', 1, VoiceDesign::GROUP);
         $en = html_entity_decode((string) $this->page('en', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);
         $this->assertStringContainsString('Can I use a designed voice in a dialogue?', $en);
         $this->assertStringContainsString('The take speaks the line you write', $en);
         $this->assertStringNotContainsString('takes for each description', $en);
+        $this->assertStringNotContainsString('every voice you keep counts', $en);
     }
 
     /** A member's own voice as a dialogue's speaker: only while one plan on sale has both, and they are open to everyone. */

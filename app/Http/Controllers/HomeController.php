@@ -2505,8 +2505,8 @@ class HomeController extends Controller
                 $title = $isArabic ? 'استمع إلى صوت مستنسخ' : 'Hear a cloned voice';
                 $note = '';
             } elseif ($kind === 'design') {
-                // Voice Design's example characters, each beside the description it came from: the
-                // page's language first, then a taste of the other.
+                // Voice Design's example characters, each beside its description (the voices were made from
+                // the English ones; the Arabic page shows them translated): the page's language first.
                 $order = $isArabic
                     ? ['fusha_narrator', 'cairo_grandma', 'gulf_commentator', 'levant_storyteller', 'desert_ghoul', 'trailer_voice', 'british_ceo']
                     : ['trailer_voice', 'british_ceo', 'southern_woman', 'angry_pirate', 'evil_ogre', 'little_mouse', 'cairo_grandma'];

@@ -222,9 +222,25 @@ final class StudioFacts
         }
 
         return self::onSale()->filter(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan))
-            ->map(fn (Plan $plan): string => self::planName($plan, $locale).' ('.mb_strtolower(PlanPricingLines::designValue(
-                VoiceDesign::isUnlimited($plan), VoiceDesign::monthlyLimit($plan), VoiceDesign::maxVoices($plan), $locale,
-            )).')')->values()->all();
+            ->map(function (Plan $plan) use ($locale): string {
+                $monthly = VoiceDesign::monthlyLimit($plan);
+                $kept = VoiceDesign::maxVoices($plan);
+                $value = PlanPricingLines::designValue(VoiceDesign::isUnlimited($plan), $monthly, $kept, $locale);
+                if ($monthly > 0) {
+                    // Both numbers hold at once: the new voices of a month, and the voices kept in all.
+                    $value .= $locale === 'ar'
+                        ? '، و'.PlanPricingLines::designValue(false, 0, $kept, $locale).' إجمالاً'
+                        : ', '.PlanPricingLines::designValue(false, 0, $kept, $locale).' in all';
+                }
+
+                return self::planName($plan, $locale).' ('.mb_strtolower($value).')';
+            })->values()->all();
+    }
+
+    /** Whether a plan on sale with Voice Design counts the voices a member keeps (one without a limit does not). */
+    public static function voiceDesignCounted(): bool
+    {
+        return self::onSale()->contains(fn (Plan $plan): bool => VoiceDesign::planIncludes($plan) && ! VoiceDesign::isUnlimited($plan));
     }
 
     /**
