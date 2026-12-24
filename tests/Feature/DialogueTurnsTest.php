@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\GenerateAudioJob;
 use App\Models\AudioGeneration;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
@@ -26,7 +25,6 @@ use Database\Seeders\VoiceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Process\Process;
@@ -511,8 +509,7 @@ class DialogueTurnsTest extends TestCase
 
     public function test_the_extension_never_queues_a_dialogue_that_may_wait_for_its_key(): void
     {
-        config(['listen.audio.processing' => 'queue']);
-        Queue::fake();
+        config(['listen.audio.processing' => 'queue', 'queue.default' => 'database']);
         $member = $this->member();
         [$sultan] = $this->studioVoices();
 
@@ -520,7 +517,7 @@ class DialogueTurnsTest extends TestCase
         $member->forceFill(['api_key_hash' => hash('sha256', $key)])->save();
         $this->withHeaders(['X-Listen-Key' => $key])->postJson('/api/reader/queue', $this->dialogue($sultan, $this->designed($member)->voiceKey()))->assertSuccessful();
 
-        Queue::assertNotPushed(GenerateAudioJob::class);
+        $this->assertDatabaseCount('jobs', 0);
         $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
         $this->assertCount(10, $this->spoken);
     }
