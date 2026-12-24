@@ -12,6 +12,7 @@
  *   details   a turn that is only a laugh, one-word turns, a mood in round brackets, a number and bold names.
  *   same      two studio voices in one dialect (they share a request), with a turn that is only a laugh.
  *   long      24 short turns with a designed voice: more than its one key takes in a minute.
+ *   again     makes nothing: each recording kept from these is heard three more times, dialects only.
  *   clean     deletes the recordings these made.
  *
  * It prints each speech request (voice, answer, seconds of sound), then asks the text model to
@@ -70,6 +71,39 @@ if ($case === 'clean') {
         $n++;
     }
     echo "Deleted: {$n}\nDONE\n";
+    exit(0);
+}
+
+// The listener is told nothing of the script: only what it hears counts.
+$ask = 'Listen to this Arabic recording of two people talking. List every turn in the order you hear it: "voice" is male or female by the sound of the voice only; '
+    .'"dialect" is saudi, egyptian, other or unclear, by the pronunciation and the words of that turn; "words" is exactly what is said, in Arabic letters '
+    .'(write <laugh> for laughter without words). Say in "problems" anything wrong you hear: a name or an instruction read aloud, words in the wrong voice, a cut word, '
+    .'a sudden change in loudness, a noise. An empty list when there is none.';
+$listen = function (string $path, string $ask): ?array {
+    foreach (app(GeminiKeyManager::class)->getAllKeys() as $key) {
+        $response = Http::timeout(120)->withHeaders(['x-goog-api-key' => $key['key']])->post(rtrim((string) config('services.gemini_tts.endpoint', 'https://generativelanguage.googleapis.com/v1beta'), '/').'/models/'.VideoDubber::MODELS[0].':generateContent', [
+            'contents' => [['role' => 'user', 'parts' => [['text' => $ask], ['inlineData' => ['mimeType' => str_ends_with($path, '.wav') ? 'audio/wav' : 'audio/mpeg', 'data' => base64_encode((string) file_get_contents($path))]]]]],
+            'generationConfig' => ['responseMimeType' => 'application/json', 'responseSchema' => ['type' => 'OBJECT', 'required' => ['turns', 'problems'], 'properties' => [
+                'turns' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'required' => ['voice', 'dialect', 'words'], 'properties' => ['voice' => ['type' => 'STRING'], 'dialect' => ['type' => 'STRING'], 'words' => ['type' => 'STRING']]]],
+                'problems' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+            ]]],
+        ]);
+        if ($response->ok()) {
+            return json_decode((string) data_get($response->json(), 'candidates.0.content.parts.0.text'), true);
+        }
+    }
+
+    return null;
+};
+if ($case === 'again') {
+    foreach (glob(storage_path('app/listen-deploy/dialogue-test').'/*.mp3') ?: [] as $kept) {
+        foreach ([1, 2, 3] as $time) {
+            $heard = $listen($kept, $ask);
+            echo basename($kept, '.mp3').' '.$time.': '.collect($heard['turns'] ?? [])->map(fn (array $t): string => ($t['voice'][0] ?? '?').'-'.$t['dialect'])->implode(' ')
+                .(($heard['problems'] ?? []) === [] ? '' : ' | '.implode('; ', $heard['problems']))."\n";
+        }
+    }
+    echo "DONE\n";
     exit(0);
 }
 
@@ -157,7 +191,7 @@ switch ($case) {
         $script = "سلطان: {$lines[0][1]}\nمنى: <laugh>\nسلطان: {$lines[2][1]}\nمنى: {$lines[3][1]}";
         break;
     default:
-        echo "DT must be dry, dialects, designed, details, same, long or clean.\n";
+        echo "DT must be dry, dialects, designed, details, same, long, again or clean.\n";
         exit(1);
 }
 
@@ -215,25 +249,7 @@ $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'mp3';
 array_map('unlink', glob($dir.'/'.$case.'.*') ?: []);
 copy($path, $dir.'/'.$case.'.'.$ext);
 
-// The listener is told nothing of the script: only what it hears counts.
-$ask = 'Listen to this Arabic recording of two people talking. List every turn in the order you hear it: "voice" is male or female by the sound of the voice only; '
-    .'"dialect" is saudi, egyptian, other or unclear, by the pronunciation and the words of that turn; "words" is exactly what is said, in Arabic letters '
-    .'(write <laugh> for laughter without words). Say in "problems" anything wrong you hear: a name or an instruction read aloud, words in the wrong voice, a cut word, '
-    .'a sudden change in loudness, a noise. An empty list when there is none.';
-$answer = null;
-foreach (app(GeminiKeyManager::class)->getAllKeys() as $key) {
-    $response = Http::timeout(120)->withHeaders(['x-goog-api-key' => $key['key']])->post(rtrim((string) config('services.gemini_tts.endpoint', 'https://generativelanguage.googleapis.com/v1beta'), '/').'/models/'.VideoDubber::MODELS[0].':generateContent', [
-        'contents' => [['role' => 'user', 'parts' => [['text' => $ask], ['inlineData' => ['mimeType' => $ext === 'wav' ? 'audio/wav' : 'audio/mpeg', 'data' => base64_encode((string) file_get_contents($path))]]]]],
-        'generationConfig' => ['responseMimeType' => 'application/json', 'responseSchema' => ['type' => 'OBJECT', 'required' => ['turns', 'problems'], 'properties' => [
-            'turns' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'required' => ['voice', 'dialect', 'words'], 'properties' => ['voice' => ['type' => 'STRING'], 'dialect' => ['type' => 'STRING'], 'words' => ['type' => 'STRING']]]],
-            'problems' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
-        ]]],
-    ]);
-    if ($response->ok()) {
-        $answer = json_decode((string) data_get($response->json(), 'candidates.0.content.parts.0.text'), true);
-        break;
-    }
-}
+$answer = $listen($path, $ask);
 echo "== Heard ==\n";
 foreach ((array) ($answer['turns'] ?? []) as $n => $turn) {
     $wanted = $lines[$n] ?? null;
