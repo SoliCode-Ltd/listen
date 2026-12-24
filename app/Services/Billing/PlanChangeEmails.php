@@ -95,7 +95,7 @@ final class PlanChangeEmails
                 fromName: $via->fromName,
                 replyToAddress: TitanMailbox::ADDRESS,
             );
-            $via->mailer()->to($to)->send($mail);
+            $via->send($to, $mail);
         } catch (\Throwable $exception) {
             // Not sent: a later run may try again.
             Cache::forget($key);

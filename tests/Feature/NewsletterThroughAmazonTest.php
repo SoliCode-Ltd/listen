@@ -19,6 +19,7 @@ use App\Support\EmailVerification;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
 use App\Support\Mail\AutomaticNeverEmail;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\SendingService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -168,6 +169,9 @@ class NewsletterThroughAmazonTest extends TestCase
         $this->assertSame(1, $pace->dailyRemaining());
         $this->assertSame(0, $pace->hourlyRemaining());
         $this->assertSame(8, $this->share()->sentLastDay());
+        // The Mailbox page counts all ten from their own rows, and nothing writes them a second time.
+        $this->assertSame(['day' => 10, 'week' => 10, 'amazon' => 8, 'mailbox' => 2], EmailsSent::figures()['kinds'][SendingService::NEWSLETTER]);
+        $this->assertDatabaseCount(EmailsSent::TABLE, 0);
 
         // The mailbox's hour is used: nothing more goes that way, and the unproved are not moved to Amazon.
         $this->proved(2);
@@ -248,6 +252,10 @@ class NewsletterThroughAmazonTest extends TestCase
         Livewire::actingAs($admin)->test(EditNewsletter::class, ['record' => $newsletter->getKey()])
             ->assertSee('waiting for Amazon: 3')
             ->assertSee('They are not sent by the mailbox instead');
+        // So does the Mailbox page, in yellow above the figures.
+        Livewire::actingAs($admin)->test(NewsletterMailbox::class)
+            ->assertSeeHtmlInOrder(['data-mailbox-alert="warning"', 'Waiting because: ', 'data-newsletter-state', '3 queued earlier still wait for Amazon.'])
+            ->assertDontSee('HELD:');
 
         // Listening again: they go, through Amazon.
         SiteSetting::set(AmazonNotices::UNSUBSCRIBED_AT, '', AmazonNotices::GROUP);
@@ -533,6 +541,8 @@ class NewsletterThroughAmazonTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
             ->assertSee('HELD: 10 of the 30 newsletter emails')
+            // Above the figures, in red: what went in the last 24 hours, and what waits (nothing: a held share lines nothing up).
+            ->assertSeeHtmlInOrder(['data-mailbox-alert="danger"', 'data-figure="newsletters-sent"', '>30</dd>', 'data-figure="newsletters-waiting"', '>0</dd>'])
             ->assertActionVisible('releaseAmazonShare');
         Livewire::actingAs($admin)->test(EditNewsletter::class, ['record' => $newsletter->getKey()])
             ->assertSee('Newsletters through Amazon are HELD')

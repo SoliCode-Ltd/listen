@@ -474,9 +474,10 @@ class EmailNoticesTest extends TestCase
         $this->actingAs($admin)->get(NewsletterMailbox::getUrl())->assertOk()
             ->assertSee('/api/email/notices')
             ->assertSee('The site is reading Amazon')
-            ->assertSee('1 email came back for good')
-            ->assertSee('1 spam report')
-            ->assertSee('1 came back for now');
+            ->assertSee('Came back for good')->assertSee('Spam reports')->assertSee('Came back for now')->assertSee('Addresses held')
+            ->assertDontSee('data-mailbox-alert', false);
+        // One of the two held addresses was let go above.
+        $this->assertSame(['returned' => '1', 'spam' => '1', 'returned-for-now' => '1', 'held' => '1'], $this->figures($admin));
 
         $this->actingAs($member)->get(NeverEmailList::getUrl())->assertForbidden();
         $this->actingAs($member)->get(NewsletterMailbox::getUrl())->assertForbidden();
@@ -503,6 +504,11 @@ class EmailNoticesTest extends TestCase
         $this->actingAs($admin)->get(NewsletterMailbox::getUrl())->assertOk()
             ->assertSee(AmazonNotices::endpoint())
             ->assertSee('Not confirmed yet');
+        // Nothing is being read, so there are no figures: noughts would say that nothing came back.
+        $this->assertSame([], $this->figures($admin));
+        $this->deliver($this->subscription())->assertOk();
+        $this->assertSame(['returned' => '0', 'spam' => '0', 'returned-for-now' => '0', 'held' => '0'], $this->figures($admin));
+        $this->actingAs($admin)->get(NewsletterMailbox::getUrl())->assertOk()->assertDontSee('Not confirmed yet');
         $this->assertStringStartsWith('https://', AmazonNotices::endpoint());
         $this->assertStringEndsWith('/api/email/notices', AmazonNotices::endpoint());
     }
@@ -698,5 +704,18 @@ class EmailNoticesTest extends TestCase
     private function anotherKey(): \OpenSSLAsymmetricKey
     {
         return openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    }
+
+    /**
+     * The figures on the Mailbox page that come from Amazon's notices, by their place on it.
+     *
+     * @return array<string, string>
+     */
+    private function figures(User $admin): array
+    {
+        $html = (string) $this->actingAs($admin)->get(NewsletterMailbox::getUrl())->assertOk()->getContent();
+        preg_match_all('/data-figure="(returned|spam|returned-for-now|held)">.*?<dd[^>]*>([^<]*)<\/dd>/s', $html, $found);
+
+        return array_combine($found[1], $found[2]);
     }
 }

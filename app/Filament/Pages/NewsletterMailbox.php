@@ -7,6 +7,7 @@ use App\Services\Newsletter\AmazonShare;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
 use App\Support\Mail\AutomaticNeverEmail;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
@@ -42,6 +43,10 @@ use Throwable;
  * (App\Services\Newsletter\AmazonShare). Newsletters can be ticked only while the site is reading
  * those notices.
  *
+ * The page opens with figures (alerts(), services(), emailsSent(), newsletterFigures(), noticeFigures()), then the
+ * fields with one short line each. What is set once is folded away when it is in order, and the
+ * long explanations are under "How it works" at the foot of the page (the view).
+ *
  * Both passwords are typed here and nowhere else, kept encrypted, and never shown again.
  */
 class NewsletterMailbox extends Page implements HasForms
@@ -70,7 +75,6 @@ class NewsletterMailbox extends Page implements HasForms
             'username' => TitanMailbox::username(),
             'from_name' => TitanMailbox::fromName(),
             'password' => '',
-            'password_saved' => TitanMailbox::hasPassword(),
             'amazon_kinds' => SendingService::kinds(),
             'amazon_region' => AmazonSes::region(),
             'amazon_username' => AmazonSes::username(),
@@ -87,7 +91,7 @@ class NewsletterMailbox extends Page implements HasForms
         return $schema
             ->components([
                 Section::make('1. The help@ mailbox (Titan)')
-                    ->description('Where members\' replies arrive, and where you read and answer. It also sends every email the site sends by itself, unless a kind of email is ticked for Amazon in part 2. Use the password for help@listenai.studio. Before the first send, sign in at https://app.titan.email/mail/ as that mailbox, open Settings, and turn on Enable Titan on other apps. Two-factor authentication on the mailbox blocks SMTP even when the password is correct.')
+                    ->description('Replies arrive here. It also sends whatever is not ticked for Amazon.')
                     ->schema([
                         TextInput::make('host')
                             ->label('SMTP host')
@@ -101,9 +105,9 @@ class NewsletterMailbox extends Page implements HasForms
                         TextInput::make('username')
                             ->label('Mailbox')
                             ->email()
+                            ->autocomplete('off')
                             ->required()
-                            ->default(TitanMailbox::ADDRESS)
-                            ->helperText('Titan only lets this address appear in the From line.'),
+                            ->default(TitanMailbox::ADDRESS),
                         TextInput::make('from_name')
                             ->label('From name')
                             ->required()
@@ -112,18 +116,17 @@ class NewsletterMailbox extends Page implements HasForms
                             ->label('Mailbox password')
                             ->password()
                             ->revealable()
+                            // In a folded part: a browser must not fill it in unseen, because a save keeps what is typed here.
+                            ->autocomplete('new-password')
                             ->helperText(fn (): string => TitanMailbox::hasPassword()
-                                ? 'A password is already saved. Leave this blank to keep it, or paste a new one to replace it.'
-                                : 'Paste the Titan password for help@listenai.studio. Nothing can be sent until this is saved.'),
-                        Placeholder::make('password_saved')
-                            ->label('Status')
-                            ->content(fn (): string => TitanMailbox::hasPassword()
-                                ? 'Ready to send from '.TitanMailbox::username().'.'
-                                : 'Waiting for the Titan password.'),
+                                ? 'Saved. Leave empty to keep it.'
+                                : 'Nothing can be sent until this is saved.'),
                     ])
-                    ->columns(2),
+                    ->columns(2)
+                    ->collapsible()
+                    ->collapsed(fn (): bool => TitanMailbox::hasPassword()),
                 Section::make('2. Amazon sending service')
-                    ->description('Optional. Tick a kind of email to send it through Amazon instead of the mailbox. With nothing ticked, every email is sent by the mailbox in part 1, as always. Members see the same sender either way, and their replies still arrive in the mailbox. The mailbox\'s provider closes sending for the day after ten emails come back; email sent through Amazon comes back to Amazon instead. Send a test through Amazon before you tick anything. If Amazon answers that an address is not verified, its account is still in test mode, where it only sends to addresses confirmed in Amazon: tick nothing until Amazon has allowed sending to everyone.')
+                    ->description('Tick what leaves through Amazon. The mailbox sends the rest.')
                     ->schema([
                         CheckboxList::make('amazon_kinds')
                             ->label('What goes through Amazon')
@@ -133,156 +136,241 @@ class NewsletterMailbox extends Page implements HasForms
                                 SendingService::NEWSLETTER => 'Newsletters',
                             ])
                             ->descriptions(fn (): array => [
-                                SendingService::SIGN_IN => 'The link that confirms an address, and the link to choose a new password. If Amazon does not take one, that email is sent by the mailbox instead, so a member can always get in.',
-                                SendingService::ACCOUNT => 'About a member\'s own plan or payment: welcome after paying, plan change, cancellation, reminders before a plan ends, credits ended, a declined payment or renewal, billing notices, and the apology after a voice failed. The reminder to someone who opened the checkout and left is always sent by the mailbox: it is not an email they asked for.',
+                                SendingService::SIGN_IN => 'Confirm an address, choose a new password.',
+                                SendingService::ACCOUNT => 'About a member\'s own plan or payment.',
                                 SendingService::NEWSLETTER => $this->newsletterChoice(),
                             ])
                             ->disableOptionWhen(fn (string $value): bool => ! SendingService::offers($value))
+                            ->columns(['lg' => 3])
+                            ->gridDirection('row')
                             ->columnSpanFull(),
-                        Select::make('amazon_region')
-                            ->label('Amazon region')
-                            ->options(AmazonSes::REGIONS)
-                            ->required()
-                            ->native(false)
-                            ->helperText(fn ($state): string => 'The region the domain is confirmed in. The site connects to '.AmazonSes::host(is_string($state) ? $state : null).', port '.AmazonSes::PORT.'.'),
-                        TextInput::make('amazon_username')
-                            ->label('Amazon SMTP username')
-                            ->autocomplete('off')
-                            ->maxLength(200)
-                            ->helperText('Made in Amazon SES, under SMTP settings. Not the email used to sign in to Amazon.'),
-                        TextInput::make('amazon_password')
-                            ->label('Amazon SMTP password')
-                            ->password()
-                            ->autocomplete('new-password')
-                            ->maxLength(200)
-                            ->helperText(fn (): string => AmazonSes::hasPassword()
-                                ? 'A password is saved. Leave this empty to keep it, or type a new one to replace it.'
-                                : 'Amazon shows this once, when the SMTP username is made. Type it here.'),
-                        Placeholder::make('amazon_status')
-                            ->label('Amazon status')
-                            ->content(fn (): string => $this->amazonStatus()),
-                        TextInput::make('amazon_notices_topic')
-                            ->label('Topic for Amazon\'s returned-email notices')
-                            ->autocomplete('off')
-                            ->maxLength(400)
-                            ->disabled(fn (): bool => ! AutomaticNeverEmail::ready())
-                            ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
-                                if (trim((string) $value) !== '' && ! AmazonNotices::validTopic(trim((string) $value))) {
-                                    $fail('This is not a topic\'s address. Copy the topic\'s ARN from Amazon SNS: it starts with arn:aws:sns: and ends with the topic\'s name.');
-                                }
-                            })
-                            ->helperText('From Amazon SNS: the ARN of the topic that Amazon SES sends its bounce and complaint notices to. It starts with arn:aws:sns:. With this, the site stops writing by itself to an address whose email came back for good or whose reader reported it as spam (Emails → Never email). Empty: the site reads nothing from Amazon.')
-                            ->columnSpanFull(),
-                        Placeholder::make('amazon_notices_endpoint')
-                            ->label('Address to give Amazon')
-                            ->content(fn (): string => AmazonNotices::endpoint())
-                            ->helperText('In Amazon SNS, add a subscription to that topic: protocol HTTPS, this address as the endpoint, "raw message delivery" left off.'),
-                        Placeholder::make('amazon_notices_status')
-                            ->label('Returned-email notices')
-                            ->content(fn (): string => $this->noticesStatus()),
                         TextInput::make('amazon_newsletter_daily')
                             ->label('Newsletter emails through Amazon in 24 hours')
                             ->integer()
                             ->required()
                             ->minValue(1)
                             ->maxValue(AmazonShare::MOST_DAILY)
-                            ->helperText('The most newsletter emails the site sends through Amazon in any 24 hours, counted as Amazon counts: the last 24 hours, not a calendar day. Keep it under the daily sending quota on Amazon\'s account dashboard, with room left for sign-in and account emails, which share that quota. The site cannot read Amazon\'s quota, so it goes by this number.'),
+                            ->helperText('Under Amazon\'s daily quota, with room left for sign-in and account emails.'),
                         TextInput::make('amazon_newsletter_per_second')
                             ->label('Newsletter emails through Amazon a second')
                             ->integer()
                             ->required()
                             ->minValue(1)
                             ->maxValue(AmazonShare::MOST_A_SECOND)
-                            ->helperText('The most in one second: '.AmazonShare::MOST_A_SECOND.' at most. Keep it under the "maximum send rate" on Amazon\'s account dashboard, with room left for sign-in and account emails. It is a ceiling: the real speed is what Amazon takes over one connection.'),
-                        Placeholder::make('amazon_newsletter_status')
-                            ->label('Newsletters through Amazon')
-                            ->content(fn (): string => $this->shareStatus())
-                            ->columnSpanFull(),
+                            ->helperText(AmazonShare::MOST_A_SECOND.' at most.'),
+                        Section::make('Amazon\'s details')
+                            ->description('Region, sign-in and returned-email notices. Set once.')
+                            ->schema([
+                                Select::make('amazon_region')
+                                    ->label('Amazon region')
+                                    ->options(AmazonSes::REGIONS)
+                                    ->required()
+                                    ->native(false)
+                                    ->helperText(fn ($state): string => 'Connects to '.AmazonSes::host(is_string($state) ? $state : null).', port '.AmazonSes::PORT.'.'),
+                                Placeholder::make('amazon_status')
+                                    ->label('Amazon status')
+                                    ->content(fn (): string => $this->amazonStatus()),
+                                TextInput::make('amazon_username')
+                                    ->label('Amazon SMTP username')
+                                    ->autocomplete('off')
+                                    ->maxLength(200)
+                                    ->helperText('From Amazon SES, SMTP settings. Not your Amazon sign-in.'),
+                                TextInput::make('amazon_password')
+                                    ->label('Amazon SMTP password')
+                                    ->password()
+                                    ->autocomplete('new-password')
+                                    ->maxLength(200)
+                                    ->helperText(fn (): string => AmazonSes::hasPassword()
+                                        ? 'Saved. Leave empty to keep it.'
+                                        : 'Amazon shows it once, when the username is made.'),
+                                TextInput::make('amazon_notices_topic')
+                                    ->label('Topic for Amazon\'s returned-email notices')
+                                    ->autocomplete('off')
+                                    ->maxLength(400)
+                                    ->disabled(fn (): bool => ! AutomaticNeverEmail::ready())
+                                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                                        if (trim((string) $value) !== '' && ! AmazonNotices::validTopic(trim((string) $value))) {
+                                            $fail('This is not a topic\'s address. Copy the topic\'s ARN from Amazon SNS: it starts with arn:aws:sns: and ends with the topic\'s name.');
+                                        }
+                                    })
+                                    ->helperText('The topic\'s ARN, from Amazon SNS.'),
+                                Placeholder::make('amazon_notices_endpoint')
+                                    ->label('Address to give Amazon')
+                                    ->content(fn (): string => AmazonNotices::endpoint())
+                                    ->helperText('An HTTPS subscription on that topic, "raw message delivery" off.'),
+                            ])
+                            ->columns(2)
+                            ->columnSpanFull()
+                            ->secondary()
+                            ->compact()
+                            ->collapsible()
+                            ->collapsed(fn (): bool => AmazonSes::ready() && AmazonNotices::listening()),
                     ])
                     ->columns(2),
             ])
             ->statePath('data');
     }
 
-    /** What the Newsletters tick does, or why it cannot be used yet. */
+    /** What the Newsletters tick does, in a line, or why it cannot be used yet. */
     public function newsletterChoice(): string
     {
         if (SendingService::offers(SendingService::NEWSLETTER)) {
-            return 'Only to addresses a person has proved or pays with: the email was confirmed by its link, the account signs in with Google or Apple, or the member has paid. Those are not held to the mailbox\'s daily limit: they have the two limits typed below, and a stop rule. Every other address (an older account that was never asked to confirm, an address typed by hand) still gets its newsletter from the mailbox, slowly, inside the mailbox\'s own limits (a minute, an hour, a day). An example leaves the way its address would.';
+            return 'To confirmed addresses and payers. The mailbox sends to the rest.';
         }
         if (! config('mail.amazon_newsletters', true)) {
             return 'Cannot be ticked: newsletters through Amazon are switched off on this server. Newsletters are sent by the mailbox.';
         }
 
-        return 'Cannot be ticked yet: the site must be reading Amazon\'s returned-email notices first. Save the topic below, give Amazon the address shown, and wait until "Returned-email notices" says the site is reading them. Until then newsletters are sent by the mailbox.';
+        return 'Cannot be ticked yet: the site must be reading Amazon\'s returned-email notices first.';
     }
 
-    /** Whether the site is reading Amazon's notices, since when, and what came in these seven days. */
-    public function noticesStatus(): string
+    /**
+     * What needs the owner's eye, above everything else: nothing here on an ordinary day.
+     *
+     * @return list<array{tone: 'danger'|'warning', text: string}>
+     */
+    public function alerts(): array
+    {
+        $alerts = [];
+        if (AmazonShare::routesKnown()) {
+            $share = app(AmazonShare::class);
+            $hold = $share->holdReason();
+            $waiting = $share->queued() > 0;
+            if ($hold !== null) {
+                $alerts[] = ['tone' => 'danger', 'text' => 'HELD: '.$hold.($waiting ? ' What waits for Amazon stays waiting: it is not sent by the mailbox instead.' : '')];
+            } elseif ($waiting && ($why = $share->waitingReason()) !== null) {
+                $alerts[] = ['tone' => 'warning', 'text' => 'Waiting because: '.$why.' Those emails are not sent by the mailbox instead; "Stop this batch" on the newsletter takes them out of the queue.'];
+            }
+        }
+        if (SendingService::kinds() !== [] && ! AmazonSes::ready()) {
+            $alerts[] = ['tone' => 'warning', 'text' => 'Amazon is not ready. Until it is, the ticked emails are sent by the mailbox.'];
+        }
+        $today = SendingService::fallbacksToday();
+        if ($today > 0) {
+            $last = SendingService::lastFallback();
+            $alerts[] = ['tone' => 'warning', 'text' => ($today === 1
+                ? 'Today 1 sign-in email was sent by the mailbox because Amazon did not take it.'
+                : "Today {$today} sign-in emails were sent by the mailbox because Amazon did not take them.")
+                .($last !== null ? ' '.AmazonSes::say($last['reason']) : '')];
+        }
+
+        return $alerts;
+    }
+
+    /**
+     * Each part of the sending in one word.
+     *
+     * @return array<string, array{0: string, 1: 'success'|'warning'|'danger'|'gray'}>
+     */
+    public function services(): array
+    {
+        $share = app(AmazonShare::class);
+
+        return [
+            'Mailbox' => TitanMailbox::hasPassword() ? ['Ready', 'success'] : ['Password missing', 'danger'],
+            'Amazon' => match (true) {
+                AmazonSes::ready() => ['Ready', 'success'],
+                SendingService::kinds() === [] => ['Not set up', 'gray'],
+                default => ['Not ready', 'warning'],
+            },
+            'Returned-email notices' => match (true) {
+                ! AutomaticNeverEmail::ready() => ['Not available', 'gray'],
+                AmazonNotices::topic() === '' => ['Off', 'gray'],
+                AmazonNotices::removedAt() !== null => ['Stopped', 'danger'],
+                AmazonNotices::confirmedAt() === null => ['Not confirmed', 'warning'],
+                default => ['Reading', 'success'],
+            },
+            'Newsletters' => match (true) {
+                AmazonShare::routesKnown() && $share->holdReason() !== null => ['Held', 'danger'],
+                $share->open() => ['Through Amazon', 'success'],
+                default => ['By the mailbox', 'gray'],
+            },
+        ];
+    }
+
+    /**
+     * Every kind of email that left the site, one line each, with the total last. A kind that is
+     * not counted yet (its database step has not been run) shows a dash, never a nought.
+     *
+     * @return array{lines: array<string, array{label: string, day: string, week: string, amazon: string, mailbox: string}>, note: ?string}
+     */
+    public function emailsSent(): array
+    {
+        $figures = EmailsSent::figures();
+        $labels = [
+            SendingService::SIGN_IN => 'Sign-in',
+            SendingService::ACCOUNT => 'Account',
+            SendingService::NEWSLETTER => 'Newsletters',
+            EmailsSent::REMINDER => 'Checkout reminder',
+            EmailsSent::OTHER => 'Other',
+            'all' => 'All emails',
+        ];
+
+        $lines = [];
+        foreach ($figures['kinds'] + ['all' => $figures['all']] as $kind => $numbers) {
+            $lines[$kind] = ['label' => $labels[$kind]] + array_map(
+                fn (?int $number): string => $number === null ? '–' : number_format($number),
+                $numbers ?? array_fill_keys(['day', 'week', 'amazon', 'mailbox'], null),
+            );
+        }
+
+        return [
+            'lines' => $lines,
+            'note' => match (true) {
+                ! $figures['counted'] => 'Only newsletters are counted so far: the database step for the other emails has not been run on this server.',
+                $figures['since'] !== null => 'Newsletters were always counted. The other emails are counted since '.$figures['since']->format('j F Y').'.',
+                default => null,
+            },
+        ];
+    }
+
+    /**
+     * Newsletters through Amazon in figures, or the sentence that says why there are none.
+     *
+     * @return array{sent: int, limit: int, waiting: int}|string
+     */
+    public function newsletterFigures(): array|string
+    {
+        if (! AmazonShare::routesKnown()) {
+            return 'Not available yet: the database step for this has not been run on this server.';
+        }
+
+        $share = app(AmazonShare::class);
+        $waiting = $share->queued();
+        if (! in_array(SendingService::NEWSLETTER, SendingService::kinds(), true)) {
+            return 'Newsletters is not ticked: every newsletter email is sent by the mailbox.'.($waiting > 0 ? ' '.number_format($waiting).' queued earlier still wait for Amazon.' : '');
+        }
+
+        return ['sent' => $share->sentLastDay(), 'limit' => $share->dailyLimit(), 'waiting' => $waiting];
+    }
+
+    /**
+     * What Amazon's notices said in these seven days, or, while the site is not reading them, the
+     * sentence that says what to do: a row of noughts would read as "nothing came back".
+     *
+     * @return array{permanent: int, complaints: int, temporary: int, other: int, held: int, last: ?string}|string
+     */
+    public function noticeFigures(): array|string
     {
         if (! AutomaticNeverEmail::ready()) {
             return 'Not available yet: the database step for this has not been run on this server. Until it has, nothing is read from Amazon and newsletters are sent by the mailbox.';
         }
         if (AmazonNotices::topic() === '') {
-            return 'No topic is saved: the site refuses everything posted to that address, and reads nothing from Amazon.';
+            return 'No topic is saved, so the site reads nothing from Amazon, and newsletters are sent by the mailbox. Save the topic in part 2, then give Amazon the address shown there.';
         }
 
         $removed = AmazonNotices::removedAt();
         if ($removed !== null) {
             return 'Amazon said '.$removed->diffForHumans().' that its subscription was removed. The site is no longer reading its notices, and newsletters are sent by the mailbox again. Add the subscription again in Amazon SNS.';
         }
-
-        $confirmed = AmazonNotices::confirmedAt();
-        if ($confirmed === null) {
+        if (AmazonNotices::confirmedAt() === null) {
             return 'Not confirmed yet. After the subscription is added in Amazon SNS, Amazon asks the site to confirm it, and the site answers by itself: this line changes within a minute or two. If it does not, press "Request confirmation" on the subscription in Amazon SNS.';
         }
 
-        $counts = AmazonNotices::counts();
-        $held = AutomaticNeverEmail::count();
-        $last = AmazonNotices::lastNoticeAt();
-        $lines = [
-            'The site is reading Amazon\'s notices (confirmed '.$confirmed->diffForHumans().').',
-            'In the last 7 days: '
-                .$counts['permanent'].' '.($counts['permanent'] === 1 ? 'email' : 'emails').' came back for good, '
-                .$counts['complaints'].' spam '.($counts['complaints'] === 1 ? 'report' : 'reports').', '
-                .$counts['temporary'].' came back for now (a full inbox, an automatic reply), '
-                .$counts['other'].' other '.($counts['other'] === 1 ? 'notice' : 'notices').'.',
-            $held === 1 ? '1 address is held because of them (Emails → Never email).' : $held.' addresses are held because of them (Emails → Never email).',
+        return AmazonNotices::counts() + [
+            'held' => AutomaticNeverEmail::count(),
+            'last' => AmazonNotices::lastNoticeAt()?->diffForHumans(),
         ];
-        if ($last !== null) {
-            $lines[] = 'Last notice: '.$last->diffForHumans().'.';
-        }
-
-        return implode(' ', $lines);
-    }
-
-    /** Where newsletters through Amazon stand: what went, what waits and why, and what the stop rule does. */
-    public function shareStatus(): string
-    {
-        $share = app(AmazonShare::class);
-        $rule = 'The stop rule: when '.AmazonShare::MIN_BOUNCES.' or more of these emails have come back for good and that is '.(AmazonShare::BOUNCE_RATE * 100).'% of them or more, or '.AmazonShare::MIN_COMPLAINTS.' or more were reported as spam and that is '.(AmazonShare::COMPLAINT_RATE * 100).'% or more (1 in '.number_format((int) round(1 / AmazonShare::COMPLAINT_RATE)).'), the site stops sending newsletters through Amazon until you release it, here or on the newsletter. Sign-in and account emails are never stopped by it. Spam reports can take days to arrive, so for those the rule protects the next send more than the one going out.';
-
-        if (! AmazonShare::routesKnown()) {
-            return 'Not available yet: the database step for this has not been run on this server.';
-        }
-
-        $lines = [];
-        $waiting = $share->queued();
-        if (in_array(SendingService::NEWSLETTER, SendingService::kinds(), true)) {
-            $lines[] = 'In the last 24 hours '.number_format($share->sentLastDay()).' of '.number_format($share->dailyLimit()).' went through Amazon. Waiting for Amazon: '.number_format($waiting).'.';
-        } else {
-            $lines[] = 'Newsletters is not ticked: every newsletter email is sent by the mailbox.'.($waiting > 0 ? ' '.number_format($waiting).' queued earlier still wait for Amazon.' : '');
-        }
-
-        $hold = $share->holdReason();
-        if ($hold !== null) {
-            $lines[] = 'HELD: '.$hold.' What waits for Amazon stays waiting: it is not sent by the mailbox instead.';
-        } elseif ($waiting > 0 && ($why = $share->waitingReason()) !== null) {
-            $lines[] = 'Waiting because: '.$why.' Those emails are not sent by the mailbox instead; "Stop this batch" on the newsletter takes them out of the queue.';
-        }
-        $lines[] = $rule;
-
-        return implode(' ', $lines);
     }
 
     /** What is saved for Amazon, and whether anything went wrong lately. Never the password, and no part of it. */
@@ -299,20 +387,12 @@ class NewsletterMailbox extends Page implements HasForms
 
         if (SendingService::kinds() === []) {
             $lines[] = 'Nothing is ticked: every email is sent by the mailbox.';
-        } elseif (! AmazonSes::ready()) {
-            $lines[] = 'Until it is ready, the ticked emails are sent by the mailbox.';
         }
 
-        $today = SendingService::fallbacksToday();
-        if ($today > 0) {
-            $lines[] = $today === 1
-                ? 'Today 1 sign-in email was sent by the mailbox because Amazon did not take it.'
-                : "Today {$today} sign-in emails were sent by the mailbox because Amazon did not take them.";
-        }
         $last = SendingService::lastFallback();
         if ($last !== null) {
             $when = rescue(fn () => Carbon::parse($last['at'])->diffForHumans(), 'lately', false);
-            $lines[] = 'Last time that happened: '.$when.'. '.AmazonSes::say($last['reason']);
+            $lines[] = 'Last time Amazon did not take a sign-in email: '.$when.'. '.AmazonSes::say($last['reason']);
         }
 
         return implode(' ', $lines);
@@ -356,14 +436,14 @@ class NewsletterMailbox extends Page implements HasForms
                     try {
                         TitanMailbox::apply();
                         TitanMailbox::requirePassword();
-                        Mail::mailer('titan')->raw(
+                        EmailsSent::uncounted(fn () => Mail::mailer('titan')->raw(
                             'This is a Listen mailbox test from '.TitanMailbox::username().'.',
                             function ($message) use ($data): void {
                                 $message->to($data['email'])
                                     ->from(TitanMailbox::username(), TitanMailbox::fromName())
                                     ->subject('Listen mailbox test');
                             }
-                        );
+                        ));
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('Mailbox test was not sent')
@@ -411,12 +491,12 @@ class NewsletterMailbox extends Page implements HasForms
                     }
 
                     try {
-                        AmazonSes::mailer()->raw(
+                        EmailsSent::uncounted(fn () => AmazonSes::mailer()->raw(
                             'This is a Listen test sent through Amazon ('.AmazonSes::host().').',
                             function ($message) use ($to): void {
                                 $message->to($to)->subject('Listen test through Amazon');
                             }
-                        );
+                        ));
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('The Amazon test was not sent')

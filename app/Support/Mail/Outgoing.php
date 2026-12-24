@@ -4,6 +4,7 @@ namespace App\Support\Mail;
 
 use App\Support\TitanMailbox;
 use Closure;
+use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Contracts\Mail\Mailer;
 
 /**
@@ -15,10 +16,12 @@ final class Outgoing
 {
     /**
      * @param  Closure(): Mailer  $resolve
+     * @param  string  $kind  what is being sent, for the count (App\Support\Mail\EmailsSent)
      * @param  bool  $pinsFrom  whether the sender must be $fromAddress (a newsletter may name its own only where nothing real is sent)
      */
     public function __construct(
         private readonly Closure $resolve,
+        public readonly string $kind,
         public readonly string $fromAddress,
         public readonly string $fromName,
         public readonly bool $amazon,
@@ -28,6 +31,12 @@ final class Outgoing
     public function mailer(): Mailer
     {
         return ($this->resolve)();
+    }
+
+    /** Sends one email to one address, counted as the kind this was made for. */
+    public function send(string $to, Mailable $mail): void
+    {
+        EmailsSent::sending($this->kind, fn () => $this->mailer()->to($to)->send($mail));
     }
 
     /** Why it was not sent, in words for the admin: Amazon's answer, or the mailbox's. */

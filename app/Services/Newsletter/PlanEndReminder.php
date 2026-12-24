@@ -148,7 +148,7 @@ class PlanEndReminder
         );
 
         try {
-            $via->mailer()->to($to)->send($mail);
+            $via->send($to, $mail);
         } catch (\Throwable $e) {
             throw new RuntimeException($via->explain($e->getMessage()), 0, $e);
         }

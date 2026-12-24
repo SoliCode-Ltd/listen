@@ -7,6 +7,7 @@ use App\Services\Api\ApiIdempotency;
 use App\Support\Agents\CallRecordings;
 use App\Support\LiveServer;
 use App\Support\Mail\AmazonNotices;
+use App\Support\Mail\EmailsSent;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -79,6 +80,8 @@ Schedule::command('newsletter:amazon-share', ['--seconds' => 45])->everyMinute()
 
 // The lines kept for Amazon's email notices (90 days), so the table stays small.
 Schedule::call(fn () => AmazonNotices::prune())->daily()->name('email-notices-prune');
+// And the lines that count the emails sent (90 days too).
+Schedule::call(fn () => EmailsSent::prune())->daily()->name('emails-sent-prune');
 
 // Developer API request log (90 days) and Idempotency-Key records (past their
 // 24 hours), removed in small batches so the tables are never locked for long.

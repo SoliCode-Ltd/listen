@@ -19,6 +19,7 @@ use App\Services\Newsletter\NewsletterSender;
 use App\Services\StripeWebhookEmailService;
 use App\Support\Mail\AmazonNotices;
 use App\Support\Mail\AmazonSes;
+use App\Support\Mail\EmailsSent;
 use App\Support\Mail\NeverEmail;
 use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
@@ -119,9 +120,9 @@ class SendingServiceTest extends TestCase
         $this->assertSame(SendingService::KINDS, SendingService::offered());
         Livewire::actingAs($admin)->test(NewsletterMailbox::class)
             ->assertSee('Only to addresses a person has proved or pays with')
-            ->assertSee('not held to the mailbox\'s daily limit')
+            ->assertSee('not held to the mailbox\'s daily limit', false)
             ->assertSee('still gets its newsletter from the mailbox, slowly')
-            ->assertSee('The stop rule:')
+            ->assertSee('The stop rule')
             ->assertDontSee('Cannot be ticked yet')
             ->fillForm(['amazon_kinds' => [SendingService::SIGN_IN, SendingService::NEWSLETTER]])
             ->call('save')
@@ -160,6 +161,7 @@ class SendingServiceTest extends TestCase
 
         // Not an email its reader asked for: the mailbox, though account emails are ticked for Amazon.
         $followUps->send($case(PurchaseFollowUp::KIND_CHECKOUT_LEFT), 'left@example.test');
+        $this->assertDatabaseHas(EmailsSent::TABLE, ['kind' => EmailsSent::REMINDER, 'via' => 'mailbox']);
         $this->assertCount(0, $this->throughAmazon());
         $this->assertSame(['left@example.test'], $this->recipients($this->throughTheMailbox()->sole()));
 
@@ -266,6 +268,9 @@ class SendingServiceTest extends TestCase
         // And the admin page can say it happened, and why.
         $this->assertSame(1, SendingService::fallbacksToday());
         $this->assertSame(AmazonSes::AUTH, SendingService::lastFallback()['reason'] ?? null);
+        // The Mailbox page says so above everything else.
+        Livewire::actingAs(User::factory()->create(['is_admin' => true]))->test(NewsletterMailbox::class)
+            ->assertSeeHtmlInOrder(['data-mailbox-alert="warning"', 'Today 1 sign-in email was sent by the mailbox because Amazon did not take it.']);
     }
 
     public function test_no_mailbox_fallback_when_amazon_refuses_the_address_itself(): void
@@ -518,6 +523,8 @@ class SendingServiceTest extends TestCase
 
         $this->actingAs($admin)->get(NewsletterMailbox::getUrl())->assertOk()
             ->assertSee('What goes through Amazon')->assertSee('Enable Titan on other apps')
+            // Both password boxes are in folded parts: a browser is told not to fill either in.
+            ->assertSeeInOrder(['autocomplete="new-password"', 'autocomplete="new-password"'], false)
             ->assertDontSee(self::PASSWORD)->assertDontSee('titan-secret-pass');
         $this->actingAs($member)->get(NewsletterMailbox::getUrl())->assertForbidden();
     }
