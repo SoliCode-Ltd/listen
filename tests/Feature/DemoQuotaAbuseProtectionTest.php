@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\HomeController;
 use App\Models\DemoFraudSignal;
 use App\Models\DemoGuestUsage;
 use App\Models\DemoIdentityLink;
@@ -10,9 +11,12 @@ use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Models\Voice;
+use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\TranslationService;
 use App\Services\TtsService;
 use App\Support\DemoAllowance;
+use App\Support\Pronunciations;
+use App\Support\SpeechText;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -186,6 +190,136 @@ class DemoQuotaAbuseProtectionTest extends TestCase
         $this->travel(11)->minutes();
 
         $this->preview('Hello')->assertOk();
+    }
+
+    public function test_a_field_or_header_that_is_not_proper_text_cannot_leave_a_demo_voice_uncounted(): void
+    {
+        // MySQL (live) refuses such bytes, SQLite here keeps them: so they are turned away before the voice is made.
+        $user = User::factory()->create(['registration_ip' => '203.0.113.24']);
+        $this->actingAs($user);
+        $bad = "\xE9";
+
+        foreach ([['dialect' => $bad], ['text' => 'Hello '.$bad], ['dialogue_speakers' => [['name' => $bad, 'voice' => 'x']]], ['dialogue_speakers' => [$bad => ['name' => 'A', 'voice' => 'x']]], ['extra' => $bad]] as $fields) {
+            $this->withHeader('Accept', 'application/json')->postLocalizedRoute('demo.preview', $fields + $this->fields('Hello there.'))
+                ->assertStatus(422)->assertJsonPath('message', __('ui.backend.request_validation_failed'));
+        }
+        $this->assertSame([], $this->spokenTexts);
+
+        $this->withHeaders(['X-Client-FP' => str_repeat($bad, 40)])->preview('Hello there.')->assertOk();
+        $this->assertStringNotContainsString($bad, (string) DemoVoiceGeneration::query()->sole()->primary_identity_hash);
+    }
+
+    public function test_a_voice_that_cannot_be_recorded_in_full_is_still_counted(): void
+    {
+        $user = User::factory()->create(['registration_ip' => '203.0.113.25']);
+        $this->actingAs($user);
+        DemoVoiceGeneration::creating(function (DemoVoiceGeneration $row): void {
+            if (isset($row->metadata['made_in']) || $row->voice_provider !== null) {
+                throw new \RuntimeException('The database refused it.');
+            }
+        });
+
+        $this->preview(str_repeat('a', 200))->assertOk()->assertJsonPath('quota.used_chars', 200)->assertJsonPath('quota.remaining_chars', 100);
+        $this->travel(11)->minutes();
+        $this->preview(str_repeat('a', 200))->assertStatus(422)->assertJsonPath('message', __('ui.backend.demo_trial_exhausted'));
+    }
+
+    public function test_a_voice_that_cannot_be_counted_is_not_handed_over(): void
+    {
+        $user = User::factory()->create(['registration_ip' => '203.0.113.26']);
+        $this->actingAs($user);
+        DemoVoiceGeneration::creating(fn () => throw new \RuntimeException('The database refused it.'));
+
+        $this->preview(str_repeat('a', 200))->assertStatus(422)->assertJsonMissingPath('audio_url')->assertJsonPath('quota.remaining_chars', 300);
+        $this->assertSame(0, (int) Cache::get("demo:pending_chars:u:{$user->id}", 0));
+        $this->assertSame([], Storage::disk('public')->files('audio/demo'));
+    }
+
+    // ──────────────────────────────────────────────────────────────────
+    //  What is spoken stays close to what is counted
+    // ──────────────────────────────────────────────────────────────────
+
+    public function test_saved_pronunciations_cannot_turn_a_few_characters_into_a_long_speech(): void
+    {
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON);
+        $user = User::factory()->create(['registration_ip' => '203.0.113.27']);
+        $this->actingAs($user);
+        $long = 'extraordinarily internationalization misunderstandings characteristically Tom';
+        $this->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => 'x', 'spoken' => $long])->assertOk();
+        $this->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => 'Lee', 'spoken' => 'Leeigh'])->assertOk();
+
+        $this->preview('x')->assertOk();
+        $this->preview('x x x')->assertOk();
+        // A name written the way it sounds still works, alone or in a sentence.
+        $this->preview('Lee')->assertOk();
+        $this->preview('Call Lee today.')->assertOk();
+
+        $this->assertSame(['x', 'x x x', 'Leeigh', 'Call Leeigh today.'], $this->spokenTexts);
+    }
+
+    public function test_marking_the_letters_of_a_word_is_never_too_long(): void
+    {
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON);
+        $user = User::factory()->create(['registration_ip' => '203.0.113.28']);
+        $this->actingAs($user)->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => 'يستخدمون', 'spoken' => 'يَسْتَخْدِمُونَ'])->assertOk();
+
+        $this->assertSame('يَسْتَخْدِمُونَ', SpeechText::forVoice('يستخدمون', 'ar', $user->id)['text']);
+        $length = new \ReflectionMethod(HomeController::class, 'spokenLength');
+        $this->assertSame($length->invoke(null, 'يستخدمون'), $length->invoke(null, 'يَسْتَخْدِمُونَ'));
+    }
+
+    public function test_a_translation_far_longer_than_the_text_is_refused_and_costs_nothing(): void
+    {
+        $user = User::factory()->create(['registration_ip' => '203.0.113.29']);
+        $this->actingAs($user);
+        $answers = ['short' => str_repeat('Long story. ', 40), 'usual' => 'اليوم لدينا عروض جديدة'];
+        $translator = \Mockery::mock(TranslationService::class);
+        $translator->shouldReceive('maybeTranslate')->andReturnUsing(fn (string $text): string => $answers[$text] ?? $text);
+        $this->app->instance(TranslationService::class, $translator);
+
+        $this->preview('short')->assertStatus(422)->assertJsonPath('message', __('ui.backend.translation_failed'))->assertJsonPath('quota.used_chars', 0);
+        $this->assertSame([], $this->spokenTexts);
+        $this->preview('usual')->assertOk()->assertJsonPath('quota.used_chars', 5);
+    }
+
+    // ──────────────────────────────────────────────────────────────────
+    //  The number shown is the number that can be used
+    // ──────────────────────────────────────────────────────────────────
+
+    public function test_invitation_characters_shown_can_always_be_used(): void
+    {
+        // 500 were used when the allowance was larger; it is 300 now, and 100 came from an invitation.
+        $user = User::factory()->create(['registration_ip' => '203.0.113.30']);
+        $this->actingAs($user);
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '500');
+        $this->preview(str_repeat('a', 500))->assertOk();
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
+        app(DemoRewardLedgerService::class)->grant($user, 100);
+
+        $this->postJsonLocalizedRoute('demo.quota', [])->assertJsonPath('quota.total_remaining_chars', 100);
+        $this->preview(str_repeat('b', 101))->assertStatus(422);
+        $this->preview(str_repeat('b', 100))->assertOk()->assertJsonPath('quota.total_remaining_chars', 0);
+        $this->preview('Hello')->assertStatus(422);
+    }
+
+    public function test_two_linked_accounts_at_once_are_each_charged_for_their_own_voice(): void
+    {
+        $sharedIp = '203.0.113.31';
+        $userA = User::factory()->create(['registration_ip' => $sharedIp]);
+        $userB = User::factory()->create(['registration_ip' => $sharedIp]);
+        app(DemoRewardLedgerService::class)->grant($userB, 300);
+
+        $this->duringSpeech = function () use ($userA, $userB): void {
+            $this->duringSpeech = null;
+            $this->actingAs($userB)->preview(str_repeat('b', 300))->assertOk();
+            $this->actingAs($userA);
+        };
+        $this->actingAs($userA)->preview(str_repeat('a', 300))->assertOk();
+
+        $this->actingAs($userB)->preview('Hello')->assertStatus(422);
+        $this->actingAs($userA)->preview('Hello')->assertStatus(422);
+        $this->assertCount(2, $this->spokenTexts);
+        $this->assertSame(0, app(DemoRewardLedgerService::class)->balanceFor($userB));
     }
 
     public function test_an_overlong_fingerprint_header_cannot_leave_a_demo_voice_uncounted(): void
@@ -597,14 +731,20 @@ class DemoQuotaAbuseProtectionTest extends TestCase
     //  Helpers
     // ──────────────────────────────────────────────────────────────────
 
-    private function preview(string $text): TestResponse
+    /** @return array<string, string> */
+    private function fields(string $text): array
     {
-        return $this->postJsonLocalizedRoute('demo.preview', [
+        return [
             'text' => $text,
             'target_language' => 'en',
             'voice_tier' => 'standard',
             'voice_key' => VoiceCatalog::keyFromId((int) $this->voice->id),
-        ]);
+        ];
+    }
+
+    private function preview(string $text): TestResponse
+    {
+        return $this->postJsonLocalizedRoute('demo.preview', $this->fields($text));
     }
 
     private function check(string $text): TestResponse

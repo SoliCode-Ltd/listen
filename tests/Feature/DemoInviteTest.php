@@ -6,6 +6,7 @@ use App\Models\AudioGeneration;
 use App\Models\DemoVoiceGeneration;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\UsageCounter;
 use App\Models\User;
 use App\Models\Voice;
 use App\Services\PlanAccessService;
@@ -92,6 +93,25 @@ class DemoInviteTest extends TestCase
             ->assertSee('id="generateBtn" type="submit"  hidden', false)
             ->assertDontSee('id="creditLive"', false)
             ->assertDontSee('class="plan-showcase-note"', false);
+    }
+
+    public function test_the_last_character_is_offered_in_the_studio_as_on_the_demo_page(): void
+    {
+        $user = $this->member();
+        $this->used($user, 299);
+
+        $this->studio($user)->assertSee('<strong dir="ltr" data-free-left>1</strong>', false)->assertDontSee('id="generateBtn" type="submit"  hidden', false);
+        $this->assertSame(1, $this->actingAs($user)->getLocalizedRoute('demo.page')->viewData('demoQuota')['total_remaining_chars']);
+    }
+
+    public function test_credits_too_few_for_a_second_of_voice_do_not_hide_the_free_characters(): void
+    {
+        foreach ([0 => true, 1 => true, 14 => true, 15 => false, 500 => false] as $credits => $offered) {
+            $user = $this->member();
+            UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $credits]);
+            $page = $this->studio($user);
+            $offered ? $page->assertSee(self::CARD, false) : $page->assertDontSee(self::CARD, false);
+        }
     }
 
     public function test_only_members_who_can_use_the_demo_and_have_no_credits_see_it(): void

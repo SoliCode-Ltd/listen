@@ -5,6 +5,7 @@ namespace App\Support\InApp;
 use App\Models\User;
 use App\Services\PlanAccessService;
 use App\Support\CreditPeriod;
+use App\Support\Credits;
 use App\Support\UsageSnapshot;
 use Illuminate\Http\Request;
 
@@ -300,7 +301,8 @@ class InApp
             }
             $snapshot = UsageSnapshot::for((int) $user->id, $plans->resolveQuotaPlanForUserId((int) $user->id), CreditPeriod::counter((int) $user->id));
 
-            return (int) ($snapshot['remaining_chars'] ?? 0) <= 0;
+            // Less than a second of voice is left: nothing can be made with that.
+            return (int) ($snapshot['remaining_chars'] ?? 0) < Credits::PER_SECOND;
         }, false, false);
     }
 

@@ -2225,7 +2225,7 @@
 
           {{-- Inside the Listen app nothing is offered for sale: a member out of credits is told so, and that is all. --}}
           @inapp
-            @if((int) ($usageSnapshot['remaining_chars'] ?? 0) <= 0)
+            @if((int) ($usageSnapshot['remaining_chars'] ?? 0) < \App\Support\Credits::PER_SECOND)
               <div class="note" id="inAppNoCredits">{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</div>
               {{-- On the free plan the demo is the free try: the way there, not a way to pay. --}}
               @if(\App\Support\InApp\InApp::studioIsDemo(auth()->user()))

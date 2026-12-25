@@ -20,8 +20,8 @@ use Illuminate\Http\Request;
  */
 final class DemoInvite
 {
-    /** With fewer characters left than this there is no sentence to make: the plans are shown alone. */
-    public const LEAST_CHARS = 20;
+    /** Down to the last character, as on the demo page: while any are left the studio offers them. */
+    public const LEAST_CHARS = 1;
 
     /**
      * @param  array<string, mixed>  $voices  the studio's premium voices by language, for the faces on the card

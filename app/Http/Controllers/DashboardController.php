@@ -146,7 +146,7 @@ class DashboardController extends Controller
         $packOffer = $this->packOffer($request, $usageSnapshot);
         // A member without a plan or characters sees every premium option, so
         // they can see what a plan gives them; generating asks them to choose one.
-        $planShowcase = $packOffer !== null && $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] <= 0;
+        $planShowcase = $packOffer !== null && $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] < Credits::PER_SECOND;
         if ($planShowcase) {
             $planTier = VoiceTier::HD;
             $preferredProvider = VoiceCatalog::preferredProviderForTier($planTier);
@@ -883,7 +883,7 @@ class DashboardController extends Controller
 
         $state = match (true) {
             $usageSnapshot['mode'] === 'pack' => 'has_pack',
-            $usageSnapshot['remaining_chars'] <= 0 => 'no_chars',
+            $usageSnapshot['remaining_chars'] < Credits::PER_SECOND => 'no_chars',
             default => 'free_chars',
         };
 

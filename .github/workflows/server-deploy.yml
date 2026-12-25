@@ -187,6 +187,8 @@ name: Server deploy
 #            (scripts/support/dialogue_test.php). A request for each turn from
 #            the speech quota staging shares with live: only when the owner has
 #            said yes.
+#   free-voice-dry: the same check as free-voice-test with a record written in the
+#            voice's place: no audio. Run it first.
 #   free-voice-test: staging only. One free voice made in the studio, by a member
 #            the script makes and deletes again: the studio and the demo page must
 #            open with the same free characters and go down by exactly the text's
@@ -433,7 +435,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-dry, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -980,6 +982,13 @@ jobs:
               $S "$FIND; cat storage/app/listen-deploy/dialogue-test/$C.* 2>/dev/null" > "dialogue-test/$C.mp3" || true
               [ -s "dialogue-test/$C.mp3" ] || rm -f "dialogue-test/$C.mp3"
             done
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = free-voice-dry ]; then
+            [ "$TARGET" = staging ] || { echo "free-voice-dry runs on staging only"; exit 1; }
+            failed=0
+            tool free_voice_test.php | $S "$FIND; LISTEN_DRY=1 php" || failed=1
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
