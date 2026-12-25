@@ -13,6 +13,7 @@ use App\Support\PlanUsageGuard;
 use App\Support\Pronunciations;
 use App\Support\StudioFacts;
 use App\Support\UsageEstimator;
+use App\Support\VoicePreviews;
 
 /**
  * The developer documentation's reference: every endpoint with its
@@ -118,7 +119,8 @@ final class ApiDocs
             'model_id' => ApiModels::PREMIUM,
             'featured' => true,
             'available_on_plan' => true,
-            'preview_url' => url('/media/voice-previews/'.$voiceId.'.mp3'),
+            // The voice's own clip, as GET /voices gives it: the example can be played.
+            'preview_url' => VoicePreviews::find($voice['name'], $voice['language'])['url'] ?? null,
             'avatar_url' => url('/images/speakers/'.strtolower($voice['language'].'-'.$voice['name']).'.webp'),
         ];
 
