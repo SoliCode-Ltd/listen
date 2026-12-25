@@ -1260,7 +1260,7 @@ class DashboardController extends Controller
      * option; on the free plan every plan is a step up, so one line says it for all the options of a
      * card ('quiet', components/voice-studio/plan-line).
      *
-     * @return array<string, array{url: string, plan: ?string, none?: bool, quiet?: bool}|null>
+     * @return array<string, array{url: string, plan: ?string, none?: bool, quiet?: bool, higher?: bool}|null>
      */
     private function featureLocks(?Plan $plan, string $planTier, bool $showcase, bool $dialogueEnabled, bool $free): array
     {
@@ -1272,9 +1272,15 @@ class DashboardController extends Controller
             PlanFeatures::DIALOGUE => PlanFeatures::lock(PlanFeatures::DIALOGUE, $premium && $dialogueEnabled, $arabic),
         ];
 
-        return $free
-            ? array_map(fn (?array $lock): ?array => $lock && empty($lock['none']) ? ['url' => route('pricing'), 'plan' => null, 'quiet' => true] : $lock, $locks)
-            : $locks;
+        if ($free) {
+            foreach ($locks as $feature => $lock) {
+                if ($lock && empty($lock['none'])) {
+                    $locks[$feature] = ['url' => route('pricing'), 'plan' => null, 'quiet' => true, 'higher' => PlanFeatures::onlyOnHigherPlans($feature)];
+                }
+            }
+        }
+
+        return $locks;
     }
 
     /**

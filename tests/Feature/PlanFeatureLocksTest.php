@@ -55,7 +55,9 @@ class PlanFeatureLocksTest extends TestCase
             }
             // One line in the text box and one under "Delivery and sound", each to the plans; no button on each option.
             $this->assertSame(2, substr_count($html, 'class="vs-plan-line'), $locale);
-            $this->assertSame(2, substr_count($html, '<span>'.__('ui.dashboard.plan_options').'</span>'), $locale);
+            $this->assertSame(1, substr_count($html, '<span>'.__('ui.dashboard.plan_options').'</span>'), $locale);
+            // Dialogue is not on the cheapest plan here, so the second line does not promise it with every plan.
+            $this->assertSame(1, substr_count($html, '<span>'.__('ui.dashboard.plan_options_higher').'</span>'), $locale);
             $this->assertStringNotContainsString('class="vs-upgrade', $html);
             $this->assertStringNotContainsString($button, $html);
             // The words about dialects belong to members who can choose one.

@@ -92,7 +92,7 @@ class AppShellController extends Controller
             // A plan that gives no credits each month has none coming on any day, gift credits or not: no "renew" line.
             'renewsOn' => $noMonthlyCredits ? null : InApp::renewsOn((int) $user->id),
             // Gift credits are for the month they were given in: their last day, in place of a renewal.
-            'giftUntil' => $noMonthlyCredits && (int) $usage['gift_chars'] > 0 && (int) $usage['extra_chars'] <= 0 && (int) $usage['remaining_chars'] > 0
+            'giftUntil' => $noMonthlyCredits && (int) $usage['gift_chars'] > 0 && (int) $usage['extra_chars'] <= 0 && (int) $usage['remaining_chars'] >= Credits::PER_SECOND
                 ? InApp::lastCreditDay((int) $user->id) : null,
         ]);
     }

@@ -101,6 +101,12 @@ class AppFreeMemberTest extends InAppTestCase
                 ->assertDontSee(__('app.plan.renews'))
                 ->assertDontSee('data-free-left', false);
         }
+
+        // Too little of it left for a second of voice: the free characters are what counts, and they have no last day.
+        UsageCounter::query()->where('user_id', $gifted->id)->update(['total_chars' => 190]);
+        $this->as($gifted, 'en', self::IPHONE_APP_UA)->page('app.plan')->assertOk()
+            ->assertSee('data-free-left', false)
+            ->assertDontSee(__('app.plan.gift_until'));
     }
 
     public function test_the_dimmed_options_and_the_invites_to_plans_stay_out_of_the_apps(): void

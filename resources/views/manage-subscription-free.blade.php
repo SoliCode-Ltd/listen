@@ -2,7 +2,9 @@
 @include('components.page-head', ['pageTitle' => __('ui.seo.manage_subscription_title'), 'page' => 'manage_subscription'])
   <link rel="stylesheet" href="{{ asset('css/dub-studio.css') }}?v={{ filemtime(public_path('css/dub-studio.css')) }}">
   <style>
-    .main-content { padding: 1.5rem 0 3rem; }
+    /* A short page: the footer stays at the bottom of a tall screen. */
+    body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .main-content { flex: 1 0 auto; padding: 1.5rem 0 3rem; }
     .main-content h1 { margin: 0 0 1.2rem; font-size: 1.75rem; }
   </style>
 </head>

@@ -286,7 +286,7 @@ class DemoInviteTest extends TestCase
         $html = $this->studio($user)->getContent();
         // Plan and settings: a number, and one button to the plans, not two to the same page.
         $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
-        $this->assertStringContainsString('<span class="info-value">0</span>', $settings[0]);
+        $this->assertStringContainsString('<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr">0</span>', $settings[0]);
         $this->assertSame(1, substr_count($settings[0], 'href="'.route('pricing').'"'));
         // Voice Design: they are used, not "not enough"; and no line about writing "within" them, no "0 left" beside it.
         $this->assertSame(1, preg_match('#<section id="voiceDesignSection".*#s', $html, $design));
@@ -295,20 +295,24 @@ class DemoInviteTest extends TestCase
         $this->assertMatchesRegularExpression('#<p class="vd-free-left"\s+hidden#', $design[0]);
     }
 
-    public function test_a_small_gift_is_told_in_credits_not_as_no_minutes(): void
+    public function test_a_gift_is_told_in_credits_never_as_no_minutes_or_as_monthly(): void
     {
-        $small = $this->member();
-        UsageCounter::query()->create(['user_id' => $small->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 200]);
-        $this->studio($small)
-            ->assertSee('<strong id="usageCreditsLeft">200</strong>', false)
-            ->assertSee(__('ui.dashboard.credits_left_of', ['total' => '200']))
-            ->assertDontSee('id="usageMinutesLeft"', false);
+        // Under a minute from the start; and a little over one, with less than a minute left.
+        foreach ([[200, 0, '200', '200'], [1000, 150, '850', '1,000']] as [$gift, $used, $left, $total]) {
+            $user = $this->member();
+            UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $gift, 'total_chars' => $used]);
+            $html = $this->studio($user)
+                ->assertSee('<strong id="usageCreditsLeft">'.$left.'</strong>', false)
+                ->assertSee(__('ui.dashboard.credits_left_of', ['total' => $total]))
+                ->assertDontSee('id="usageMinutesLeft"', false)
+                ->getContent();
+            $this->assertSame(1, substr_count($html, 'id="usageCreditsLeft"'));
 
-        // A minute or more: the minutes, with the credits beside them.
-        $large = $this->member();
-        UsageCounter::query()->create(['user_id' => $large->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 1800]);
-        $page = $this->studio($large)->assertSee('<strong id="usageMinutesLeft">2</strong>', false);
-        $this->assertSame(1, substr_count($page->getContent(), 'id="usageCreditsLeft"'));
+            // Plan and settings: what is left of it, not so many credits every month.
+            $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
+            $this->assertStringContainsString('<span class="info-value" dir="ltr">'.$left.'</span>', $settings[0]);
+            $this->assertStringNotContainsString(__('ui.pricing.characters_per_month'), $settings[0]);
+        }
     }
 
     public function test_a_dialogue_from_the_studios_form_is_made_with_the_free_characters_too(): void

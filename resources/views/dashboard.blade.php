@@ -10,7 +10,7 @@
   @if($voiceDesign ?? null)
     <link rel="stylesheet" href="{{ asset('css/voice-design.css') }}?v={{ filemtime(public_path('css/voice-design.css')) }}">
   @endif
-  @if(($dubStudio ?? null) || ($transcribe ?? null))
+  @if(($dubStudio ?? null) || ($transcribe ?? null) || ($freeMember ?? false) || ($voiceCloningUpgrade ?? false))
     <link rel="stylesheet" href="{{ asset('css/dub-studio.css') }}?v={{ filemtime(public_path('css/dub-studio.css')) }}">
   @endif
   @if($demoAgent ?? null)
@@ -1261,7 +1261,7 @@
     .hx-list { --hx-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='28'%3E%3Cg fill='%23000'%3E%3Crect x='1' y='10' width='3' height='8' rx='1.5'/%3E%3Crect x='7' y='6' width='3' height='16' rx='1.5'/%3E%3Crect x='13' y='11' width='3' height='6' rx='1.5'/%3E%3Crect x='19' y='3' width='3' height='22' rx='1.5'/%3E%3Crect x='25' y='8' width='3' height='12' rx='1.5'/%3E%3Crect x='31' y='12' width='3' height='4' rx='1.5'/%3E%3Crect x='37' y='5' width='3' height='18' rx='1.5'/%3E%3Crect x='43' y='9' width='3' height='10' rx='1.5'/%3E%3Crect x='49' y='1' width='3' height='26' rx='1.5'/%3E%3Crect x='55' y='7' width='3' height='14' rx='1.5'/%3E%3Crect x='61' y='11' width='3' height='6' rx='1.5'/%3E%3Crect x='67' y='4' width='3' height='20' rx='1.5'/%3E%3Crect x='73' y='9' width='3' height='10' rx='1.5'/%3E%3Crect x='79' y='12' width='3' height='4' rx='1.5'/%3E%3Crect x='85' y='6' width='3' height='16' rx='1.5'/%3E%3Crect x='91' y='10' width='3' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E"); }
     .hx-empty { padding: 2rem 1rem; color: var(--muted); text-align: center; line-height: 1.7; }
     .hx-empty button { margin-top: .6rem; }
-    .hx-plans .pi-card { margin: 0; }
+    .hx-plans .pi-card, .pi-card.vc-plans { margin: 0; }
     .hx-plans:not([hidden]) + .hx-list { display: none; }
 
     /* The ⋯ menu and the delete question: a small card from its button; a sheet from the bottom on phones. */
@@ -1893,11 +1893,10 @@
       .usage-bar.is-low i { background: #EF4444; }
       .usage-bar-note { display: block; margin: .6rem 0 0; color: var(--muted); font-size: .8rem; line-height: 1.6; }
       .usage-bar-note b { color: var(--text); font-variant-numeric: tabular-nums; }
-      #commandCenterSection .usage-hero-chips { display: block; margin-top: 1.1rem; border-top: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
-      #commandCenterSection .usage-chip { display: flex; width: 100%; min-height: 48px; gap: .6rem; padding: .55rem 0; border: 0; border-bottom: 1px solid color-mix(in oklab, var(--line) 80%, transparent); border-radius: 0;
+      #commandCenterSection .usage-hero-chips { display: block; margin: 1.1rem 0 .5rem; }
+      #commandCenterSection .usage-chip { display: flex; width: 100%; min-height: 48px; gap: .6rem; padding: .55rem 0; border: 0; border-top: 1px solid color-mix(in oklab, var(--line) 80%, transparent); border-radius: 0;
         background: none; color: var(--muted); font-size: .88rem; line-height: 1.5; }
       #commandCenterSection .usage-chip[hidden] { display: none; }
-      #commandCenterSection .usage-chip:last-child { border-bottom: 0; }
       #commandCenterSection .usage-chip-t { display: contents; }
       #commandCenterSection .usage-chip-k { order: 1; }
       #commandCenterSection .usage-chip-k::first-letter { text-transform: uppercase; }
@@ -1988,7 +1987,7 @@
     #generatedAudioWrap.output-dock .custom-audio-wrapper { margin: 0; padding: .45rem .8rem; }
     @media (max-width: 640px) {
       #generatedAudioWrap.output-dock { padding: .65rem .75rem .75rem; border-radius: 1rem; }
-      .audio-meta-more { display: none; }
+      .audio-meta-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     }
 
     /* Phones: the sections in a row of tabs held under the header, as on the agents page: the
@@ -2255,14 +2254,17 @@
             <span class="grad-text">{{ __('ui.dashboard.command_center') }}</span>
             {{-- With no credits this month and no way to any here, there is no month to speak of. --}}
             @php $inAppNoCredits = \App\Support\InApp\InApp::hidesPlans() && empty($demoInvite) && (int) ($usageSnapshot['remaining_chars'] ?? 0) < \App\Support\Credits::PER_SECOND; @endphp
-            @unless($inAppNoCredits && ($freeMember ?? false))
+            @php $freeAllUsed = $inAppNoCredits && ($freeMember ?? false) && ! empty($usageSnapshot['no_free_chars']); @endphp
+            @unless($freeAllUsed)
               <span style="display:block; font-size:1rem; color:var(--muted); margin-top:.3rem; font-weight:500; letter-spacing:0;">{{ __('ui.dashboard.command_center_subtitle') }}</span>
             @endunless
           </h1>
 
           {{-- Inside the Listen app nothing is offered for sale: a member out of credits, with no free characters left either, is told so, and that is all. --}}
-          @if($inAppNoCredits)
-            <x-free-note id="inAppNoCredits" :title="($freeMember ?? false) ? __('ui.demo_invite.used_up') : \App\Support\InApp\InApp::noCreditsLine(auth()->id())" :text="($freeMember ?? false) ? __('ui.demo_invite.used_up_next') : null" />
+          @if($freeAllUsed)
+            <x-free-note id="inAppNoCredits" :title="__('ui.demo_invite.used_up')" :text="__('ui.demo_invite.used_up_next')" />
+          @elseif($inAppNoCredits)
+            <div class="note" id="inAppNoCredits">{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</div>
           @endif
           {{-- Free characters are left: the way to use them comes before the plans. --}}
           @if(!empty($demoInvite))
@@ -2328,8 +2330,8 @@
           @php
             $minutesLeft = \App\Support\Credits::minutesFor($remainingChars);
             $minutesTotal = \App\Support\Credits::minutesFor((int) $planChars);
-            // A small gift is not a minute long: it is told in credits, not as "0 of 0 minutes".
-            $inCredits = ! $packMode && $minutesTotal < 1;
+            // Gift credits on a plan that gives none each month: told in credits, as a gift is often under a minute ("0 of 1 minutes").
+            $inCredits = ! $packMode && ($minutesTotal < 1 || ! empty($usageSnapshot['no_free_chars']));
           @endphp
           @php
             $ringPercent = max(0, min(100, (int) $creditsUsedPercent));
@@ -2515,7 +2517,7 @@
                 </div>
               </x-voice-studio.setbar>
               @if($featureLocks['studio']['quiet'] ?? false)
-                <x-voice-studio.plan-line :url="$featureLocks['studio']['url']" />
+                <x-voice-studio.plan-line :url="$featureLocks['studio']['url']" :higher="$featureLocks['studio']['higher']" />
               @endif
               <p class="vs-lang-note" id="languageNote" role="status" data-pattern="{{ __('ui.dashboard.language_follows_text', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" data-pattern-few="{{ __('ui.dashboard.language_follows_few_words', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" hidden></p>
               {{-- "Keep my words exactly" (components/voice-studio/keep-words): under the dialect. --}}
@@ -2619,8 +2621,8 @@
             {{-- The «النطق» panel's words, or null while it is off for this member: read once, for the panel and for the line under a finished voice. --}}
             @php $studioPronunciations = \App\Support\Pronunciations::panel(auth()->id()); @endphp
             <x-voice-studio.panel :tags-lock="$featureLocks['studio'] ?? null" :pronunciations="$studioPronunciations">
-              @if($quietLock = collect($featureLocks)->only(['effects', 'dialogue', 'studio'])->firstWhere('quiet', true))
-                <x-voice-studio.plan-line class="is-card" :url="$quietLock['url']" />
+              @if(($quietLocks = collect($featureLocks)->where('quiet', true))->isNotEmpty())
+                <x-voice-studio.plan-line class="is-card" :url="$quietLocks->first()['url']" :higher="$quietLocks->contains('higher', true)" />
               @endif
               @if(\App\Support\AudioEffects::available())
                 <x-voice-studio.locked :lock="$featureLocks['effects'] ?? null">
@@ -2726,7 +2728,6 @@
           $onPaidPlan = (int) ($activePlan?->price_cents ?? 0) > 0 && !$packMode;
           $charsValue = match (true) {
             $packMode => __('ui.pack.meter_text', ['remaining' => number_format((int) $usageSnapshot['remaining_chars']), 'total' => number_format((int) $usageSnapshot['plan_chars'])]),
-            !empty($freeNoChars) => '0',
             default => number_format((int) $planChars).' '.__('ui.pricing.characters_per_month'),
           };
         @endphp
@@ -2734,6 +2735,14 @@
           <div class="info-row"><span class="info-label">{{ __('ui.dashboard.current_plan') }}</span><span class="info-value"><span class="status done">{{ $activePlanDisplayName }}</span></span></div>
           @if(!empty($demoInvite))
             <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr" data-free-left>{{ number_format($demoInvite['left']) }}</span></div>
+          @elseif(($freeMember ?? false) && ! $packMode && ! empty($usageSnapshot['no_free_chars']))
+            {{-- Nothing comes each month: the gift credits that are left, or no free characters. --}}
+            @php $giftLeft = (int) ($usageSnapshot['remaining_chars'] ?? 0); @endphp
+            @if($giftLeft >= \App\Support\Credits::PER_SECOND)
+              <div class="info-row"><span class="info-label">{{ __('ui.dashboard.credits_left_label') }}</span><span class="info-value" dir="ltr">{{ number_format($giftLeft) }}</span></div>
+            @else
+              <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr">0</span></div>
+            @endif
           @else
             <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
           @endif
@@ -2964,7 +2973,7 @@
 
         @if($voiceCloningUpgrade ?? false)
           {{-- What it does is said above: here only that it needs a plan, and the way to the plans. --}}
-          <x-plan-invite class="vc-plans" :title="__('ui.voice_cloning.upgrade_title')" :url="route('pricing')" strong>
+          <x-plan-invite class="vc-plans" :title="__('ui.voice_cloning.upgrade_title')" :url="route(($freeMember ?? false) ? 'pricing' : 'billing.page')" strong>
             <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/></svg>
           </x-plan-invite>
         @else
@@ -3956,9 +3965,9 @@
           }));
         }
         meta.push(i18n.generated_audio_ready);
-        // Phones have room for the speaker's name only (.audio-meta-more).
+        // A free voice has nothing to say here but the speaker's name, which is all phones have room for (.audio-meta-more).
         const more = document.createElement('span');
-        more.className = 'audio-meta-more';
+        if (job?.is_demo_history) more.className = 'audio-meta-more';
         more.textContent = ' - ' + meta.join(' - ');
         generatedAudioMeta.replaceChildren(`${i18n.speaker_prefix} ${voiceLabel}`, more);
       }
@@ -5690,13 +5699,26 @@
     // has been heard, unless it was closed before; and when the text is too long or nothing is left, where more
     // characters help most. It never covers a voice being heard, a text being written or an open window.
     let inviteWhenHeard = null;
-    generatedPreviewAudio?.addEventListener('ended', async () => {
-      await new Promise((done) => setTimeout(done, 3000));
-      const moment = inviteWhenHeard;
-      if (!moment || !generatedPreviewAudio.paused) return; // heard again: after that
-      inviteWhenHeard = null;
-      if (!generateInFlight && document.activeElement !== contentInput
-        && ![...document.querySelectorAll('dialog, [aria-modal="true"]')].some((open) => open.getClientRects().length)) inviteFriend(moment);
+    let inviteWait = 0;
+    const onScreen = (el) => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0);
+    const inviteMayOpen = () => !document.hidden && !generateInFlight && generatedPreviewAudio.paused
+      && document.getElementById('generateVoiceSection')?.classList.contains('active')
+      && !document.activeElement?.matches('textarea, select, input:not([type="range"]):not([type="checkbox"])')
+      && !document.querySelector('.vs-voice.is-playing')
+      && ![...document.querySelectorAll('dialog[open], [role="dialog"], .ls-sheet')].some(onScreen);
+    generatedPreviewAudio?.addEventListener('ended', () => {
+      clearInterval(inviteWait);
+      let calm = 0;
+      inviteWait = setInterval(() => {
+        // Asked how Listen is: one question at a time, so the invite is left for the next voice.
+        if ([...document.querySelectorAll('.lr-panel')].some(onScreen)) inviteWhenHeard = null;
+        if (!inviteWhenHeard) { clearInterval(inviteWait); return; }
+        calm = inviteMayOpen() ? calm + 1 : 0;
+        if (calm < 5) return;
+        const moment = inviteWhenHeard;
+        inviteWhenHeard = null;
+        inviteFriend(moment);
+      }, 1000);
     });
     const invitedFor = {};
     function inviteFriend(moment) {

@@ -580,7 +580,7 @@ html[data-theme="light"] .vs-ico { --vs-ico-ink: #7659FA; }
 .vs-pick-value { font-size: .9rem; font-weight: 700; color: var(--text); }
 .vs-pick-desc { font-size: .8rem; color: var(--muted); }
 /* In the side panel, where the field has the row to itself: the whole line, on two when it needs them. */
-.vs-pane .vs-pick-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.45; }
+.vs-pane .vs-pick-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.45; text-wrap: balance; }
 .vs-pick-desc[hidden], .vs-pane .vs-pick-desc[hidden] { display: none; }
 .vs-pick-chevron { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vs-pick:hover .vs-pick-chevron { stroke: var(--a, #7659FA); }
@@ -1593,7 +1593,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 .vs-upgrade-inline { margin-top: .5rem; }
 .vs-toolbar.is-locked .vs-tb-item[inert] { opacity: .42; filter: grayscale(.35); }
 /* The free plan: one line for a card's dimmed options (voice-studio/plan-line). */
-.vs-plan-line { display: flex; align-items: center; gap: .55rem; margin: 0; padding: .7rem 1.1rem; border-top: 1px solid var(--line); background: color-mix(in oklab, var(--a, #7659FA) 7%, var(--surface)); color: var(--text); font-size: .88rem; line-height: 1.55; }
+.vs-plan-line { display: flex; align-items: center; gap: .55rem; margin: 0; padding: .7rem 1.1rem; border-bottom: 1px solid color-mix(in oklab, var(--line) 70%, transparent); background: color-mix(in oklab, var(--a, #7659FA) 7%, var(--surface)); color: var(--text); font-size: .88rem; line-height: 1.55; }
 .vs-plan-line.is-card { border: 1px solid color-mix(in oklab, var(--a, #7659FA) 26%, var(--line)); border-radius: 14px; padding-inline: .9rem; }
 .vs-plan-line svg { flex: none; width: 17px; height: 17px; fill: none; stroke: var(--accent-text, var(--a, #7659FA)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vs-plan-line span { flex: 1 1 auto; min-width: 0; }
