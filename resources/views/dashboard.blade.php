@@ -81,6 +81,7 @@
       min-width: 0;
     }
     .dashboard-panel {
+      scroll-margin-top: calc(65px + 1rem); /* a link to a section shows its title, under the site's header */
       display: none;
     }
     .dashboard-panel.active {
@@ -3911,7 +3912,23 @@
       if (job?.note) showFormMessage('note', String(job.note));
     }
 
-    function setActiveDashboardSection(sectionId) {
+    // Phones: the row of tabs slides until the open section's tab is in the middle.
+    function showActiveTab(glide) {
+      const tab = dashboardNavLinks.find(function(link) { return link.classList.contains('active'); });
+      const row = tab?.parentElement;
+      if (row && row.scrollWidth > row.clientWidth + 1) {
+        const rowBox = row.getBoundingClientRect();
+        const tabBox = tab.getBoundingClientRect();
+        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        row.scrollBy({ left: (tabBox.left + tabBox.width / 2) - (rowBox.left + rowBox.width / 2), behavior: glide && !calm ? 'smooth' : 'auto' });
+      }
+      menuEdges();
+    }
+
+    // opening: the page is only being opened. The row is put in place at once, and again when the
+    // page's font has arrived: the tabs change width then, and a glide still under way ended beside
+    // the tab. Not once the member has touched the row.
+    function setActiveDashboardSection(sectionId, opening = false) {
       // A live call belongs to its section: leaving it hangs up, so no agent is left talking unseen.
       if (window.__agOnCall && sectionId !== 'voiceAgentSection') document.querySelector('#voiceAgentSection [data-ag-call]')?.click();
       dashboardNavLinks.forEach(function(link) {
@@ -3921,15 +3938,14 @@
       dashboardSections.forEach(function(section) {
         section.classList.toggle('active', section.id === sectionId);
       });
-      const activeLink = dashboardNavLinks.find(function(link) { return link.classList.contains('active'); });
-      const navList = activeLink?.parentElement;
-      if (navList && navList.scrollWidth > navList.clientWidth + 1) {
-        const listBox = navList.getBoundingClientRect();
-        const linkBox = activeLink.getBoundingClientRect();
-        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        navList.scrollBy({ left: (linkBox.left + linkBox.width / 2) - (listBox.left + listBox.width / 2), behavior: calm ? 'auto' : 'smooth' });
+      showActiveTab(!opening);
+      if (opening && document.fonts?.ready) {
+        let touched = false;
+        ['pointerdown', 'wheel', 'keydown'].forEach(function(type) {
+          window.addEventListener(type, function() { touched = true; }, { once: true, passive: true });
+        });
+        document.fonts.ready.then(function() { if (!touched) showActiveTab(false); });
       }
-      menuEdges();
     }
 
     // Phones: the row of tabs fades at whichever edge has more tabs behind it.
@@ -6031,7 +6047,7 @@
         : (validDashboardSectionIds.includes(savedSectionId) ? savedSectionId : @json($dashboardStartSection));
 
       if (initialSectionId) {
-        setActiveDashboardSection(initialSectionId);
+        setActiveDashboardSection(initialSectionId, true);
       }
 
       dashboardNavLinks.forEach(function(link) {
