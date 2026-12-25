@@ -26,7 +26,7 @@ return [
         'dub' => '{0} No videos yet|{1} 1 video, :minutes|[2,*] :count videos, :minutes',
         'agent' => '{0} No calls yet|{1} 1 call, :minutes|[2,*] :count calls, :minutes',
         'chat' => '{0} No chats yet|{1} 1 chat, :replies|[2,*] :count chats, :replies',
-        'other' => 'Voice Design, items you deleted, and anything still being made',
+        'other' => 'Voice Design, items you deleted, and anything not in the list',
     ],
     'replies' => '{0} no replies|{1} 1 reply|[2,*] :count replies',
     'minutes' => '{0} under a minute|{1} 1 minute|[2,*] :count minutes',

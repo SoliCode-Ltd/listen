@@ -56,20 +56,24 @@ final class CreditUsage
         $snapshot = UsageSnapshot::for($id, $plans->resolveQuotaPlanForUserId($id, $plans->resolveAccessPlanForUserId($id)), $counter);
         $pack = ($snapshot['mode'] ?? '') === 'pack';
 
+        // Made in this period and charged to it: not to a plan that has ended since (CreditPeriod::ofGeneration).
         $voices = AudioGeneration::query()->where('user_id', $id)->where('status', 'done')->where('created_at', '>=', $from);
+        foreach (['settings_snapshot->usage_period', 'settings_snapshot->reservation->period'] as $charged) {
+            CreditPeriod::chargedAlike($voices, $charged, $period['key']);
+        }
         $audio = (clone $voices)->with('textItem:id,title')
             ->latest('id')->limit(self::ITEMS)
             ->get(AudioGeneration::memberNewestColumns(['id', 'text_item_id', 'api_key_id', 'duration_seconds', 'created_at']));
         // No calls before the agents tables exist (a deploy just ahead of its migration).
-        $talks = AgentAccess::tablesReady() ? AgentConversation::query()
-            ->where('user_id', $id)->where('free', false)->whereNotNull('settled_at')->where('started_at', '>=', $from) : null;
+        $talks = AgentAccess::tablesReady() ? CreditPeriod::chargedAlike(AgentConversation::query()
+            ->where('user_id', $id)->where('free', false)->whereNotNull('settled_at')->where('started_at', '>=', $from), 'period_ym', $period['key']) : null;
         // A written chat is not a call: it has replies, not minutes.
         [$chats, $calls] = ($talks ? (clone $talks)->with('agent:id,name')
             ->latest('id')->limit(self::ITEMS)
             ->get(['id', 'agent_id', 'channel', 'credits', 'billed_seconds', 'started_at', 'usage']) : collect())
             ->partition(fn (AgentConversation $c): bool => AgentChats::isChat($c));
-        $dubs = rescue(fn () => VideoDub::query()
-            ->where('user_id', $id)->where('status', 'done')->where('is_free', false)->where('created_at', '>=', $from)
+        $dubs = rescue(fn () => CreditPeriod::chargedAlike(VideoDub::query()
+            ->where('user_id', $id)->where('status', 'done')->where('is_free', false)->where('created_at', '>=', $from), 'period_ym', $period['key'])
             ->latest('id')->limit(200)->get(['id', 'original_name', 'video_seconds', 'reservation', 'created_at']), collect(), false);
 
         $items = collect();
@@ -131,8 +135,8 @@ final class CreditUsage
                 'replies' => $kind === 'chat' ? max(0, (int) $rows->sum('replies') - (int) $rows->sum('unsent')) : 0,
             ];
         }
-        // Charged, with no item of its own: Voice Design, what was deleted since, and what is still being
-        // made. So the parts always come to what was used. (A pack keeps no count by period.)
+        // Charged, with no item of its own: Voice Design, what was deleted since, what is still being made, and
+        // what a change of plan carried over. So the parts always come to what was used. (A pack keeps no count by period.)
         $used = max(0, (int) $counter->total_chars);
         $other = $pack ? 0 : max(0, $used - array_sum(array_column($parts, 'credits')));
         $parts['other'] = ['credits' => $other, 'seconds' => 0, 'count' => $other > 0 ? 1 : 0, 'replies' => 0];
