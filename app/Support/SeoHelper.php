@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\User;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
 use App\Support\InApp\InApp;
@@ -11,7 +12,9 @@ use App\Support\Ratings\ListenRatings;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
+use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
 class SeoHelper
 {
@@ -2236,6 +2239,34 @@ class SeoHelper
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 {$configLines}
+</script>
+HTML;
+    }
+
+    /**
+     * Google Ads counts a sign-up when its tag sees the address of the free demo page, and the ads bid
+     * on that count. The page is gone, so the dashboard tells the ads tag (only that one, not Analytics)
+     * of the same visit when a free member arrives: the account's own rule goes on counting, with
+     * nothing to change there. Once for each member in a browser tab, however often the page is loaded.
+     */
+    public static function freeArrivalForAds(User $member): string
+    {
+        if (InApp::active() || preg_match_all('/\bAW-\d+\b/', self::analyticsScript(), $tags) < 1) {
+            return '';
+        }
+        $page = LaravelLocalization::getLocalizedURL(self::currentLocale(), route('demo.page'), [], true);
+        $view = Js::from(['send_to' => array_values(array_unique($tags[0])), 'page_location' => (string) $page]);
+        $id = (int) $member->id;
+
+        return <<<HTML
+<script>
+(() => {
+  try {
+    if (typeof gtag !== 'function' || sessionStorage.getItem('listen_ads_arrival') === '{$id}') return;
+    sessionStorage.setItem('listen_ads_arrival', '{$id}');
+    gtag('event', 'page_view', {$view});
+  } catch (e) {}
+})();
 </script>
 HTML;
     }

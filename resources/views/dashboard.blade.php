@@ -1,4 +1,7 @@
 @include('components.page-head', ['pageTitle' => __('ui.seo.dashboard_title'), 'page' => 'dashboard'])
+  @if(($freeMember ?? false) && ! auth()->user()->is_admin)
+    {!! rescue(fn (): string => \App\Support\SeoHelper::freeArrivalForAds(auth()->user()), '') !!}
+  @endif
   <link rel="stylesheet" href="{{ asset('css/voice-studio.css') }}?v={{ filemtime(public_path('css/voice-studio.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/usage.css') }}?v={{ filemtime(public_path('css/usage.css')) }}">
   @if(($voiceCloningVisible ?? false) || ($voiceCloningUpgrade ?? false))
