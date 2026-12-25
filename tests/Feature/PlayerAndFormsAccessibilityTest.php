@@ -89,7 +89,7 @@ class PlayerAndFormsAccessibilityTest extends TestCase
     public function test_messages_that_appear_are_announced(): void
     {
         $this->studioPage()
-            ->assertSee('<div id="formMessage" role="status"></div>', false)
+            ->assertSee('<div id="formMessage" role="status" ', false)
             ->assertSee('<div class="audio-meta" id="generatedAudioMeta" role="status"></div>', false)
             // A cloned voice's status is spoken when it changes, not on every check.
             ->assertSee('<span class="vc-status ${escapeHtml(status)}" role="status">', false)

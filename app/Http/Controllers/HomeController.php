@@ -1146,23 +1146,14 @@ class HomeController extends Controller
                 );
             }
             // As in the studio: abbreviations written out and the member's own pronunciations.
-            $asRead = fn (?int $memberId): array => SpeechText::forVoice(
+            // Free characters are counted as typed, so those may make the voice read only a little more than that.
+            $forVoice = SpeechText::forVoice(
                 $textForSpeech,
                 $validated['target_language'],
-                $memberId,
+                (int) $request->user()->id,
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
+                countedAsTyped: true,
             );
-            $forVoice = $asRead((int) $request->user()->id);
-            // Free characters are counted as typed, so saved words may make the voice read only a little more than
-            // that: half as much again, or up to six letters in a short text but never more than it has itself.
-            // Past that the text is read as written.
-            if ($forVoice['keep'] !== []) {
-                $asWritten = $asRead(null);
-                $length = self::spokenLength($asWritten['text']);
-                if (self::spokenLength($forVoice['text']) > $length + max(min(6, $length), intdiv($length, 2))) {
-                    $forVoice = $asWritten;
-                }
-            }
             // The member's own words changed what the voice reads: that text is read too, like the typed one.
             if ($forVoice['keep'] !== []) {
                 $this->checkSpokenDemoText($forVoice['text'], $textForSpeech, $validated['style_prompt'] ?? null);

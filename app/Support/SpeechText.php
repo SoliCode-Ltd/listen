@@ -26,13 +26,14 @@ final class SpeechText
      * abbreviations written out.
      *
      * @param  list<string>  $speakers  a dialogue's speaker names, kept as written
+     * @param  bool  $countedAsTyped  on the free characters (Pronunciations::applyEntries)
      * @return array{text: string, keep: list<string>} keep: the member's spellings in the text, to be read exactly
      */
-    public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = []): array
+    public static function forVoice(string $text, ?string $language, ?int $userId, array $speakers = [], bool $countedAsTyped = false): array
     {
         // A full stop after a replaced word stays only where smoothing would keep it after the word as written.
         $keepsDot = fn (string $word, string $after): bool => str_starts_with(self::smooth($word.'.'.$after, $language), $word.'.');
-        $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot);
+        $pronounced = Pronunciations::apply($text, $userId, $speakers, $keepsDot, $countedAsTyped);
 
         // A dialogue's names are labels: only the words after them are written out, so «د. أحمد:» stays
         // the name its lines are found by.

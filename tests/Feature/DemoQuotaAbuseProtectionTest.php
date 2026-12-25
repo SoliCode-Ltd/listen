@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\HomeController;
 use App\Models\DemoFraudSignal;
 use App\Models\DemoGuestUsage;
 use App\Models\DemoIdentityLink;
@@ -263,9 +262,12 @@ class DemoQuotaAbuseProtectionTest extends TestCase
         $user = User::factory()->create(['registration_ip' => '203.0.113.28']);
         $this->actingAs($user)->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => 'يستخدمون', 'spoken' => 'يَسْتَخْدِمُونَ'])->assertOk();
 
-        $this->assertSame('يَسْتَخْدِمُونَ', SpeechText::forVoice('يستخدمون', 'ar', $user->id)['text']);
-        $length = new \ReflectionMethod(HomeController::class, 'spokenLength');
-        $this->assertSame($length->invoke(null, 'يستخدمون'), $length->invoke(null, 'يَسْتَخْدِمُونَ'));
+        $this->postJsonLocalizedRoute('dashboard.pronunciations.save', ['word' => 'هنا', 'spoken' => 'هُنَاااااااااا'])->assertOk();
+
+        $this->assertSame('يَسْتَخْدِمُونَ', SpeechText::forVoice('يستخدمون', 'ar', $user->id, [], true)['text']);
+        // Past the limit the first words are still said the member's way, the rest as written; a paid voice, all of them.
+        $this->assertSame('هنا', SpeechText::forVoice('هنا', 'ar', $user->id, [], true)['text']);
+        $this->assertSame('هُنَاااااااااا', SpeechText::forVoice('هنا', 'ar', $user->id)['text']);
     }
 
     public function test_a_translation_far_longer_than_the_text_is_refused_and_costs_nothing(): void

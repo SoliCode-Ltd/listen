@@ -345,13 +345,14 @@ final class Pronunciations
      *
      * @param  list<string>  $labels  the dialogue's speaker names
      * @param  (callable(string, string): bool)|null  $keepsDot  see applyEntries
+     * @param  bool  $countedAsTyped  see applyEntries
      * @return array{text: string, spoken: list<string>} spoken: what was put in the text, for the voice's direction and the dialect rewrite's lock
      */
-    public static function apply(string $text, ?int $userId, array $labels = [], ?callable $keepsDot = null): array
+    public static function apply(string $text, ?int $userId, array $labels = [], ?callable $keepsDot = null, bool $countedAsTyped = false): array
     {
         $entries = self::allowsMember($userId) ? self::forUser($userId) : collect();
 
-        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels, $keepsDot);
+        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels, $keepsDot, $countedAsTyped);
     }
 
     /**
@@ -419,11 +420,13 @@ final class Pronunciations
      * @param  (callable(string, string): bool)|null  $keepsDot  for the voice only (SpeechText::forVoice): given a
      *                                                           replaced word as written and the text after it, whether a full stop right after it stays
      *                                                           (smoothing reads "Dr. Lee" as "Dr Lee": a saved "Dr" must not leave "Doctor. Lee")
+     * @param  bool  $countedAsTyped  the free characters: only the typed letters are counted, so the words may
+     *                                make the voice read only a little more than those (run, the growth cap)
      * @return array{text: string, spoken: list<string>}
      */
-    public static function applyEntries(string $text, iterable $entries, array $labels = [], ?callable $keepsDot = null): array
+    public static function applyEntries(string $text, iterable $entries, array $labels = [], ?callable $keepsDot = null, bool $countedAsTyped = false): array
     {
-        $found = self::run($text, $entries, $labels);
+        $found = self::run($text, $entries, $labels, $countedAsTyped);
         if ($found === []) {
             return ['text' => $text, 'spoken' => []];
         }
@@ -476,7 +479,7 @@ final class Pronunciations
      * @param  list<string>  $labels
      * @return list<array{s: int, e: int, replace: string, output: string, joined: bool, word: string}> in text order, byte offsets
      */
-    private static function run(string $text, iterable $entries, array $labels): array
+    private static function run(string $text, iterable $entries, array $labels, bool $countedAsTyped = false): array
     {
         if (trim($text) === '' || ! mb_check_encoding($text, 'UTF-8')) {
             return [];
@@ -545,12 +548,14 @@ final class Pronunciations
         }
         usort($found, fn (array $a, array $b): int => $a['s'] <=> $b['s']);
 
-        // The growth cap (rule 11).
-        $length = mb_strlen($text);
-        $cap = max(1.5 * $length, $length + 200);
+        // The growth cap (rule 11). On the free characters it is half as much again, or up to six letters in a short
+        // text but never more than the text has itself; vowel marks add nothing to it.
+        $size = fn (string $s): int => mb_strlen($countedAsTyped ? (string) preg_replace('/\p{Mn}+/u', '', $s) : $s);
+        $length = $size($text);
+        $cap = $countedAsTyped ? $length + max(min(6, $length), $length / 2) : max(1.5 * $length, $length + 200);
         $kept = [];
         foreach ($found as $m) {
-            $grow = mb_strlen($m['replace']) - mb_strlen(substr($text, $m['s'], $m['e'] - $m['s']));
+            $grow = $size($m['replace']) - $size(substr($text, $m['s'], $m['e'] - $m['s']));
             if ($length + $grow > $cap) {
                 break;
             }
