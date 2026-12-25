@@ -4183,11 +4183,16 @@
     // estimates and reserves it (js/audio-estimate.js), from the text, the
     // voice's tier and the pace. The real audio length decides the final charge.
     let creditLiveShown = null;
-    function estimateTier() {
-      if (document.getElementById('dialogueSelect')?.value === '1') return 'hd';
+    let onEstimate = null; // what else follows the price of the text (the free characters' notices)
+    // A dialogue and a voice of the member's own are always premium, whatever the plan's voices are.
+    function alwaysPremium() {
       const key = String(voiceSelect?.value || '');
-      if (clonedVoices.some(function (entry) { return String(entry.key) === key; })) return 'hd';
-      if (designedVoices.some(function (entry) { return String(entry.key) === key; })) return 'hd';
+      return document.getElementById('dialogueSelect')?.value === '1'
+        || [...clonedVoices, ...designedVoices].some(function (entry) { return String(entry.key) === key; });
+    }
+    function estimateTier() {
+      if (alwaysPremium()) return 'hd';
+      const key = String(voiceSelect?.value || '');
       const list = voiceCatalog?.[voiceLanguageOf(normalizeLanguage(targetLanguage?.value || 'ar'))];
       const voice = (Array.isArray(list) ? list : []).find(function (v) { return String(v?.key) === key; });
 
@@ -4223,6 +4228,7 @@
           credits: formatNumber(cost),
         });
       }
+      onEstimate?.();
       if (!box || !valueEl || !labelEl) return;
       const remaining = Number(box.dataset.remaining || 0);
       const after = remaining - cost;
@@ -5629,9 +5635,11 @@
     // Longer than what is free now: the notice under the counter while it is, and nothing is sent.
     // Credits that wait and are enough for it come before the way to the plans.
     const creditsWait = {{ $creditsWait }};
+    const creditsTier = @json($creditsTier); // the voices the credits speak with; the free characters' are premium
     function creditsCover(text) {
-      const plain = window.ListenAudioEstimate?.credits(text, { tier: 'standard' }) || 0; // a gift's own voices, on some plans
-      return creditsWait > 0 && Math.max(estimateCreditsFor(text), plain) <= creditsWait;
+      if (!creditsWait || !window.ListenAudioEstimate) return false;
+      const cost = creditsTier === 'hd' || alwaysPremium() ? estimateCreditsFor(text) : window.ListenAudioEstimate.credits(text, { tier: creditsTier });
+      return cost <= creditsWait;
     }
     function showFreeTooLong(tooLong) {
       const withCredits = tooLong && creditsCover(String(contentInput?.value || ''));
@@ -5732,6 +5740,7 @@
       if (!(await handOver('credits'))) button.disabled = false;
     }));
     contentInput?.addEventListener('input', () => { freeTextRead = false; checkFreeLength(); });
+    onEstimate = checkFreeLength; // another voice or pace, and the credits may cover the text, or no longer
     checkFreeLength();
     // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).
     document.querySelector('.verify-email-form')?.addEventListener('submit', () => {

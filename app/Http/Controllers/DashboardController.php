@@ -178,6 +178,7 @@ class DashboardController extends Controller
         $demoInvite = $freeMember && ! $toCredits && ($toFree || FreeMember::hasFewCredits($usageSnapshot))
             ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0, $toFree), null)
             : null;
+        $creditsTier = $planTier;
         $planShowcase = $planShowcase || $demoInvite !== null;
         if ($planShowcase) {
             $planTier = VoiceTier::HD;
@@ -328,6 +329,8 @@ class DashboardController extends Controller
             'stats' => $stats,
             'activePlan' => $activePlan,
             'planTier' => $planTier,
+            // The voices the plan's own credits speak with, while the page shows the premium ones.
+            'creditsTier' => $creditsTier,
             'planTierLabel' => VoiceTier::label($planTier),
             'planChars' => $planChars,
             'giftChars' => $giftChars,

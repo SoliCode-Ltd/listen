@@ -124,7 +124,11 @@ class StudioHandOverTest extends TestCase
         // A few free characters are left and the text is longer: the credits are offered beside it, and the
         // studio opens on them although so few would open it on the free characters.
         $user = $this->member(100, 290);
-        $this->studio($user)->assertSee(self::CARD, false)->assertSee('id="freeOrCredits"', false);
+        // Its price is the one of the voices the credits speak with: the plan's, not the free characters' premium ones.
+        $this->studio($user)->assertSee(self::CARD, false)->assertSee('id="freeOrCredits"', false)->assertSee('const creditsTier = "standard"', false);
+        Plan::query()->where('slug', 'free')->update(['voice_tier' => 'hd']);
+        $this->studio($user)->assertSee(self::CARD, false)->assertSee('const creditsTier = "hd"', false);
+        Plan::query()->where('slug', 'free')->update(['voice_tier' => 'standard']);
         $this->handOver($user, 'credits', ['content' => 'Welcome to our new shop.']);
         $this->studio($user)->assertDontSee(self::CARD, false)->assertSee('Welcome to our new shop.')->assertSee('id="handOverNote"', false)
             ->assertSee(__('ui.dashboard.generate_voice_now'));
