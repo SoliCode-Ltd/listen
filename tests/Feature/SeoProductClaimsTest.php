@@ -9,6 +9,7 @@ use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class SeoProductClaimsTest extends TestCase
@@ -47,9 +48,9 @@ class SeoProductClaimsTest extends TestCase
         }
     }
 
-    public function test_the_demo_is_promised_once_not_as_an_allowance_for_every_new_account(): void
+    public function test_the_free_characters_are_promised_once_not_as_an_allowance_for_every_new_account(): void
     {
-        // One demo per device, and an email sign-up confirms its address first.
+        // Given once and shared by the accounts on one device, and an email sign-up confirms its address first.
         $pages = [['seo.text-to-speech', []], ['seo.text-to-speech-arabic', []], ['seo.ai-text-to-speech', []],
             ['seo.arabic-dialects', []], ['seo.english-accents', []], ['seo.dialect', ['dialect' => 'egyptian']], ['seo.accent', ['accent' => 'british']]];
         foreach ($pages as [$route, $params]) {
@@ -59,11 +60,11 @@ class SeoProductClaimsTest extends TestCase
             }
         }
 
-        $this->page('en', 'seo.dialect', ['dialect' => 'egyptian'])->assertSee('Yes. New members can try the voices once in the demo, then you pick the plan that fits your use.');
-        $this->page('ar', 'seo.dialect', ['dialect' => 'egyptian'])->assertSee('نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي، ثم تختار الباقة المناسبة لاستخدامك.');
-        $this->page('en', 'seo.english-accents')->assertSee('Yes. New members can try the voices and accents once in the demo.');
-        $this->page('ar', 'seo.arabic-dialects')->assertSee('نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.');
-        $this->assertStringContainsString('new members can try the voices once in the demo', (string) $this->get('/llms.txt')->getContent());
+        $this->page('en', 'seo.dialect', ['dialect' => 'egyptian'])->assertSee('Yes. New members get one-time free characters to try the voices, then you pick the plan that fits your use.');
+        $this->page('ar', 'seo.dialect', ['dialect' => 'egyptian'])->assertSee('نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، ثم تختار الباقة المناسبة لاستخدامك.');
+        $this->page('en', 'seo.english-accents')->assertSee('Yes. New members get one-time free characters to try the voices and accents, no card needed.');
+        $this->page('ar', 'seo.arabic-dialects')->assertSee('نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات واللهجات، دون الحاجة إلى بطاقة.');
+        $this->assertStringContainsString('new members get one-time free characters to try the voices', (string) $this->get('/llms.txt')->getContent());
     }
 
     public function test_plans_are_described_in_credits_not_characters(): void
@@ -180,7 +181,7 @@ class SeoProductClaimsTest extends TestCase
         $this->assertStringContainsString('"highPrice":"70.00"', $html);
     }
 
-    private function page(string $locale, string $route, array $params = []): \Illuminate\Testing\TestResponse
+    private function page(string $locale, string $route, array $params = []): TestResponse
     {
         app()->setLocale($locale);
 

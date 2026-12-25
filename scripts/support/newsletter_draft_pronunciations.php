@@ -2,7 +2,7 @@
 
 /*
  * For the "Server deploy" workflow's pron-draft modes: the email announcing members' own
- * pronunciations (the «النطق» button in the studio and the demo), to every member, saved in
+ * pronunciations (the «النطق» button in the studio), to every member, saved in
  * Admin → Newsletter as a draft for the owner to read and send. It never sends anything: no
  * example, no batch, no delivery row. Sending stays in the admin.
  *
@@ -61,9 +61,8 @@ if (! class_exists(SiteVideos::class) || SiteVideos::find('pronunciation') === n
 }
 $mode = Pronunciations::mode();
 $open = $mode === Pronunciations::ON;
-// Through the demo's address: it is a free member's studio, and a paying member is sent on from it to
-// their own, where the browser keeps the #part and opens the studio.
-$studio = fn (string $lang): string => $base.'/'.$lang.'/demo#generateVoiceSection';
+// Every member's studio, free or paying: the #part opens it on the dashboard.
+$studio = fn (string $lang): string => $base.'/'.$lang.'/dashboard#generateVoiceSection';
 $title = 'Pronunciation: your words, said your way';
 
 $content = [

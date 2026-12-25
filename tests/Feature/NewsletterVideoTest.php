@@ -135,7 +135,7 @@ class NewsletterVideoTest extends TestCase
         $this->assertMatchesRegularExpression('#data-tall="[^"]*/videos/pronunciation-tall\.mp4\?v=\d+"#', $page);
         $this->assertMatchesRegularExpression('#poster="[^"]*/images/videos/pronunciation-wide\.jpg\?v=\d+"#', $page);
         $arabic->assertSee('نقدّم لك ميزة «'.__('ui.dashboard.pron.button', [], 'ar').'»', false);
-        $arabic->assertSee('href="'.url('/ar/demo#generateVoiceSection').'"', false);
+        $arabic->assertSee('href="'.url('/ar/dashboard#generateVoiceSection').'"', false);
         // The film is in Arabic: only a page in another language says so.
         $arabic->assertDontSee(__('ui.watch.spoken_note.ar', [], 'ar'));
         // Listen's own file, played by the browser: no outside player.
@@ -145,7 +145,7 @@ class NewsletterVideoTest extends TestCase
         $english = $this->page('en')->assertOk();
         $english->assertSee('Introducing '.__('ui.dashboard.pron.button', [], 'en'));
         $english->assertSee('The video is in Arabic.');
-        $english->assertSee('href="'.url('/en/demo#generateVoiceSection').'"', false);
+        $english->assertSee('href="'.url('/en/dashboard#generateVoiceSection').'"', false);
 
         $this->page('ar', 'no-such-film')->assertNotFound();
     }

@@ -104,7 +104,7 @@ final class HouseGuide
                 # الحساب: التسجيل والدخول
                 - إنشاء حساب مجاني: من الأعلى [[ui.nav.get_started]] أو [[ui.nav.sign_in]] ثم إنشاء حساب. إما بأزرار الدخول السريع أعلى الصفحة، أو بالبريد: الاسم والبريد وكلمة مرور من 8 أحرف على الأقل، ثم [[ui.auth.create_account]]. البريد المؤقت لا يُقبل، والبريد المسجَّل من قبل لا يُسجَّل مرة ثانية.
                 - الحساب الجديد يبدأ على الباقة المجانية ويدخل مباشرة.
-                - تأكيد البريد: من سجّل بالبريد وكلمة المرور تصله رسالة فيها [[ui.verify_email.mail_button]]. الرابط صالح 3 أيام. قبل التأكيد لا تعمل التجربة المجانية ولا الرصيد المجاني. لم تصل الرسالة؟ يدخل ويضغط [[ui.verify_email.send_button]] في التنبيه، ويفحص مجلد الرسائل غير المرغوب فيها. من سجّل بزر الدخول السريع بريده مؤكَّد تلقائيًا.
+                - تأكيد البريد: من سجّل بالبريد وكلمة المرور تصله رسالة فيها [[ui.verify_email.mail_button]]. الرابط صالح 3 أيام. قبل التأكيد لا تعمل الأحرف المجانية ولا الرصيد المجاني. لم تصل الرسالة؟ يدخل ويضغط [[ui.verify_email.send_button]] في التنبيه، ويفحص مجلد الرسائل غير المرغوب فيها. من سجّل بزر الدخول السريع بريده مؤكَّد تلقائيًا.
                 - الدخول: [[ui.nav.sign_in]]، ثم البريد وكلمة المرور، و[[ui.auth.remember_me]] يُبقيه داخلًا على هذا المتصفح.
                 - نسيان كلمة المرور أو تغييرها: في صفحة الدخول [[ui.reset_password.forgot_link]]، ثم البريد و[[ui.reset_password.send_button]]. الرابط يعمل مرة واحدة ولمدة 60 دقيقة. بعد [[ui.reset_password.reset_button]] يخرج الحساب من كل الأجهزة، ثم يدخل بكلمة المرور الجديدة. هذه هي الطريقة الوحيدة لتغيير كلمة المرور.
                 - لا توجد صفحة إعدادات للحساب في الموقع. تغيير الاسم أو البريد يكون بمراسلة الفريق من صفحة التواصل، موضوع [[ui.contact.topic_account]].
@@ -138,7 +138,7 @@ final class HouseGuide
                 TXT,
                 'pron:pron' => <<<TXT
                 # النُطق
-                - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى {$words})، وتُطبَّق على كل صوت جديد: في الاستوديو والتجربة وإضافة المتصفح وواجهة المطورين. الحفظ مجاني وفي كل الباقات، والأصوات السابقة لا تتغير.
+                - زر [[ui.dashboard.pron.button]] فوق النص: تُختار الكلمة من النص (أو تُكتب)، ثم تُشكَّل حروفها أو تُكتب كما تُسمع، ثم [[ui.dashboard.pron.save]]. الكلمات المحفوظة في [[ui.dashboard.pron.tab_list]] (حتى {$words})، وتُطبَّق على كل صوت جديد: في الاستوديو وإضافة المتصفح وواجهة المطورين. الحفظ مجاني وفي كل الباقات، والأصوات السابقة لا تتغير.
                 - ينفع لأسماء الأشخاص والعلامات التجارية والمصطلحات. إذا قال العضو إن كلمة تُنطق خطأ، فهذا هو الحل، دون تشكيل النص كله.
                 - الكلمة المحفوظة تُقال بنُطق واحد في كل النصوص. إن كانت تُقرأ بأكثر من طريقة (علم: عِلْم أو عَلَم) واحتاج العضو القراءتين، يشكّلها في النص نفسه في ذلك الموضع، فتشكيل النص هو المعتمد.
                 - حين تظهر الكلمة في النص متصلة بحرف قبلها (وكريم، لكريم)، يظهر عند الحفظ خيار لتُقال هي أيضًا كذلك.
@@ -150,12 +150,12 @@ final class HouseGuide
                 - الحذف لا يمكن التراجع عنه، ولا يعيد رصيد صوت مكتمل.
                 - المشاركة: [[ui.share.menu]] ثم [[ui.share.copy_link]]. من يفتح الرابط يسمع الصوت ولا يرى النص ولا اسم صاحبه. [[ui.share.stop]] ينهي الرابط. مدة الرابط هي سطر [[ui.pricing.lines.label_audio_kept]] في بطاقة الباقة.
                 TXT,
-                'demo' => <<<'TXT'
-                # التجربة المجانية
-                - صفحة التجربة لأعضاء الباقة المجانية بعد الدخول وتأكيد البريد. فيها رصيد أحرف لمرة واحدة بالأصوات المميزة، لكل شخص، ولا يتجدد.
-                - تعمل مثل الاستوديو (اللهجة والأسلوب والمشاعر والوسوم والحوار والسرعة)، وفيها [[ui.demo.arabic_sample]] و[[ui.demo.english_sample]] لنص جاهز، ثم [[ui.demo.generate_voice]].
-                - صوت التجربة يُسمع ويُشارك لكن لا يُنزَّل: التنزيل مع أي باقة مدفوعة.
-                - لكل الأعضاء الجدد تجربة مرة واحدة، والحسابات على الجهاز نفسه تشترك في تجربة واحدة.
+                'free' => <<<'TXT'
+                # الأحرف المجانية
+                - لكل عضو على الباقة المجانية أحرف مجانية لمرة واحدة، لا تتجدد، بعد تأكيد البريد الإلكتروني أو رقم الهاتف. تُستخدم في الاستوديو نفسه: [[ui.nav.dashboard]] ثم [[ui.dashboard.generate_new_voice]]، ولا تحتاج إلى بطاقة.
+                - كلها بالأصوات المميزة، ومعها خيارات الاستوديو: اللهجة والأسلوب والمشاعر والوسوم والحوار والسرعة. [[ui.demo.arabic_sample]] و[[ui.demo.english_sample]] لنص جاهز، ثم [[ui.demo_invite.generate_button]]. ويعرض الاستوديو ما بقي منها: [[ui.demo_invite.left]].
+                - الصوت المصنوع بها يُسمع ويُشارك لكن لا يُنزَّل: التنزيل مع أي باقة مدفوعة.
+                - هي للشخص الواحد: الحسابات على الجهاز نفسه تتشارك الأحرف نفسها، ولا يعطي حساب جديد أحرفًا جديدة.
                 TXT,
                 'cloning:cloning' => <<<'TXT'
                 # استنساخ الصوت
@@ -171,6 +171,7 @@ final class HouseGuide
                 - الخطوات: اكتب الوصف في [[voice_design.prompt_label]] (أو [[voice_design.write_for_me]])، واختر اللغة والجنس، واترك [[voice_design.line_toggle]] أو اكتب الجملة بنفسك، ثم [[voice_design.design_button]]. تُصنع عدة نسخ بالجملة نفسها: اختر المفضلة، ثم [[voice_design.keep]]، وسمّها، و[[voice_design.save]]. يُستخدم بعدها في الاستوديو مثل أي صوت عبر [[voice_design.use_in_studio]].
                 - الصوت المصمَّم يبقى باللهجة التي صُمم بها. وفي الباقات ذات العدد المحدد، كل صوت يُحتفظ به يُحسب من عدد الأصوات المصمَّمة في الباقة حتى لو حُذف.
                 - التصميم يستهلك رصيدًا (الجملة مرة لكل نسخة). لا تُصمَّم أصوات أطفال ولا تقليد أشخاص حقيقيين.
+                - للحساب المجاني محاولة واحدة مجانية: نسخة واحدة تُحسب من أحرفه المجانية. والاحتفاظ بالصوت مع باقة تشمل تصميم الصوت.
                 TXT,
                 'dubbing:dubbing' => <<<TXT
                 # دبلجة الفيديو
@@ -197,6 +198,7 @@ final class HouseGuide
                 - المحادثة في الموقع: لا يُضاف شيء آخر. مع تفعيل [[agents.channels.chat]] يفتح الزر نفسه (الإضافة الجاهزة أو السطر الواحد من تبويب [[agents.tabs.live]]، تحت [[agents.live_add_title]]) على المحادثة، ومع تفعيل [[agents.channels.calls]] أيضًا تبدأ منها المكالمة. ورابط الوكيل ورمز الاستجابة السريعة، تحت [[agents.live_share_title]]، يفتحان المحادثة نفسها. وبعد إضافته يتأكد زر [[agents.install.check]] من ظهوره في الموقع.
                 - آخر المحادثات والمكالمات تظهر في [[agents.tabs.conversations]]، والعملاء الذين تركوا بياناتهم في [[agents.tabs.customers]]. وشكل الزر في تبويب [[agents.tabs.design]].
                 - المكالمات والردود الكتابية تستهلك رصيد الباقة نفسه، والوكلاء في الباقات التي تشملهم فقط (مذكورة في قسم الباقات).
+                - للحساب المجاني مكالمة تجربة مع وكيل جاهز: من [[ui.nav.dashboard]] ثم [[agents.demo.tab]]، يختار نشاطًا ويكلّم وكيله. تُحسب من وقت المكالمات المجاني، بعد تأكيد البريد.
                 TXT,
                 'billing' => <<<'TXT'
                 # الباقات والدفع والاشتراك
@@ -239,7 +241,7 @@ final class HouseGuide
             # Account: signing up and signing in
             - Free account: at the top, [[ui.nav.get_started]] or [[ui.nav.sign_in]] then create one. Either the quick sign-in buttons at the top of the page, or email: name, email and a password of at least 8 characters, then [[ui.auth.create_account]]. Throwaway email addresses are refused, and an email that already has an account cannot sign up again.
             - A new account starts on the free plan and is signed in at once.
-            - Confirming the email: email sign-ups get a message with [[ui.verify_email.mail_button]]. The link works for 3 days. Until it is confirmed, the free demo and free credits do not work. No message? Sign in and press [[ui.verify_email.send_button]] in the notice, and check the spam folder. Accounts made with a quick sign-in button are confirmed already.
+            - Confirming the email: email sign-ups get a message with [[ui.verify_email.mail_button]]. The link works for 3 days. Until it is confirmed, the free characters and free credits do not work. No message? Sign in and press [[ui.verify_email.send_button]] in the notice, and check the spam folder. Accounts made with a quick sign-in button are confirmed already.
             - Signing in: [[ui.nav.sign_in]], then email and password. [[ui.auth.remember_me]] keeps them signed in on that browser.
             - Forgotten or changing the password: on the sign-in page, [[ui.reset_password.forgot_link]], then the email and [[ui.reset_password.send_button]]. The link works once, for 60 minutes. After [[ui.reset_password.reset_button]] the account is signed out on every device, then they sign in with the new password. This is the only way to change a password.
             - There is no account settings page on the website. To change the name or email, write to the team from the contact page, topic [[ui.contact.topic_account]].
@@ -273,7 +275,7 @@ final class HouseGuide
             TXT,
             'pron:pron' => <<<TXT
             # Pronunciation
-            - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to {$words}) and apply to every new voice: in the studio, the demo, the browser extension and the developer API. Saving is free, on every plan, and voices already made stay as they are.
+            - The [[ui.dashboard.pron.button]] button above the text: pick the word from the text (or type it), then mark its letters or write it the way it sounds, then [[ui.dashboard.pron.save]]. Saved words are under [[ui.dashboard.pron.tab_list]] (up to {$words}) and apply to every new voice: in the studio, the browser extension and the developer API. Saving is free, on every plan, and voices already made stay as they are.
             - It is for names, brands and terms. When a member says a word is said wrong, this is the answer; the whole text never needs marking.
             - A saved word is said one way in every text. When it has more than one reading (علم: عِلْم or عَلَم) and the member needs both, they mark it in the text itself at that place: the marks in the text win.
             - When the text has the word with a letter joined to its front (وكريم, لكريم), an option appears as they save so that these are said the same way too.
@@ -285,12 +287,12 @@ final class HouseGuide
             - Deleting cannot be undone and does not return a finished voice's credits.
             - Sharing: [[ui.share.menu]] then [[ui.share.copy_link]]. Whoever opens the link hears the voice but never sees the text or the member's name. [[ui.share.stop]] ends the link. How long a link works is the plan card's [[ui.pricing.lines.label_audio_kept]] line.
             TXT,
-            'demo' => <<<'TXT'
-            # The free demo
-            - The demo page is for free-plan members, once signed in with the email confirmed. It has a one-time allowance of characters with premium voices, per person, that does not renew.
-            - It works like the studio (dialect, style, emotion, tags, dialogue, speed), with [[ui.demo.arabic_sample]] and [[ui.demo.english_sample]] for a ready script, then [[ui.demo.generate_voice]].
-            - A demo voice can be played and shared but not downloaded: downloading comes with any paid plan.
-            - Every new member gets the demo once, and accounts on the same device share one demo.
+            'free' => <<<'TXT'
+            # Free characters
+            - Every member on the free plan has free characters, given once and not renewed, once the email address or phone number is confirmed. They are used in the studio itself: [[ui.nav.dashboard]] then [[ui.dashboard.generate_new_voice]]. No card is needed.
+            - They always use the premium voices, with the studio's options: dialect, style, emotion, tags, dialogue, speed. [[ui.demo.arabic_sample]] and [[ui.demo.english_sample]] give a ready script, then [[ui.demo_invite.generate_button]]. The studio shows what is left: [[ui.demo_invite.left]].
+            - A voice made with them can be played and shared but not downloaded: downloading comes with any paid plan.
+            - They are per person: accounts on the same device share the same characters, and a new account does not bring new ones.
             TXT,
             'cloning:cloning' => <<<'TXT'
             # Voice cloning
@@ -306,6 +308,7 @@ final class HouseGuide
             - Steps: describe it under [[voice_design.prompt_label]] (or [[voice_design.write_for_me]]), choose the language and gender, leave [[voice_design.line_toggle]] on or write the line yourself, then [[voice_design.design_button]]. Several takes speak the same line: pick the favourite, [[voice_design.keep]], name it and [[voice_design.save]]. It is then used in the studio like any voice, through [[voice_design.use_in_studio]].
             - A designed voice keeps the accent it was designed with. On plans with a set number, every voice kept counts toward the plan's number of designed voices, even once deleted.
             - Designing uses credits (the line once per take). Children's voices and imitations of real people cannot be designed.
+            - A free account gets one free try: a single take, which uses its free characters. Keeping the voice comes with a plan that includes Voice Design.
             TXT,
             'dubbing:dubbing' => <<<TXT
             # Video dubbing
@@ -332,6 +335,7 @@ final class HouseGuide
             - The chat on the website: nothing more to add. With [[agents.channels.chat]] on, the same button (the ready plugin or the one line from the [[agents.tabs.live]] tab, under [[agents.live_add_title]]) opens on the chat, and with [[agents.channels.calls]] on too, a call starts from it. The agent's link and QR code, under [[agents.live_share_title]], open the same chat. Once it is added, [[agents.install.check]] confirms the button is on the website.
             - The latest chats and calls show in [[agents.tabs.conversations]], and the customers who left their details in [[agents.tabs.customers]]. The button's look is on the [[agents.tabs.design]] tab.
             - Calls and written replies use the plan's own credits, and agents come only with the plans that include them (listed in the plans part).
+            - A free account can try a sample call with a ready agent: [[ui.nav.dashboard]] then [[agents.demo.tab]], choose a business and talk to its agent. It uses the free call time, once the email is confirmed.
             TXT,
             'billing' => <<<'TXT'
             # Plans, paying and the subscription

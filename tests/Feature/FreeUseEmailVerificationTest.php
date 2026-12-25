@@ -25,6 +25,9 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as SocialiteUser;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Mockery;
 use Tests\TestCase;
 
@@ -76,7 +79,7 @@ class FreeUseEmailVerificationTest extends TestCase
                 ->assertForbidden()
                 ->assertExactJson([
                     'ok' => false,
-                    'message' => 'Confirm your email to try the demo: open the confirmation link sent to member@example.com. No email? Send yourself a link on the demo page.',
+                    'message' => 'Confirm your email first: open the confirmation link sent to member@example.com. No email? Send yourself a link on your dashboard.',
                     'email_verification_required' => true,
                 ]);
         }
@@ -93,7 +96,7 @@ class FreeUseEmailVerificationTest extends TestCase
             $this->actingAs($member)->postJsonLocalizedRoute($route, ['text' => 'مرحبا بكم'] + $this->demoText())
                 ->assertForbidden()
                 ->assertJsonPath('ok', false)
-                ->assertJsonPath('message', 'أكّد بريدك الإلكتروني لتبدأ العرض التجريبي: افتح رابط التأكيد المُرسَل إلى member@example.com. لم تصلك الرسالة؟ أرسل لنفسك رابطاً من صفحة العرض التجريبي.');
+                ->assertJsonPath('message', 'أكّد بريدك الإلكتروني أولًا: افتح رابط التأكيد المُرسَل إلى member@example.com. لم تصلك الرسالة؟ أرسل لنفسك رابطاً من لوحة التحكم.');
         }
 
         $this->assertNothingSpentOnTheDemo($member);
@@ -205,7 +208,7 @@ class FreeUseEmailVerificationTest extends TestCase
         app(EmailVerificationMailer::class)->send($member, 'en');
 
         $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('Confirm your email to try the demo')
+            ->assertSee('Confirm your email to use your free characters')
             ->assertSee('We sent a confirmation link to <bdi>member@example.com</bdi>. Open it to start making free voices.', false)
             ->assertSee("Can't find it? Look in your spam or junk folder, or send yourself a new link.")
             ->assertSee('action="'.route('verification.send').'"', false)
@@ -215,7 +218,7 @@ class FreeUseEmailVerificationTest extends TestCase
 
         app()->setLocale('ar');
         $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('أكّد بريدك الإلكتروني لتبدأ العرض التجريبي')
+            ->assertSee('أكّد بريدك الإلكتروني لتستخدم أحرفك المجانية')
             ->assertSee('أرسلنا رابط التأكيد إلى <bdi>member@example.com</bdi>. افتحه لتبدأ إنشاء أصواتك المجانية.', false)
             ->assertSee('لم تجد الرسالة؟ ابحث في مجلد الرسائل غير المرغوب فيها، أو أرسل لنفسك رابطاً جديداً.')
             ->assertSee('أرسل رابطاً جديداً');
@@ -227,7 +230,7 @@ class FreeUseEmailVerificationTest extends TestCase
         $member = $this->unconfirmed('member@example.com');
 
         $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('Confirm your email to try the demo')
+            ->assertSee('Confirm your email to use your free characters')
             ->assertSee('Send yourself a confirmation link at <bdi>member@example.com</bdi>, then open it to start making free voices.', false)
             ->assertSee('Send me a confirmation link')
             ->assertDontSee('We sent a confirmation link')
@@ -282,7 +285,7 @@ class FreeUseEmailVerificationTest extends TestCase
     public function test_a_confirmed_account_sees_no_notice(): void
     {
         $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')->assertOk()
-            ->assertDontSee('Confirm your email to try the demo')
+            ->assertDontSee('Confirm your email to use your free characters')
             ->assertDontSee('id="verifyEmailNotice"', false)
             ->assertDontSee('class="verify-email"', false)
             ->assertSee('const emailVerificationRequired = false;', false);
@@ -467,9 +470,9 @@ class FreeUseEmailVerificationTest extends TestCase
     private function withoutLocaleRedirects(): static
     {
         return $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ]);
     }
 }
