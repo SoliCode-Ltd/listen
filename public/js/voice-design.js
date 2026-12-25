@@ -568,11 +568,23 @@
       if (lineBox) lineBox.hidden = autoLine.checked;
     }
 
+    // "Write it for me" on an empty box: one of Listen's own ideas, for the language and the voice
+    // chosen, and another one the next time.
+    var lastIdea = '';
+    function ownIdea() {
+      var ideas = (cfg.ideas || {})[language()] || {};
+      var gender = form.querySelector('input[name="gender"]:checked');
+      var fits = (gender && ideas[gender.value]) || [].concat(ideas.female || [], ideas.male || []);
+      var fresh = fits.filter(function (idea) { return idea !== lastIdea; });
+      lastIdea = fresh[Math.floor(Math.random() * fresh.length)] || '';
+      return lastIdea;
+    }
     if (enhance) enhance.addEventListener('click', function () {
-      var idea = description.value.trim() || (lastExample ? lastExample.name : '');
-      if (idea.length < 3) { description.focus(); return; }
+      var idea = description.value.trim() || (lastExample ? lastExample.name : ownIdea());
+      if (idea.length < 3) { showAlert(t.idea_short); description.focus({ preventScroll: true }); return; }
       var label = enhance.querySelector('span');
       enhance.disabled = true;
+      description.readOnly = true; // nothing typed meanwhile is lost under what comes back
       if (label) label.textContent = t.writing;
       showAlert('');
       send(studio.urls.enhance, 'POST', { idea: idea, language: language() }).then(function (res) {
@@ -586,6 +598,7 @@
         }
       }).catch(function (error) { showAlert(error.message); }).then(function () {
         enhance.disabled = false;
+        description.readOnly = false;
         if (label) label.textContent = t.write_for_me;
       });
     });
