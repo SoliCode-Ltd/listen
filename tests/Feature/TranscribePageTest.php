@@ -232,20 +232,15 @@ class TranscribePageTest extends TestCase
         $this->plan('starter', 900, 120, 30);
         $this->actingAs($this->member(0));
 
-        $this->plan('pro', 4900, 500, 120);
-
         $this->get(route('dashboard'))->assertOk()
             ->assertSee('<h2>'.__('transcribe.page.free_title').'</h2>', false)
             ->assertSee(__('transcribe.page.free_text', ['length' => '1 minute']))
-            // What the plans give, from the plans themselves, and the way to all of them: never one plan's checkout.
-            ->assertSee(__('transcribe.page.plan_minutes', ['minutes' => 120]))
-            ->assertSee(__('transcribe.page.plan_longest', ['length' => '2 hours']))
+            // The way to all the plans: never one plan's checkout.
             ->assertSee('class="pi-btn" href="'.route('pricing').'"', false);
 
         app()->setLocale('ar');
         $this->get(route('dashboard'))->assertOk()
-            ->assertSee(__('transcribe.page.free_text', ['length' => 'دقيقة واحدة'], 'ar'))
-            ->assertSee(__('transcribe.page.plan_longest', ['length' => 'ساعتين'], 'ar'));
+            ->assertSee(__('transcribe.page.free_text', ['length' => 'دقيقة واحدة'], 'ar'));
         app()->setLocale('en');
     }
 
@@ -255,7 +250,7 @@ class TranscribePageTest extends TestCase
 
         $this->get(route('dashboard'))->assertOk()
             ->assertSee(__('transcribe.page.free_text', ['length' => '1 minute']))
-            ->assertDontSee('class="pi-btn"', false)->assertDontSee(__('transcribe.page.plan_translate'));
+            ->assertDontSee('class="pi-btn"', false);
     }
 
     /** The search reads the words said (and the title), never the stored fields: "end" or a time does not match every transcript, "and/or" is found. */

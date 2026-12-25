@@ -342,8 +342,7 @@ html[dir="rtl"] .dub-toggle input:checked + .dub-switch::after { transform: tran
 .dub-rule li { display: grid; gap: .15rem; padding: .7rem .85rem; border-radius: 12px; background: var(--surface); border: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .dub-rule li b { font-size: .95rem; }
 .dub-rule li span { font-size: .9rem; color: color-mix(in oklab, var(--text) 72%, var(--muted)); }
-/* A tool the plan does not include (components/plan-invite): what is free now, what the plans add, the
-   way to them. One row while it fits; the button under the words when the card is narrow. */
+/* A tool the plan does not include (components/plan-invite): what is free now, and the way to the plans. */
 .pi-card {
   container-type: inline-size;
   margin: 0 0 1.5rem;
@@ -369,28 +368,12 @@ html[dir="rtl"] .dub-toggle input:checked + .dub-switch::after { transform: tran
 .pi-card.is-strong .pi-btn { border-color: transparent; background: var(--a); color: #fff; }
 .pi-card.is-strong .pi-btn:hover { background: color-mix(in oklab, var(--a) 88%, #000); }
 .pi-btn:focus-visible { outline: 3px solid color-mix(in oklab, var(--a) 45%, transparent); outline-offset: 2px; }
-.pi-plans {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.4rem;
-  padding: .75rem 1.2rem .8rem;
-  border-top: 1px solid color-mix(in oklab, var(--a) 14%, var(--line));
-  background: color-mix(in oklab, var(--a) 5%, var(--surface));
-  font-size: .9rem; line-height: 1.55;
-}
-.pi-plans strong { font-weight: 700; }
-.pi-plans ul { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.4rem; margin: 0; padding: 0; list-style: none; }
-.pi-plans li { display: inline-flex; align-items: baseline; gap: .4rem; margin: 0; line-height: 1.55; color: color-mix(in oklab, var(--text) 82%, var(--muted)); }
-.pi-plans svg { flex: none; align-self: flex-start; width: 18px; height: 18px; margin-top: .15em; fill: none; stroke: var(--a); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.pi-link { display: none; }
 @container (max-width: 520px) {
   .pi-row { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }
-  .pi-btn { display: none; }
-  .pi-card.is-strong .pi-btn { display: inline-flex; grid-column: 1 / -1; margin-top: .75rem; }
-  .pi-plans { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .8rem; padding: .35rem 1rem .8rem; }
-  .pi-card.is-strong .pi-plans { row-gap: .45rem; padding-top: .75rem; }
-  .pi-plans strong { align-self: center; }
-  .pi-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-text, var(--a)); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
-  .pi-card.is-strong .pi-link { display: none; }
-  .pi-plans ul { grid-column: 1 / -1; gap: .3rem 1.1rem; }
+  /* While something is free the way to the plans is a line under the words: the tool stays in view. */
+  .pi-btn { grid-column: 2; justify-self: start; margin-bottom: -.5rem; padding: 0; border-color: transparent; border-radius: 8px; text-decoration: underline; text-underline-offset: 4px; }
+  .pi-btn:hover { border-color: transparent; background: none; }
+  .pi-card.is-strong .pi-btn { grid-column: 1 / -1; justify-self: stretch; margin: .75rem 0 0; padding: .5rem 1.35rem; border-radius: 999px; text-decoration: none; }
 }
 .dub-ledger { margin-top: 2.2rem; padding-top: 2rem; border-top: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .page-card .dub-ledger h2, .dub-ledger h2 { margin: 0 0 .35rem; font-size: 1.4rem; font-weight: 800; line-height: 1.3; }

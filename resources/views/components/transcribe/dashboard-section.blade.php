@@ -102,16 +102,11 @@
       </div>
     @else
       @php
-        $plans = \App\Support\Transcription\TranscriptionAccess::onPlans();
+        $plans = \App\Support\Transcription\TranscriptionAccess::onSale();
         $inWords = fn (int $seconds): string => \App\Support\Transcription\Minutes::words($seconds);
       @endphp
       <x-plan-invite :title="__($account['free_try'] ? 'transcribe.page.free_title' : 'transcribe.page.used_title')"
         :text="$account['free_try'] ? __('transcribe.page.free_text', ['length' => $inWords((int) $account['free_try_seconds'])]) : ($plans ? __('transcribe.page.used_text') : null)"
-        :points="$plans ? [
-          __('transcribe.page.plan_minutes', ['minutes' => number_format($plans['minutes'])]),
-          __('transcribe.page.plan_longest', ['length' => $inWords($plans['longest_seconds'])]),
-          __('transcribe.page.plan_translate'),
-        ] : []"
         :url="$plans ? route('pricing') : null" :strong="! $account['free_try']"
         :used="$account['free_try'] ? ['title' => __('transcribe.page.used_title'), 'text' => $plans ? __('transcribe.page.used_text') : null] : null">
         <svg viewBox="0 0 24 24"><path d="M4 10v4M7.5 7v10M11 4.5v15M14.5 9H20M14.5 12.5H20M14.5 16H18"/></svg>

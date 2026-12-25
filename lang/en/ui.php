@@ -2519,7 +2519,6 @@ return [
 
     // The card for a tool the plan does not include (components/plan-invite.blade.php).
     'plan_invite' => [
-        'with' => 'With a plan',
         'see' => 'See plans',
     ],
     'dub' => [
@@ -2609,9 +2608,6 @@ return [
         'files_gone' => 'No longer available',
         'download' => 'Download',
         'free_title' => 'One free dub',
-        'plan_videos' => 'New videos every month',
-        'plan_longest' => 'Videos up to :length',
-        'plan_clean' => 'Downloads without the mark',
         'free_text' => 'Try it on a video of yours below. The free version carries a small Listen mark.',
         'js' => [
             'step_upload' => 'Upload',

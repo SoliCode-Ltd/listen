@@ -253,23 +253,9 @@ final class TranscriptionAccess
         ];
     }
 
-    /**
-     * What the plans on sale give, for the card a member without it sees: the fewest minutes a month
-     * and the longest recording. Null when none has it, and inside the Listen app, where plans are not sold.
-     *
-     * @return array{minutes: int, longest_seconds: int}|null
-     */
-    public static function onPlans(): ?array
+    /** Whether a plan on sale has it: where the way to the plans leads. Never inside the Listen app, where plans are not sold. */
+    public static function onSale(): bool
     {
-        if (InApp::hidesPlans() || ! self::planColumns()) {
-            return null;
-        }
-        $plans = rescue(fn () => Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)
-            ->where('transcription_enabled', true)->get(), collect(), false)->filter(fn (Plan $plan): bool => self::monthlyMinutes($plan) > 0);
-
-        return $plans->isEmpty() ? null : [
-            'minutes' => (int) $plans->min(fn (Plan $plan): int => self::monthlyMinutes($plan)),
-            'longest_seconds' => 60 * (int) $plans->max(fn (Plan $plan): int => self::maxFileMinutes($plan)),
-        ];
+        return ! InApp::hidesPlans() && self::nextPlanThatFits(null) !== null;
     }
 }

@@ -2516,7 +2516,6 @@ return [
 
     // The card for a tool the plan does not include (components/plan-invite.blade.php).
     'plan_invite' => [
-        'with' => 'مع الباقات',
         'see' => 'عرض الباقات',
     ],
     'dub' => [
@@ -2606,9 +2605,6 @@ return [
         'files_gone' => 'لم يعد متاحًا',
         'download' => 'تحميل',
         'free_title' => 'دبلجة واحدة مجانًا',
-        'plan_videos' => 'فيديوهات جديدة كل شهر',
-        'plan_longest' => 'فيديو حتى :length',
-        'plan_clean' => 'تحميل بدون الشعار',
         'free_text' => 'جرّبها على فيديو من عندك بالأسفل. على النسخة المجانية شعار إسمع صغير.',
         'js' => [
             'step_upload' => 'الرفع',

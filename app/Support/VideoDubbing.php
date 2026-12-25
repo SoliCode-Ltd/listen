@@ -285,15 +285,6 @@ final class VideoDubbing
     }
 
     /** The longest video this dub may be: the plan's, or the site's for a free one. */
-    /** The longest video a plan on sale takes, in seconds; null when no plan has dubbing. */
-    public static function longestOnPlans(): ?int
-    {
-        $plans = rescue(fn () => Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)
-            ->where('video_dubbing_enabled', true)->get(), collect(), false);
-
-        return $plans->isEmpty() ? null : (int) $plans->max(fn (Plan $plan): int => self::maxSeconds($plan, false));
-    }
-
     public static function maxSeconds(?Plan $plan, bool $free): int
     {
         $site = self::freeMaxSeconds();

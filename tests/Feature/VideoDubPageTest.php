@@ -264,8 +264,8 @@ class VideoDubPageTest extends TestCase
         // No dub made yet: one to try, never "your free dub is below".
         $this->actingAs($member)->get(route('dashboard'))->assertOk()
             ->assertSee('data-plan-invite', false)->assertSee(__('ui.dub.free_title'))->assertSee(__('ui.dub.free_text'))
-            // No plan with dubbing is on sale here: the card promises none.
-            ->assertDontSee(__('ui.dub.plan_clean'));
+            // No plan with dubbing is on sale here: the card leads to none.
+            ->assertDontSee('class="pi-btn"', false);
 
         VideoDub::query()->create(['user_id' => $member->id, 'status' => VideoDub::READY, 'is_free' => true, 'dialect' => 'ar-EG', 'voice' => 'Kore', 'video_seconds' => 20]);
         $this->actingAs($member)->get(route('dashboard'))->assertOk()

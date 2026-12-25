@@ -1,13 +1,13 @@
 {{--
-  A tool the member's plan does not include (speech to text, dubbing): what they can do now, what the
-  plans add, and the way to the plans. One card on the dashboard's tabs, styled in css/dub-studio.css.
+  A tool the member's plan does not include (speech to text, dubbing): what they can do now and the
+  way to the plans, nothing more. One card on the dashboard's tabs, styled in css/dub-studio.css.
 
-  title, text: what is theirs now (the free try, or that it is used). points: what a plan adds; url:
-  the plans. Both empty inside the Listen app, where plans are not sold, and when no plan has the tool.
+  title, text: what is theirs now (the free try, or that it is used). url: the plans; none inside the
+  Listen app, where plans are not sold, and when no plan on sale has the tool.
   strong: nothing free is left, so the way to the plans is the main button. used: the title and text
   for when the free try is used while the page is open (ListenPlanInvite). The slot is the tool's icon.
 --}}
-@props(['title', 'text' => null, 'points' => [], 'url' => null, 'strong' => false, 'used' => null])
+@props(['title', 'text' => null, 'url' => null, 'strong' => false, 'used' => null])
 <section {{ $attributes->merge(['class' => 'pi-card'.($strong ? ' is-strong' : '')]) }} data-plan-invite @if($used) data-used="{{ json_encode($used, JSON_UNESCAPED_UNICODE) }}" @endif>
   <div class="pi-row">
     <span class="pi-mark" aria-hidden="true">{{ $slot }}</span>
@@ -19,18 +19,6 @@
       <a class="pi-btn" href="{{ $url }}">{{ __('ui.plan_invite.see') }}</a>
     @endif
   </div>
-  @if($url && $points !== [])
-    <div class="pi-plans">
-      <strong>{{ __('ui.plan_invite.with') }}</strong>
-      {{-- On a narrow card, while something is free, the button above gives its place to this link: the tool stays in view. --}}
-      <a class="pi-link" href="{{ $url }}">{{ __('ui.plan_invite.see') }}</a>
-      <ul>
-        @foreach($points as $point)
-          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.4 8.6 14 15 6.8"/></svg><span>{{ $point }}</span></li>
-        @endforeach
-      </ul>
-    </div>
-  @endif
 </section>
 @once
   <script>

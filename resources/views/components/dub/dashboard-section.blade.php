@@ -76,14 +76,8 @@
       </div>
     @elseif($dub['state'] === 'free')
       {{-- Any other state has the studio's own panel below: what stands in the way, and the way on. --}}
-      @php $longest = \App\Support\VideoDubbing::longestOnPlans(); @endphp
       <x-plan-invite :title="__('ui.dub.free_title')" :text="__('ui.dub.free_text')"
-        :points="$longest ? [
-          __('ui.dub.plan_videos'),
-          __('ui.dub.plan_longest', ['length' => \App\Support\Transcription\Minutes::words($longest)]),
-          __('ui.dub.plan_clean'),
-        ] : []"
-        :url="$longest ? route('pricing') : null">
+        :url="\App\Support\VideoDubbing::cheapestPlan() ? route('pricing') : null">
         <svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></svg>
       </x-plan-invite>
     @endif
