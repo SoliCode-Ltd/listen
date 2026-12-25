@@ -39,7 +39,7 @@ use Illuminate\Support\HtmlString;
  * What members generated from their monthly allowance in the dashboard and the
  * browser extension. The list has one row per member; a member's page lists each
  * of their credit periods (Pages\MemberUsage), and a period opens on its own page.
- * Demo generations and premium pack characters are counted elsewhere.
+ * Free voices and premium pack characters are counted elsewhere.
  */
 class UsageCounterResource extends Resource
 {
@@ -290,7 +290,7 @@ class UsageCounterResource extends Resource
                         ->state(fn (UsageCounter $record): string => self::planNow($record)?->name ?? 'Free'),
                 ]),
             Section::make(fn (UsageCounter $record): string => 'Usage in '.$record->monthLabel())
-                ->description('Generations in the dashboard and the browser extension that counted against the monthly allowance. Demo generations and premium pack characters are not included; failed generations are given back.')
+                ->description('Generations in the dashboard and the browser extension that counted against the monthly allowance. Free voices and premium pack characters are not included; failed generations are given back.')
                 ->columns(3)
                 ->schema([
                     TextEntry::make('total_chars')

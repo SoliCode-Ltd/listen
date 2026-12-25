@@ -19,6 +19,9 @@ use App\Support\InApp\InApp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Testing\TestResponse;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -368,6 +371,26 @@ class OldDemoAddressTest extends TestCase
     // ──────────────────────────────────────────────────────────────────
 
     /** One temporary redirect to exactly this address, that no cache or search engine keeps. */
+    public function test_the_sites_main_buttons_and_an_invitation_lead_to_the_studio_and_not_to_a_checkout_left_before(): void
+    {
+        $this->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class]);
+        $left = url('/en/billing?plan=creator&billing_cycle=monthly');
+        foreach (['next=studio', 'ref=FRIEND99'] as $query) {
+            $this->withSession(['url.intended' => $left])->get($this->localizedRoute('register').'?'.$query)->assertOk()
+                ->assertSessionHas('url.intended', route('dashboard'));
+        }
+
+        // Any other way to sign-up keeps where the visitor was going, and a plan chosen now wins.
+        $this->withSession(['url.intended' => $left])->get($this->localizedRoute('register'))->assertOk()->assertSessionHas('url.intended', $left);
+        Plan::factory()->create(['slug' => 'creator', 'price_cents' => 1900, 'is_active' => true]);
+        $this->withSession(['url.intended' => url('/en/dashboard')])->get($this->localizedRoute('register').'?plan=creator&ref=FRIEND99')->assertOk()
+            ->assertSessionHas('url.intended', fn (string $address): bool => str_starts_with($address, route('billing.page')) && str_contains($address, 'plan=creator'));
+
+        foreach (['landing', 'pricing', 'samples'] as $page) {
+            $this->assertStringContainsString("route('register', ['next' => 'studio'])", (string) file_get_contents(resource_path("views/{$page}.blade.php")), $page);
+        }
+    }
+
     private function assertSentTo(string $address, TestResponse $response, string $who = ''): TestResponse
     {
         $this->assertSame(302, $response->getStatusCode(), $who);

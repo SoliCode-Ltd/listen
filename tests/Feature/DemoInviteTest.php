@@ -9,6 +9,7 @@ use App\Models\SiteSetting;
 use App\Models\UsageCounter;
 use App\Models\User;
 use App\Models\Voice;
+use App\Services\Auth\EmailVerificationMailer;
 use App\Services\PlanAccessService;
 use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\Tts\GeminiKeyManager;
@@ -17,6 +18,7 @@ use App\Support\Auth\DeviceCookie;
 use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
 use App\Support\FreeAllowance;
+use App\Support\FreeMember;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -106,13 +108,32 @@ class DemoInviteTest extends TestCase
         $this->studio($user)->assertSee('<strong dir="ltr" data-free-left>1</strong>', false)->assertDontSee('id="generateBtn" type="submit"  hidden', false);
     }
 
-    public function test_credits_too_few_for_a_second_of_voice_do_not_hide_the_free_characters(): void
+    public function test_a_few_gift_credits_do_not_hide_the_free_characters(): void
     {
-        foreach ([0 => true, 1 => true, 14 => true, 15 => false, 500 => false] as $credits => $offered) {
+        // Up to ten seconds of voice (150 credits): too little for most texts, so the free characters come first.
+        foreach ([0 => true, 14 => true, 15 => true, 149 => true, 150 => false, 500 => false] as $credits => $offered) {
             $user = $this->member();
             UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $credits]);
             $page = $this->studio($user);
             $offered ? $page->assertSee(self::CARD, false) : $page->assertDontSee(self::CARD, false);
+        }
+    }
+
+    public function test_the_few_credits_are_used_once_the_free_characters_are(): void
+    {
+        $user = $this->member();
+        UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 100]);
+        $this->used($user, 300);
+
+        $this->studio($user)->assertDontSee(self::CARD, false)->assertDontSee(__('ui.demo_invite.used_up'))
+            ->assertSee('id="generateBtn" type="submit" >', false);
+    }
+
+    public function test_credits_that_were_paid_for_come_first_to_the_last_second(): void
+    {
+        foreach ([['pack', 0], ['monthly', 20]] as [$mode, $extra]) {
+            $this->assertFalse(FreeMember::hasFewCredits(['mode' => $mode, 'remaining_chars' => 15, 'extra_chars' => $extra]));
+            $this->assertTrue(FreeMember::hasFewCredits(['mode' => $mode, 'remaining_chars' => 14, 'extra_chars' => $extra]));
         }
     }
 
@@ -274,6 +295,13 @@ class DemoInviteTest extends TestCase
 
         $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee(self::CARD, false)
             ->assertSee(__('ui.demo_invite.confirm_title'))->assertDontSee(__('ui.verify_email.studio_notice_title'));
+
+        // With nothing left it promises nothing, and nor does the page they land on once it is confirmed.
+        $this->used($user, 300);
+        $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee('to finish setting up your account.')
+            ->assertDontSee(__('ui.verify_email.studio_notice_title'))->assertDontSee('to start making free voices');
+        $this->actingAs($user)->get(app(EmailVerificationMailer::class)->verificationUrl($user))
+            ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => __('ui.verify_email.verified_plain')]);
     }
 
     public function test_the_card_is_in_arabic_on_the_arabic_site(): void

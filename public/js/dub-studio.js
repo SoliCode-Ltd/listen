@@ -504,7 +504,7 @@
           });
         }).then(function (r) {
           if (r.xhr.status !== 202) return Promise.reject(r);
-          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; syncAllowance(); }
+          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; }
           chosen = null;
           follow(r.body);
         });

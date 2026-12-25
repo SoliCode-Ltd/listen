@@ -2241,7 +2241,7 @@
             @if(session('error'))<div class="error">{{ session('error') }}</div>@endif
             @if($errors->any())<div class="error">{{ $errors->first() }}</div>@endif
             {{-- Everything free waits for a confirmed email: what to do, with a button for a new link. --}}
-            @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => empty($demoInvite) ? __('ui.verify_email.studio_notice_title') : __('ui.demo_invite.confirm_title')])
+            @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => empty($demoInvite) ? __('ui.verify_email.studio_notice_title') : __('ui.demo_invite.confirm_title'), 'verifyEmailPlain' => empty($demoInvite) && (int) ($usageSnapshot['remaining_chars'] ?? 0) < \App\Support\Credits::PER_SECOND])
           </div>
         @endif
     <section id="commandCenterSection" class="dashboard-panel {{ $dashboardStartSection === 'commandCenterSection' ? 'active' : '' }}" data-dashboard-section>
@@ -3356,7 +3356,7 @@
   @includeWhen($inviteFriends ?? false, 'referral.popup')
   @include('components.listen-rating')
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
-  @if(!empty($demoInvite) || !empty($voiceDesign['demo']) || ($demoAgent ?? null))<script src="{{ asset('js/demo-device.js') }}?v={{ filemtime(public_path('js/demo-device.js')) }}"></script>@endif
+  @if($freeMember ?? false)<script src="{{ asset('js/demo-device.js') }}?v={{ filemtime(public_path('js/demo-device.js')) }}"></script>@endif
 
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>
@@ -5459,15 +5459,8 @@
       return message || fallback;
     }
 
-    @if(!empty($demoInvite))
-    // ---------- A voice from the free characters (App\Support\DemoInvite) ----------
-    const freeText = {{ \Illuminate\Support\Js::from([
-      'required' => __('ui.demo.text_required'),
-      'title_started' => __('ui.demo_invite.title_started'),
-      'confirm_email' => __('ui.demo_invite.confirm_email'),
-    ]) }};
-    let freeCharsLeft = {{ (int) $demoInvite['left'] }};
-
+    @if($freeMember ?? false)
+    // ---------- What is free (App\Support\FreeMember) ----------
     async function askFreeVoice(url, body) {
       const device = (await window.ListenDemoDevice?.headers()) || {};
       const response = await listenFetchWithFreshCsrf(url, {
@@ -5483,6 +5476,17 @@
     function tellFreeQuota(quota) {
       if (quota) document.dispatchEvent(new CustomEvent('listen:demo-quota', { detail: quota }));
     }
+    @endif
+
+    @if(!empty($demoInvite))
+    // ---------- A voice from the free characters (App\Support\DemoInvite) ----------
+    const freeText = {{ \Illuminate\Support\Js::from([
+      'required' => __('ui.demo.text_required'),
+      'title_started' => __('ui.demo_invite.title_started'),
+      'confirm_email' => __('ui.demo_invite.confirm_email'),
+    ]) }};
+    let freeCharsLeft = {{ (int) $demoInvite['left'] }};
+
     document.addEventListener('listen:demo-quota', (event) => showFreeQuota(event.detail));
 
     // "Share" beside the thumbs, for the free voice just made.
@@ -5533,6 +5537,7 @@
         // Nothing free left: the one button now leads to the plans.
         if (charCounter) charCounter.hidden = true;
         generateBtn.hidden = true;
+        document.getElementById('sampleTexts')?.remove();
         showFreeTooLong(false);
         document.getElementById('freeUsedUp').hidden = false;
         return;
@@ -5631,14 +5636,18 @@
 
     contentInput?.addEventListener('input', () => { freeTextRead = false; checkFreeLength(); });
     checkFreeLength();
-    // Another account of theirs may have used some: the true number is asked for as the page opens.
-    (async () => {
-      try { tellFreeQuota((await askFreeVoice(@json(route('demo.quota')), new FormData())).data?.quota); } catch (error) { /* the voice asks again */ }
-    })();
     // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).
     document.querySelector('.verify-email-form')?.addEventListener('submit', () => {
       try { if (contentInput?.value.trim()) sessionStorage.setItem(studioDraftKey, JSON.stringify({ content: contentInput.value, title: '' })); } catch (error) {}
     });
+    @endif
+
+    @if($freeMember ?? false)
+    // The true number is asked for as the page opens: another account of theirs may have used some. The
+    // device goes with it, so it is noted for every free member, with characters left or not (DemoLinkedAccounts).
+    (async () => {
+      try { tellFreeQuota((await askFreeVoice(@json(route('demo.quota')), new FormData())).data?.quota); } catch (error) { /* the voice asks again */ }
+    })();
     @endif
 
     @if(($freeMember ?? false) && ! $noVoiceNow)
@@ -5925,6 +5934,10 @@
       contentInput.value = String(draft.content);
       const titleInput = document.getElementById('voiceTitle');
       if (titleInput && !titleInput.value && draft.title) titleInput.value = String(draft.title);
+      @if($freeMember ?? false)
+      const readyTexts = document.getElementById('sampleTexts');
+      if (readyTexts) readyTexts.hidden = true; // they have a text of their own
+      @endif
       @if(!empty($demoInvite)) checkFreeLength(); @endif
     })();
 

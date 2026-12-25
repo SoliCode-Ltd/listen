@@ -213,6 +213,15 @@ class VideoDubPageTest extends TestCase
         }
     }
 
+    public function test_the_dubbing_script_calls_nothing_the_removed_demo_page_had(): void
+    {
+        // The demo page's own functions: a call to one of them after a dub was accepted looked like a failure.
+        $script = (string) file_get_contents(public_path('js/dub-studio.js'));
+        foreach (['syncAllowance', 'updateDemoQuota', 'demoQuota'] as $gone) {
+            $this->assertStringNotContainsString($gone, $script);
+        }
+    }
+
     public function test_a_free_members_studio_has_the_free_dub_beside_text_to_speech(): void
     {
         $user = User::factory()->create(['email_verified_at' => now(), 'subscription_status_checked_at' => now()]);

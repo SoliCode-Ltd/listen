@@ -48,7 +48,7 @@ class SystemInfo extends Page
                 'Billing Grace Days' => config('listen.billing.grace_days'),
                 'Subscription Sync TTL (min)' => config('listen.billing.subscription_sync_ttl_minutes'),
                 'Free Characters per Member' => DemoAllowance::chars(),
-                'Demo User Char Allowance' => config('listen.demo.user_char_allowance'),
+                'Free Characters For Each Person' => config('listen.demo.user_char_allowance'),
             ],
             'disk' => [
                 'Storage Path' => storage_path(),

@@ -34,9 +34,13 @@ final class FreeMember
         return strtolower(trim((string) ($plan?->slug ?? 'free'))) === 'free';
     }
 
+    /** What is left of gift credits when it makes no more than a short sentence: ten seconds of voice. */
+    public const FEW_CREDITS = 10 * Credits::PER_SECOND;
+
     /**
-     * On the free plan with less than a second of voice in credits (gifts and packs
-     * included): the studio works with the free characters then.
+     * On the free plan with no credits to speak of: the studio works with the free characters then,
+     * and the few gift credits left wait for them to be used. Credits that were paid for (a pack,
+     * extra credits) come first, down to the last second.
      */
     public static function withoutCredits(?User $user): bool
     {
@@ -44,9 +48,16 @@ final class FreeMember
             return false;
         }
         $id = (int) $user->id;
-        $snapshot = UsageSnapshot::for($id, app(PlanAccessService::class)->resolveQuotaPlanForUserId($id), CreditPeriod::counter($id));
 
-        return (int) ($snapshot['remaining_chars'] ?? 0) < Credits::PER_SECOND;
+        return self::hasFewCredits(UsageSnapshot::for($id, app(PlanAccessService::class)->resolveQuotaPlanForUserId($id), CreditPeriod::counter($id)));
+    }
+
+    /** @param  array<string, mixed>  $snapshot  UsageSnapshot::for, of a member on the free plan */
+    public static function hasFewCredits(array $snapshot): bool
+    {
+        $paidFor = ($snapshot['mode'] ?? '') !== 'monthly' || (int) ($snapshot['extra_chars'] ?? 0) > 0;
+
+        return (int) ($snapshot['remaining_chars'] ?? 0) < ($paidFor ? Credits::PER_SECOND : self::FEW_CREDITS);
     }
 
     /**

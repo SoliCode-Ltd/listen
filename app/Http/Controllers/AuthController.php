@@ -189,8 +189,15 @@ class AuthController extends Controller
 
             return;
         }
-        $slug = trim((string) $request->query('plan', ''));
+        $slug = $request->query('plan');
+        $slug = is_string($slug) ? trim($slug) : '';
         if ($slug === '') {
+            // From the main button of the home, pricing and samples pages, or a friend's invitation: the
+            // studio, where the free characters are, and not a checkout they opened before and left.
+            if ($request->query('next') === 'studio' || filled($request->query('ref'))) {
+                $request->session()->put('url.intended', route('dashboard'));
+            }
+
             return;
         }
         $plan = Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->where('slug', $slug)->first();

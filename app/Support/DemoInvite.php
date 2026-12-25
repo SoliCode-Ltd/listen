@@ -6,7 +6,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 
 /**
- * The free characters, for a member on the free plan with no credits to spend: the
+ * The free characters, for a member on the free plan with next to no credits: the
  * studio makes their voices with these, on the website and in the apps. (Until
  * December 2026 they were used on a page of their own, /demo.)
  *

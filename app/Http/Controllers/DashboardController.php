@@ -166,7 +166,7 @@ class DashboardController extends Controller
         // The free characters, while any are left: the studio makes a voice with them before it speaks of
         // plans, and with every premium option too, whether or not a plan is on sale now.
         $premiumProvider = VoiceCatalog::preferredProviderForTier(VoiceTier::HD);
-        $demoInvite = $freeMember && $outOfCredits
+        $demoInvite = $freeMember && FreeMember::hasFewCredits($usageSnapshot)
             ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0), null)
             : null;
         $planShowcase = $planShowcase || $demoInvite !== null;

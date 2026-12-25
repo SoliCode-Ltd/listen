@@ -107,6 +107,12 @@
   .ref-gift-fab__icon svg { width: 22px; height: 22px; }
 }
 
+/* The voice just made is docked at the bottom of the studio, where the button would lie over its player:
+   on narrower screens the button steps aside while it is there. */
+@media (max-width: 1100px) {
+  body:has(#generateVoiceSection.active #generatedAudioWrap[style*="block"]) .ref-gift-fab { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ref-gift-fab,
   .ref-gift-fab__icon,

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralQualificationService;
+use App\Support\DemoAllowance;
 use App\Support\EmailVerification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -98,7 +99,7 @@ class EmailVerificationController extends Controller
         $free = $this->onTheFreePlan($viewer);
         $message = match (true) {
             $already => __('ui.verify_email.already_verified'),
-            $free => __('ui.verify_email.verified'),
+            $free && rescue(fn (): bool => DemoAllowance::quota($viewer, $request)['total_remaining_chars'] > 0, true) => __('ui.verify_email.verified'),
             default => __('ui.verify_email.verified_plain'),
         };
 

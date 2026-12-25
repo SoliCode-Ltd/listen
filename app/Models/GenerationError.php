@@ -65,7 +65,7 @@ class GenerationError extends Model
         return [
             self::SOURCE_DASHBOARD => 'Dashboard',
             self::SOURCE_EXTENSION => 'Extension',
-            self::SOURCE_DEMO => 'Demo',
+            self::SOURCE_DEMO => 'Free voice',
             self::SOURCE_VOICE_CLONING => 'Voice cloning',
             self::SOURCE_FALLBACK => 'Backup voice used',
             self::SOURCE_API => 'Developer API',

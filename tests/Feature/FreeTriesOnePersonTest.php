@@ -129,6 +129,25 @@ class FreeTriesOnePersonTest extends TestCase
             ->assertViewHas('demoAgent', fn (?array $call): bool => ($call['free_left'] ?? null) === 120);
     }
 
+    public function test_the_device_is_noted_even_when_nothing_is_left_so_a_private_window_starts_nothing_again(): void
+    {
+        $first = $this->member('one@example.com', '198.51.100.10');
+        $this->voice($first, 300);
+
+        // Nothing is left to offer, and the page still sends the device it is opened on.
+        $page = $this->dashboard($first, self::BROWSER)->assertViewHas('demoInvite', null)->assertSee('js/demo-device.js', false);
+        $this->assertStringContainsString('askFreeVoice('.json_encode(route('demo.quota')).', new FormData())', (string) $page->getContent());
+        $device = [DemoLinkedAccounts::DEVICE_HEADER => hash('sha256', 'one laptop'), DemoLinkedAccounts::TOUCH_HEADER => '0'];
+        $this->withHeaders($device)->ask($first, 'demo.quota')->assertOk();
+
+        // The same laptop, in a private window: another browser id, another inbox, another network.
+        $this->app->forgetInstance(DemoLinkedAccounts::class);
+        $second = $this->member('someone.else@example.org', '203.0.113.77');
+        $this->defaultCookies = [];
+        $this->withCredentials()->withCookie(DeviceCookie::NAME, self::OTHER)->withHeaders($device)->actingAs($second->fresh())
+            ->postJsonLocalizedRoute('demo.quota', [])->assertOk()->assertJsonPath('quota.total_remaining_chars', 0);
+    }
+
     // An account made with an outside sign-in or in the app: nothing about its browser is known yet.
     private function member(string $email, string $ip): User
     {
