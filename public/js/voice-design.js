@@ -342,8 +342,11 @@
     function refreshLimits() {
       var kind = '';
       if (studio.demo) {
-        // The free take: once it is had, or with too few free characters left for its line.
-        kind = studio.demo_used ? 'demo' : (Number(studio.free_left || 0) < Number((studio.limits || {}).line_min || 0) ? 'free_chars' : '');
+        // The free take: once it is had, or with none or too few of the free characters left for its line.
+        var left = Number(studio.free_left || 0);
+        kind = studio.demo_used ? 'demo' : (left <= 0 ? 'free_none' : (left < Number((studio.limits || {}).line_min || 0) ? 'free_chars' : ''));
+        var lineNote = q('[data-vd-line-note]');
+        if (lineNote) lineNote.hidden = !!kind;
       } else {
         if (!studio.allowed) return;
         var monthly = Number(studio.monthly || 0);
@@ -373,7 +376,7 @@
       var again = q('[data-vd-again]');
       if (again && studio.demo) again.hidden = !!kind;
       var link = q('[data-vd-limit-link]');
-      if (link) link.hidden = kind !== 'demo' && kind !== 'free_chars' && kind !== 'total';
+      if (link) link.hidden = kind !== 'demo' && kind !== 'free_chars' && kind !== 'free_none' && kind !== 'total';
     }
     function card(voice, fresh) {
       var el = document.createElement('article');
@@ -610,7 +613,10 @@
       if (left === null || left === undefined || isNaN(Number(left))) return;
       studio.free_left = Math.max(0, Number(left));
       var line = (root.closest('[data-dashboard-section]') || root).querySelector('[data-vd-free-left]');
-      if (line) line.textContent = String(line.getAttribute('data-pattern') || ':count').replace(':count', studio.free_left.toLocaleString('en-US'));
+      if (line) {
+        line.textContent = String(line.getAttribute('data-pattern') || ':count').replace(':count', studio.free_left.toLocaleString('en-US'));
+        line.parentNode.hidden = studio.free_left <= 0; // the notice in the form says they are used
+      }
       if (!designing) refreshLimits();
     });
 
@@ -681,6 +687,13 @@
 
     counters();
     grow();
+    // Measured while its section is not open, the box comes out too small: again when it opens, or its width changes.
+    var measuredAt = description.clientWidth;
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      if (description.clientWidth === measuredAt) return;
+      measuredAt = description.clientWidth;
+      if (measuredAt) grow();
+    }).observe(description);
   }
 
   function boot() { document.querySelectorAll('[data-vd]').forEach(init); }

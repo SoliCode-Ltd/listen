@@ -230,6 +230,16 @@ class BillingController extends Controller
         // In a failed renewal's grace days the member can cancel too: the plan then ends now.
         $cancelEndsNow = $this->cancelEndsNow($user, $subscription);
 
+        $defaultPaymentMethod = $this->loadDefaultPaymentMethod($user, $stripeReady, $stripeValid ? $subscription : null);
+        $trialNotice = $this->trialNotice($user, $locale);
+        $invoices = array_merge($stripeInvoices['rows'], $this->cardPurchaseReceipts($user, $countryContext, $locale), $this->manualPaymentReceipts($user, $locale));
+        // On the free plan and nothing was ever bought, booked or saved: there is no subscription to
+        // manage, so the page is one card. Everyone else keeps the page with its invoices and notices.
+        if ((int) ($accessPlan?->price_cents ?? 0) <= 0 && ! $accessPlan?->isPack() && ! $subscription && $manual === null && $local?->plan?->price_cents <= 0
+            && ! $scheduled && ! $trialNotice && ! $defaultPaymentMethod && $invoices === [] && empty($stripeInvoices['failed'])) {
+            return view('manage-subscription-free');
+        }
+
         return view('manage-subscription', [
             'activePlan' => $accessPlan,
             'activePlanName' => $accessPlan
@@ -238,8 +248,8 @@ class BillingController extends Controller
             'activeTierLabel' => VoiceTier::label($this->planAccessService->resolveTierForPlan($accessPlan)),
             'stripeReady' => $stripeReady,
             'stripeKey' => $stripeKey,
-            'defaultPaymentMethod' => $this->loadDefaultPaymentMethod($user, $stripeReady, $stripeValid ? $subscription : null),
-            'invoices' => array_merge($stripeInvoices['rows'], $this->cardPurchaseReceipts($user, $countryContext, $locale), $this->manualPaymentReceipts($user, $locale)),
+            'defaultPaymentMethod' => $defaultPaymentMethod,
+            'invoices' => $invoices,
             'billing' => $this->billingSummary($user, $subscription, $stripeValid, $manual, $stripeInvoices['last_paid'], $upcomingCharge, $locale),
             'hasCancelableSubscription' => ($stripeValid && ! $onGracePeriod) || $cancelEndsNow,
             'cancelEndsNow' => $cancelEndsNow,
@@ -261,7 +271,7 @@ class BillingController extends Controller
             'subscriptionEndsAt' => $onGracePeriod && $subscription?->ends_at ? $this->formatCarbonDate($subscription->ends_at) : null,
             'subscriptionRenewsAt' => $periodEnd ? $this->formatCarbonDate($periodEnd) : null,
             'upcomingCharge' => $upcomingCharge,
-            'trialNotice' => $this->trialNotice($user, $locale),
+            'trialNotice' => $trialNotice,
             // Once Stripe has ended the subscription, a card update pays nothing: the
             // plan still stays on until the date the member was told.
             'paymentGraceNotice' => $inGrace ? __($cardPaymentMissing ? 'ui.manage_subscription.payment_grace_notice' : 'ui.manage_subscription.payment_grace_ended_notice', [
@@ -2264,7 +2274,7 @@ class BillingController extends Controller
                 'error' => $exception->getMessage(),
             ]);
 
-            return ['rows' => [], 'last_paid' => null];
+            return ['rows' => [], 'last_paid' => null, 'failed' => true];
         }
     }
 

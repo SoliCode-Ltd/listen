@@ -55,30 +55,6 @@
 .vc-notice p { margin: 0; flex: 1; min-width: 0; font-weight: 600; line-height: 1.7; }
 .vc-notice .btn { flex: none; min-height: 44px; white-space: nowrap; }
 
-/* ---------- A plan without it ---------- */
-.vc-upgrade {
-  display: grid; justify-items: center; gap: .8rem; padding: clamp(1.5rem, 3vw, 2.25rem) clamp(1.1rem, 3vw, 2rem);
-  border-radius: var(--card-radius, 20px); text-align: center;
-  border: 1px solid color-mix(in oklab, var(--a) 40%, var(--line));
-  background:
-    radial-gradient(60% 60% at 50% 0%, color-mix(in oklab, var(--a) 12%, transparent), transparent 70%),
-    var(--surface2, var(--surface));
-}
-.vc-upgrade-mark {
-  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; color: #fff;
-  background: linear-gradient(135deg, var(--a), color-mix(in oklab, var(--a) 45%, #c084fc));
-}
-.vc-upgrade-mark svg { width: 30px; height: 30px; display: block; }
-.vc-upgrade h2 { margin: .2rem 0 0; max-width: 26rem; font-size: clamp(1.25rem, 2.2vw, 1.5rem); line-height: 1.4; }
-.vc-upgrade > p { margin: 0; max-width: 46ch; color: var(--muted); line-height: 1.7; }
-.vc-upgrade .features-list {
-  display: grid; gap: .55rem; width: min(100%, 30rem); margin: .2rem 0 0; padding: .9rem 1rem; list-style: none; text-align: start;
-  border: 1px solid var(--line); border-radius: var(--vc-panel-radius); background: var(--surface);
-}
-.vc-upgrade .features-list li { display: flex; align-items: flex-start; gap: .6rem; margin: 0; line-height: 1.6; }
-.vc-upgrade .features-list svg { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--a); }
-.vc-upgrade .btn { min-height: 50px; min-width: 12rem; margin-top: .3rem; padding-inline: 1.6rem; }
-
 /* ---------- The studio: the form beside the stage ---------- */
 .vc-create-panel { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 1.25rem; align-items: start; }
 .vc-form-card {
@@ -437,7 +413,7 @@
   .vc-script-toolbar { align-items: flex-start; }
   #vcConsentScript, #vcConsentScript[dir="rtl"] { font-size: 1.05rem; line-height: 1.85; }
   .vc-notice { flex-direction: column; align-items: stretch; }
-  .vc-notice .btn, .vc-upgrade .btn, .vc-empty .btn { width: 100%; }
+  .vc-notice .btn, .vc-empty .btn { width: 100%; }
   .vc-actions-row #vcBackStep { padding-inline: 1rem; }
 }
 

@@ -57,6 +57,10 @@
     $planName = $plan ? ($plan->getLocalizedName($locale) ?: $plan->name) : __('app.plan.free');
     $left = max(0, (int) ($usage['remaining_chars'] ?? 0));
     $total = max(0, (int) ($usage['plan_chars'] ?? 0));
+    // A free member's free characters stand in for credits they do not have (AppShellController::freeCharacters).
+    if ($free) {
+      [$left, $total] = [$free['left'], $free['limit']];
+    }
     $usedPercent = $total > 0 ? max(0, min(100, (int) round(($total - min($left, $total)) / $total * 100))) : 0;
     $packEnds = ! empty($usage['pack_expires_at'])
       ? \Illuminate\Support\Carbon::parse($usage['pack_expires_at'])->locale($locale)->translatedFormat('j F Y')
@@ -87,19 +91,24 @@
         <span class="acct-plan">{{ $planName }}</span>
       </div>
       <div class="acct-credits">
-        <strong dir="ltr">{{ number_format($left) }}</strong>
-        <span>{{ __('app.plan.credits_left') }}</span>
+        <strong dir="ltr" @if($free) data-free-left @endif>{{ number_format($left) }}</strong>
+        <span>{{ $free ? __('app.plan.free_left') : __('app.plan.credits_left') }}</span>
       </div>
       @if($total > 0)
-        <div class="acct-bar" role="img" aria-label="{{ $usedPercent }}%"><i style="width: {{ $usedPercent }}%"></i></div>
-        <p class="acct-used">{{ __('app.plan.used', ['used' => number_format($total - min($left, $total)), 'total' => number_format($total)]) }}</p>
+        <div class="acct-bar" role="img" aria-label="{{ $usedPercent }}%" @if($free) data-free-bar @endif><i style="width: {{ $usedPercent }}%"></i></div>
+        <p class="acct-used" @if($free) data-free-used="{{ __('app.plan.free_used') }}" @endif>{{ __($free ? 'app.plan.free_used' : 'app.plan.used', ['used' => number_format($total - min($left, $total)), 'total' => number_format($total)]) }}</p>
       @endif
-      @if($packEnds || $renewsOn)
+      @if($packEnds || $renewsOn || $giftUntil || ($free['credits'] ?? 0) > 0)
         <ul class="acct-facts">
+          @if(($free['credits'] ?? 0) > 0)
+            <li><span>{{ __('app.plan.credits_left') }}</span><b dir="ltr">{{ number_format($free['credits']) }}</b></li>
+          @endif
           @if($packEnds)
             <li><span>{{ __('app.plan.ends') }}</span><b>{{ $packEnds }}</b></li>
           @elseif($renewsOn)
             <li><span>{{ __('app.plan.renews') }}</span><b>{{ $renewsOn }}</b></li>
+          @elseif($giftUntil)
+            <li><span>{{ __('app.plan.gift_until') }}</span><b>{{ $giftUntil }}</b></li>
           @endif
         </ul>
       @endif
@@ -129,5 +138,32 @@
   </main>
 
   @include('components.scripts', ['noSupportChat' => true])
+  @if($free)
+    {{-- One person's accounts share the free characters, and only the page knows the device: the true number, as in the studio. --}}
+    <script src="{{ asset('js/demo-device.js') }}?v={{ filemtime(public_path('js/demo-device.js')) }}"></script>
+    <script>
+      (async function () {
+        try {
+          var device = (await window.ListenDemoDevice?.headers()) || {};
+          var response = await fetch(@json(route('demo.quota')), {
+            method: 'POST',
+            headers: Object.assign({ 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': @json(csrf_token()) }, device),
+          });
+          var quota = response.ok ? (await response.json()).quota : null;
+          if (!quota) return;
+          var left = Math.max(0, Number(quota.total_remaining_chars) || 0);
+          var limit = Math.max(1, (Number(quota.limit_chars) || 0) + (Number(quota.reward_chars_earned) || 0), left);
+          var number = function (n) { return n.toLocaleString('en-US'); };
+          var percent = Math.round((limit - left) / limit * 100) + '%';
+          document.querySelector('[data-free-left]').textContent = number(left);
+          var bar = document.querySelector('[data-free-bar]');
+          bar.setAttribute('aria-label', percent);
+          bar.firstElementChild.style.width = percent;
+          var used = document.querySelector('[data-free-used]');
+          used.textContent = used.dataset.freeUsed.replace(':used', number(limit - left)).replace(':total', number(limit));
+        } catch (error) { /* the number from the page stands */ }
+      })();
+    </script>
+  @endif
 </body>
 </html>

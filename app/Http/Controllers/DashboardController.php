@@ -271,7 +271,7 @@ class DashboardController extends Controller
         ], $voiceDesign['voices'] ?? []);
 
         // Options the plan lacks stay visible, dimmed, with an upgrade button.
-        $featureLocks = $this->featureLocks($activePlan, $planTier, $planShowcase, $dialogueEnabled);
+        $featureLocks = $this->featureLocks($activePlan, $planTier, $planShowcase, $dialogueEnabled, $freeMember);
         if ($reusePreset !== null) {
             $clonedKeys = $voiceCloningVoices->filter(fn (ClonedVoice $v) => $v->isReady())->map(fn (ClonedVoice $v) => 'cloned_'.$v->id)->values()->all();
             $clonedKeys = [...$clonedKeys, ...array_column($designedVoices, 'key')];
@@ -1256,18 +1256,25 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return array<string, array{url: string, plan: ?string}|null>
+     * The options the member's plan leaves out. On a plan each button names the plan that has the
+     * option; on the free plan every plan is a step up, so one line says it for all the options of a
+     * card ('quiet', components/voice-studio/plan-line).
+     *
+     * @return array<string, array{url: string, plan: ?string, none?: bool, quiet?: bool}|null>
      */
-    private function featureLocks(?Plan $plan, string $planTier, bool $showcase, bool $dialogueEnabled): array
+    private function featureLocks(?Plan $plan, string $planTier, bool $showcase, bool $dialogueEnabled, bool $free): array
     {
         $arabic = app()->getLocale() === 'ar';
         $premium = $planTier === VoiceTier::HD;
-
-        return [
+        $locks = [
             PlanFeatures::STUDIO => PlanFeatures::lock(PlanFeatures::STUDIO, $premium, $arabic),
             PlanFeatures::EFFECTS => PlanFeatures::lock(PlanFeatures::EFFECTS, $showcase || PlanFeatures::userHas(auth()->user(), $plan, PlanFeatures::EFFECTS), $arabic),
             PlanFeatures::DIALOGUE => PlanFeatures::lock(PlanFeatures::DIALOGUE, $premium && $dialogueEnabled, $arabic),
         ];
+
+        return $free
+            ? array_map(fn (?array $lock): ?array => $lock && empty($lock['none']) ? ['url' => route('pricing'), 'plan' => null, 'quiet' => true] : $lock, $locks)
+            : $locks;
     }
 
     /**

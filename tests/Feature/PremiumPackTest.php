@@ -694,7 +694,6 @@ class PremiumPackTest extends TestCase
         $page->assertSee(__('ui.demo_invite.used_up'))
             ->assertSee(__('ui.demo_invite.choose_plan'))
             ->assertSee('Kore')
-            ->assertSee(__('ui.pack.no_chars_value'))
             ->assertSee('class="usage-hero"  style="display:none"', false)
             ->assertSee('class="usage-health"  style="display:none"', false);
     }

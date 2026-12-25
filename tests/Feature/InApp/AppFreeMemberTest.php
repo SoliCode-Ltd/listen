@@ -4,6 +4,8 @@ namespace Tests\Feature\InApp;
 
 use App\Models\DemoVoiceGeneration;
 use App\Models\SiteSetting;
+use App\Models\UsageCounter;
+use App\Models\User;
 use App\Support\DemoAllowance;
 use App\Support\FreeAllowance;
 use App\Support\Transcription\TranscriptionSettings;
@@ -57,6 +59,68 @@ class AppFreeMemberTest extends InAppTestCase
         $this->inApp($paid)->page('app.plan')->assertOk()->assertSee(__('app.plan.renews'));
     }
 
+    public function test_the_account_page_counts_the_free_characters_the_admin_set_given_once(): void
+    {
+        $this->seedPlansWithEverythingOpen();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '500');
+        $free = $this->memberOn('free');
+
+        foreach ([self::APP_UA, self::IPHONE_APP_UA] as $app) {
+            foreach (['en', 'ar'] as $locale) {
+                $page = $this->as($free, $locale, $app)->page('app.plan')->assertOk()
+                    ->assertSee(__('app.plan.free_left', [], $locale))
+                    ->assertSee(__('app.plan.free_used', ['used' => '0', 'total' => '500'], $locale))
+                    ->assertDontSee(__('app.plan.renews', [], $locale))
+                    ->assertDontSee(__('app.plan.gift_until', [], $locale));
+                $this->assertMatchesRegularExpression('#data-free-left[^>]*>\s*500\s*<#', $page->getContent());
+                $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $page->getContent());
+            }
+        }
+
+        // The admin's new number, and what was used of it: it does not come back in a new month.
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '1000');
+        $this->useFree($free, 400);
+        $this->travel(40)->days();
+        $this->assertMatchesRegularExpression('#data-free-left[^>]*>\s*600\s*<#', (string) $this->inApp($free)->page('app.plan')->assertOk()
+            ->assertSee(__('app.plan.free_used', ['used' => '400', 'total' => '1,000']))->getContent());
+    }
+
+    public function test_gift_credits_show_their_last_day_not_a_renewal(): void
+    {
+        $this->travelTo('2026-12-10 12:00:00');
+        $this->seedPlansWithEverythingOpen();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
+        $gifted = $this->memberOn('free');
+        UsageCounter::query()->updateOrCreate(['user_id' => $gifted->id, 'period_ym' => now()->format('Y-m')], ['bonus_chars' => 200]);
+
+        foreach ([self::APP_UA, self::IPHONE_APP_UA] as $app) {
+            $this->as($gifted, 'en', $app)->page('app.plan')->assertOk()
+                ->assertSee(__('app.plan.gift_until'))->assertSee('31 December')
+                ->assertDontSee(__('app.plan.renews'))
+                ->assertDontSee('data-free-left', false);
+        }
+    }
+
+    public function test_the_dimmed_options_and_the_invites_to_plans_stay_out_of_the_apps(): void
+    {
+        $this->seedPlansWithEverythingOpen();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        $gifted = $this->memberOn('free');
+        UsageCounter::query()->updateOrCreate(['user_id' => $gifted->id, 'period_ym' => now()->format('Y-m')], ['bonus_chars' => 1000]);
+        $new = $this->memberOn('free');
+
+        foreach ([self::APP_UA, self::IPHONE_APP_UA] as $app) {
+            foreach ([$gifted, $new] as $member) {
+                $html = (string) $this->as($member, 'en', $app)->page('dashboard')->assertOk()->getContent();
+                $this->assertStringNotContainsString('class="vs-plan-line', $html);
+                $this->assertStringNotContainsString('id="historyPlans"', $html);
+                $this->assertNothingSold($html, $app);
+            }
+        }
+    }
+
     public function test_a_free_member_with_monthly_credits_keeps_the_studio(): void
     {
         $this->seedPlansWithEverythingOpen();
@@ -92,10 +156,7 @@ class AppFreeMemberTest extends InAppTestCase
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
         $free = $this->memberOn('free');
-        DemoVoiceGeneration::query()->create([
-            'user_id' => $free->id, 'primary_identity_hash' => hash('sha256', 'member-'.$free->id), 'input_text' => 'Hello.', 'speech_text' => 'Hello.', 'source_language' => 'en', 'target_language' => 'en',
-            'voice_name' => 'Kore', 'voice_provider' => 'gemini', 'voice_tier' => 'hd', 'audio_path' => 'demo/a.wav', 'billable_chars' => 300,
-        ]);
+        $this->useFree($free, 300);
 
         // Android: in place of the button, one that leads to the app's hand-over, never to billing in the app.
         $html = (string) $this->inApp($free)->page('dashboard')->assertOk()->getContent();
@@ -119,6 +180,14 @@ class AppFreeMemberTest extends InAppTestCase
         $this->assertMatchesRegularExpression('#<div class="free-note" id="freeUsedUp"(?![^>]*\shidden)#', $iphone);
         $this->assertStringNotContainsString('data-app-upgrade', $iphone);
         $this->assertStringNotContainsString('/app/upgrade', $iphone);
+    }
+
+    private function useFree(User $user, int $chars): void
+    {
+        DemoVoiceGeneration::query()->create([
+            'user_id' => $user->id, 'primary_identity_hash' => hash('sha256', 'member-'.$user->id), 'input_text' => 'Hello.', 'speech_text' => 'Hello.', 'source_language' => 'en', 'target_language' => 'en',
+            'voice_name' => 'Kore', 'voice_provider' => 'gemini', 'voice_tier' => 'hd', 'audio_path' => 'demo/a.wav', 'billable_chars' => $chars,
+        ]);
     }
 
     /** The address the app's Studio tab leads to on this page. */

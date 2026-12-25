@@ -304,6 +304,16 @@ class InApp
         }, null, false);
     }
 
+    /** The last day of the member's credit period ("31 December"): after it, gift credits are gone. */
+    public static function lastCreditDay(int $userId): ?string
+    {
+        return rescue(function () use ($userId): ?string {
+            $end = CreditPeriod::current($userId)['ends_at'] ?? null;
+
+            return $end && $end->isFuture() ? $end->copy()->subSecond()->locale(app()->getLocale())->translatedFormat('j F') : null;
+        }, null, false);
+    }
+
     /** Where the app starts and where its dead ends lead: the studio for a member, sign-in for a guest. */
     public static function homeUrl(): string
     {

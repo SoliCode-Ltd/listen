@@ -13,7 +13,8 @@
   // Why no more can be designed now, as App\Support\VoiceDesign::keepBlocker() refuses one: the library
   // full, or the month's new voices used (js/voice-design.js keeps it current as voices come and go).
   $limit = match (true) {
-      // The free take: once it is had, or with too few free characters left for its line (HomeController::designVoice).
+      // The free take: once it is had, or with none or too few of the free characters left for its line (HomeController::designVoice).
+      $vd['demo'] && empty($vd['demo_used']) && (int) ($vd['free_left'] ?? 0) <= 0 => 'free_none',
       $vd['demo'] => ! empty($vd['demo_used']) ? 'demo' : ((int) ($vd['free_left'] ?? 0) < \App\Support\VoiceDesign::MIN_PREVIEW ? 'free_chars' : null),
       ! $vd['allowed'] => null,
       ! $vd['unlimited'] && $vd['kept_total'] >= $vd['max_voices'] => 'total',
@@ -66,6 +67,8 @@
           'limit_total_text' => __('voice_design.limit_total_text'),
           'limit_demo_title' => __('voice_design.limit_demo_title'),
           'limit_demo_text' => __('voice_design.limit_demo_text'),
+          'limit_free_none_title' => __('ui.demo_invite.used_up'),
+          'limit_free_none_text' => __('voice_design.limit_demo_text'),
           'limit_free_chars_title' => __('voice_design.limit_free_chars_title'),
           'limit_free_chars_text' => __('voice_design.limit_free_chars_text', ['count' => \App\Support\VoiceDesign::MIN_PREVIEW]),
           'voice_meta' => __('voice_design.voice_meta', ['speaks' => ':speaks', 'date' => ':date']),
@@ -163,7 +166,7 @@
         {{-- The line every take speaks: written for the character, or the member's. For the free
              take Listen always writes it, within the free characters. --}}
         @if($vd['demo'])
-          <p class="vd-line-note">{!! $icon['spark'] !!}<span>{{ __('voice_design.demo_line_note') }}</span></p>
+          <p class="vd-line-note" data-vd-line-note @if($limit !== null) hidden @endif>{!! $icon['spark'] !!}<span>{{ __('voice_design.demo_line_note') }}</span></p>
         @else
         <div class="vd-field vd-line">
           <label class="vd-switch">
@@ -245,12 +248,12 @@
           <div class="vd-limit" data-vd-limit role="status" @if($limit === null) hidden @endif>
             <span class="vd-limit-mark">{!! $icon['lock'] !!}</span>
             <div>
-              <strong data-vd-limit-title>{{ $limit ? __('voice_design.limit_'.$limit.'_title') : '' }}</strong>
-              <p data-vd-limit-text>{{ $limit ? __('voice_design.limit_'.$limit.'_text', ['count' => \App\Support\VoiceDesign::MIN_PREVIEW]) : '' }}</p>
+              <strong data-vd-limit-title>{{ $limit ? $config['i18n']['limit_'.$limit.'_title'] : '' }}</strong>
+              <p data-vd-limit-text>{{ $limit ? $config['i18n']['limit_'.$limit.'_text'] : '' }}</p>
               @inapp
                 <span data-vd-limit-link hidden></span>
               @else
-              <a class="vd-limit-link" href="{{ $vd['demo'] ? $vd['upgrade_url'] : route('billing.page') }}" data-vd-limit-link @if(! in_array($limit, ['demo', 'free_chars', 'total'], true)) hidden @endif>{{ __('voice_design.limit_cta') }}</a>
+              <a class="vd-limit-link" href="{{ $vd['demo'] ? $vd['upgrade_url'] : route('billing.page') }}" data-vd-limit-link @if(! in_array($limit, ['demo', 'free_chars', 'free_none', 'total'], true)) hidden @endif>{{ __('voice_design.limit_cta') }}</a>
               @endinapp
             </div>
           </div>

@@ -85,11 +85,6 @@
       <p class="ref-modal__desc" data-ref-desc>
         {{ str_replace('{reward_amount}', number_format($rewardAmount), __($descriptionKey)) }}
       </p>
-      <ul class="ref-modal__chips" aria-hidden="false">
-        <li class="ref-chip"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>{{ str_replace('{reward_amount}', number_format($rewardAmount), __('ui.referral.popup_benefit_1')) }}</li>
-        <li class="ref-chip"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>{{ str_replace('{reward_amount}', number_format($rewardAmount), __('ui.referral.popup_benefit_2')) }}</li>
-        <li class="ref-chip"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>{{ str_replace('{reward_amount}', number_format($rewardAmount), __('ui.referral.popup_benefit_3')) }}</li>
-      </ul>
     </header>
 
     <div class="ref-modal__body">

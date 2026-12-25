@@ -3060,6 +3060,7 @@
       item.setAttribute('inert', '');
       item.setAttribute('aria-hidden', 'true');
     });
+    if (lock.quiet) return; // the line above the toolbar says it for all of them
     var link = document.createElement('a');
     link.className = 'vs-upgrade vs-upgrade-inline vs-tb-upgrade';
     link.href = lock.url;
@@ -3377,6 +3378,8 @@
       var hasAge = {};
       all.forEach(function (i) { if (i.age) hasAge[i.age] = true; });
       ages.forEach(function (b) { if (b.dataset.vsLibAge) b.hidden = !hasAge[b.dataset.vsLibAge]; });
+      // "All" alone is no choice.
+      if (ages[0]) ages[0].parentNode.hidden = ![].some.call(ages, function (b) { return b.dataset.vsLibAge && !b.hidden; });
       if (state.age && !hasAge[state.age]) {
         state.age = '';
         ages.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.vsLibAge === '' ? 'true' : 'false'); });

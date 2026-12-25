@@ -267,11 +267,48 @@ class DemoInviteTest extends TestCase
         // Plan and settings: what is left, not "none" beside a number that never moves.
         $this->studio($user)
             ->assertSee('<span class="info-value" dir="ltr" data-free-left>240</span>', false)
-            ->assertDontSee(__('ui.pack.no_chars_value'))
             ->assertDontSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false)
             // History: free voices are not listed there, so it never says that none was made.
             ->assertSee(__('ui.demo_invite.history_empty'))
+            ->assertSee(__('ui.demo_invite.history_plans'))
+            ->assertSee('id="historyPlans"', false)
             ->assertDontSee(__('ui.dashboard.no_jobs_yet'));
+    }
+
+    public function test_with_nothing_left_the_pages_say_so_plainly(): void
+    {
+        config(['services.gemini_tts.api_key' => 'test-key']);
+        SiteSetting::set('voice_design_audience', 'everyone');
+        Plan::query()->where('slug', 'starter')->update(['voice_design_enabled' => true, 'voice_design_max_voices' => 5]);
+        $user = $this->member();
+        $this->used($user, 300);
+
+        $html = $this->studio($user)->getContent();
+        // Plan and settings: a number, and one button to the plans, not two to the same page.
+        $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
+        $this->assertStringContainsString('<span class="info-value">0</span>', $settings[0]);
+        $this->assertSame(1, substr_count($settings[0], 'href="'.route('pricing').'"'));
+        // Voice Design: they are used, not "not enough"; and no line about writing "within" them, no "0 left" beside it.
+        $this->assertSame(1, preg_match('#<section id="voiceDesignSection".*#s', $html, $design));
+        $this->assertStringContainsString('<strong data-vd-limit-title>'.__('ui.demo_invite.used_up').'</strong>', $design[0]);
+        $this->assertMatchesRegularExpression('#<p class="vd-line-note" data-vd-line-note\s+hidden#', $design[0]);
+        $this->assertMatchesRegularExpression('#<p class="vd-free-left"\s+hidden#', $design[0]);
+    }
+
+    public function test_a_small_gift_is_told_in_credits_not_as_no_minutes(): void
+    {
+        $small = $this->member();
+        UsageCounter::query()->create(['user_id' => $small->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 200]);
+        $this->studio($small)
+            ->assertSee('<strong id="usageCreditsLeft">200</strong>', false)
+            ->assertSee(__('ui.dashboard.credits_left_of', ['total' => '200']))
+            ->assertDontSee('id="usageMinutesLeft"', false);
+
+        // A minute or more: the minutes, with the credits beside them.
+        $large = $this->member();
+        UsageCounter::query()->create(['user_id' => $large->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 1800]);
+        $page = $this->studio($large)->assertSee('<strong id="usageMinutesLeft">2</strong>', false);
+        $this->assertSame(1, substr_count($page->getContent(), 'id="usageCreditsLeft"'));
     }
 
     public function test_a_dialogue_from_the_studios_form_is_made_with_the_free_characters_too(): void

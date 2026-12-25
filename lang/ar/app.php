@@ -22,6 +22,10 @@ return [
         'hello' => 'أهلاً، :name',
         'used' => 'استخدمت :used من :total رصيد',
         'renews' => 'يتجدد الرصيد يوم',
+        // The free plan: the free characters, and the last day of gift credits.
+        'free_left' => 'الأحرف المجانية المتبقية',
+        'free_used' => 'استخدمت :used من :total حرف مجاني',
+        'gift_until' => 'الهدية صالحة حتى',
         'current' => 'الباقة الحالية',
         'credits_left' => 'الرصيد المتبقي',
         'ends' => 'تنتهي في',
