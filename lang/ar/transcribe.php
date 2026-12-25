@@ -6,6 +6,9 @@
  */
 return [
     'time' => [
+        // A length said in words, for a sentence.
+        'words_minutes' => '{1} دقيقة واحدة|{2} دقيقتين|[3,10] :count دقائق|[11,*] :count دقيقة',
+        'words_hours' => '{1} ساعة واحدة|{2} ساعتين|[3,10] :count ساعات|[11,*] :count ساعة',
         'hours_minutes' => ':h س :m د',
         'minutes_seconds' => ':m د :s ث',
         'minutes' => ':m د',
@@ -64,12 +67,13 @@ return [
         'stat_resets_note' => 'مع شهر اشتراكك',
         'stat_longest' => 'أطول ملف',
         'stat_longest_note' => 'لكل ملف في خطتك',
-        'upgrade_title' => 'متاح مع خططنا',
-        'free_text' => 'جرّبه مجانًا بتسجيل واحد حتى :length. الخطط تشمل دقائق كل شهر.',
-        'used_text' => 'استخدمت تجربتك المجانية. الخطط تشمل دقائق كل شهر.',
-        'plan_text' => 'خطتك لا تشمل تحويل الصوت إلى نص. الخطط التي تشمله فيها دقائق كل شهر.',
-        'see_plans' => 'شاهد الخطط',
-        'get_plan' => 'احصل على :plan',
+        'free_title' => 'جرّبه مجانًا',
+        'free_text' => 'حوّل تسجيلًا واحدًا إلى نص، حتى :length.',
+        'used_title' => 'استخدمت تجربتك المجانية',
+        'used_text' => 'اختر باقة لتواصل تحويل تسجيلاتك إلى نص.',
+        'plan_minutes' => 'من :minutes دقيقة كل شهر',
+        'plan_longest' => 'تسجيلات حتى :length',
+        'plan_translate' => 'ترجمة النص لا تستخدم دقائق',
         'drop_title' => 'أضف تسجيلًا',
         'drop_text' => 'أفلت ملفًا هنا، أو اختر أحد الخيارات أدناه',
         'upload' => 'رفع',

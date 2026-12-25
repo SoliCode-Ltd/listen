@@ -12,7 +12,6 @@
 .tr-section .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tr-section [hidden] { display: none !important; }
 .tr-studio { margin-bottom: 0; }
-.tr-rule-action { margin-top: .8rem !important; }
 
 /* ---------- Three ways in ---------- */
 .tr-drop { cursor: default; }

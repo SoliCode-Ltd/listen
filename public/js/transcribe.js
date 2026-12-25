@@ -688,6 +688,7 @@
   function syncAccount(a) {
     if (!a) return;
     c.account = a;
+    if (window.ListenPlanInvite) window.ListenPlanInvite(document.getElementById('transcribeSection'), !a.free_try);
     var left = $('[data-tr-left]');
     if (left) left.textContent = a.left;
     var used = $('[data-tr-used]');

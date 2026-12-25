@@ -263,11 +263,14 @@ class VideoDubPageTest extends TestCase
 
         // No dub made yet: one to try, never "your free dub is below".
         $this->actingAs($member)->get(route('dashboard'))->assertOk()
-            ->assertSee(__('ui.dub.upgrade_title'))->assertSee(__('ui.dub.upgrade_text'))->assertDontSee(__('ui.dub.upgrade_text_used'));
+            ->assertSee('data-plan-invite', false)->assertSee(__('ui.dub.free_title'))->assertSee(__('ui.dub.free_text'))
+            // No plan with dubbing is on sale here: the card promises none.
+            ->assertDontSee(__('ui.dub.plan_clean'));
 
         VideoDub::query()->create(['user_id' => $member->id, 'status' => VideoDub::READY, 'is_free' => true, 'dialect' => 'ar-EG', 'voice' => 'Kore', 'video_seconds' => 20]);
         $this->actingAs($member)->get(route('dashboard'))->assertOk()
-            ->assertSee(__('ui.dub.upgrade_text_used'))->assertDontSee(__('ui.dub.upgrade_text'));
+            // Made: the studio's own panel says so, once.
+            ->assertSee('"state":"used"', false)->assertDontSee('data-plan-invite', false)->assertDontSee(__('ui.dub.free_text'));
     }
 
     public function test_a_paid_plan_without_dubbing_has_no_free_dub_only_the_way_to_a_plan_with_it(): void
@@ -281,8 +284,7 @@ class VideoDubPageTest extends TestCase
 
         $this->actingAs($member)->get(route('dashboard'))->assertOk()
             ->assertSee('"state":"closed"', false)->assertSee('"plan":"Creator"', false)
-            ->assertSee(__('ui.dub.upgrade_title'))->assertSee(__('ui.dub.upgrade_text_closed'))
-            ->assertDontSee(__('ui.dub.upgrade_text'))->assertDontSee(__('ui.dub.upgrade_text_used'));
+            ->assertDontSee('data-plan-invite', false)->assertDontSee(__('ui.dub.free_text'));
 
         // Refused before a byte is sent, and at the end: nothing is dubbed.
         $this->actingAs($member)->postJson(route('dub.upload.start'), ['name' => 'clip.mp4', 'size' => 1000])

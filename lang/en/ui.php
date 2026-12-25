@@ -2517,6 +2517,11 @@ return [
         ],
     ],
 
+    // The card for a tool the plan does not include (components/plan-invite.blade.php).
+    'plan_invite' => [
+        'with' => 'With a plan',
+        'see' => 'See plans',
+    ],
     'dub' => [
         'seo_title' => 'Dub Your Video into Arabic or English',
         'seo_description' => 'Upload a short video and get it back in the Arabic dialect or English accent you choose, with the music, the timing and the feeling kept.',
@@ -2603,10 +2608,11 @@ return [
         'status_free' => 'Free',
         'files_gone' => 'No longer available',
         'download' => 'Download',
-        'upgrade_title' => 'Dubbing is not on your plan yet',
-        'upgrade_text' => 'Try one free dub below. Plans with dubbing let you dub more videos and download them without the mark.',
-        'upgrade_text_used' => 'You have used your free dub. Plans with dubbing let you dub more videos and download them without the mark.',
-        'upgrade_text_closed' => 'Move to a plan with dubbing to dub your videos and download them without the mark.',
+        'free_title' => 'One free dub',
+        'plan_videos' => 'New videos every month',
+        'plan_longest' => 'Videos up to :length',
+        'plan_clean' => 'Downloads without the mark',
+        'free_text' => 'Try it on a video of yours below. The free version carries a small Listen mark.',
         'js' => [
             'step_upload' => 'Upload',
             'step_listening' => 'Listen',

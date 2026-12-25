@@ -342,6 +342,56 @@ html[dir="rtl"] .dub-toggle input:checked + .dub-switch::after { transform: tran
 .dub-rule li { display: grid; gap: .15rem; padding: .7rem .85rem; border-radius: 12px; background: var(--surface); border: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .dub-rule li b { font-size: .95rem; }
 .dub-rule li span { font-size: .9rem; color: color-mix(in oklab, var(--text) 72%, var(--muted)); }
+/* A tool the plan does not include (components/plan-invite): what is free now, what the plans add, the
+   way to them. One row while it fits; the button under the words when the card is narrow. */
+.pi-card {
+  container-type: inline-size;
+  margin: 0 0 1.5rem;
+  border: 1px solid color-mix(in oklab, var(--a) 20%, var(--line));
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.pi-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .2rem 1rem; padding: 1.1rem 1.2rem; }
+.pi-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: color-mix(in oklab, var(--a) 12%, transparent); color: var(--a); }
+.pi-mark svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pi-words { min-width: 0; }
+.page-card .pi-words h2, .pi-words h2 { margin: 0; font-size: 1.08rem; font-weight: 800; line-height: 1.45; }
+.pi-words p { margin: .1rem 0 0; font-size: .95rem; line-height: 1.6; color: color-mix(in oklab, var(--text) 74%, var(--muted)); }
+.pi-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: .5rem 1.35rem;
+  border: 1.5px solid color-mix(in oklab, var(--a) 45%, var(--line)); border-radius: 999px;
+  color: var(--accent-text, var(--a)); font-size: .95rem; font-weight: 700; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.pi-btn:hover { border-color: var(--a); background: color-mix(in oklab, var(--a) 8%, transparent); }
+.pi-card.is-strong .pi-btn { border-color: transparent; background: var(--a); color: #fff; }
+.pi-card.is-strong .pi-btn:hover { background: color-mix(in oklab, var(--a) 88%, #000); }
+.pi-btn:focus-visible { outline: 3px solid color-mix(in oklab, var(--a) 45%, transparent); outline-offset: 2px; }
+.pi-plans {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.4rem;
+  padding: .75rem 1.2rem .8rem;
+  border-top: 1px solid color-mix(in oklab, var(--a) 14%, var(--line));
+  background: color-mix(in oklab, var(--a) 5%, var(--surface));
+  font-size: .9rem; line-height: 1.55;
+}
+.pi-plans strong { font-weight: 700; }
+.pi-plans ul { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.4rem; margin: 0; padding: 0; list-style: none; }
+.pi-plans li { display: inline-flex; align-items: baseline; gap: .4rem; margin: 0; line-height: 1.55; color: color-mix(in oklab, var(--text) 82%, var(--muted)); }
+.pi-plans svg { flex: none; align-self: flex-start; width: 18px; height: 18px; margin-top: .15em; fill: none; stroke: var(--a); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pi-link { display: none; }
+@container (max-width: 520px) {
+  .pi-row { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }
+  .pi-btn { display: none; }
+  .pi-card.is-strong .pi-btn { display: inline-flex; grid-column: 1 / -1; margin-top: .75rem; }
+  .pi-plans { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .8rem; padding: .35rem 1rem .8rem; }
+  .pi-card.is-strong .pi-plans { row-gap: .45rem; padding-top: .75rem; }
+  .pi-plans strong { align-self: center; }
+  .pi-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-text, var(--a)); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+  .pi-card.is-strong .pi-link { display: none; }
+  .pi-plans ul { grid-column: 1 / -1; gap: .3rem 1.1rem; }
+}
 .dub-ledger { margin-top: 2.2rem; padding-top: 2rem; border-top: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .page-card .dub-ledger h2, .dub-ledger h2 { margin: 0 0 .35rem; font-size: 1.4rem; font-weight: 800; line-height: 1.3; }
 .dub-ledger > p { margin: 0 0 1.1rem; color: color-mix(in oklab, var(--text) 70%, var(--muted)); font-size: .98rem; line-height: 1.6; }

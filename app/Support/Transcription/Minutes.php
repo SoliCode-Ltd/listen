@@ -25,4 +25,14 @@ final class Minutes
 
         return __('transcribe.time.seconds', ['s' => $s], $locale);
     }
+
+    /** A whole number of minutes or hours said in words, for a sentence: "1 minute", "2 hours" (Arabic: "دقيقة واحدة", "ساعتين"). */
+    public static function words(int $seconds, ?string $locale = null): string
+    {
+        return match (true) {
+            $seconds <= 0, $seconds % 60 !== 0 => self::format($seconds, $locale),
+            $seconds % 3600 === 0 => trans_choice('transcribe.time.words_hours', intdiv($seconds, 3600), [], $locale),
+            default => trans_choice('transcribe.time.words_minutes', intdiv($seconds, 60), [], $locale),
+        };
+    }
 }
