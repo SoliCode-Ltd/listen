@@ -308,10 +308,15 @@ class DemoInviteTest extends TestCase
                 ->assertDontSee('id="usageMinutesLeft"', false)
                 ->getContent();
             $this->assertSame(1, substr_count($html, 'id="usageCreditsLeft"'));
+            // Beside the plans too, where the page fills it in again after a voice.
+            if ($left === '850') {
+                $this->assertStringContainsString('data-credits-line="'.e(__('ui.pack.offer_gift_left_body')).'"', $html);
+                $this->assertStringContainsString(e(__('ui.pack.offer_gift_left_body', ['count' => $left])).'</p>', $html);
+            }
 
             // Plan and settings: what is left of it, not so many credits every month.
             $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
-            $this->assertStringContainsString('<span class="info-value" dir="ltr">'.$left.'</span>', $settings[0]);
+            $this->assertStringContainsString('<span class="info-value" dir="ltr" data-credits-line=":count">'.$left.'</span>', $settings[0]);
             $this->assertStringNotContainsString(__('ui.pricing.characters_per_month'), $settings[0]);
             // And the free characters still waiting, as many as are really left; no row once they are used.
             $free = fn (string $left): string => '<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr" data-free-left>'.$left.'</span>';

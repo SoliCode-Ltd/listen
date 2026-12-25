@@ -2278,13 +2278,14 @@
                 ! empty($demoInvite) => __('ui.demo_invite.plans_body'),
                 $offer['state'] === 'no_chars' => __('ui.pack.offer_no_chars_body_plans'),
                 \App\Support\FreeAllowance::freePlanGivesMonthlyChars() => __('ui.pack.offer_free_chars_body_plans'),
-                default => __('ui.pack.offer_gift_left_body', ['count' => number_format((int) $usageSnapshot['remaining_chars'])]),
+                // With ":count" where the credits left go: the page fills it in again after each voice.
+                default => __('ui.pack.offer_gift_left_body'),
               };
             @endphp
             <section class="plan-offer plan-offer--{{ $offer['state'] }}" id="packOffer">
               <div class="plan-offer-head">
                 <h2>{{ $offer['state'] === 'has_pack' ? __('ui.pack.offer_has_pack_title') : __('ui.pack.offer_choose_title') }}</h2>
-                <p>{{ $offerBody }}</p>
+                <p @if(str_contains($offerBody, ':count')) data-credits-line="{{ $offerBody }}" @endif>{{ str_replace(':count', number_format((int) $usageSnapshot['remaining_chars']), $offerBody) }}</p>
               </div>
               <div class="plan-offer-grid">
                 @foreach($offer['options'] as $option)
@@ -2739,7 +2740,7 @@
             {{-- Nothing comes each month: the gift credits that are left, or no free characters. --}}
             @php $giftLeft = (int) ($usageSnapshot['remaining_chars'] ?? 0); @endphp
             @if($giftLeft >= \App\Support\Credits::PER_SECOND)
-              <div class="info-row"><span class="info-label">{{ __('ui.dashboard.credits_left_label') }}</span><span class="info-value" dir="ltr">{{ number_format($giftLeft) }}</span></div>
+              <div class="info-row"><span class="info-label">{{ __('ui.dashboard.credits_left_label') }}</span><span class="info-value" dir="ltr" data-credits-line=":count">{{ number_format($giftLeft) }}</span></div>
             @else
               <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr">0</span></div>
             @endif
@@ -4393,6 +4394,10 @@
       }
       const creditsLeftEl = document.getElementById('usageCreditsLeft');
       if (creditsLeftEl && usage.remaining_chars !== undefined) creditsLeftEl.textContent = formatNumber(usage.remaining_chars);
+      // The gift's number wherever else it is told: beside the plans, and in Plan and settings.
+      if (usage.remaining_chars !== undefined) {
+        document.querySelectorAll('[data-credits-line]').forEach((el) => { el.textContent = formatQuotaText(el.dataset.creditsLine, { count: formatNumber(usage.remaining_chars) }); });
+      }
       // Extra credits still left, beside the credits and on the month's chips.
       if (usage.extra_chars !== undefined) {
         const extra = Math.max(0, Number(usage.extra_chars) || 0);
@@ -5703,6 +5708,9 @@
     // characters help most. It never covers a voice being heard, a text being written or an open window.
     let inviteWhenHeard = null;
     let inviteWait = 0;
+    // Opened by the member, with the gift button: it does not come by itself for the same voice.
+    let inviteOpened = false;
+    document.getElementById('referralGiftFab')?.addEventListener('click', () => { inviteOpened = true; inviteWhenHeard = null; });
     const onScreen = (el) => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0);
     const inviteMayOpen = () => !document.hidden && !generateInFlight && generatedPreviewAudio.paused
       && document.getElementById('generateVoiceSection')?.classList.contains('active')
@@ -5819,6 +5827,7 @@
       let wait = 0;
       let madeVoice = false;
       inviteWhenHeard = null;
+      inviteOpened = false;
       try {
         const { status, data } = await askFreeVoice(@json(route('demo.preview')), body);
         freeTextRead = status < 400 && Boolean(data?.ok && data.audio_url);
@@ -5863,8 +5872,8 @@
           scrollFeedbackIntoView(document.getElementById('freeUsedUp'));
         }
         const moment = freeCharsLeft > 0 ? (madeVoice ? 'post_generation' : null) : (document.getElementById('useCreditsBtn') ? null : 'quota_exhausted');
-        if (madeVoice) inviteWhenHeard = moment;
-        else if (moment) inviteFriend(moment);
+        if (madeVoice) inviteWhenHeard = inviteOpened ? null : moment;
+        else if (moment && !inviteOpened) inviteFriend(moment);
       }
     }
 
