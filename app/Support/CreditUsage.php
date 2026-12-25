@@ -9,6 +9,7 @@ use App\Models\VideoDub;
 use App\Services\Agents\AgentChats;
 use App\Services\PlanAccessService;
 use App\Support\Agents\AgentAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -21,10 +22,6 @@ final class CreditUsage
 {
     /** Items listed at most on the page. */
     public const ITEMS = 60;
-
-    /** The newest voices, and the calls and chats, read one by one. */
-    private const NEWEST = 500;
-    private const MOST_CALLS = 5000;
 
     /** Whether anything used credits this period (else there is nothing to show, nor a link to it). */
     public static function hasUse(array $usage): bool
@@ -61,16 +58,16 @@ final class CreditUsage
 
         $voices = AudioGeneration::query()->where('user_id', $id)->where('status', 'done')->where('created_at', '>=', $from);
         $audio = (clone $voices)->with('textItem:id,title')
-            ->latest('id')->limit(self::NEWEST)
+            ->latest('id')->limit(self::ITEMS)
             ->get(AudioGeneration::memberNewestColumns(['id', 'text_item_id', 'api_key_id', 'duration_seconds', 'created_at']));
         // No calls before the agents tables exist (a deploy just ahead of its migration).
-        $calls = AgentAccess::tablesReady() ? AgentConversation::query()->with('agent:id,name')
-            ->where('user_id', $id)->where('free', false)->whereNotNull('settled_at')->where('started_at', '>=', $from)
-            ->latest('id')->limit(self::MOST_CALLS)
-            ->get(['id', 'agent_id', 'channel', 'credits', 'billed_seconds', 'started_at', 'usage']) : collect();
-        $allCalls = $calls->count() < self::MOST_CALLS;
+        $talks = AgentAccess::tablesReady() ? AgentConversation::query()
+            ->where('user_id', $id)->where('free', false)->whereNotNull('settled_at')->where('started_at', '>=', $from) : null;
         // A written chat is not a call: it has replies, not minutes.
-        [$chats, $calls] = $calls->partition(fn (AgentConversation $c): bool => AgentChats::isChat($c));
+        [$chats, $calls] = ($talks ? (clone $talks)->with('agent:id,name')
+            ->latest('id')->limit(self::ITEMS)
+            ->get(['id', 'agent_id', 'channel', 'credits', 'billed_seconds', 'started_at', 'usage']) : collect())
+            ->partition(fn (AgentConversation $c): bool => AgentChats::isChat($c));
         $dubs = rescue(fn () => VideoDub::query()
             ->where('user_id', $id)->where('status', 'done')->where('is_free', false)->where('created_at', '>=', $from)
             ->latest('id')->limit(200)->get(['id', 'original_name', 'video_seconds', 'reservation', 'created_at']), collect(), false);
@@ -117,28 +114,33 @@ final class CreditUsage
             ]);
         }
 
+        // The sums are of everything in the period, not only of the newest items the page lists.
         $parts = [];
-        foreach (['studio', 'api', 'dub', 'agent', 'chat'] as $kind) {
-            $of = $items->where('kind', $kind);
-            $parts[$kind] = ['credits' => (int) $of->sum('credits'), 'seconds' => (int) $of->sum('seconds'), 'count' => $of->count(), 'replies' => (int) $of->sum('replies')];
+        foreach (['studio' => (clone $voices)->whereNull('api_key_id'), 'api' => (clone $voices)->whereNotNull('api_key_id')] as $kind => $made) {
+            $sum = $made->toBase()->selectRaw('count(*) as items, sum(duration_seconds) as seconds')->first();
+            $parts[$kind] = ['credits' => Credits::forSeconds((int) $sum->seconds), 'seconds' => (int) $sum->seconds, 'count' => (int) $sum->items, 'replies' => 0];
         }
-        if ($audio->count() === self::NEWEST) {
-            // More voices than the newest that were read: the sums are of them all.
-            foreach (['studio' => $voices->clone()->whereNull('api_key_id'), 'api' => $voices->clone()->whereNotNull('api_key_id')] as $kind => $all) {
-                $sum = $all->toBase()->selectRaw('count(*) as items, coalesce(sum(duration_seconds), 0) as seconds')->first();
-                $parts[$kind] = ['credits' => Credits::forSeconds((int) $sum->seconds), 'seconds' => (int) $sum->seconds, 'count' => (int) $sum->items] + $parts[$kind];
-            }
+        $parts['dub'] = ['credits' => (int) $items->where('kind', 'dub')->sum('credits'), 'seconds' => (int) $items->where('kind', 'dub')->sum('seconds'), 'count' => $dubs->count(), 'replies' => 0];
+        [$ofChats, $ofCalls] = ($talks ? self::byAgent($talks) : collect())
+            ->partition(fn (AgentConversation $row): bool => AgentChats::isChat($row));
+        foreach (['agent' => $ofCalls, 'chat' => $ofChats] as $kind => $rows) {
+            $parts[$kind] = [
+                'credits' => (int) $rows->sum('credits'),
+                'seconds' => $kind === 'agent' ? (int) $rows->sum('seconds') : 0,
+                'count' => (int) $rows->sum('items'),
+                'replies' => $kind === 'chat' ? max(0, (int) $rows->sum('replies') - (int) $rows->sum('unsent')) : 0,
+            ];
         }
         // Charged, with no item of its own: Voice Design, what was deleted since, and what is still being
         // made. So the parts always come to what was used. (A pack keeps no count by period.)
         $used = max(0, (int) $counter->total_chars);
-        $other = $pack || ! $allCalls ? 0 : max(0, $used - array_sum(array_column($parts, 'credits')));
+        $other = $pack ? 0 : max(0, $used - array_sum(array_column($parts, 'credits')));
         $parts['other'] = ['credits' => $other, 'seconds' => 0, 'count' => $other > 0 ? 1 : 0, 'replies' => 0];
-        $agents = $calls->groupBy('agent_id')->map(fn (Collection $rows) => [
+        $agents = $ofCalls->groupBy('agent_id')->map(fn (Collection $rows) => [
             'name' => (string) ($rows->first()->agent->name ?? ''),
             'credits' => (int) $rows->sum('credits'),
-            'seconds' => (int) $rows->sum('billed_seconds'),
-            'count' => $rows->count(),
+            'seconds' => (int) $rows->sum('seconds'),
+            'count' => (int) $rows->sum('items'),
         ])->sortByDesc('credits')->values()->all();
 
         $total = max(0, (int) ($snapshot['plan_chars'] ?? 0));
@@ -154,5 +156,21 @@ final class CreditUsage
             'agents' => $agents,
             'items' => $items->sortByDesc(fn ($i) => $i['at']?->getTimestamp() ?? 0)->take(self::ITEMS)->values()->all(),
         ];
+    }
+
+    /**
+     * The period's paid calls and chats, summed by agent and channel.
+     *
+     * @param  Builder<AgentConversation>  $talks
+     * @return Collection<int, AgentConversation>
+     */
+    private static function byAgent(Builder $talks): Collection
+    {
+        $wrap = fn (string $column): string => $talks->getQuery()->getGrammar()->wrap($column);
+
+        return (clone $talks)->with('agent:id,name')->select('agent_id', 'channel')
+            ->selectRaw('count(*) as items, sum('.$wrap('credits').') as credits, sum('.$wrap('billed_seconds').') as seconds')
+            ->selectRaw('sum('.$wrap('usage->replies').') as replies, sum('.$wrap('usage->unsent').') as unsent')
+            ->groupBy('agent_id', 'channel')->get();
     }
 }

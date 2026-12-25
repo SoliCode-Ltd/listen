@@ -13,6 +13,7 @@ use App\Services\TranslationService;
 use App\Services\TtsService;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\CreditUsage;
 use App\Support\UsageEstimator;
 use App\Support\VoiceTier;
 use App\Support\VoiceCatalog;
@@ -40,9 +41,14 @@ class CreditLedgerTest extends TestCase
         Storage::fake('public');
         $user = $this->member();
 
-        $this->speech(seconds: [3, 7]);
+        $this->speech(seconds: [3.6, 7]);
         $this->generate($user)->assertOk();
         $this->generate($user)->assertOk();
+
+        // "Credit usage" lists the voices with exactly what the counter took for them: nothing left for "Other".
+        $taken = (int) CreditPeriod::counter((int) $user->id)->total_chars;
+        $usage = CreditUsage::for($user);
+        $this->assertSame([$taken, $taken, 0], [$usage['parts']['studio']['credits'], array_sum(array_column($usage['items'], 'credits')), $usage['parts']['other']['credits']]);
 
         $this->speech(fails: true);
         $this->generate($user)->assertStatus(422);
@@ -59,6 +65,9 @@ class CreditLedgerTest extends TestCase
         $this->assertSame(Credits::forSeconds(3) + Credits::forSeconds(7), (int) $counter->total_chars, 'credits: the two voices delivered');
         $this->assertSame(10, (int) $counter->total_seconds, 'seconds: their real length');
         $this->assertSame(2, (int) $counter->total_requests, 'requests: failures and the stuck voice gave theirs back');
+        // The deleted voice's credits stay counted, with no item of their own.
+        $usage = CreditUsage::for($user);
+        $this->assertSame([Credits::forSeconds(7), Credits::forSeconds(3)], [$usage['parts']['studio']['credits'], $usage['parts']['other']['credits']]);
         $this->assertSame(['done', 'failed', 'failed', 'failed'], AudioGeneration::query()->where('user_id', $user->id)->orderBy('id')->pluck('status')->all());
     }
 
@@ -106,7 +115,7 @@ class CreditLedgerTest extends TestCase
     }
 
     /**
-     * @param  array<int, int>  $seconds  the length of each voice made, in turn
+     * @param  array<int, int|float>  $seconds  the length of each voice made, in turn
      */
     private function speech(array $seconds = [], bool $fails = false): void
     {

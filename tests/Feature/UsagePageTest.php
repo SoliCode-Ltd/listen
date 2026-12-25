@@ -159,18 +159,34 @@ class UsagePageTest extends TestCase
         }
     }
 
-    public function test_with_more_voices_than_it_reads_one_by_one_the_sums_are_of_them_all(): void
+    public function test_with_more_items_than_it_lists_the_sums_are_of_them_all(): void
     {
         $user = User::factory()->create();
         $row = ['user_id' => $user->id, 'input_text' => 'Hello', 'target_language' => 'en', 'status' => 'done', 'billable_chars' => 5, 'duration_seconds' => 2, 'created_at' => now(), 'updated_at' => now()];
-        foreach (array_chunk(array_fill(0, 510, $row), 100) as $rows) {
-            AudioGeneration::query()->insert($rows);
+        AudioGeneration::query()->insert(array_fill(0, 70, $row));
+        $sara = Agent::create(['user_id' => $user->id, 'name' => 'Sara', 'business_name' => 'Cairo Smiles', 'business_type' => 'healthcare', 'language' => 'ar', 'status' => Agent::LIVE]);
+        $raed = Agent::create(['user_id' => $user->id, 'name' => 'Raed', 'business_name' => 'Cairo Smiles', 'business_type' => 'healthcare', 'language' => 'ar', 'status' => Agent::LIVE]);
+        $talk = fn (Agent $agent, string $channel, int $credits, int $seconds, ?array $usage) => (new AgentConversation())->forceFill([
+            'agent_id' => $agent->id, 'user_id' => $user->id, 'channel' => $channel, 'status' => 'ended', 'free' => false, 'started_at' => now(), 'settled_at' => now(),
+            'billed_seconds' => $seconds, 'credits' => $credits, 'transcript' => [], 'usage' => $usage, 'public_id' => 'cnv_'.Str::random(20), 'call_key_hash' => hash('sha256', Str::random())])->save();
+        for ($i = 0; $i < 65; $i++) {
+            $talk($sara, 'widget', 100, 6, null);
         }
-        CreditPeriod::counter((int) $user->id)->increment('total_chars', 510 * 30);
+        $talk($raed, 'widget', 9000, 500, ['input' => 5]);
+        $talk($sara, 'chat', 270, 0, ['replies' => 4, 'unsent' => 1]);
+        $talk($raed, 'chat', 180, 0, ['replies' => 2]);
+        $raed->delete();
+        CreditPeriod::counter((int) $user->id)->increment('total_chars', 70 * 30 + 6500 + 9000 + 450 + 40);
 
         $usage = CreditUsage::for($user);
-        $this->assertSame(['credits' => 15300, 'seconds' => 1020, 'count' => 510, 'replies' => 0], $usage['parts']['studio']);
-        $this->assertSame([0, 0], [$usage['parts']['api']['credits'], $usage['parts']['other']['credits']]);
+        $this->assertSame([
+            'studio' => ['credits' => 2100, 'seconds' => 140, 'count' => 70, 'replies' => 0],
+            'agent' => ['credits' => 15500, 'seconds' => 890, 'count' => 66, 'replies' => 0],
+            'chat' => ['credits' => 450, 'seconds' => 0, 'count' => 2, 'replies' => 5],
+            'other' => ['credits' => 40, 'seconds' => 0, 'count' => 1, 'replies' => 0],
+        ], array_intersect_key($usage['parts'], array_flip(['studio', 'agent', 'chat', 'other'])));
+        // A deleted agent keeps its name.
+        $this->assertSame([['name' => 'Raed', 'credits' => 9000, 'seconds' => 500, 'count' => 1], ['name' => 'Sara', 'credits' => 6500, 'seconds' => 390, 'count' => 65]], $usage['agents']);
         $this->assertCount(CreditUsage::ITEMS, $usage['items']);
     }
 
