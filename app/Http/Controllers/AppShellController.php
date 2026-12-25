@@ -83,11 +83,15 @@ class AppShellController extends Controller
         $quotaPlan = $this->plans->resolveQuotaPlanForUserId((int) $user->id, $plan);
         $usage = UsageSnapshot::for((int) $user->id, $quotaPlan, CreditPeriod::counter((int) $user->id));
         $noMonthlyCredits = ! empty($usage['no_free_chars']);
+        $free = $this->freeCharacters($request, $usage);
 
         return view('app.plan', [
             'plan' => $plan,
             'usage' => $usage,
-            'free' => $this->freeCharacters($request, $usage),
+            'free' => $free,
+            // Beside credits (a gift, a pack): the free characters still waiting, as on the studio's Plan and settings.
+            'freeWaiting' => $free === null && FreeMember::is($user)
+                ? (int) rescue(fn (): int => DemoAllowance::quota($user, $request)['total_remaining_chars'], 0) : 0,
             'studioUrl' => $this->memberHome(app()->getLocale()),
             // A plan that gives no credits each month has none coming on any day, gift credits or not: no "renew" line.
             'renewsOn' => $noMonthlyCredits ? null : InApp::renewsOn((int) $user->id),

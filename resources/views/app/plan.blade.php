@@ -98,7 +98,7 @@
         <div class="acct-bar" role="img" aria-label="{{ $usedPercent }}%" @if($free) data-free-bar @endif><i style="width: {{ $usedPercent }}%"></i></div>
         <p class="acct-used" @if($free) data-free-used="{{ __('app.plan.free_used') }}" @endif>{{ __($free ? 'app.plan.free_used' : 'app.plan.used', ['used' => number_format($total - min($left, $total)), 'total' => number_format($total)]) }}</p>
       @endif
-      @if($packEnds || $renewsOn || $giftUntil || ($free['credits'] ?? 0) > 0)
+      @if($packEnds || $renewsOn || $giftUntil || $freeWaiting > 0 || ($free['credits'] ?? 0) > 0)
         <ul class="acct-facts">
           @if(($free['credits'] ?? 0) > 0)
             <li><span>{{ __('app.plan.credits_left') }}</span><b dir="ltr">{{ number_format($free['credits']) }}</b></li>
@@ -109,6 +109,9 @@
             <li><span>{{ __('app.plan.renews') }}</span><b>{{ $renewsOn }}</b></li>
           @elseif($giftUntil)
             <li><span>{{ __('app.plan.gift_until') }}</span><b>{{ $giftUntil }}</b></li>
+          @endif
+          @if($freeWaiting > 0)
+            <li><span>{{ __('app.plan.free_left') }}</span><b dir="ltr" data-free-waiting>{{ number_format($freeWaiting) }}</b></li>
           @endif
         </ul>
       @endif
@@ -138,7 +141,7 @@
   </main>
 
   @include('components.scripts', ['noSupportChat' => true])
-  @if($free)
+  @if($free || $freeWaiting > 0)
     {{-- One person's accounts share the free characters, and only the page knows the device: the true number, as in the studio. --}}
     <script src="{{ asset('js/demo-device.js') }}?v={{ filemtime(public_path('js/demo-device.js')) }}"></script>
     <script>
@@ -155,8 +158,9 @@
           var limit = Math.max(1, (Number(quota.limit_chars) || 0) + (Number(quota.reward_chars_earned) || 0), left);
           var number = function (n) { return n.toLocaleString('en-US'); };
           var percent = Math.round((limit - left) / limit * 100) + '%';
-          document.querySelector('[data-free-left]').textContent = number(left);
+          document.querySelector('[data-free-left], [data-free-waiting]').textContent = number(left);
           var bar = document.querySelector('[data-free-bar]');
+          if (!bar) return;
           bar.setAttribute('aria-label', percent);
           bar.firstElementChild.style.width = percent;
           var used = document.querySelector('[data-free-used]');

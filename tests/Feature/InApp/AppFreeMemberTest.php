@@ -94,12 +94,15 @@ class AppFreeMemberTest extends InAppTestCase
         SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
         $gifted = $this->memberOn('free');
         UsageCounter::query()->updateOrCreate(['user_id' => $gifted->id, 'period_ym' => now()->format('Y-m')], ['bonus_chars' => 200]);
+        $this->useFree($gifted, 60);
 
         foreach ([self::APP_UA, self::IPHONE_APP_UA] as $app) {
             $this->as($gifted, 'en', $app)->page('app.plan')->assertOk()
                 ->assertSee(__('app.plan.gift_until'))->assertSee('31 December')
                 ->assertDontSee(__('app.plan.renews'))
-                ->assertDontSee('data-free-left', false);
+                ->assertDontSee('<strong dir="ltr" data-free-left', false)
+                // The free characters that wait beside the gift, by the number really left.
+                ->assertSee('<li><span>'.__('app.plan.free_left').'</span><b dir="ltr" data-free-waiting>240</b></li>', false);
         }
 
         // Too little of it left for a second of voice: the free characters are what counts, and they have no last day.

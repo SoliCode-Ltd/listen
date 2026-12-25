@@ -2747,7 +2747,7 @@
             <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
           @endif
           @if(($freeCharsLeft ?? 0) > 0)
-            <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr">{{ number_format($freeCharsLeft) }}</span></div>
+            <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr" data-free-left>{{ number_format($freeCharsLeft) }}</span></div>
           @endif
           @if($packMode && $packEndsOn)
             <div class="info-row"><span class="info-label">{{ __('ui.pack.ends_label') }}</span><span class="info-value">{{ $packEndsOn }}</span></div>
@@ -5884,6 +5884,12 @@
     @if($freeMember ?? false)
     // The true number is asked for as the page opens: another account of theirs may have used some. The
     // device goes with it, so it is noted for every free member, with characters left or not (DemoLinkedAccounts).
+    @if(($freeCharsLeft ?? 0) > 0)
+    document.addEventListener('listen:demo-quota', (event) => {
+      const left = formatNumber(Math.max(0, Number(event.detail?.total_remaining_chars) || 0));
+      document.querySelectorAll('[data-free-left]').forEach((el) => { el.textContent = left; });
+    });
+    @endif
     (async () => {
       try { tellFreeQuota((await askFreeVoice(@json(route('demo.quota')), new FormData())).data?.quota); } catch (error) { /* the voice asks again */ }
     })();

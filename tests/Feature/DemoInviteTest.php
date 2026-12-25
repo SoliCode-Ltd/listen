@@ -314,7 +314,7 @@ class DemoInviteTest extends TestCase
             $this->assertStringContainsString('<span class="info-value" dir="ltr">'.$left.'</span>', $settings[0]);
             $this->assertStringNotContainsString(__('ui.pricing.characters_per_month'), $settings[0]);
             // And the free characters still waiting, as many as are really left; no row once they are used.
-            $free = fn (string $left): string => '<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr">'.$left.'</span>';
+            $free = fn (string $left): string => '<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr" data-free-left>'.$left.'</span>';
             $this->assertStringContainsString($free('240'), $settings[0]);
             $this->assertStringNotContainsString(__('ui.pricing.lines.label_demo'), $settings[0]);
             $this->used($user, 240);
