@@ -7,6 +7,7 @@ use App\Models\SiteSetting;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
 use App\Support\InApp\InApp;
+use App\Support\Ratings\ListenRatings;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -1542,7 +1543,7 @@ class SeoHelper
             // Members' rating of Listen, on the home page only and only while its last section
             // shows the same figures to visitors (App\Support\Ratings\ListenRatings): a rating a
             // visitor cannot see on the page is against the search engines' rules.
-            $rating = $page === 'home' && ! InApp::active() ? \App\Support\Ratings\ListenRatings::forSearchEngines($locale) : null;
+            $rating = $page === 'home' && ! InApp::active() ? ListenRatings::forSearchEngines($locale) : null;
             if ($rating !== null) {
                 $app['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $rating['ratingValue'], 'ratingCount' => $rating['ratingCount'], 'bestRating' => '5', 'worstRating' => '1'];
             }

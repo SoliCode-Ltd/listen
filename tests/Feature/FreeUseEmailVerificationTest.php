@@ -25,6 +25,9 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as SocialiteUser;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Mockery;
 use Tests\TestCase;
 
@@ -467,9 +470,9 @@ class FreeUseEmailVerificationTest extends TestCase
     private function withoutLocaleRedirects(): static
     {
         return $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ]);
     }
 }

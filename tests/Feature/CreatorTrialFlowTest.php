@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\BillingSettings;
+use App\Filament\Resources\BillingTrialResource\Pages\ListBillingTrials;
+use App\Http\Middleware\CaptureAdClickId;
 use App\Models\BillingSubscription;
 use App\Models\BillingTrial;
 use App\Models\Plan;
@@ -10,12 +13,22 @@ use App\Models\SiteSetting;
 use App\Models\UsageCounter;
 use App\Models\User;
 use App\Services\Billing\StripeTrialGateway;
+use App\Services\Billing\TrialAdsConversionExport;
+use App\Services\Billing\TrialEligibilityService;
 use App\Services\BillingSyncService;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralQualificationService;
 use App\Support\PlanUsageGuard;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Mockery;
 use Tests\Support\FakeStripeTrialGateway;
 use Tests\TestCase;
@@ -32,7 +45,7 @@ class CreatorTrialFlowTest extends TestCase
 
         Cache::flush();
 
-        $this->stripe = new FakeStripeTrialGateway();
+        $this->stripe = new FakeStripeTrialGateway;
         $this->app->instance(StripeTrialGateway::class, $this->stripe);
 
         config([
@@ -268,7 +281,7 @@ class CreatorTrialFlowTest extends TestCase
         ])->assertStatus(422);
 
         $this->assertSame([], $this->stripe->setupIntents);
-        $this->assertFalse(app(\App\Services\Billing\TrialEligibilityService::class)->offerFor($user)['available']);
+        $this->assertFalse(app(TrialEligibilityService::class)->offerFor($user)['available']);
     }
 
     public function test_any_paid_monthly_plan_keeps_its_features_and_uses_the_filament_usage_cap(): void
@@ -340,9 +353,9 @@ class CreatorTrialFlowTest extends TestCase
             ->assertDontSee('No charge today', false);
 
         $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($this->localizedRoute('trial.start').'?plan=creator')->assertRedirect(route('register'));
         $this->assertSame(
             route('billing.page', ['plan' => 'creator', 'billing_cycle' => 'monthly', 'payment_method' => 'stripe']),
@@ -442,9 +455,9 @@ class CreatorTrialFlowTest extends TestCase
         SiteSetting::set('billing_trial_enabled', '0', 'billing');
         $user = User::factory()->create(['subscription_status_checked_at' => now()]);
         $link = fn () => $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($this->localizedRoute('trial.start').'?plan=creator');
 
         // A guest is not sent through sign-up to the paid checkout, and nor is a member.
@@ -502,9 +515,9 @@ class CreatorTrialFlowTest extends TestCase
             ->assertSee('data-yearly-label="Start 7-day free trial"', false);
 
         $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($this->localizedRoute('trial.start').'?plan=creator&billing_cycle=yearly')->assertRedirect(route('register'));
         $this->assertSame(
             route('billing.page', ['plan' => 'creator', 'billing_cycle' => 'yearly', 'payment_method' => 'stripe']),
@@ -559,7 +572,7 @@ class CreatorTrialFlowTest extends TestCase
 
         SiteSetting::set('billing_trial_plan_slugs', json_encode([]), 'billing');
         Cache::flush();
-        $this->assertFalse(app(\App\Services\Billing\TrialEligibilityService::class)->promoFor(null)['show']);
+        $this->assertFalse(app(TrialEligibilityService::class)->promoFor(null)['show']);
         auth()->logout();
         $this->getLocalizedRoute('pricing')->assertOk()->assertDontSee('class="trial-pill"', false);
         $this->getLocalizedRoute('home')->assertOk()->assertDontSee('class="btn btn-trial"', false);
@@ -585,16 +598,16 @@ class CreatorTrialFlowTest extends TestCase
     {
         $admin = User::factory()->create(['is_admin' => true]);
         $this->actingAs($admin);
-        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        \Livewire\Livewire::test(\App\Filament\Pages\BillingSettings::class)
+        Livewire::test(BillingSettings::class)
             ->assertFormSet(['trial_plan_slugs' => ['starter', 'creator'], 'trial_cycles' => ['monthly', 'yearly']])
             ->fillForm(['trial_plan_slugs' => ['creator'], 'trial_cycles' => ['monthly']])
             ->call('save')
             ->assertHasNoFormErrors();
 
         Cache::flush();
-        $eligibility = app(\App\Services\Billing\TrialEligibilityService::class);
+        $eligibility = app(TrialEligibilityService::class);
         $this->assertSame(['creator'], $eligibility->allowedPlanSlugs());
         $this->assertSame(['monthly'], $eligibility->allowedCycles());
     }
@@ -602,28 +615,28 @@ class CreatorTrialFlowTest extends TestCase
     public function test_google_ads_click_is_kept_on_the_trial_and_exported_once_it_is_paid(): void
     {
         // The export leaves out clicks older than Google takes, so the day is fixed a day after the payment.
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-09-21 10:00:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-09-21 10:00:00', 'UTC'));
         $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($this->localizedRoute('pricing').'?gclid=Cj0KCQ-test_click')
             ->assertOk()
-            ->assertCookie(\App\Http\Middleware\CaptureAdClickId::COOKIE, 'Cj0KCQ-test_click');
+            ->assertCookie(CaptureAdClickId::COOKIE, 'Cj0KCQ-test_click');
 
         $user = User::factory()->create(['subscription_status_checked_at' => now()]);
-        $this->withCredentials()->withCookie(\App\Http\Middleware\CaptureAdClickId::COOKIE, 'Cj0KCQ-test_click');
+        $this->withCredentials()->withCookie(CaptureAdClickId::COOKIE, 'Cj0KCQ-test_click');
         $this->startTrial($user, 'pm_ads', '4242', 'fp_ads')->assertOk();
 
         $trial = BillingTrial::query()->where('user_id', $user->id)->firstOrFail();
         $this->assertSame('Cj0KCQ-test_click', $trial->gclid);
 
-        $export = app(\App\Services\Billing\TrialAdsConversionExport::class);
+        $export = app(TrialAdsConversionExport::class);
         $this->assertSame([], $export->rows());
 
         $trial->forceFill([
             'status' => BillingTrial::STATUS_PAID,
-            'paid_at' => \Illuminate\Support\Carbon::parse('2026-09-20 10:00:00', 'UTC'),
+            'paid_at' => Carbon::parse('2026-09-20 10:00:00', 'UTC'),
             'amount_paid_cents' => 2200,
         ])->save();
         BillingTrial::query()->create([
@@ -642,8 +655,8 @@ class CreatorTrialFlowTest extends TestCase
         $this->assertStringStartsWith("\"Google Click ID\",\"Conversion Name\",\"Conversion Time\",\"Conversion Value\",\"Conversion Currency\"\n", $export->csv());
 
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
-        \Livewire\Livewire::test(\App\Filament\Resources\BillingTrialResource\Pages\ListBillingTrials::class)
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ListBillingTrials::class)
             ->callAction('exportGoogleAds')
             ->assertFileDownloaded('google-ads-trial-conversions-'.now()->format('Y-m-d').'.csv');
     }
@@ -904,7 +917,7 @@ class CreatorTrialFlowTest extends TestCase
         try {
             PlanUsageGuard::assertWithinLimits($quota, $counter, ['chars' => 1, 'minutes' => 1]);
             $this->fail('Starter character cap was not enforced.');
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             $this->assertArrayHasKey('content', $exception->errors());
         }
 
@@ -912,7 +925,7 @@ class CreatorTrialFlowTest extends TestCase
         try {
             PlanUsageGuard::assertWithinLimits($quota, $counter, ['chars' => 10, 'minutes' => 1]);
             $this->fail('Starter minute cap was not enforced.');
-        } catch (\Illuminate\Validation\ValidationException) {
+        } catch (ValidationException) {
             $this->assertTrue(true);
         }
     }
@@ -1178,7 +1191,7 @@ class CreatorTrialFlowTest extends TestCase
 
         $billing = file_get_contents(resource_path('views/billing.blade.php'));
         $this->assertIsString($billing);
-        $trialHandler = strstr($billing, "trialBtn?.addEventListener", true);
+        $trialHandler = strstr($billing, 'trialBtn?.addEventListener', true);
         $this->assertNotFalse(strpos($billing, 'trackPurchaseConversion'));
         $trialBlock = substr($billing, (int) strpos($billing, 'trialBtn?.addEventListener'));
         $trialBlock = substr($trialBlock, 0, (int) strpos($trialBlock, "document.getElementById('billingForm')"));
@@ -1215,7 +1228,7 @@ class CreatorTrialFlowTest extends TestCase
         ]);
     }
 
-    private function startTrial(User $user, string $paymentMethodId, string $last4, string $fingerprint, string $plan = 'creator', string $cycle = 'monthly', array $card = []): \Illuminate\Testing\TestResponse
+    private function startTrial(User $user, string $paymentMethodId, string $last4, string $fingerprint, string $plan = 'creator', string $cycle = 'monthly', array $card = []): TestResponse
     {
         $user->forceFill(['subscription_status_checked_at' => now()])->save();
         $this->actingAs($user);

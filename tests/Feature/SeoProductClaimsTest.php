@@ -9,6 +9,7 @@ use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class SeoProductClaimsTest extends TestCase
@@ -180,7 +181,7 @@ class SeoProductClaimsTest extends TestCase
         $this->assertStringContainsString('"highPrice":"70.00"', $html);
     }
 
-    private function page(string $locale, string $route, array $params = []): \Illuminate\Testing\TestResponse
+    private function page(string $locale, string $route, array $params = []): TestResponse
     {
         app()->setLocale($locale);
 

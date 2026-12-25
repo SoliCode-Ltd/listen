@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Auth\FirebaseTokenVerifier;
 use App\Services\Auth\PhoneAuthBridgeService;
+use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralQualificationService;
 use App\Support\EmailVerification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,6 +19,9 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as SocialiteUser;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Mockery;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
@@ -322,7 +326,7 @@ class EmailVerificationLinkTest extends TestCase
     public function test_a_member_with_a_plan_lands_on_the_dashboard(): void
     {
         $member = User::factory()->unverified()->create(['subscription_status_checked_at' => now()]);
-        app(\App\Services\PlanAccessService::class)->assignPlan($member, Plan::factory()->paid()->create(['slug' => 'creator']));
+        app(PlanAccessService::class)->assignPlan($member, Plan::factory()->paid()->create(['slug' => 'creator']));
 
         $this->actingAs($member);
         $this->openLink(app(EmailVerificationMailer::class)->verificationUrl($member))
@@ -565,9 +569,9 @@ class EmailVerificationLinkTest extends TestCase
     private function openLink(string $url): TestResponse
     {
         return $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
+            LocaleSessionRedirect::class,
+            LaravelLocalizationRedirectFilter::class,
+            LaravelLocalizationViewPath::class,
         ])->get($url);
     }
 
