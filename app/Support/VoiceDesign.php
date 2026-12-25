@@ -16,7 +16,7 @@ use Throwable;
  * every signed-in member sees the section: a plan with Voice Design switched
  * on (Admin → Plans) designs and keeps voices, paying for the takes it hears
  * in credits; any other plan sees what it does with a way to upgrade. Free
- * accounts can try one take in the demo, from the demo's own characters.
+ * accounts can try one take, from their free characters.
  *
  * A design is the member's description, shaped by three choices (projection,
  * pace and how far the takes may wander from the words), made into one to
@@ -43,7 +43,7 @@ final class VoiceDesign
 
     public const MIN_PREVIEW = 20;
 
-    /** The longest line the takes speak on the dashboard (the demo: what is left of the demo's characters). */
+    /** The longest line the takes speak on the dashboard (a free take: what is left of the free characters). */
     public const MAX_PREVIEW = 300;
 
     /** The shaping sliders run from 0 to 100; 50 leaves the description as it is. */
@@ -67,7 +67,7 @@ final class VoiceDesign
         return self::audience() === self::AUDIENCE_PREVIEW;
     }
 
-    /** Whether this visitor sees Voice Design at all (the section, the demo's tab). */
+    /** Whether this visitor sees Voice Design at all (its section in the dashboard). */
     public static function openTo(?User $user): bool
     {
         if (! $user) {
@@ -135,6 +135,16 @@ final class VoiceDesign
         }
 
         return self::openTo($user) && ! self::allows($user, $plan) && self::cheapestPlan() !== null;
+    }
+
+    /**
+     * The one free take (HomeController::designVoice, one for each person, paid from the
+     * free characters): for a member on the free plan whose pack, if any, has no Voice
+     * Design. The apps offer it too: it is a try, not a sale.
+     */
+    public static function offersFreeTake(?User $user, ?Plan $plan): bool
+    {
+        return self::openTo($user) && ! self::allows($user, $plan) && FreeMember::is($user);
     }
 
     /** The cheapest plan on sale with Voice Design, for the upgrade button. */

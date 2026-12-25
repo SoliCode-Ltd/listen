@@ -15,15 +15,12 @@ class PhoneSheetsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_the_studio_and_the_demo_carry_the_one_phone_sheet(): void
+    public function test_the_studio_carries_the_one_phone_sheet(): void
     {
         $user = User::factory()->create(['email_verified_at' => now()]);
 
-        foreach (['dashboard', 'demo.page'] as $page) {
-            $html = $this->actingAs($user)->getLocalizedRoute($page)->getContent();
-            if (! str_contains($html, 'listen-shared-scripts')) {
-                continue;
-            }
+        foreach (['dashboard'] as $page) {
+            $html = $this->actingAs($user)->getLocalizedRoute($page)->assertOk()->getContent();
             // The sheet itself: phones only, the list moved in while open and back after, every way out.
             $this->assertStringContainsString('window.ListenSheet = window.ListenSheet ||', $html, $page);
             $this->assertStringContainsString("matchMedia('(max-width: 640px)')", $html, $page);

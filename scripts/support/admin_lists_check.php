@@ -12,6 +12,11 @@
  *      sortable column both ways, a search and each filter; the pages of the
  *      members with the most to show; a period's and a payment's own page;
  *      with how long each took and how many database queries it ran.
+ *      Also Content → Pronunciations (the words members saved): the list as
+ *      it opens, its staff tab, a search and a sort, and its summary's figures
+ *      added up on this site's database, with the time that took.
+ *      And Billing → Sign-up and sales figures, opened for today and for an
+ *      earlier day: whether it opens and how long it took, never its figures.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -442,6 +447,120 @@ $both = PaymentResource::members()->whereIn('users.id', UsageCounterResource::me
 if ($both !== null) {
     $open('/admin/usage-counters/member/'.$both, [200], '/admin/payments/member/'.$both);
     $open('/admin/payments/member/'.$both, [200], '/admin/usage-counters/member/'.$both);
+}
+
+echo "\n== Pronunciations page ==\n";
+if (class_exists(App\Support\PronunciationStats::class)) {
+    $open('/admin/pronunciations', [200], 'Pronunciations');
+    $open('/admin/pronunciations?tab=staff');
+    $open('/admin/pronunciations?search=a');
+    $open('/admin/pronunciations?sort=created_at:asc');
+    // The figures above the list are loaded after the page opens: added up here, on this site's database.
+    $started = microtime(true);
+    try {
+        $t = App\Support\PronunciationStats::totals();
+        $ms = (int) round((microtime(true) - $started) * 1000);
+        printf("  ok    the summary's figures: %d members saved %d words (%d in 7 days); voices with a saved word: today %d, 7 days %d, 30 days %d, by %d members; staff: %d words, %d voices; %d ms\n",
+            $t['members'], $t['words'], $t['words_week'], $t['voices']['today'], $t['voices']['week'], $t['voices']['month'], $t['voice_members'], $t['staff']['words'], $t['staff']['voices'], $ms);
+        $check($t['voices']['today'] <= $t['voices']['week'] && $t['voices']['week'] <= $t['voices']['month'], 'the days add up: today is within 7 days, 7 days within 30');
+        // Who those voices are: the members with the most, with the words each has saved now (a member
+        // who removed their words since keeps the voices made with them). Ids, counts and dates only.
+        $staff = App\Support\PronunciationStats::staffIds();
+        $most = App\Support\PronunciationStats::voices(now()->subDays(30))
+            ->selectRaw('user_id, count(*) as voices, min(created_at) as first_at, max(created_at) as last_at')
+            ->groupBy('user_id')->orderByDesc('voices')->limit(5)->toBase()->get();
+        foreach ($most as $row) {
+            printf("        member %d (%s): %d voices, %s to %s; words saved now: %d; the button is on for them now: %s\n", $row->user_id,
+                in_array((int) $row->user_id, $staff, true) ? 'staff' : 'member', $row->voices, substr((string) $row->first_at, 0, 16), substr((string) $row->last_at, 0, 16),
+                DB::table('pronunciations')->where('user_id', $row->user_id)->count(), App\Support\Pronunciations::allowsMember((int) $row->user_id) ? 'yes' : 'no');
+        }
+        printf("        the button is on for: %s; its test accounts: %d\n", App\Support\PronunciationStats::reach(), count(App\Support\Pronunciations::testMembers()));
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  the summary's figures: %s: %s\n", get_class($e), mb_substr($e->getMessage(), 0, 300));
+    }
+} else {
+    echo "  --    this site does not have the Pronunciations page yet\n";
+}
+
+echo "\n== Sign-up and sales figures page ==\n";
+if (class_exists(App\Filament\Pages\SalesFigures::class)) {
+    // The page adds its figures up as it opens: status, size and time only are printed here, never a figure.
+    $open('/admin/sales-figures', [200], '== 7. Day by day');
+    $open('/admin/sales-figures?to='.now()->subDays(20)->toDateString(), [200], '== Checks ==');
+} else {
+    echo "  --    this site does not have the Sign-up and sales figures page yet\n";
+}
+
+echo "\n== Never email page ==\n";
+if (class_exists(App\Filament\Pages\NeverEmailList::class)) {
+    // The page lists addresses: status, size and time only are printed here, never an address or how many.
+    $open('/admin/never-email', [200], 'Addresses the site never writes to');
+} else {
+    echo "  --    this site does not have the Never email page yet\n";
+}
+
+echo "\n== Mailbox and sending service page ==\n";
+// Status, size and time only: the page holds the mailbox's address and the sending username.
+$open('/admin/newsletter-mailbox', [200], class_exists(App\Support\Mail\SendingService::class) ? 'What goes through Amazon' : 'Mailbox');
+
+echo "\n== Newsletter recipients ==\n";
+if (class_exists(App\Support\Mail\NeverEmail::class)) {
+    // Who a newsletter would go to is worked out on this database, for each kind of audience. Nothing is
+    // sent or saved, and no number is printed: only that the query runs, and how long it takes.
+    foreach (['all', 'free', 'paid', 'former_paid', 'monthly_card'] as $audience) {
+        $started = microtime(true);
+        try {
+            $draft = new App\Models\Newsletter(array_merge(App\Models\Newsletter::defaultAttributes(), ['audience' => $audience]));
+            app(App\Services\Newsletter\NewsletterAudience::class)->count($draft);
+            printf("  ok    %-14s the recipients are worked out, %d ms\n", $audience, (int) round((microtime(true) - $started) * 1000));
+        } catch (Throwable $e) {
+            $failed++;
+            // Never the message: a failed query's text carries its values, and those can be addresses.
+            printf("  FAIL  %-14s %s %s\n", $audience, get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+        }
+    }
+    // The never-email list's two conditions with made-up values, so they are tried here even while the list is empty.
+    try {
+        Illuminate\Support\Facades\DB::table('users')
+            ->whereNotIn(Illuminate\Support\Facades\DB::raw('lower(email)'), ['nobody@example.test'])
+            ->whereRaw("lower(email) not like ? escape '!'", ['%@made!_up.example.test'])
+            ->limit(1)->get(['id']);
+        echo "  ok    the never-email list's two conditions run on this database\n";
+    } catch (Throwable $e) {
+        $failed++;
+        printf("  FAIL  the never-email list's two conditions: %s %s\n", get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+    }
+    // The addresses the site holds by itself (Amazon's notices) are left out by a sub-question that
+    // compares two tables' text columns, and newsletters through Amazon are counted by service: both
+    // are tried here, so a fault of this database (a mix of collations, a missing column) shows now
+    // and not when a newsletter goes out. No number and no address is printed.
+    if (class_exists(App\Support\Mail\AutomaticNeverEmail::class)) {
+        if (! App\Support\Mail\AutomaticNeverEmail::ready()) {
+            echo "  --    the returned-email tables are not made yet (migration not run): nothing is read from Amazon, newsletters go by the mailbox\n";
+        } else {
+            try {
+                $members = App\Models\User::query();
+                App\Support\Mail\AutomaticNeverEmail::leaveOut($members);
+                $members->limit(1)->get(['id']);
+                // Asked directly: the site's own way of asking never fails, by design, so it would hide a fault here.
+                App\Models\NeverEmailEntry::query()->whereNull('allowed_at')->where('email', 'nobody@example.test')->exists();
+                app(App\Services\Newsletter\NewsletterAudience::class)->provedAddress('nobody@example.test');
+                $share = app(App\Services\Newsletter\AmazonShare::class);
+                $share->sentLastDay();
+                $share->queued();
+                app(App\Services\Newsletter\NewsletterPace::class)->sentToday();
+                Illuminate\Support\Facades\DB::table('newsletter_deliveries')->where('via', 'amazon')->whereNotNull('returned')->limit(1)->get(['id']);
+                App\Models\EmailNotice::query()->where('received_at', '>=', now()->subDays(7))->selectRaw('kind, count(*) as notices')->groupBy('kind')->get();
+                echo "  ok    the held addresses are left out and each service's newsletter emails are counted on this database\n";
+            } catch (Throwable $e) {
+                $failed++;
+                printf("  FAIL  the returned-email tables: %s %s\n", get_class($e), $e instanceof Illuminate\Database\QueryException ? implode(' ', array_slice($e->errorInfo ?? [], 0, 2)) : '');
+            }
+        }
+    }
+} else {
+    echo "  --    this site does not have the never-email list yet\n";
 }
 $app['auth']->guard('web')->forgetUser();
 

@@ -83,15 +83,15 @@ class StudioStartLanguageTest extends TestCase
         $this->assertSame('ar', $this->startLanguage($html));
     }
 
-    public function test_the_free_demo_starts_in_the_pages_language(): void
+    public function test_a_free_members_studio_starts_in_the_pages_language(): void
     {
         $free = User::factory()->create();
 
-        $english = $this->actingAs($free)->getLocalizedRoute('demo.page')->assertOk()->getContent();
+        $english = $this->actingAs($free)->getLocalizedRoute('dashboard')->assertOk()->getContent();
         $this->assertSame('en', $this->startLanguage($english));
 
         app()->setLocale('ar');
-        $arabic = $this->actingAs($free)->getLocalizedRoute('demo.page')->assertOk()->getContent();
+        $arabic = $this->actingAs($free)->getLocalizedRoute('dashboard')->assertOk()->getContent();
         $this->assertSame('ar', $this->startLanguage($arabic));
     }
 }

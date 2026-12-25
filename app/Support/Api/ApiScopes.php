@@ -3,6 +3,7 @@
 namespace App\Support\Api;
 
 use App\Models\User;
+use App\Support\Pronunciations;
 use App\Support\StudioFacts;
 use App\Support\Transcription\TranscriptionAccess;
 
@@ -24,6 +25,12 @@ final class ApiScopes
     /** Speech to text: send audio and read its transcripts (/v1/transcriptions). */
     public const SPEECH_TO_TEXT = 'speech_to_text';
 
+    /** The member's saved pronunciations: read them (GET /v1/pronunciations). */
+    public const PRONUNCIATIONS_READ = 'pronunciations_read';
+
+    /** The member's saved pronunciations: save and delete them. */
+    public const PRONUNCIATIONS_WRITE = 'pronunciations_write';
+
     /**
      * @return array<int, string>
      */
@@ -36,12 +43,15 @@ final class ApiScopes
             self::HISTORY_WRITE,
             self::USER_READ,
             self::SPEECH_TO_TEXT,
+            self::PRONUNCIATIONS_READ,
+            self::PRONUNCIATIONS_WRITE,
         ];
     }
 
     /**
      * The permissions to show: speech to text's once it is public (StudioFacts::speechToText()),
-     * or, for a member choosing a key's permissions, once they can see speech to text.
+     * or, for a member choosing a key's permissions, once they can see speech to text. Saved
+     * pronunciations' once they are on for everyone, or for a member, once on for them.
      *
      * @return array<int, string>
      */
@@ -51,7 +61,11 @@ final class ApiScopes
             ? TranscriptionAccess::openTo($member)
             : StudioFacts::speechToText();
 
-        return $speechToText ? self::all() : array_values(array_diff(self::all(), [self::SPEECH_TO_TEXT]));
+        $pronunciations = $member !== null
+            ? Pronunciations::allowsMember((int) $member->id)
+            : Pronunciations::enabled();
+
+        return array_values(array_diff(self::all(), $speechToText ? [] : [self::SPEECH_TO_TEXT], $pronunciations ? [] : [self::PRONUNCIATIONS_READ, self::PRONUNCIATIONS_WRITE]));
     }
 
     /**

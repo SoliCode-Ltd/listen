@@ -127,4 +127,14 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Listen'),
     ],
 
+    /*
+    | A plain off switch for newsletters through Amazon's sending service (Emails → Mailbox,
+    | App\Support\Mail\SendingService). On unless set to false. What really decides whether the
+    | Newsletters tick can be used is whether the site is reading Amazon's returned-email
+    | notices (App\Support\Mail\AmazonNotices::listening()): until a topic is saved and its
+    | subscription confirmed, the tick is shown and cannot be used.
+    */
+
+    'amazon_newsletters' => (bool) env('MAIL_AMAZON_NEWSLETTERS', true),
+
 ];

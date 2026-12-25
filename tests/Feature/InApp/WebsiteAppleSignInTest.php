@@ -166,6 +166,15 @@ class WebsiteAppleSignInTest extends InAppTestCase
         $this->assertDoesNotMatchRegularExpression('#pricing|billing#', (string) $response->headers->get('Location'));
     }
 
+    public function test_a_visit_still_heading_to_the_old_demo_page_lands_on_the_dashboard(): void
+    {
+        $this->withSession(['url.intended' => url('/ar/demo?try=1')]);
+        $query = $this->goToApple();
+
+        $this->comeBack(['state' => $query['state'], 'code' => 'c0de', 'id_token' => $this->token($query['nonce'])])
+            ->assertRedirect(url('/ar/dashboard'));
+    }
+
     public function test_the_same_apple_person_as_in_the_iphone_app_is_the_same_member(): void
     {
         $member = User::factory()->create(['email' => 'x7k2p9@privaterelay.appleid.com', 'apple_id' => self::SUB, 'name' => 'Omar']);

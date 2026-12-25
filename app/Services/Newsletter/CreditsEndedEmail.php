@@ -14,12 +14,12 @@ use App\Services\PlanAccessService;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
 use App\Support\LiveServer;
+use App\Support\Mail\SendingService;
 use App\Support\TitanMailbox;
 use App\Support\UsageSnapshot;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -546,26 +546,22 @@ class CreditsEndedEmail
         // An account message, not a newsletter: no unsubscribe link, and the greeting is in the words.
         $recipient = ['name' => (string) $user->name, 'no_greeting' => true];
 
-        $fromAddress = TitanMailbox::ADDRESS;
-        if (! app()->environment('testing')) {
-            TitanMailbox::apply();
-            TitanMailbox::requirePassword();
-            $fromAddress = TitanMailbox::username();
-        }
+        // The mailbox, or Amazon when account emails are ticked for it (Emails → Mailbox).
+        $via = SendingService::for(SendingService::ACCOUNT);
 
         $mail = new CreditsEndedMail(
             htmlBody: $renderer->html($newsletter, Newsletter::LANGUAGE_BOTH, $recipient),
             textBody: $renderer->text($newsletter, Newsletter::LANGUAGE_BOTH, $recipient),
             subjectLine: $renderer->subject($newsletter, Newsletter::LANGUAGE_BOTH),
-            fromAddress: $fromAddress,
-            fromName: TitanMailbox::fromName(),
+            fromAddress: $via->fromAddress,
+            fromName: $via->fromName,
             replyToAddress: TitanMailbox::ADDRESS,
         );
 
         try {
-            (app()->environment('testing') ? Mail::mailer() : Mail::mailer('titan'))->to($to)->send($mail);
+            $via->send($to, $mail);
         } catch (\Throwable $e) {
-            throw new RuntimeException(TitanMailbox::explainFailure($e->getMessage()), 0, $e);
+            throw new RuntimeException($via->explain($e->getMessage()), 0, $e);
         }
     }
 

@@ -364,11 +364,42 @@ class VoiceDesignService
      */
     public function synthesize(DesignedVoice $voice, string $text, string $style = ''): array
     {
+        return $this->speak($voice, fn (string $id, ?string $keyName): array => $this->voices->synthesizeOnKey($text, $id, $style, $keyName));
+    }
+
+    /**
+     * A member's saved voice speaking its turns of a dialogue, all of them on one key:
+     * never some in the voice and some in its stand-in. Each turn waits in a temp file
+     * (the caller removes them) until the dialogue is joined.
+     *
+     * @param  array<int, string>  $turns
+     * @param  array<int, string>  $styles
+     * @param  array<int, array<string, mixed>>  $texts  what each take is checked against (PieceCheck)
+     * @param  array<string, mixed>  $report
+     * @return array<int, string> the file of each turn
+     *
+     * @throws GeminiKeysOutException when its key is out and no stand-in could speak
+     */
+    public function speakTurns(DesignedVoice $voice, array $turns, array $styles, array $texts, array &$report): array
+    {
+        return $this->speak($voice, function (string $id, ?string $keyName) use ($turns, $styles, $texts, &$report): array {
+            return $this->voices->piecesOnKey($turns, $id, $styles, $keyName, $texts, $report);
+        });
+    }
+
+    /**
+     * Speaks on the voice's own key, or through its stand-in while that key is out.
+     *
+     * @param  callable(string, ?string): array<int|string, mixed>  $say  with the engine's voice id and the key that holds it
+     * @return array<int|string, mixed>
+     */
+    private function speak(DesignedVoice $voice, callable $say): array
+    {
         $audio = null;
         $inUse = Cache::get(self::standInCacheKey($voice));
         $standIn = is_string($inUse) ? (self::copiesOf($voice)[$inUse] ?? null) : null;
         if ($standIn !== null) {
-            $audio = $this->speakOnStandIn($voice, $inUse, $standIn, $text, $style);
+            $audio = $this->speakOnStandIn($voice, $inUse, $standIn, $say);
             if ($audio === null) {
                 // The stand-in's key is out as well, or it is gone: the voice's own key is asked, then another stand-in.
                 Cache::forget(self::standInCacheKey($voice));
@@ -377,9 +408,9 @@ class VoiceDesignService
 
         if ($audio === null) {
             try {
-                $audio = $this->voices->synthesizeOnKey($text, (string) $voice->provider_voice_key, $style, $voice->key_name);
+                $audio = $say((string) $voice->provider_voice_key, $voice->key_name);
             } catch (GeminiKeysOutException $e) {
-                $audio = $this->speakThroughStandIn($voice, $text, $style) ?? throw $e;
+                $audio = $this->speakThroughStandIn($voice, $say) ?? throw $e;
             }
         }
         // Speaking keeps the voice alive on the engine's side (it is deleted after a year unused).
@@ -413,7 +444,7 @@ class VoiceDesignService
      *
      * @return array<string, mixed>|null
      */
-    private function speakThroughStandIn(DesignedVoice $voice, string $text, string $style): ?array
+    private function speakThroughStandIn(DesignedVoice $voice, callable $say): ?array
     {
         if (blank($voice->engine_prompt) || ! self::madeHere($voice)) {
             return null;
@@ -432,7 +463,7 @@ class VoiceDesignService
             $copies = self::copiesOf($voice);
             foreach ($keys as $key) {
                 $id = $copies[$key['name']] ?? null;
-                if ($id !== null && ($audio = $this->speakOnStandIn($voice, (string) $key['name'], $id, $text, $style)) !== null) {
+                if ($id !== null && ($audio = $this->speakOnStandIn($voice, (string) $key['name'], $id, $say)) !== null) {
                     return $audio;
                 }
             }
@@ -456,7 +487,7 @@ class VoiceDesignService
                     'designed_voice_id' => $voice->id, 'own_key' => $voice->key_name, 'stand_in_key' => $key['name'],
                 ]);
                 Cache::forget('designed_voice_stand_in_tried:'.$voice->id);
-                if (($audio = $this->speakOnStandIn($voice, (string) $key['name'], $id, $text, $style)) !== null) {
+                if (($audio = $this->speakOnStandIn($voice, (string) $key['name'], $id, $say)) !== null) {
                     return $audio;
                 }
             }
@@ -475,10 +506,10 @@ class VoiceDesignService
      *
      * @return array<string, mixed>|null
      */
-    private function speakOnStandIn(DesignedVoice $voice, string $keyName, string $id, string $text, string $style): ?array
+    private function speakOnStandIn(DesignedVoice $voice, string $keyName, string $id, callable $say): ?array
     {
         try {
-            $audio = $this->voices->synthesizeOnKey($text, $id, $style, $keyName);
+            $audio = $say($id, $keyName);
         } catch (GeminiKeysOutException) {
             return null;
         } catch (\RuntimeException $e) {

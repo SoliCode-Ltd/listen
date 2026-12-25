@@ -408,6 +408,9 @@ final class HouseAgent
 
         // Only the tools open to members on this site (the guide below has their steps).
         $open = HouseGuide::open();
+        [$ownAr, $ownEn] = array_map(fn (string $l): string => ($line = StudioFacts::ownVoicesInDialogue($l)) === '' ? '' : ' '.$line, ['ar', 'en']);
+        $pronAr = $open['pron'] ? "\n- النُطق: يحفظ العضو كيف تُقال كلمة أو اسم أو علامة تجارية، بالتشكيل أو كما تُسمع، فيقولها كل صوت جديد كما حفظها. في كل الباقات." : '';
+        $pronEn = $open['pron'] ? "\n- Pronunciation: a member saves how a word, a name or a brand is said, with vowel marks or the way it sounds, and every new voice says it that way. On every plan." : '';
         $toolsAr = implode('، ', array_filter([$open['cloning'] ? 'استنساخ الصوت' : '', $open['design'] ? 'تصميم صوت من وصف' : '', $dubbing ? 'دبلجة الفيديو' : '', $open['stt'] ? 'تحويل الكلام إلى نص' : '']));
         $toolsAr = $toolsAr === '' ? '' : $toolsAr.'، ';
         $toolsEn = implode(', ', array_filter([$open['cloning'] ? 'Voice cloning' : '', $open['design'] ? 'designing a voice from a description' : '', $dubbing ? 'video dubbing' : '', $open['stt'] ? 'speech to text' : '']));
@@ -420,7 +423,8 @@ final class HouseAgent
 
 # الاستوديو (تحويل النص إلى صوت)
 - {$voices} صوتًا، بأكثر من {$dialects} لهجة عربية وأكثر من {$accents} لكنة إنجليزية.
-- مشاعر وأساليب أداء، وأماكن صوتية (مثل الراديو والهاتف والكهف)، وحوار بين أكثر من صوت.
+- مشاعر وأساليب أداء، وأماكن صوتية (مثل الراديو والهاتف والكهف).
+- حوار بين متحدثين في تسجيل واحد، لكل متحدث صوته ولهجته، في الباقات التي تشمله.{$ownAr}{$pronAr}
 - {$toolsAr}إضافة للمتصفح، وواجهة برمجية للمطورين.
 - الملفات بصيغة MP3 دائمًا، وأنواع الملفات الأخرى مذكورة في تفاصيل كل باقة.
 
@@ -449,7 +453,8 @@ Listen is an Arabic-first AI voice platform, in Arabic and English.
 
 # The studio (text to speech)
 - {$voices} voices, in more than {$dialects} Arabic dialects and more than {$accents} English accents.
-- Emotions and performance styles, sound places (such as radio, phone and cave), and dialogue between several voices.
+- Emotions and performance styles, and sound places (such as radio, phone and cave).
+- Dialogue between two speakers in one recording, each with their own voice and dialect, on the plans that include it.{$ownEn}{$pronEn}
 - {$toolsEn}.
 - Files as MP3 always; each plan's other file types are listed in its details.
 

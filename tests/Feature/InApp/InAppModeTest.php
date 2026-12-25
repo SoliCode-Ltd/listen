@@ -5,6 +5,8 @@ namespace Tests\Feature\InApp;
 use App\Models\Agent;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\User;
+use App\Support\FreeAllowance;
 use App\Support\InApp\InApp;
 use App\Support\PlanFeatures;
 use Illuminate\Http\Request;
@@ -21,15 +23,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class InAppModeTest extends InAppTestCase
 {
-    /** Where something is sold, in any language. */
-    private const PURCHASE_PATHS = '#/(pricing|billing|manage-subscription|premium-pack|free-trial)\b#';
-
-    /** A price, a way to pay, or a call to buy, as a member would read it (English and Arabic). */
-    private const SELLING_WORDS = '/[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\b(EGP|USD|SAR|AED)\s?\d|\d\s?(ج\.م|جنيه|ريال|درهم|دولار)'
-        .'|\bupgrad|\bsubscrib|\bcheckout\b|\bbuy\b|\bpurchase|\bpricing\b|\bper month\b|\/mo\b|choose a plan|see plans|compare plans|higher plan|bigger plan'
-        .'|InstaPay|Vodafone|Visa|Mastercard'
-        .'|ترقية|رقِّ|اشترِ|اشترك|الأسعار والخطط|اختر (خطة|باقة)|قارن (كل )?(الخطط|الباقات)|إنستا|فودافون|ادفع/iu';
-
     public static function appUserAgents(): array
     {
         return [
@@ -131,7 +124,7 @@ class InAppModeTest extends InAppTestCase
 
         $this->inApp($paid)->get('/app/start')->assertRedirect();
         $this->assertStringEndsWith('/dashboard', (string) $this->inApp($paid)->get('/app/start')->headers->get('Location'));
-        $this->assertStringEndsWith('/demo', (string) $this->inApp($free)->get('/app/start')->headers->get('Location'));
+        $this->assertStringEndsWith('/dashboard', (string) $this->inApp($free)->get('/app/start')->headers->get('Location'));
         $this->assertStringEndsWith('/login', (string) $this->inApp(null)->get('/app/start')->headers->get('Location'));
         // The app follows the phone: Arabic on an Arabic phone, English on an English one or any other.
         $start = fn (string $phone): string => (string) $this->inApp(null)->withHeader('Accept-Language', $phone)->get('/app/start')->headers->get('Location');
@@ -156,8 +149,11 @@ class InAppModeTest extends InAppTestCase
     public function test_no_page_a_member_reaches_in_the_app_sells_anything(): void
     {
         $this->seedPlansWithEverythingOpen();
+        // As on live: the free plan gives no credits each month, so a free member's studio is on the free characters.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $members = [
             'a free member' => $this->memberOn('free'),
+            'a free member who confirmed no email yet' => tap($this->memberOn('free'), fn (User $user) => $user->forceFill(['email_verified_at' => null])->save()),
             'a member on the first paid plan' => $this->memberOn('starter'),
             'a member on the top plan' => $this->memberOn('studio_max'),
         ];
@@ -169,7 +165,7 @@ class InAppModeTest extends InAppTestCase
         ]);
 
         $pages = [
-            ['dashboard', []], ['demo.page', []], ['dub.page', []], ['voice-agents.index', []], ['voice-agents.create', []], ['onboarding.start', []],
+            ['dashboard', []], ['dub.page', []], ['voice-agents.index', []], ['voice-agents.create', []], ['onboarding.start', []],
             ['voice-agents.show', ['agent' => $agent->public_id ?? $agent->getRouteKey()]],
             ['voice-agents.edit', ['agent' => $agent->public_id ?? $agent->getRouteKey()]],
             ['samples', []], ['contact', []], ['app.plan', []], ['legal.privacy', []],
@@ -181,7 +177,7 @@ class InAppModeTest extends InAppTestCase
                 foreach (['en', 'ar'] as $locale) {
                     $response = $this->inApp($member, $locale)->page($route, $parameters);
                     if ($response->getStatusCode() !== 200) {
-                        // Not this member's page (the demo for a paying member, someone else's agent): never a purchase page.
+                        // Not a page of this member's (the old demo address, someone else's agent): never a purchase page.
                         $this->assertContains($response->getStatusCode(), [302, 403, 404], "$route for $who");
                         $this->assertDoesNotMatchRegularExpression(self::PURCHASE_PATHS, (string) $response->headers->get('Location'), "$route for $who");
 
@@ -200,7 +196,7 @@ class InAppModeTest extends InAppTestCase
                 }
             }
         }
-        // The check is of real pages: the studio, the demo, dubbing, agents and the rest all rendered.
+        // The check is of real pages: the studio, dubbing, agents and the rest all rendered.
         $this->assertGreaterThanOrEqual(50, $seen);
     }
 
@@ -350,31 +346,6 @@ class InAppModeTest extends InAppTestCase
             $this->assertStringContainsString('data-in-app-plan', $link, "A purchase button is left in $where: $link");
         }
         $this->assertDoesNotMatchRegularExpression('#<form\b[^>]*action="[^"]*/app/plan#i', $html, "A purchase form is left in $where.");
-    }
-
-    private function assertNothingSold(string $html, string $where): void
-    {
-        // What a voice reads out in a sample (a story, a dialect line) is not the site selling.
-        $html = (string) preg_replace('#<(textarea|audio)\b.*?</\1>#si', ' ', $html);
-        $html = (string) preg_replace('#<(article|div|section)\b[^>]*class="[^"]*\b(vs-read|vs-card|long-sample|sample-text)[^"]*"[^>]*>.*?</\1>#si', ' ', $html);
-        $html = (string) preg_replace('#<p\b[^>]*\blang="[a-z-]+"[^>]*>.*?</p>#si', ' ', $html);
-        // The one way to a bigger plan: the account page's button, which opens billing in the browser.
-        $html = (string) preg_replace('#<a\b[^>]*data-app-upgrade[^>]*>.*?</a>#si', ' ', $html);
-        $text = $this->visibleText($html);
-        // The example of what a member's own business may tell its agent ("Teeth whitening: 1,500 EGP").
-        $text = (string) preg_replace('/(Teeth whitening|تبييض الأسنان)[^.]*\./u', ' ', $text);
-        // Putting the call button on a member's own shop: "every page of your store, except checkout".
-        if (str_starts_with($where, 'voice-agents.')) {
-            $text = (string) preg_replace('/except checkout|عدا صفحة الدفع|ما عدا الدفع/iu', ' ', $text);
-        }
-        if (str_starts_with($where, 'samples')) {
-            $text = (string) preg_replace('/\b(buy|plan)\b|اشترك|قارن/iu', ' ', $text);
-        }
-
-        if (preg_match(self::SELLING_WORDS, $text, $match, PREG_OFFSET_CAPTURE) === 1) {
-            $this->fail("Something is sold in $where: \"".mb_strcut($text, max(0, $match[0][1] - 80), 220).'"');
-        }
-        $this->assertTrue(true);
     }
 
     public function test_a_member_in_the_app_gets_tabs_for_the_tools_and_no_menu_of_pages(): void

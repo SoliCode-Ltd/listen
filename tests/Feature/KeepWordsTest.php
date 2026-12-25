@@ -8,6 +8,7 @@ use App\Models\ClonedVoice;
 use App\Models\DemoVoiceGeneration;
 use App\Models\DesignedVoice;
 use App\Models\Plan;
+use App\Models\Pronunciation;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
@@ -16,7 +17,9 @@ use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
 use App\Services\VoiceDesignService;
+use App\Support\FreeAllowance;
 use App\Support\KeepWords;
+use App\Support\Pronunciations;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceCloningAccess;
 use App\Support\VoiceDesign;
@@ -108,7 +111,31 @@ class KeepWordsTest extends TestCase
         $part = $this->speech[0]['contents'][0]['parts'][0];
         $this->assertSame(self::WORDS, $part['text'], 'the member\'s own words');
         $this->assertStringContainsString('Voice dialect: Saudi Arabic', $part['speech_metadata']['style'], 'the dialect still directs the accent');
-        $this->assertStringContainsString(KeepWords::direction(true), $part['speech_metadata']['style'], 'and the voice is told the words stay');
+        $this->assertStringEndsWith(KeepWords::direction(true), $part['speech_metadata']['style'], 'and the voice is told, last, that the words stay');
+    }
+
+    public function test_a_saved_words_note_comes_first_and_keep_my_words_stays_last(): void
+    {
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
+        $member = $this->member();
+        Pronunciation::query()->create(['user_id' => $member->id, 'word' => 'صاحبي', 'word_key' => Pronunciations::key('صاحبي'), 'spoken' => 'صَاحْبي', 'with_prefixes' => false]);
+        $this->actingAs($member);
+        [$a, $b] = $this->twoPremiumVoices();
+
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request(['keep_words' => '1']))->assertSuccessful();
+        $this->postJsonLocalizedRoute('dashboard.generate', $this->request([
+            'content' => "سلطان: إزيك يا صاحبي.\nنورة: تمام.", 'keep_words' => '1', 'is_dialogue' => true, 'dialect' => 'ar-SA',
+            'dialogue_speakers' => [['name' => 'سلطان', 'voice' => $a['key']], ['name' => 'نورة', 'voice' => $b['key']]],
+        ]))->assertSuccessful();
+
+        $this->assertCount(2, $this->speech);
+        $single = $this->speech[0]['contents'][0]['parts'][0]['speech_metadata']['style'];
+        $this->assertStringStartsWith('Pronounce this word exactly as it is written', $single);
+        $this->assertStringEndsWith(KeepWords::direction(true), $single);
+        $dialogue = json_encode($this->speech[1], JSON_UNESCAPED_UNICODE);
+        $note = strpos($dialogue, 'Pronounce this word exactly as it is written');
+        $this->assertNotFalse($note);
+        $this->assertGreaterThan(strpos($dialogue, 'Saudi', $note), strpos($dialogue, KeepWords::direction(true), $note), 'after the dialect, as before saved words');
     }
 
     public function test_off_is_as_before_the_script_is_rewritten_and_nothing_is_saved(): void
@@ -153,8 +180,10 @@ class KeepWordsTest extends TestCase
 
         $this->assertSame('done', AudioGeneration::query()->latest('id')->firstOrFail()->status);
         $this->assertSame([], $this->rewrites, 'nothing went to the text model');
-        $this->assertSame($lines, array_column($this->speech[0]['contents'][0]['parts'], 'text'));
-        $this->assertStringContainsString(KeepWords::direction(true), json_encode($this->speech[0], JSON_UNESCAPED_UNICODE));
+        $this->assertSame($lines, array_map(fn (array $body): string => $body['contents'][0]['parts'][0]['text'], $this->speech));
+        foreach ($this->speech as $turn) {
+            $this->assertStringContainsString(KeepWords::direction(true), json_encode($turn, JSON_UNESCAPED_UNICODE));
+        }
 
         // Off: each speaker's lines go to be rewritten into their dialect, as before.
         $this->rewrites = $this->speech = [];
@@ -346,10 +375,11 @@ class KeepWordsTest extends TestCase
         $this->postJsonLocalizedRoute('demo.preview', $demo(['keep_words' => '1', 'translate' => true]))->assertOk()->assertJsonPath('ok', true);
         $this->assertArrayNotHasKey(KeepWords::KEY, (array) DemoVoiceGeneration::query()->latest('id')->firstOrFail()->metadata);
 
-        // The page carries the row in both languages.
+        // Their studio carries the row in both languages.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         foreach (['en', 'ar'] as $locale) {
             app()->setLocale($locale);
-            $this->getLocalizedRoute('demo.page')->assertOk()
+            $this->getLocalizedRoute('dashboard')->assertOk()
                 ->assertSee('id="keepWordsRow"', false)
                 ->assertSee('name="keep_words" id="keepWordsInput" value="0"', false)
                 ->assertSee(__('ui.dashboard.keep_words.title', [], $locale), false);

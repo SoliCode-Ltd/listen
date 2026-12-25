@@ -222,7 +222,10 @@ final class UsageInsights
             'Dialogue (several speakers)' => $count(fn (Builder $q) => $q->where(self::T.'is_dialogue', true)),
             'Translated, then read' => $count(fn (Builder $q) => $q->where(self::T.'translate', true)),
             'Sound environment' => $count(fn (Builder $q) => $q->whereNotNull(self::T.'settings_snapshot->audio_effect')->where(self::T.'settings_snapshot->audio_effect', '!=', '')),
-            'Their own cloned voice' => $count(fn (Builder $q) => $q->where(self::T.'voice_name', 'like', 'cloned_%')),
+            'Their own cloned voice' => $count(fn (Builder $q) => $q->where(fn (Builder $q) => $q
+                ->where(fn (Builder $alone) => $alone->where(self::T.'is_dialogue', false)->where(self::T.'voice_name', 'like', 'cloned_%'))
+                // A dialogue is spoken by its speakers, not by the voice chosen beside them.
+                ->orWhere(fn (Builder $said) => $said->where(self::T.'is_dialogue', true)->where(self::T.'dialogue_metadata', 'like', '%"voice":"cloned_%')))),
             'Own style direction' => $count(fn (Builder $q) => $q->whereNotNull(self::T.'style_prompt')->where(self::T.'style_prompt', '!=', '')),
             'Paid from a credit pack' => $count(fn (Builder $q) => $q->where(self::T.'billed_to_pack', true)),
         ]);

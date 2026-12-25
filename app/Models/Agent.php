@@ -31,7 +31,7 @@ class Agent extends Model
 
     public const PAUSED = 'paused';
 
-    /** A member's practice agent for the demo page (App\Support\Agents\DemoAgent): never one of their agents. */
+    /** A member's practice agent for the sample call in the dashboard (App\Support\Agents\DemoAgent): never one of their agents. */
     public const DEMO = 'demo';
 
     public const BUSINESS_TYPES = ['healthcare', 'real_estate', 'retail', 'restaurants', 'beauty', 'education', 'automotive', 'services', 'travel', 'other'];

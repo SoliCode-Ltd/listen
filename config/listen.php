@@ -94,6 +94,14 @@ return [
         'block_evasion' => (bool) env('LISTEN_BLOCK_EVASION', true),
     ],
 
+    'signup' => [
+        // The sign-up form's guard against scripts that make accounts (App\Support\Auth\SignUpGuard):
+        // the confirmation link of a sign-up that does not look like a person's, or from a
+        // network already waiting on one, goes out when the member asks for it. false sends
+        // every sign-up its link at once, as before.
+        'guard' => (bool) env('LISTEN_SIGNUP_GUARD', true),
+    ],
+
     'demo' => [
         // A free allowance (the demo, the free plan's credits, a gift) waits for a
         // confirmed email (App\Support\EmailVerification). false stops waiting,

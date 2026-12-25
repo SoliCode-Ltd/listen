@@ -34,7 +34,8 @@ class CaptureAdClickId
 
     public function handle(Request $request, Closure $next): Response
     {
-        $gclid = trim((string) $request->query('gclid', ''));
+        $gclid = $request->query('gclid');
+        $gclid = is_string($gclid) ? trim($gclid) : '';
         if ($gclid !== '' && strlen($gclid) <= 255 && preg_match('/^[A-Za-z0-9_\-]+$/', $gclid) === 1 && self::mayKeep($request)) {
             Cookie::queue(self::COOKIE, $gclid, self::MINUTES);
         }

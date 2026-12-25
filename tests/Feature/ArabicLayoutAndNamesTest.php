@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\ReferralCampaign;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Support\VoiceCloningAccess;
@@ -73,8 +74,10 @@ class ArabicLayoutAndNamesTest extends TestCase
             ->assertSee(".replace(':chars', Number(quota.chars || 0).toLocaleString('en-US'))", false)
             ->assertSee("end.toLocaleDateString(isArabicLocale ? 'ar-u-nu-latn' : (document.documentElement.lang || undefined),", false);
 
-        // The referral popup on the demo page.
-        $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')->assertOk()
+        // The invite to share, on a free member's studio while a campaign runs.
+        ReferralCampaign::query()->updateOrCreate(['slug' => 'default'], ['name' => 'Default', 'is_active' => true, 'reward_chars' => 1000]);
+        ReferralCampaign::forgetCache();
+        $this->actingAs(User::factory()->create())->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee("try { return new Intl.NumberFormat('en-US').format(num); }", false)
             ->assertDontSee("locale === 'ar' ? 'ar-EG' : 'en-US'", false);
     }

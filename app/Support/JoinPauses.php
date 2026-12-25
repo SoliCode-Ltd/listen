@@ -28,6 +28,9 @@ final class JoinPauses
     /** Where a piece had to stop inside a sentence (no punctuation). */
     public const MID_SENTENCE = 0.1;
 
+    /** The least one person waits before answering another in a dialogue. */
+    public const TURN = 0.4;
+
     /** Marks that end a sentence, Arabic and other scripts' full stops included. */
     private const SENTENCE_ENDS = ['.', '!', '?', '؟', '…', '۔', '؞', '।', '॥', '。', '！', '？', '‼', '⁇', '⁈', '⁉'];
 
@@ -50,6 +53,15 @@ final class JoinPauses
         }
 
         return in_array($mark, self::CLAUSE_ENDS, true) ? self::CLAUSE : self::MID_SENTENCE;
+    }
+
+    /**
+     * Seconds of pause after a turn of a dialogue: at least a person's own beat
+     * before answering when somebody else speaks next.
+     */
+    public static function betweenTurns(string $text, bool $otherSpeaks): float
+    {
+        return $otherSpeaks ? max(self::TURN, self::after($text)) : self::after($text);
     }
 
     /**

@@ -70,7 +70,7 @@ Subscription::withoutEvents(fn () => $access->assignPlan($paid, $paidPlan));
 $free->forceFill(['email_verified_at' => null, 'phone_verified_at' => null])->save();
 echo "Language {$locale}: free member {$free->id}, paying member {$paid->id} on {$paidPlan->slug}.\n";
 
-// [who, address, the statuses that are right]
+// [who, address, the statuses that are right, and for a redirect the one page it must lead to]
 $pages = [
     [null, '', [200]],
     [null, 'pricing', [200]],
@@ -82,7 +82,8 @@ $pages = [
     [$free, 'dashboard', [200]],
     // A member's pricing page reads their plan, its cycle and any lower plan booked (no Stripe).
     [$free, 'pricing', [200]],
-    [$free, 'demo', [200]],
+    // The old address of the free demo page: one step to the studio, by signing in for a visitor.
+    [$free, 'demo', [302], 'dashboard'],
     [$free, 'dashboard/api-keys', [200, 302]],
     [$free, 'dashboard/voice-cloning', [200, 302]],
     [$paid, 'dashboard', [200]],
@@ -95,13 +96,13 @@ $pages = [
     // The owner's Agents pages ("not found" while Agents are closed to them).
     [$paid, 'agents', [200, 302, 404]],
     [$paid, 'agents/new', [200, 302, 404]],
-    // The demo is for free accounts: a member with a plan is sent to the studio.
-    [$paid, 'demo', [302]],
+    [$paid, 'demo', [302], 'dashboard'],
+    [null, 'demo', [302], 'login'],
 ];
 
 $failed = 0;
 // One page opened as $who (signed out when null): its status, size and time, and FAIL with the reason.
-$open = function (?User $who, string $uri, array $expected, string $as) use ($app, $kernel, &$failed): void {
+$open = function (?User $who, string $uri, array $expected, string $as, ?string $leadsTo = null) use ($app, $kernel, &$failed): void {
     $guard = $app['auth']->guard('web');
     if ($who) {
         $guard->setUser($who);
@@ -128,6 +129,9 @@ $open = function (?User $who, string $uri, array $expected, string $as) use ($ap
     $keys = array_values(array_unique($keys[1]));
     $problem = ! in_array($status, $expected, true) ? 'answered '.$status
         : ($keys !== [] ? 'text shown as keys: '.implode(' ', array_slice($keys, 0, 8)) : null);
+    if ($problem === null && $leadsTo !== null && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) !== $leadsTo) {
+        $problem = 'does not lead to '.$leadsTo;
+    }
     $error = $response->exception ?? null;
     if ($problem !== null && $error) {
         $problem .= ' ('.get_class($error).': '.mb_substr($error->getMessage(), 0, 300).')';
@@ -138,13 +142,15 @@ $open = function (?User $who, string $uri, array $expected, string $as) use ($ap
         $problem ? ': '.$problem : '');
     $failed += $problem ? 1 : 0;
 };
-foreach ($pages as [$who, $path, $expected]) {
-    $open($who, '/'.$locale.($path === '' ? '' : '/'.$path), $expected, $who === $paid ? 'paying' : ($who === $free ? 'free' : 'visitor'));
+foreach ($pages as $page) {
+    [$who, $path, $expected] = $page;
+    $open($who, '/'.$locale.($path === '' ? '' : '/'.$path), $expected, $who === $paid ? 'paying' : ($who === $free ? 'free' : 'visitor'),
+        isset($page[3]) ? '/'.$locale.'/'.$page[3] : null);
 }
 
-// Confirming an email (App\Support\EmailVerification). The demo refuses the
-// unconfirmed free member before anything is checked or made (an empty text:
-// were it let through, the demo would refuse the text, never make a voice).
+// Confirming an email (App\Support\EmailVerification). The free characters are
+// refused to the unconfirmed free member before anything is checked or made (an empty text:
+// were it let through, the text would be refused, never made into a voice).
 // Then the link its email would carry, opened signed out at the site's own
 // address through the host's proxy as a mail app would, confirms the address.
 // No email is sent; the member is left unconfirmed again for the next run.
@@ -190,8 +196,8 @@ printf("  %-4s  %-34s %-8s %d -> %s: %s\n", $confirmed ? 'ok' : 'FAIL', 'GET /'.
 $failed += $confirmed ? 0 : 1;
 $free->forceFill(['email_verified_at' => null])->save();
 
-// The demo remembers the device it is used from (App\Services\DemoLinkedAccounts),
-// so a new account in an incognito window on it shares this member's demo. A
+// The device the free characters are used from is remembered (App\Services\DemoLinkedAccounts),
+// so a new account in an incognito window on it shares this member's. A
 // made-up fingerprint for this test member only; nothing is generated.
 if (App\Services\DemoLinkedAccounts::available()) {
     $device = hash('sha256', 'staging-page-check-device');

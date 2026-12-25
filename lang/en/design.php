@@ -20,7 +20,6 @@ return [
         'h404' => 'This page went quiet',
         'b404' => 'The link may be old or mistyped. Everything else is still talking.',
         'home' => 'Go to homepage',
-        'demo' => 'Try the demo',
         'help' => 'Think this is our mistake? Write to',
     ],
 ];

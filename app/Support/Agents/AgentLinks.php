@@ -3,6 +3,7 @@
 namespace App\Support\Agents;
 
 use App\Models\Agent;
+use App\Models\AgentSource;
 use App\Services\Agents\SiteReader;
 use Illuminate\Support\Str;
 
@@ -490,9 +491,12 @@ final class AgentLinks
         'about' => ['about', 'من نحن'],
     ];
 
-    /** Listen's own pages, for its own agent (HouseAgent): the kind of page and its address. */
+    /**
+     * Listen's own pages, for its own agent (HouseAgent): the kind of page and its address. Someone who
+     * asks to try Listen is given sign-up: the free tries are in the dashboard, once they have an account.
+     */
     private const HOUSE_PAGES = ['pricing' => '/pricing', 'contact' => '/contact-us', 'register' => '/register', 'agents' => '/voice-agents',
-        'samples' => '/voice-samples', 'demo' => '/demo', 'dialects' => '/arabic-dialects', 'accents' => '/english-accents'];
+        'samples' => '/voice-samples', 'demo' => '/register', 'dialects' => '/arabic-dialects', 'accents' => '/english-accents'];
 
     /**
      * One page of the business's own website a caller asked for (show_links' page: "pricing",
@@ -533,7 +537,7 @@ final class AgentLinks
         $look = array_values(array_unique(array_filter($look, fn ($w) => mb_strlen($w) >= 3)));
         $best = null;
         $score = 0;
-        foreach ($agent->sources()->where('kind', \App\Models\AgentSource::PAGE)->whereNotNull('url')->get(['title', 'url']) as $page) {
+        foreach ($agent->sources()->where('kind', AgentSource::PAGE)->whereNotNull('url')->get(['title', 'url']) as $page) {
             $clean = self::clean((string) $page->url, $agent->website_url);
             if ($clean === null || $clean['network'] !== 'website') {
                 continue;

@@ -162,7 +162,7 @@ class RateLimitServiceProvider extends ServiceProvider
                 return response()->json(['ok' => false, 'message' => $message], 429, $headers);
             }
 
-            return redirect()->back(fallback: route('demo.page'))
+            return redirect()->back(fallback: route('dashboard'))
                 ->with('verify_email_notice', ['type' => 'error', 'message' => $message]);
         };
     }

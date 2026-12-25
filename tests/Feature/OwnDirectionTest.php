@@ -117,7 +117,7 @@ class OwnDirectionTest extends TestCase
             ],
         ]);
 
-        $parts = $this->bodies[0]['contents'][0]['parts'];
+        $parts = array_map(fn (array $body): array => $body['contents'][0]['parts'][0], $this->bodies);
         [$saudi, $egyptian] = [$parts[0]['speech_metadata']['style'], $parts[1]['speech_metadata']['style']];
         foreach ([$saudi, $egyptian] as $style) {
             $this->assertStringStartsWith(self::OWN.' Voice dialect: ', $style);

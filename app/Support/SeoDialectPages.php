@@ -239,7 +239,7 @@ final class SeoDialectPages
                     ['question' => 'هل يوجد صوت '.$voice.' رجالي ونسائي؟', 'answer' => 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تتكلم '.$dialect.': اختر الصوت الذي يناسب عملك ثم اختر اللكنة.'],
                     ['question' => 'هل أكتب النص بالعامية؟', 'answer' => 'للحصول على نتيجة أكثر طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
                     ['question' => 'هل يمكن إضافة الضحك والمشاعر؟', 'answer' => 'نعم، اختر شعوراً وأسلوب أداء، واكتب الضحكة أو الهمسة داخل النص.'],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات واللهجات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'اسمع نصك '.($slug === 'maghrebi' ? 'بالدارجة' : 'باللهجة '.$row['ar']),
                 'cta_body' => 'أنشئ حسابك واختر واحدة من '.$accents.' لكنة.',
@@ -257,7 +257,7 @@ final class SeoDialectPages
                 ['question' => 'Are there male and female '.$row['en'].' Arabic voices?', 'answer' => 'Yes. Every HD Arabic voice in the studio, male or female, speaks '.$row['en'].' Arabic: choose the voice that suits your work, then choose the accent.'],
                 ['question' => 'Should I write the script in dialect?', 'answer' => 'For the most natural result, write the script in the dialect itself. You can also write in Fusha and choose a dialect.'],
                 ['question' => 'Can I add laughs and emotions?', 'answer' => 'Yes. Choose an emotion and a performance style, and write a laugh or a whisper into the text.'],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices and dialects once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices and dialects, no card needed.'],
             ],
             'cta_title' => 'Hear your script in '.$row['en'].' Arabic',
             'cta_body' => 'Create your account and choose one of '.$accents.' accents from '.$count.' countries.',
@@ -547,7 +547,7 @@ final class SeoDialectPages
                         ? 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تقرأ بالعربية الفصحى.'
                         : 'نعم. كل الأصوات العربية عالية الدقة في الاستوديو، الرجالية والنسائية، تتكلم '.$dialect.': اختر الصوت الذي يناسب عملك ثم اختر '.$dialect.'.'],
                     ['question' => 'كيف أحوّل الكتابة إلى صوت '.($voice ?? $with).'؟', 'answer' => 'اكتب نصك أو الصقه في الاستوديو، واختر '.$dialect.' وصوتاً يناسبك، ثم ولّد الصوت. يصلك المقطع خلال ثوانٍ.'],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي، ثم تختار الباقة المناسبة لاستخدامك.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، ثم تختار الباقة المناسبة لاستخدامك.'],
                     ['question' => 'هل يمكن تحميل الصوت واستخدامه تجارياً؟', 'answer' => 'في كل باقة مدفوعة يمكنك تحميل كل مقطع بصيغة MP3. حقوق الاستخدام التجاري تعتمد على خطتك، وتجد تفاصيلها في صفحة الأسعار.'],
                 ],
                 'cta_title' => 'ابدأ التعليق الصوتي '.$with,
@@ -602,7 +602,7 @@ final class SeoDialectPages
                 ['question' => 'Which '.$dialect.' accents are available?', 'answer' => $accentNames.'.'],
                 ['question' => 'Are there male and female '.$dialect.' voices?', 'answer' => 'Yes. Every HD Arabic voice in the studio, male or female, '.($fusha ? 'reads Modern Standard Arabic.' : 'speaks '.$dialect.': choose the voice that suits your work, then choose '.$dialect.'.')],
                 ['question' => 'How do I turn text into '.$dialect.' speech?', 'answer' => 'Type or paste your script in the studio, choose '.$dialect.' and a voice, then generate. The clip is ready in seconds.'],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo, then you pick the plan that fits your use.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, then you pick the plan that fits your use.'],
                 ['question' => 'Can I download the audio and use it commercially?', 'answer' => 'On every paid plan, each clip downloads as MP3. Commercial use depends on your plan; see the pricing page for details.'],
             ],
             'cta_title' => 'Start your '.$dialect.' voiceover',
@@ -631,7 +631,7 @@ final class SeoDialectPages
                 'faqs' => [
                     ['question' => 'كم لهجة عربية تدعمها منصة إسمع؟', 'answer' => $accents.' لكنة من '.$countries.' دولة، بالإضافة إلى العربية الفصحى.'],
                     ['question' => 'هل أكتب النص بالعامية أم بالفصحى؟', 'answer' => 'للحصول على نتيجة أكثر طبيعية اكتب النص باللهجة نفسها. ويمكنك أيضاً كتابة نص فصيح واختيار اللهجة.'],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات واللهجات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات واللهجات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'اسمع نصك بلهجة جمهورك',
                 'cta_body' => 'أنشئ حسابك واختر الفصحى أو واحدة من '.$accents.' لكنة عربية.',
@@ -647,7 +647,7 @@ final class SeoDialectPages
             'faqs' => [
                 ['question' => 'How many Arabic dialects does Listen support?', 'answer' => $accents.' accents from '.$countries.' countries, plus Modern Standard Arabic (Fusha).'],
                 ['question' => 'Should I write the script in dialect or in Fusha?', 'answer' => 'For the most natural result, write the script in the dialect itself. You can also write in Fusha and choose a dialect.'],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices and dialects once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices and dialects, no card needed.'],
             ],
             'cta_title' => 'Speak your audience\'s dialect',
             'cta_body' => 'Create your account and choose Fusha or one of '.$accents.' Arabic accents.',
@@ -729,7 +729,7 @@ final class SeoDialectPages
         }
 
         try {
-            return Cache::remember('seo_dialect_sample:'.$slug.':'.$locale, 600, function () use ($codes, $locale): ?array {
+            return Cache::remember('seo_dialect_sample:'.$slug.':'.$locale, 600, function () use ($codes): ?array {
                 $samples = VoiceSample::query()
                     ->active()
                     ->where('category', 'hero')

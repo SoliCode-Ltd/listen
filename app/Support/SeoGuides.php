@@ -26,7 +26,7 @@ class SeoGuides
      * @var array<string, array{published: string, updated: string, samples: array{0: string, 1?: array<string, mixed>}, shots: string, dialect?: string}>
      */
     public const PAGES = [
-        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['emotions'], 'shots' => 'general'],
+        'ai-voice-over-guide' => ['published' => '2026-12-06', 'updated' => '2026-12-24', 'samples' => ['emotions'], 'shots' => 'general'],
         'egyptian-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'egyptian', 'dialect' => 'egyptian'],
         'saudi-arabic-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'saudi', 'dialect' => 'saudi'],
         'moroccan-darija-voice-over' => ['published' => '2026-12-06', 'updated' => '2026-12-06', 'samples' => ['codes'], 'shots' => 'moroccan', 'dialect' => 'moroccan'],
@@ -271,6 +271,9 @@ class SeoGuides
         $sounds = StudioFacts::soundTags();
         $dialogue = StudioFacts::dialoguePlans($locale) !== [];
         $cloning = StudioFacts::cloning();
+        $design = StudioFacts::voiceDesign();
+        $pronunciation = Pronunciations::enabled();
+        $button = (string) trans('ui.dashboard.pron.button', [], $locale);
         $l = self::labels($locale);
 
         if ($ar) {
@@ -369,11 +372,16 @@ class SeoGuides
                             'رسائل الرد الآلي والترحيب الهاتفي.',
                         ],
                     ],
-                    $dialogue || $cloning ? [
+                    $pronunciation ? [
+                        'title' => 'أسماء وعلامات تجارية تُنطق كما تريد',
+                        'body' => ['إن كان في النص اسم أو علامة تجارية أو مصطلح لا يُنطق كما تريد، افتح «'.$button.'» فوق النص، واختر الكلمة، وشكّل حروفها أو اكتبها كما تُسمع. تحفظها مرة واحدة، فيقولها كل صوت جديد كما حددتها.'],
+                    ] : null,
+                    $dialogue || $cloning || $design ? [
                         'title' => 'ما بعد الصوت الواحد',
                         'rows' => array_values(array_filter([
-                            $dialogue ? ['حوار بصوتين', 'للمقابلات والبودكاست والإعلانات الحوارية: تكتب لكل متحدث سطره.'] : null,
+                            $dialogue ? ['حوار بصوتين', 'للمقابلات والبودكاست والإعلانات الحوارية: تكتب لكل متحدث سطره، وتختار صوته ولهجته.'] : null,
                             $cloning ? ['استنساخ الصوت', 'تسجّل عينة قصيرة من صوتك وتستخدمه في أي نص.'] : null,
+                            $design ? ['تصميم الصوت', 'تصف الصوت الذي تتخيله بالكلمات، وتسمع عدة نسخ منه، وتحتفظ بما يعجبك.'] : null,
                         ])),
                     ] : null,
                 ])),
@@ -382,7 +390,7 @@ class SeoGuides
                     ['question' => 'كم يستغرق إنتاج تعليق صوتي بالذكاء الاصطناعي؟', 'answer' => 'ثوانٍ للنص القصير. أغلب الوقت يذهب إلى كتابة النص وضبط الأداء، لا إلى التوليد نفسه.'],
                     ['question' => 'هل يبدو الصوت طبيعياً أم آلياً؟', 'answer' => 'يعتمد على النص والتوجيه: نص بجمل قصيرة وترقيم واضح، مع أسلوب أداء وشعور مناسبين، يعطي صوتاً قريباً من أداء المعلّق. استمع إلى العينات في هذه الصفحة واحكم بنفسك.'],
                     ['question' => 'هل أستطيع استخدام اللهجات العربية؟', 'answer' => "نعم: {$dialects} لهجة عربية إلى جانب الفصحى. وللحصول على أفضل نتيجة اكتب النص بكلمات اللهجة نفسها."],
-                    ['question' => 'هل يمكن تجربة الأصوات قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن تجربة الأصوات قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'جرّب على نصك أنت',
                 'cta_body' => 'الصق نصك، اختر اللهجة والصوت، واسمع النتيجة في ثوانٍ.',
@@ -484,11 +492,16 @@ class SeoGuides
                         'Phone greetings and menu messages.',
                     ],
                 ],
-                $dialogue || $cloning ? [
+                $pronunciation ? [
+                    'title' => 'Names and brands said your way',
+                    'body' => ['When a name, a brand or a term is not said the way you want, open '.$button.' above the text, pick the word, and mark its letters or write it the way it sounds. You save it once, and every new voice says it that way.'],
+                ] : null,
+                $dialogue || $cloning || $design ? [
                     'title' => 'Beyond a single voice',
                     'rows' => array_values(array_filter([
-                        $dialogue ? ['Two-voice dialogue', 'For interviews, podcasts and conversational ads: you write each speaker\'s lines.'] : null,
+                        $dialogue ? ['Two-voice dialogue', 'For interviews, podcasts and conversational ads: you write each speaker\'s lines and choose their voice and dialect.'] : null,
                         $cloning ? ['Voice cloning', 'Record a short sample of your own voice and use it for any script.'] : null,
+                        $design ? ['Voice design', 'Describe the voice you imagine in words, hear several takes of it, and keep the one you like.'] : null,
                     ])),
                 ] : null,
             ])),
@@ -497,7 +510,7 @@ class SeoGuides
                 ['question' => 'How long does an AI voice-over take to produce?', 'answer' => 'Seconds for a short script. Most of the time goes into writing the script and directing the delivery, not into the generation itself.'],
                 ['question' => 'Does it sound natural or robotic?', 'answer' => 'It depends on the script and the direction: short sentences and clear punctuation, with a fitting performance style and emotion, give a result close to a narrator\'s read. Listen to the samples on this page and judge for yourself.'],
                 ['question' => 'Can I use Arabic dialects?', 'answer' => "Yes: {$dialects} Arabic dialects besides Fusha. For the most natural result, write the script in the dialect's own words."],
-                ['question' => 'Can I try the voices before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
+                ['question' => 'Can I try the voices before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, no card needed.'],
             ],
             'cta_title' => 'Try it on your own script',
             'cta_body' => 'Paste your script, choose the dialect and the voice, and hear the result in seconds.',
@@ -628,7 +641,7 @@ class SeoGuides
                     ['question' => 'هل ينطق الصوت العامية المصرية فعلاً أم فصحى بلكنة؟', 'answer' => 'حين تختار المصرية في الاستوديو يُوجَّه الصوت إلى النطق والإيقاع المحليين. وللحصول على أفضل نتيجة اكتب النص نفسه بالعامية.'],
                     ['question' => 'كم لكنة مصرية في الاستوديو؟', 'answer' => "{$count} لكنة، منها: ".implode('، ', array_slice($names, 0, 6)).'.'],
                     ['question' => 'هل أستطيع التحكم في المشاعر والأداء؟', 'answer' => "نعم: {$emotions} شعوراً و{$styles} أسلوب أداء، ويمكنك إضافة ضحكة أو تنهيدة داخل النص."],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'جرّب بنصك المصري',
                 'cta_body' => 'الصق نصك، اختر اللكنة والصوت، واسمعه في ثوانٍ.',
@@ -734,7 +747,7 @@ class SeoGuides
                 ['question' => 'Does the voice really speak Egyptian Arabic, or Fusha with an accent?', 'answer' => 'When you choose Egyptian in the studio, the voice is directed to use local pronunciation and rhythm. For the most natural result, write the script itself in the dialect.'],
                 ['question' => 'How many Egyptian accents does the studio have?', 'answer' => "{$count}, including ".implode(', ', array_slice($names, 0, 6)).'.'],
                 ['question' => 'Can I control emotion and delivery?', 'answer' => "Yes: {$emotions} emotions and {$styles} performance styles, and you can add a laugh or a sigh inside the text."],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, no card needed.'],
             ],
             'cta_title' => 'Try it with your Egyptian script',
             'cta_body' => 'Paste your script, choose the accent and the voice, and hear it in seconds.',
@@ -874,7 +887,7 @@ class SeoGuides
                     ['question' => 'هل ينطق الصوت اللهجة السعودية فعلاً أم فصحى بلكنة؟', 'answer' => 'حين تختار لكنة سعودية في الاستوديو يُوجَّه الصوت إلى النطق والإيقاع المحليين. وللحصول على أفضل نتيجة اكتب النص نفسه بكلمات اللهجة.'],
                     ['question' => 'كم لكنة سعودية في الاستوديو؟', 'answer' => "{$count} لكنة، منها: ".implode('، ', array_slice(array_values($n), 0, 6)).'.'],
                     ['question' => 'هل أستطيع التحكم في المشاعر والأداء؟', 'answer' => "نعم: {$emotions} شعوراً و{$styles} أسلوب أداء، ويمكنك إضافة ضحكة أو تنهيدة داخل النص."],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'جرّب بنصك السعودي',
                 'cta_body' => 'الصق نصك، اختر اللكنة والصوت، واسمعه في ثوانٍ.',
@@ -935,7 +948,7 @@ class SeoGuides
                 ['question' => 'Does the voice really speak Saudi Arabic, or Fusha with an accent?', 'answer' => 'When you choose a Saudi accent in the studio, the voice is directed to use local pronunciation and rhythm. For the most natural result, write the script itself in the dialect\'s words.'],
                 ['question' => 'How many Saudi accents does the studio have?', 'answer' => "{$count}, including ".implode(', ', array_slice(array_values($n), 0, 6)).'.'],
                 ['question' => 'Can I control emotion and delivery?', 'answer' => "Yes: {$emotions} emotions and {$styles} performance styles, and you can add a laugh or a sigh inside the text."],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, no card needed.'],
             ],
             'cta_title' => 'Try it with your Saudi script',
             'cta_body' => 'Paste your script, choose the accent and the voice, and hear it in seconds.',
@@ -1022,7 +1035,7 @@ class SeoGuides
                     ['question' => 'هل ينطق الصوت الدارجة المغربية فعلاً أم فصحى بلكنة؟', 'answer' => 'حين تختار لكنة مغربية في الاستوديو يُوجَّه الصوت إلى النطق والإيقاع المحليين. وللحصول على أفضل نتيجة اكتب النص نفسه بالدارجة.'],
                     ['question' => 'كم لكنة مغربية في الاستوديو؟', 'answer' => "{$count} لكنات، منها: ".implode('، ', array_slice(array_values($n), 0, 6)).'.'],
                     ['question' => 'هل أستطيع التحكم في المشاعر والأداء؟', 'answer' => "نعم: {$emotions} شعوراً و{$styles} أسلوب أداء، ويمكنك إضافة ضحكة أو تنهيدة داخل النص."],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'جرّب بنصك بالدارجة',
                 'cta_body' => 'الصق نصك، اختر اللكنة والصوت، واسمعه في ثوانٍ.',
@@ -1086,7 +1099,7 @@ class SeoGuides
                 ['question' => 'Does the voice really speak Moroccan Darija, or Fusha with an accent?', 'answer' => 'When you choose a Moroccan accent in the studio, the voice is directed to use local pronunciation and rhythm. For the most natural result, write the script itself in Darija.'],
                 ['question' => 'How many Moroccan accents does the studio have?', 'answer' => "{$count}, including ".implode(', ', array_slice(array_values($n), 0, 6)).'.'],
                 ['question' => 'Can I control emotion and delivery?', 'answer' => "Yes: {$emotions} emotions and {$styles} performance styles, and you can add a laugh or a sigh inside the text."],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, no card needed.'],
             ],
             'cta_title' => 'Try it with your Darija script',
             'cta_body' => 'Paste your script, choose the accent and the voice, and hear it in seconds.',

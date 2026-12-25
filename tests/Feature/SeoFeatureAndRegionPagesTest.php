@@ -4,11 +4,15 @@ namespace Tests\Feature;
 
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Support\AgentDiscovery;
+use App\Support\Pronunciations;
 use App\Support\SeoDialectPages;
 use App\Support\SeoFeaturePages;
+use App\Support\SeoGuides;
 use App\Support\SeoHelper;
 use App\Support\StudioFacts;
 use App\Support\Transcription\TranscriptionSettings;
+use App\Support\VoiceDesign;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
@@ -118,6 +122,10 @@ class SeoFeatureAndRegionPagesTest extends TestCase
             'dialogue_enabled' => true, 'voice_cloning_enabled' => true, 'voice_cloning_max_voices' => 10,
             'transcription_enabled' => true, 'transcription_minutes_month' => 1000]);
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON);
+        SiteSetting::set('voice_cloning_audience', 'everyone');
+        SiteSetting::set('voice_design_audience', 'everyone');
+        Plan::query()->update(['voice_design_enabled' => true]);
         $pages = array_merge(
             array_map(fn (string $slug): array => ['seo.feature', ['feature' => $slug]], SeoFeaturePages::slugs()),
             array_map(fn (string $slug): array => ['seo.dialect-region', ['region' => $slug]], SeoDialectPages::regionSlugs()),
@@ -131,6 +139,143 @@ class SeoFeatureAndRegionPagesTest extends TestCase
             }
         }
         $this->assertNotSame('', SeoHelper::title('', SeoFeaturePages::pageKey('voice-cloning'), 'ar'));
+    }
+
+    /** The page about saved pronunciations («النُطق»), and every mention of them, only while they are on for everyone. */
+    public function test_saved_pronunciations_are_announced_only_while_they_are_on_for_everyone(): void
+    {
+        $url = '/text-to-speech-pronunciation';
+        $announced = function () use ($url): array {
+            return [
+                $this->page('en', 'seo.feature', ['feature' => ltrim($url, '/')])->status() === 200,
+                str_contains((string) $this->get('/sitemap.xml')->getContent(), '/ar'.$url.'<'),
+                str_contains((string) $this->get('/llms.txt')->getContent(), 'Saved pronunciations:'),
+                in_array(true, array_map(fn (string $line): bool => str_starts_with($line, 'Saved pronunciations for names'), SeoHelper::featureList('en')), true),
+                str_contains((string) $this->page('ar', 'home')->getContent(), $url.'"'),
+                str_contains(json_encode(SeoGuides::content('ai-voice-over-guide', 'en')), 'said your way'),
+                str_contains(AgentDiscovery::skillMarkdown(), '/v1/pronunciations'),
+            ];
+        };
+        foreach ([Pronunciations::OFF, Pronunciations::TEST, Pronunciations::ADMINS] as $mode) {
+            SiteSetting::set(Pronunciations::SETTING, $mode, 'tts');
+            $this->assertSame(array_fill(0, 7, false), $announced(), $mode);
+        }
+        // Saved as the admin page saves it: the kept sitemap must not hold the old answer.
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
+        $this->assertSame(array_fill(0, 7, true), $announced());
+
+        $ar = (string) $this->page('ar', 'seo.feature', ['feature' => ltrim($url, '/')])->getContent();
+        $this->assertStringContainsString('<h1>نُطق الأسماء والكلمات في تحويل النص إلى صوت</h1>', $ar);
+        $this->assertStringContainsString('حتى '.Pronunciations::LIMIT.' كلمة', $ar);
+        $this->assertSame(5, substr_count($ar, 'audio/pronunciation/'), 'the five recorded examples');
+        $this->assertStringContainsString('"@type":"FAQPage"', $ar);
+    }
+
+    /** The page about designing a voice, and every mention of it, only while a plan on sale has it and it is open to everyone. */
+    public function test_voice_design_is_announced_only_while_it_is_public(): void
+    {
+        $url = '/voice-design';
+        $announced = function () use ($url): array {
+            return [
+                $this->page('en', 'seo.feature', ['feature' => ltrim($url, '/')])->status() === 200,
+                str_contains((string) $this->get('/sitemap.xml')->getContent(), '/ar'.$url.'<'),
+                str_contains((string) $this->get('/llms.txt')->getContent(), '/en'.$url.')'),
+                str_contains((string) $this->page('ar', 'home')->getContent(), $url.'"'),
+            ];
+        };
+        $set = fn (string $audience) => SiteSetting::set('voice_design_audience', $audience, VoiceDesign::GROUP);
+        $none = array_fill(0, 4, false);
+
+        // On a plan no longer sold: never announced.
+        $old = Plan::factory()->create(['slug' => 'old', 'name_en' => 'Old', 'price_cents' => 999, 'is_active' => false, 'voice_design_enabled' => true]);
+        $set(VoiceDesign::AUDIENCE_EVERYONE);
+        $this->assertSame($none, $announced(), 'only a plan not on sale');
+        $pro = Plan::factory()->create(['slug' => 'pro', 'name_en' => 'Pro', 'name_ar' => 'برو', 'price_cents' => 1999,
+            'voice_design_enabled' => false, 'voice_design_max_voices' => 10]);
+        Cache::forget(SeoHelper::SITEMAP_CACHE);
+        $this->assertSame($none, $announced(), 'the plan on sale does not have it');
+
+        $old->delete();
+        $pro->update(['voice_design_enabled' => true]);
+        Plan::factory()->create(['slug' => 'studio', 'name_en' => 'Studio', 'name_ar' => 'ستوديو', 'price_cents' => 4999,
+            'voice_design_enabled' => true, 'voice_design_unlimited' => true]);
+        foreach ([VoiceDesign::AUDIENCE_OFF, VoiceDesign::AUDIENCE_PREVIEW] as $audience) {
+            $set($audience);
+            $this->assertSame($none, $announced(), $audience);
+        }
+        // Saved as the admin page saves it: the kept sitemap must not hold the old answer.
+        $set(VoiceDesign::AUDIENCE_EVERYONE);
+        $this->assertSame(array_fill(0, 4, true), $announced());
+
+        $en = html_entity_decode((string) $this->page('en', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);
+        $this->assertStringContainsString('<h1>AI Voice Design: Create a Voice from a Description</h1>', $en);
+        $this->assertStringContainsString('Voice Design is included in: Pro (10 voices), Studio (unlimited). On plans with a set number of voices, every voice you keep counts', $en);
+        $this->assertStringContainsString('You get 3 takes saying the same line', $en);
+        $this->assertSame(7, substr_count($en, 'data-src='), 'the example voices');
+        $this->assertStringNotContainsString('voice cloning?', $en, 'no plan here has cloning');
+        $this->assertStringNotContainsString('in a dialogue?', $en, 'no plan here has dialogue');
+        $this->assertStringContainsString('"@type":"FAQPage"', $en);
+
+        $ar = html_entity_decode((string) $this->page('ar', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);
+        $this->assertStringContainsString('<h1>تصميم صوت بالذكاء الاصطناعي من وصف مكتوب</h1>', $ar);
+        $this->assertStringContainsString('تحصل على 3 نسخ تقول الجملة نفسها', $ar);
+        $this->assertSame(7, substr_count($ar, 'data-src='));
+
+        Plan::query()->where('slug', 'studio')->update(['dialogue_enabled' => true]);
+        SiteSetting::set('voice_design_takes', 2, VoiceDesign::GROUP);
+        $ar = (string) $this->page('ar', 'seo.feature', ['feature' => 'voice-design'])->getContent();
+        $this->assertStringContainsString('تحصل على نسختين تقولان الجملة نفسها', $ar);
+        $this->assertStringContainsString('ستوديو (غير محدود)', $ar);
+
+        // A monthly number holds beside the number in all; with no limit nothing is counted.
+        $pro->update(['voice_design_monthly_voices' => 3]);
+        $this->assertSame(['Pro (3 voices a month, 10 voices in all)', 'Studio (unlimited)'], StudioFacts::voiceDesignPlans('en'));
+        $pro->update(['voice_design_monthly_voices' => 10]);
+        $this->assertSame('Pro (10 voices)', StudioFacts::voiceDesignPlans('en')[0], 'a month as large as the whole says nothing');
+        $pro->update(['voice_design_unlimited' => true]);
+        SiteSetting::set('voice_design_takes', 1, VoiceDesign::GROUP);
+        $en = html_entity_decode((string) $this->page('en', 'seo.feature', ['feature' => 'voice-design'])->getContent(), ENT_QUOTES);
+        $this->assertStringContainsString('Can I use a designed voice in a dialogue?', $en);
+        $this->assertStringContainsString('The take speaks the line you write', $en);
+        $this->assertStringNotContainsString('takes for each description', $en);
+        $this->assertStringNotContainsString('every voice you keep counts', $en);
+    }
+
+    /** A member's own voice as a dialogue's speaker: only while one plan on sale has both, and they are open to everyone. */
+    public function test_own_voices_in_a_dialogue_are_told_only_while_a_plan_on_sale_has_both(): void
+    {
+        $says = fn (): array => [
+            StudioFacts::ownVoicesInDialogue('en'),
+            str_contains((string) $this->page('en', 'seo.feature', ['feature' => 'two-voice-dialogue'])->getContent(), 'Can a speaker in the dialogue be '),
+            str_contains((string) $this->get('/llms.txt')->getContent(), 'either speaker can be'),
+        ];
+        $dialogue = Plan::factory()->create(['slug' => 'studio', 'name_en' => 'Studio', 'price_cents' => 4999, 'dialogue_enabled' => true, 'voice_cloning_enabled' => false, 'voice_design_enabled' => false]);
+        Plan::factory()->create(['slug' => 'pro', 'name_en' => 'Pro', 'price_cents' => 1999, 'dialogue_enabled' => false, 'voice_cloning_enabled' => true, 'voice_cloning_max_voices' => 3, 'voice_design_enabled' => true]);
+        SiteSetting::set('voice_cloning_audience', 'everyone');
+        SiteSetting::set('voice_design_audience', 'everyone');
+        // Dialogue on one plan, own voices on another: no member has both.
+        $this->assertSame(['', false, false], $says());
+        $this->assertTrue(StudioFacts::voiceDesign());
+
+        $dialogue->update(['voice_cloning_enabled' => true, 'voice_cloning_max_voices' => 10]);
+        $this->assertSame(['In the studio, either speaker can be your cloned voice, on the plans that include it.', true, true], $says());
+        $this->assertStringContainsString('Can I use my cloned voice in a dialogue?', (string) $this->page('en', 'seo.feature', ['feature' => 'voice-cloning'])->getContent());
+
+        $dialogue->update(['voice_design_enabled' => true]);
+        $this->assertSame(['In the studio, either speaker can be a voice you designed or cloned, on the plans that include it. A designed voice keeps the accent it was designed with.', true, true], $says());
+        $this->assertStringContainsString('بصوت صمّمته أو استنسخته', StudioFacts::ownVoicesInDialogue('ar'));
+
+        // Voice cloning switched off for the whole site: only the designed voice is left.
+        SiteSetting::set('voice_cloning_enabled', '0', 'voice_cloning');
+        $this->assertSame(['designed' => true, 'cloned' => false], StudioFacts::ownDialogueVoices());
+        $this->assertStringNotContainsString('Can I use my cloned voice in a dialogue?', (string) $this->page('en', 'seo.feature', ['feature' => 'voice-cloning'])->getContent());
+        SiteSetting::set('voice_cloning_enabled', '1', 'voice_cloning');
+
+        // Closed to members again: nothing is said.
+        SiteSetting::set('voice_cloning_audience', 'preview');
+        SiteSetting::set('voice_design_audience', 'off');
+        $this->assertSame(['', false, false], $says());
+        $this->assertFalse(StudioFacts::voiceDesign());
     }
 
     /**

@@ -48,7 +48,13 @@ class InAppMode
             if (! $reads) {
                 return response()->json(['ok' => false, 'message' => __('app.consent.needed'), 'consent_url' => route('app.consent')], 403);
             }
-            $request->session()->put(AppShellController::CONSENT_INTENDED, '/'.ltrim($request->getRequestUri(), '/'));
+            // Where agreeing leads. The old demo address only leads on to the dashboard, so the dashboard
+            // itself. A HEAD, which nobody reads, leaves nothing behind.
+            if ($request->isMethod('GET')) {
+                $request->session()->put(AppShellController::CONSENT_INTENDED, $route === 'demo.page'
+                    ? (string) parse_url(AppShellController::localized('dashboard', $pageLanguage ?? InApp::language($request)), PHP_URL_PATH)
+                    : '/'.ltrim($request->getRequestUri(), '/'));
+            }
 
             return redirect()->route('app.consent');
         }

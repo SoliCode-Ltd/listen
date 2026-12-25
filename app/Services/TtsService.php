@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Services\Tts\ArabicVoiceMapper;
 use App\Services\Tts\TtsRoutingService;
 use App\Support\ArabicDialects;
+use App\Support\DialogueSpeakers;
 use App\Support\GeminiTtsModel;
 use App\Support\KeepWords;
 use App\Support\PaceAndPitch;
@@ -162,6 +163,10 @@ class TtsService
         if (! empty($options['pronounce'])) {
             $voiceConfig['pronounce'] = array_values((array) $options['pronounce']);
         }
+        // The member's own words among them: each mark's sound is told too (Pronunciations::direction).
+        if (! empty($options['pronounce_sounds'])) {
+            $voiceConfig['pronounce_sounds'] = array_values((array) $options['pronounce_sounds']);
+        }
         // The automatic pronunciation step, switched on for this member (App\Support\Tashkeel\AutoReadings).
         if (($options['auto_readings'] ?? false) === true) {
             $voiceConfig['auto_readings'] = true;
@@ -252,6 +257,11 @@ class TtsService
                 $parts[] = 'script:dialect';
             }
 
+            // Speakers in different dialects (or a designed voice) are now read turn by turn.
+            if ($provider === 'gemini' && DialogueSpeakers::spokenInTurns($speakers, (string) ($config['dialect'] ?? ''))) {
+                $parts[] = 'dialogue:turns';
+            }
+
             // A mood or delivery tag in a dialogue now directs its own turn, not every line.
             if ($provider === 'gemini' && \App\Support\GeminiVocalTags::prepare($text)['cues'] !== []) {
                 $parts[] = 'cues:own-turn';
@@ -273,7 +283,7 @@ class TtsService
             sort($pronounce);
             // What the voice is told about them is part of the take: after a change of its wording,
             // a recording made before it is not given back.
-            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE).'|'.Pronunciations::direction($text, $pronounce));
+            $parts[] = 'pronounce:'.sha1(json_encode($pronounce, JSON_UNESCAPED_UNICODE).'|'.Pronunciations::direction($text, $pronounce, (array) ($config['pronounce_sounds'] ?? [])));
         }
         // A take the automatic pronunciation step may have marked is never the copy of one it did not see.
         if (($config['auto_readings'] ?? false) === true) {

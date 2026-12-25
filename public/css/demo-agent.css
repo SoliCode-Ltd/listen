@@ -1,5 +1,5 @@
 /*
- * The demo's Voice agent tab (demo.blade.php, App\Support\Agents\DemoAgent): three sample
+ * The dashboard's sample call, on the free plan (components/agents/sample-call, App\Support\Agents\DemoAgent): three sample
  * businesses to pick from, the call (the agents' own orb, button and transcript from
  * agents.css), what to try saying, and the free call time left. The site's tokens, light and
  * dark, right to left.
@@ -13,7 +13,7 @@
 .demo-agent-grid { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "picks call" "try call"; gap: 1rem 1.25rem; align-items: start; }
 .demo-agent-picks { grid-area: picks; display: grid; gap: .55rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .demo-agent-picks legend { margin-bottom: .55rem; padding: 0; color: var(--muted); font-size: .86rem; font-weight: 800; }
-.demo-agent-pick { position: relative; display: flex; align-items: center; gap: .8rem; min-height: 66px; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
+.demo-agent-pick { position: relative; margin: 0; display: flex; align-items: center; gap: .8rem; min-height: 66px; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
 .demo-agent-pick:hover { border-color: color-mix(in srgb, var(--a) 40%, var(--line)); }
 .demo-agent-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .demo-agent-pick:has(input:checked) { border-color: var(--a); background: color-mix(in srgb, var(--a) 6%, var(--surface)); box-shadow: 0 0 0 3px var(--ag-soft); }
@@ -61,3 +61,18 @@
   .demo-agent-actions, .demo-agent-actions .ag-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .demo-agent-pick, .demo-agent-pick-tick { transition: none; } }
+
+/* Phones: on the Agents pages' scale. */
+@media (max-width: 640px) {
+  .demo-agent .demo-agent-head h2 { font-size: 1.15rem; line-height: 1.35; }
+  .demo-agent .demo-agent-head p { font-size: .9rem; line-height: 1.6; }
+  .demo-agent .demo-agent-picks legend,
+  .demo-agent .demo-agent-try p { font-size: .85rem; }
+  .demo-agent .demo-agent-pick-text b,
+  .demo-agent .demo-agent-biz { font-size: 1rem; line-height: 1.4; }
+  .demo-agent .demo-agent-pick-text small,
+  .demo-agent .demo-agent-left small { font-size: .8rem; }
+  .demo-agent .demo-agent-try li { font-size: .88rem; }
+  .demo-agent .demo-agent-left,
+  .demo-agent .demo-agent-left b { font-size: .9rem; }
+}

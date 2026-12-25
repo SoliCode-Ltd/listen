@@ -1,11 +1,12 @@
 {{--
   Confirming the email of an account made with an email and a password
-  (App\Support\EmailVerification), on the demo page and in the studio: what a
+  (App\Support\EmailVerification), at the top of the dashboard: what a
   link or a new link did, and while the email still has to be confirmed, what
   to do, with a button for a link.
 
   $verifyEmail: null, or ['address' => the address to confirm, 'sent' => whether a link that still works went out].
   $verifyEmailTitle: the notice's title on this page.
+  $verifyEmailPlain: true when nothing free waits for it (all of it used): only the address is to be confirmed.
 --}}
 @php
   $verifyFlash = session('verify_email_notice');
@@ -14,7 +15,7 @@
   $verifyAddress = trim((string) ($verifyEmail['address'] ?? ''));
   $verifySent = (bool) ($verifyEmail['sent'] ?? false);
   // The address is set apart from the words around it, so it reads the right way in Arabic too.
-  [$verifyBodyBefore, $verifyBodyAfter] = array_pad(explode(':email', (string) __($verifySent ? 'ui.verify_email.notice_body' : 'ui.verify_email.notice_body_unsent'), 2), 2, '');
+  [$verifyBodyBefore, $verifyBodyAfter] = array_pad(explode(':email', (string) __('ui.verify_email.notice_body'.(($verifyEmailPlain ?? false) ? '_plain' : '').($verifySent ? '' : '_unsent')), 2), 2, '');
 @endphp
 @if($verifyFlash || $verifyAddress !== '')
   <div class="verify-email">
@@ -27,7 +28,7 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
         </span>
         <div class="verify-email-text">
-          <h2 id="verifyEmailTitle">{{ $verifyEmailTitle ?? __('ui.verify_email.notice_title') }}</h2>
+          <h2 id="verifyEmailTitle">{{ ($verifyEmailPlain ?? false) ? __('ui.verify_email.mail_headline') : ($verifyEmailTitle ?? __('ui.verify_email.notice_title')) }}</h2>
           <p>{{ $verifyBodyBefore }}<bdi>{{ $verifyAddress }}</bdi>{{ $verifyBodyAfter }}</p>
           @if($verifySent)
             <p class="verify-email-hint">{{ __('ui.verify_email.notice_hint') }}</p>

@@ -160,6 +160,8 @@ return [
         'retry_pause_ms' => (int) env('GEMINI_TTS_RETRY_PAUSE_MS', 600),
         // No retry once this many seconds have gone, so slow failures fall back at once.
         'retry_budget_seconds' => (int) env('GEMINI_TTS_RETRY_BUDGET_SECONDS', 20),
+        // How long a dialogue read turn by turn may wait for one limit for the minute to pass (App\Support\MinuteWait).
+        'dialogue_minute_wait_seconds' => (int) env('GEMINI_TTS_DIALOGUE_MINUTE_WAIT_SECONDS', 75),
         // Longer single-voice texts are read in pieces sent at the same time.
         'max_chars_per_request' => (int) env('GEMINI_TTS_MAX_CHARS_PER_REQUEST', 900),
         'max_parallel_requests' => (int) env('GEMINI_TTS_MAX_PARALLEL_REQUESTS', 4),

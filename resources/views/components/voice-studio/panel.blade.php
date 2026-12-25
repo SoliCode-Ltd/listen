@@ -1,5 +1,5 @@
 {{--
-  Voice studio side panel, shared by the dashboard generator and the demo page:
+  Voice studio side panel, for the dashboard's generator:
   the voice library (every speaker with avatar, gender, accent, a preview and
   favourites) above the fine-tuning settings in the slot. Language, dialect,
   style and emotion sit on the text box (voice-studio.setbar), and the tags
@@ -30,8 +30,7 @@
       'voices' => \App\Support\VoiceCatalog::libraryEntries($vsAr),
       'favorites' => \App\Http\Controllers\FavoriteVoicesController::forUser(auth()->user()),
       'favoritesUrl' => auth()->check() ? route('dashboard.favorite-voices') : null,
-      // For the panel's own saves (favourites, pronunciations): the demo's form has no token
-      // field, and a page left open long gets a fresh token from tokenUrl.
+      // For the panel's own saves (favourites, pronunciations): a page left open long gets a fresh token from tokenUrl.
       'token' => csrf_token(),
       'tokenUrl' => auth()->check() ? route('dashboard.csrf-token') : null,
       'tagMenus' => $vsTagMenus,

@@ -8,6 +8,7 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\Pronunciations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Tests\TestCase;
 
 /**
@@ -23,7 +24,7 @@ class PronunciationPanelTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PAGES = ['dashboard', 'demo.page'];
+    private const PAGES = ['dashboard'];
 
     protected function setUp(): void
     {
@@ -184,10 +185,10 @@ class PronunciationPanelTest extends TestCase
         $labels = (require lang_path('en/ui.php'))['dashboard']['pron'];
         $script = self::script();
         $server = file_get_contents(app_path('Http/Controllers/PronunciationController.php'))
+            .file_get_contents(app_path('Support/PronunciationList.php'))
             .file_get_contents(app_path('Support/Agents/HouseGuide.php'))
             .file_get_contents(resource_path('views/components/voice-studio/panel.blade.php'))
-            .file_get_contents(resource_path('views/dashboard.blade.php'))
-            .file_get_contents(resource_path('views/demo.blade.php'));
+            .file_get_contents(resource_path('views/dashboard.blade.php'));
 
         foreach (array_keys($labels) as $key) {
             $used = str_contains($script, "'{$key}'")
@@ -224,7 +225,7 @@ class PronunciationPanelTest extends TestCase
             $this->assertStringContainsString($part, $ar);
         }
 
-        // Both reach the page in its language, on the studio and the demo.
+        // Both reach the page in its language, in the studio.
         $this->actingAs(User::factory()->create());
         foreach (['en', 'ar'] as $language) {
             app()->setLocale($language);
@@ -306,8 +307,8 @@ class PronunciationPanelTest extends TestCase
 
     public function test_where_the_text_box_is_kept_out_of_visit_recordings_so_is_the_panel(): void
     {
-        // The demo's text box is masked in visit recordings; the panel shows that same text.
-        $this->assertStringContainsString('<textarea id="text" name="text" data-clarity-mask="True"', (string) file_get_contents(resource_path('views/demo.blade.php')));
+        // The studio is never recorded (App\Support\Clarity); were its text box ever marked, the panel, which shows
+        // that same text, takes the mark with it.
         $this->assertStringContainsString(
             "if (textarea.hasAttribute('data-clarity-mask')) modal.setAttribute('data-clarity-mask', textarea.getAttribute('data-clarity-mask'));",
             self::script(),
@@ -345,5 +346,64 @@ class PronunciationPanelTest extends TestCase
         }
         // Reduced motion switches all of it off.
         $this->assertSame(1, preg_match('/@media \(prefers-reduced-motion: reduce\) \{\s*\.vs-pron \.vs-modal-dialog, \.vs-pron \.vs-modal-backdrop, \.vs-pron-view\.is-swap, \.vs-pron-row\.is-new, \.vs-pron-chip\.is-in,\s*\.vs-pron\.is-closing \.vs-modal-dialog, \.vs-pron\.is-closing \.vs-modal-backdrop \{ animation: none; \}/', $panel));
+    }
+
+    public function test_a_letters_marks_stay_inside_its_tile_and_the_mark_buttons(): void
+    {
+        $script = self::script();
+        $body = function (string $function) use ($script): string {
+            $this->assertSame(1, preg_match('/function '.$function.'\([^)]*\) \{(.*?)\n    \}\n/s', $script, $found), $function);
+
+            return $found[1];
+        };
+
+        // Madda, the dagger alef and the two hamzas are alternatives: a new one takes the other's
+        // place, so no letter is left carrying a stack that is not Arabic.
+        $this->assertStringContainsString("without(function (m) { return pronKind(m) === 'other'; });", $body('setMark'));
+
+        // Whatever draws a letter, the marks row or the large word also fits it to its box.
+        foreach (['drawLetter' => 'fitTile(b);', 'drawMarks' => 'fitMarkGlyphs();', 'drawSaid' => 'fitSaid();', 'fitLetters' => 'fitGlyphs();'] as $function => $fits) {
+            $this->assertStringContainsString($fits, $body($function), $function);
+        }
+
+        // A fit moves nothing around it: the tile keeps its size, the marks and the word are drawn
+        // with a transform.
+        foreach (['fitMarkGlyphs', 'fitSaid'] as $function) {
+            foreach (['fontSize', 'padding', 'height', 'margin'] as $resizes) {
+                $this->assertStringNotContainsString('style.'.$resizes, $body($function), $function);
+            }
+        }
+        $this->assertStringContainsString("toEl.style.transform = 'translateY('", $body('fitSaid'));
+
+        // Opening the other marks lands on the letters' row, so the word over it is not left cut
+        // in half under the tabs; the room that scroll needs goes when the marks are folded again.
+        $this->assertStringContainsString('body.scrollTo({ top: first, behavior: how });', $body('seeMore'));
+        $this->assertStringContainsString("if (folded && box === moreBox) wordForm.style.paddingBottom = '';", $body('setFold'));
+
+        $css = (string) file_get_contents(public_path('css/voice-studio.css'));
+        $this->assertSame(1, preg_match('/\n\.vs-pron-letter \{(.*?)\n\}/s', $css, $tile));
+        foreach (['flex: none;', 'width: 52px;', 'height: 62px;'] as $fixed) {
+            $this->assertStringContainsString($fixed, $tile[1]);
+        }
+        $this->assertStringContainsString('transform: translateY(var(--pron-glyph-shift, 0px)) scale(var(--pron-glyph-scale, 1));', $css);
+    }
+
+    public function test_the_arabic_name_is_written_with_its_damma_in_the_studio(): void
+    {
+        // «النُطق», so it is read "nutq": the owner's spelling, on the button, in the panel's title
+        // and wherever else the studio and the demo write the word.
+        $this->assertSame('النُطق', __('ui.dashboard.pron.button', [], 'ar'));
+        $this->assertSame('نُطق الكلمات', __('ui.dashboard.pron.title', [], 'ar'));
+
+        $bare = [];
+        foreach (['dashboard', 'demo'] as $section) {
+            foreach (Arr::dot((array) __('ui.'.$section, [], 'ar')) as $key => $line) {
+                // The noun without its damma; «منطقة» and the verbs («تُنطق», «ينطق») are other words.
+                if (is_string($line) && preg_match('/(?<![\x{064F}ميت])نطق/u', $line) === 1) {
+                    $bare[] = $section.'.'.$key;
+                }
+            }
+        }
+        $this->assertSame([], $bare);
     }
 }

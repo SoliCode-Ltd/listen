@@ -6,7 +6,9 @@ use App\Models\DemoGuestUsage;
 use App\Models\DemoIdentityLink;
 use App\Models\DemoVoiceGeneration;
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\User;
+use App\Support\FreeAllowance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -15,7 +17,7 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_demo_page_and_quota_endpoint_return_user_only_quota_even_if_fingerprint_matches_another_user(): void
+    public function test_the_dashboard_and_the_quota_address_say_the_same_even_if_fingerprint_matches_another_user(): void
     {
         $this->seedFreePlan();
 
@@ -27,15 +29,10 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
 
         $this->storeDemoUsage($existingUser, $sharedCanvas, $sharedWebgl, 260);
 
-        $page = $this->actingAs($newUser)->getLocalizedRoute('demo.page');
-
-        $page->assertOk();
-        // Checked on the view data: the page embeds it with @json, which escapes quotes.
-        // The page load cannot see the browser fingerprint, so it asks the browser to
-        // sync through the quota endpoint below, which then answers without a sync flag.
-        $page->assertViewHas('demoQuota', fn (array $quota): bool => $quota['requires_client_sync'] === true
-            && $quota['verification_source'] === 'user_only'
-            && $quota['used_chars'] === 0);
+        // The page load cannot see the browser's fingerprint, so the page asks for the true
+        // number at the address below as it opens.
+        $this->actingAs($newUser)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertViewHas('demoInvite', fn (?array $invite): bool => ($invite['left'] ?? null) === 300);
 
         $quota = $this->actingAs($newUser)->postJsonLocalizedRoute('demo.quota', [
             'fp_canvas' => $sharedCanvas,
@@ -50,7 +47,7 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
         $quota->assertJsonPath('quota.requires_client_sync', false);
     }
 
-    public function test_login_redirects_back_to_demo_after_guest_is_sent_to_login(): void
+    public function test_a_guest_at_the_old_demo_address_signs_in_and_lands_on_the_dashboard(): void
     {
         $this->seedFreePlan();
 
@@ -59,20 +56,18 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
             'password' => Hash::make($password),
         ]);
 
-        $guestResponse = $this->getLocalizedRoute('demo.page');
+        $this->getLocalizedRoute('demo.page')->assertRedirect(url('/en/login'));
 
-        $guestResponse->assertRedirect($this->localizedRoute('login'));
-
-        $loginResponse = $this->postLocalizedRoute('login.submit', [
+        $this->postLocalizedRoute('login.submit', [
             'email' => $user->email,
             'password' => $password,
-        ]);
-
-        $loginResponse->assertRedirect($this->localizedRoute('demo.page'));
+        ])->assertRedirect(url('/en/dashboard'));
     }
 
     private function seedFreePlan(): Plan
     {
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+
         return Plan::query()->create([
             'slug' => 'free',
             'name' => 'Free',

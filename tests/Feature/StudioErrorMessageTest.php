@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\Voice;
+use App\Support\FreeAllowance;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -63,14 +65,16 @@ class StudioErrorMessageTest extends TestCase
         }
     }
 
-    public function test_the_demo_decides_by_the_reply_not_by_the_wording(): void
+    public function test_a_free_voice_decides_by_the_reply_not_by_the_wording(): void
     {
         Plan::factory()->create(['slug' => 'free', 'price_cents' => 0, 'is_active' => true, 'voice_tier' => 'standard']);
-        $html = $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')->assertOk()->getContent();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        $html = $this->actingAs(User::factory()->create())->getLocalizedRoute('dashboard')->assertOk()->getContent();
 
         $this->assertStringNotContainsString('technicalPatterns', $html, 'no message is hidden for its wording');
-        $this->assertStringContainsString('const serverTrouble = !data || (res.status >= 500 && data.ok !== false);', $html);
-        $this->assertStringContainsString("} catch (_networkError) {\n        // No reply at all", $html);
+        // Our own words when the reply has none (or none in the page's language), and when there is no reply at all.
+        $this->assertStringContainsString('const message = status === 429 && data?.ok === undefined ? i18n.server_overload : extractErrorMessage(data, i18n.voice_generation_failed, status);', $html);
+        $this->assertStringContainsString("} catch (error) {\n        // No reply at all: never the browser's own words.\n        showFormMessage('error', i18n.server_overload);", $html);
         $this->assertStringContainsString($this->jsonText(__('ui.dashboard.server_overload')), $html);
     }
 

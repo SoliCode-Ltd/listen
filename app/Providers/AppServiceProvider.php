@@ -96,6 +96,13 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, \App\Services\Geo\UserCountryRecorder::class);
 
+        // No email of any kind goes to an address on the never-email list (App\Support\Mail\NeverEmail).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSending::class, \App\Listeners\StopMailToNeverEmail::class);
+
+        // Each email that has left is counted for Emails → Mailbox. Listened to here and not from a
+        // class in app/Listeners, which Laravel would add a second time by itself and count twice.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSent::class, fn (\Illuminate\Mail\Events\MessageSent $event) => \App\Support\Mail\EmailsSent::note($event));
+
         // The server's copies of the public pages go when what they show changes.
         \App\Support\PageCopies::watchChanges();
 

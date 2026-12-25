@@ -32,20 +32,18 @@
       'active' => $currentLocaleCode === $localeCode,
     ];
   }
-  // The menu, by who is looking, Home first. Visitors: what Listen does and costs, the demo to try,
-  // and how to reach us.
+  // The menu, by who is looking, Home first. Visitors: what Listen does and costs, and how to
+  // reach us ("Get started" beside it is where trying it free begins).
   $navLinks = [
     ['route' => 'home', 'label' => __('ui.nav.home')],
     ['route' => 'samples', 'label' => __('ui.nav.samples')],
     ['route' => 'agents-landing', 'label' => __('agents.switch_agents')],
-    ['route' => 'demo.page', 'label' => __('ui.nav.demo')],
     ['route' => 'pricing', 'label' => __('ui.nav.pricing')],
     ['route' => 'browsers-extension.page', 'label' => __('ui.nav.extension')],
     ['route' => 'contact', 'label' => __('ui.nav.contact')],
   ];
   // Members: Home, the app (the Dashboard; Studio and Agents switch at the top of its side menu),
-  // the voices, Agents, the demo while on the free plan, plans, the extension and help. Billing and
-  // the rest are in the account menu.
+  // the voices, Agents, plans, the extension and help. Billing and the rest are in the account menu.
   $authNavLinks = [
     ['route' => 'home', 'label' => __('ui.nav.home')],
     ['route' => 'dashboard', 'label' => __('ui.nav.dashboard')],
@@ -55,13 +53,6 @@
     ['route' => 'browsers-extension.page', 'label' => __('ui.nav.extension')],
     ['route' => 'contact', 'label' => __('ui.nav.contact')],
   ];
-  if (auth()->check()) {
-    $activePlan = app(\App\Services\PlanAccessService::class)->resolveActivePlanForUserId((int) auth()->id());
-    if (strtolower(trim((string) ($activePlan?->slug ?? 'free'))) === 'free') {
-      $at = array_search('pricing', array_column($authNavLinks, 'route'), true);
-      array_splice($authNavLinks, $at === false ? count($authNavLinks) : $at, 0, [['route' => 'demo.page', 'label' => __('ui.nav.demo')]]);
-    }
-  }
   // Agents only for whom Agents → Settings opens them (everyone, or the admin email before launch).
   $agentsOpen = \App\Support\Agents\AgentAccess::openTo(auth()->user());
   if (! $agentsOpen) {
@@ -84,9 +75,6 @@
     if ($agentsOpen) {
       $inAppMemberLinks[] = ['route' => 'voice-agents.index', 'label' => __('agents.switch_agents')];
     }
-    if (in_array('demo.page', array_column($authNavLinks, 'route'), true)) {
-      $inAppMemberLinks[] = ['route' => 'demo.page', 'label' => __('ui.nav.demo')];
-    }
     $inAppMemberLinks[] = ['route' => 'app.plan', 'label' => __('app.plan.title')];
     $inAppMemberLinks[] = ['route' => 'contact', 'label' => __('ui.nav.contact')];
     $authNavLinks = $inAppMemberLinks;
@@ -100,8 +88,8 @@
     $onAgents = str_starts_with($currentRoute, 'voice-agents.');
     $onVoices = $currentRoute === 'samples';
     $onAccount = in_array($currentRoute, ['app.plan', 'app.upgrade', 'app.consent', 'account.delete', 'contact'], true) || str_starts_with($currentRoute, 'legal.');
-    // A free member with nothing to spend in the studio has the demo as their studio (InApp::studioUrl).
-    $appTabLinks[] = ['key' => 'studio', 'href' => \App\Support\InApp\InApp::studioUrl(auth()->user()), 'label' => __('agents.switch_studio'), 'on' => ! $onAgents && ! $onVoices && ! $onAccount,
+    // Where the app's studio is for this member (InApp::studioUrl).
+    $appTabLinks[] = ['key' => 'studio', 'href' => \App\Support\InApp\InApp::studioUrl(), 'label' => __('agents.switch_studio'), 'on' => ! $onAgents && ! $onVoices && ! $onAccount,
       'icon' => '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/>'];
     if ($agentsOpen) {
       $appTabLinks[] = ['key' => 'agents', 'href' => route('voice-agents.index'), 'label' => __('agents.switch_agents'), 'on' => $onAgents,

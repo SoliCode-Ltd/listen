@@ -1,6 +1,6 @@
 {{--
-  Voice Design's studio (App\Support\VoiceDesign::studio()), in the dashboard's own section and
-  as a tab of the demo. On one side the description and what shapes it; on the other the stage:
+  Voice Design's studio (App\Support\VoiceDesign::studio()), in the dashboard's own section; on the
+  free plan ($vd['demo']) with one free take, from the free characters. On one side the description and what shapes it; on the other the stage:
   an orb among characters before a design, then the takes to compare and the one to keep. A plan
   without Voice Design gets the same form to try (writing a description, "Write it for me", picking
   a character and hearing it on the stage), with the way to a plan that designs in place of the
@@ -13,8 +13,8 @@
   // Why no more can be designed now, as App\Support\VoiceDesign::keepBlocker() refuses one: the library
   // full, or the month's new voices used (js/voice-design.js keeps it current as voices come and go).
   $limit = match (true) {
-      // The demo: its one try, once it is used (HomeController::designVoice).
-      $vd['demo'] => ! empty($vd['demo_used']) ? 'demo' : null,
+      // The free take: once it is had, or with too few free characters left for its line (HomeController::designVoice).
+      $vd['demo'] => ! empty($vd['demo_used']) ? 'demo' : ((int) ($vd['free_left'] ?? 0) < \App\Support\VoiceDesign::MIN_PREVIEW ? 'free_chars' : null),
       ! $vd['allowed'] => null,
       ! $vd['unlimited'] && $vd['kept_total'] >= $vd['max_voices'] => 'total',
       $vd['monthly'] > 0 && $vd['kept_month'] >= $vd['monthly'] => 'month',
@@ -64,6 +64,8 @@
           'limit_total_text' => __('voice_design.limit_total_text'),
           'limit_demo_title' => __('voice_design.limit_demo_title'),
           'limit_demo_text' => __('voice_design.limit_demo_text'),
+          'limit_free_chars_title' => __('voice_design.limit_free_chars_title'),
+          'limit_free_chars_text' => __('voice_design.limit_free_chars_text', ['count' => \App\Support\VoiceDesign::MIN_PREVIEW]),
           'voice_meta' => __('voice_design.voice_meta', ['speaks' => ':speaks', 'date' => ':date']),
           'language_ar' => __('voice_design.language_ar'),
           'language_en' => __('voice_design.language_en'),
@@ -156,8 +158,8 @@
           </fieldset>
         </div>
 
-        {{-- The line every take speaks: written for the character, or the member's. In the demo
-             Listen always writes it, within the demo's characters. --}}
+        {{-- The line every take speaks: written for the character, or the member's. For the free
+             take Listen always writes it, within the free characters. --}}
         @if($vd['demo'])
           <p class="vd-line-note">{!! $icon['spark'] !!}<span>{{ __('voice_design.demo_line_note') }}</span></p>
         @else
@@ -236,17 +238,17 @@
             </dl>
             <p class="vd-summary-note">{{ $vd['demo'] ? __('voice_design.demo_one_take') : __('voice_design.summary_refund') }}</p>
           </div>
-          {{-- No more now (the plan's designed voices used, the month's, or the demo's one try had):
+          {{-- No more now (the plan's designed voices used, the month's, or the free take had):
                said here, in place of the design button, before anything is spent. --}}
           <div class="vd-limit" data-vd-limit role="status" @if($limit === null) hidden @endif>
             <span class="vd-limit-mark">{!! $icon['lock'] !!}</span>
             <div>
               <strong data-vd-limit-title>{{ $limit ? __('voice_design.limit_'.$limit.'_title') : '' }}</strong>
-              <p data-vd-limit-text>{{ $limit ? __('voice_design.limit_'.$limit.'_text') : '' }}</p>
+              <p data-vd-limit-text>{{ $limit ? __('voice_design.limit_'.$limit.'_text', ['count' => \App\Support\VoiceDesign::MIN_PREVIEW]) : '' }}</p>
               @inapp
                 <span data-vd-limit-link hidden></span>
               @else
-              <a class="vd-limit-link" href="{{ $vd['demo'] ? $vd['upgrade_url'] : route('billing.page') }}" data-vd-limit-link @if(! in_array($limit, ['demo', 'total'], true)) hidden @endif>{{ __('voice_design.limit_cta') }}</a>
+              <a class="vd-limit-link" href="{{ $vd['demo'] ? $vd['upgrade_url'] : route('billing.page') }}" data-vd-limit-link @if(! in_array($limit, ['demo', 'free_chars', 'total'], true)) hidden @endif>{{ __('voice_design.limit_cta') }}</a>
               @endinapp
             </div>
           </div>

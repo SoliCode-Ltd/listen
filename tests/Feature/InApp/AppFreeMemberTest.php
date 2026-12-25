@@ -2,40 +2,44 @@
 
 namespace Tests\Feature\InApp;
 
+use App\Models\DemoVoiceGeneration;
 use App\Models\SiteSetting;
+use App\Support\DemoAllowance;
 use App\Support\FreeAllowance;
 use App\Support\Transcription\TranscriptionSettings;
 
 /**
- * A member on the free plan inside the app: the demo is their studio when the
- * studio has nothing for them to spend, the studio says so truthfully and
- * leads there, and the demo offers the same free tries as on the website
- * (speech to text included), with nothing sold.
+ * A member on the free plan inside the app: the studio is theirs from the first
+ * moment, with the same free tries as on the website (the free characters, one
+ * Voice Design take, a call with a sample business's agent, speech to text),
+ * and nothing is sold.
  */
 class AppFreeMemberTest extends InAppTestCase
 {
-    public function test_a_free_member_with_nothing_to_spend_has_the_demo_as_the_studio_tab(): void
+    /** A link to a page where something is bought. */
+    private const TO_PAY = '#href="[^"]*/(billing|pricing|checkout)#';
+
+    public function test_a_free_member_has_the_free_tries_in_the_studio_with_nothing_sold(): void
     {
         $this->seedPlansWithEverythingOpen();
-        // The free plan gives no credits each month: the demo is the free try.
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
+        config(['services.gemini_tts.api_key' => 'test-key']);
         $free = $this->memberOn('free');
-        $paid = $this->memberOn('starter');
 
-        $voices = (string) $this->inApp($free)->page('samples')->assertOk()->getContent();
-        $this->assertSame(route('demo.page'), $this->studioTab($voices), 'The Studio tab opens the demo.');
-
-        // Reached all the same (the studio's own tabs), the studio tells the truth and leads to the demo.
-        $studio = $this->inApp($free)->page('dashboard')->assertOk();
-        $studio->assertSee(__('app.no_credits_on_plan'))
-            ->assertDontSee(__('app.no_credits_until', ['date' => '']), false)
-            ->assertSee('id="inAppTryDemo" href="'.route('demo.page').'"', false);
-        $this->assertDoesNotMatchRegularExpression('#href="[^"]*/(billing|pricing|checkout)#', $studio->getContent());
-
-        // A paying member's Studio tab is the studio, and has no demo button.
-        $paidVoices = (string) $this->inApp($paid)->page('samples')->getContent();
-        $this->assertSame(route('dashboard'), $this->studioTab($paidVoices));
-        $this->inApp($paid)->page('dashboard')->assertOk()->assertDontSee('id="inAppTryDemo"', false);
+        foreach ([self::APP_UA, self::IPHONE_APP_UA] as $app) {
+            foreach (['en', 'ar'] as $locale) {
+                $page = $this->as($free, $locale, $app)->page('dashboard')->assertOk()
+                    ->assertSee('data-free-left>300</strong>', false)
+                    ->assertSee('id="sampleTexts"', false)
+                    ->assertSee('data-vd-free-left', false)
+                    ->assertSee('data-demo-agent', false)
+                    // The way to a page of its own is gone.
+                    ->assertDontSee('id="inAppTryDemo"', false);
+                $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $page->getContent(), "$app ($locale)");
+                $this->assertNothingSold($page->getContent(), "$app ($locale)");
+            }
+        }
     }
 
     public function test_the_account_page_promises_no_renewal_to_a_plan_that_gives_no_credits(): void
@@ -63,36 +67,42 @@ class AppFreeMemberTest extends InAppTestCase
         $this->assertSame(route('dashboard'), $this->studioTab($voices));
     }
 
-    public function test_the_demo_in_the_app_offers_the_free_speech_to_text_try_with_nothing_sold(): void
+    public function test_the_studio_in_the_app_offers_the_free_speech_to_text_try_with_nothing_sold(): void
     {
         $this->seedPlansWithEverythingOpen();
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
         $free = $this->memberOn('free');
 
         foreach (['en', 'ar'] as $locale) {
-            $demo = $this->inApp($free, $locale)->page('demo.page')->assertOk();
-            $html = $demo->getContent();
-            $this->assertStringContainsString('data-studio-tab="stt"', $html, "Speech to text is a mode of the demo ($locale).");
-            $this->assertStringContainsString('data-tr-studio', $html);
-            // Its free try is told plainly: no plan to get, no link to the plans.
-            $demo->assertDontSee('class="tr-rule-action"', false);
-            $this->assertDoesNotMatchRegularExpression('#href="[^"]*/(billing|pricing|checkout)#', $html, $locale);
+            $studio = $this->inApp($free, $locale)->page('dashboard')->assertOk()
+                ->assertSee('href="#transcribeSection"', false)
+                ->assertSee('data-tr-studio', false)
+                // Its free try is told plainly: no plan to get, no link to the plans.
+                ->assertDontSee('class="tr-rule-action"', false);
+            $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $studio->getContent(), $locale);
         }
 
         // As on the website, where it was already offered.
-        $this->inBrowser($free)->page('demo.page')->assertOk()->assertSee('data-studio-tab="stt"', false);
+        $this->inBrowser($free)->page('dashboard')->assertOk()->assertSee('href="#transcribeSection"', false);
     }
 
-    public function test_the_demo_out_of_allowance_offers_upgrade_in_the_browser_on_android_only(): void
+    public function test_with_the_free_characters_used_the_android_app_alone_offers_the_upgrade(): void
     {
         $this->seedPlansWithEverythingOpen();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
         $free = $this->memberOn('free');
+        DemoVoiceGeneration::query()->create([
+            'user_id' => $free->id, 'primary_identity_hash' => hash('sha256', 'member-'.$free->id), 'input_text' => 'Hello.', 'speech_text' => 'Hello.', 'source_language' => 'en', 'target_language' => 'en',
+            'voice_name' => 'Kore', 'voice_provider' => 'gemini', 'voice_tier' => 'hd', 'audio_path' => 'demo/a.wav', 'billable_chars' => 300,
+        ]);
 
-        // Android: the demo's button, as on the website, leads to the app's hand-over, never to billing in the app.
-        $html = (string) $this->inApp($free)->page('demo.page')->assertOk()->getContent();
-        $this->assertSame(1, preg_match('#<a class="btn btn-primary error-upgrade" id="errorUpgrade" href="([^"]+)" data-app-upgrade data-no-prefetch hidden>#', $html, $m));
+        // Android: in place of the button, one that leads to the app's hand-over, never to billing in the app.
+        $html = (string) $this->inApp($free)->page('dashboard')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('#<div class="free-note" id="freeUsedUp"(?![^>]*\shidden).*?</div>#s', $html, $note));
+        $this->assertSame(1, preg_match('#<a class="free-note-go is-main" href="([^"]+)" data-app-upgrade#', $note[0], $m));
         $this->assertStringContainsString('/app/upgrade?plan=', html_entity_decode($m[1]));
-        $this->assertDoesNotMatchRegularExpression('#href="[^"]*/(billing|pricing|checkout)#', $html);
+        $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $html);
 
         // Tapped: the billing page with that plan, opened in the phone's browser, signed in.
         $plan = (string) parse_url(html_entity_decode($m[1]), PHP_URL_QUERY);
@@ -104,8 +114,9 @@ class AppFreeMemberTest extends InAppTestCase
         preg_match('#to=([^"&<\s]+)#', $odd, $oddTo);
         $this->assertStringEndsWith('/billing', urldecode($oddTo[1]));
 
-        // iPhone: nothing may lead to a place to pay, so the message stands alone.
-        $iphone = (string) $this->as($free, 'en', self::IPHONE_APP_UA)->page('demo.page')->assertOk()->getContent();
+        // iPhone: nothing may lead to a place to pay, so the notice stands alone.
+        $iphone = (string) $this->as($free, 'en', self::IPHONE_APP_UA)->page('dashboard')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<div class="free-note" id="freeUsedUp"(?![^>]*\shidden)#', $iphone);
         $this->assertStringNotContainsString('data-app-upgrade', $iphone);
         $this->assertStringNotContainsString('/app/upgrade', $iphone);
     }
