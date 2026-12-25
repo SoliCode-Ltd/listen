@@ -9,8 +9,8 @@
  * (MemberSource: last place before signing up, first visit, first page), where they signed up
  * (website or an app), their country and how long after signing up they paid.
  *
- * No emails or names: a Stripe customer is shown only by the last six characters of its id, to
- * match it with Stripe. Nothing is written: on MySQL the session is READ ONLY before any query.
+ * Totals only: sales of one day, plan, country and source are counted together, with no line per
+ * buyer, because the job's log is public. Nothing is written: on MySQL the session is READ ONLY before any query.
  *
  *   ssh user@host 'cd ~/public_html && STATS_DAYS=21 php' < scripts/stats/sales_days.php
  */
@@ -146,6 +146,16 @@ if ($has('newsletter_deliveries')) {
     foreach (DB::table('newsletter_deliveries')->where('sent_at', '>=', $since)->get(['sent_at']) as $row) {
         $bump($day($row->sent_at), 'emails_sent');
     }
+}
+
+// The job's log can be read by anyone: totals only, no line per buyer.
+$totals = fn (array $rows, array $keys): array => collect($rows)
+    ->map(fn (array $r): array => ['day' => substr((string) reset($r), 0, 5)] + array_intersect_key($r, array_flip($keys)))
+    ->groupBy(fn (array $r): string => json_encode($r, JSON_UNESCAPED_UNICODE))
+    ->map(fn ($same): array => $same->first() + ['count' => $same->count()])->values()->all();
+$out['subscriptions'] = $totals($out['subscriptions'], ['status', 'plan', 'country', 'came_from']);
+if (isset($out['manual_payments'])) {
+    $out['manual_payments'] = $totals($out['manual_payments'], ['status', 'plan', 'country']);
 }
 
 ksort($out['days']);
