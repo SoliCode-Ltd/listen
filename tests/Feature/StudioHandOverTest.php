@@ -119,6 +119,36 @@ class StudioHandOverTest extends TestCase
         $this->studio($this->member(14, 299))->assertDontSee('id="useCreditsBtn"', false)->assertSee('id="choosePlanBtn"', false);
     }
 
+    public function test_the_credits_make_a_text_that_is_too_long_to_be_free(): void
+    {
+        // A few free characters are left and the text is longer: the credits are offered beside it, and the
+        // studio opens on them although so few would open it on the free characters.
+        $user = $this->member(100, 290);
+        $this->studio($user)->assertSee(self::CARD, false)->assertSee('id="freeOrCredits"', false);
+        $this->handOver($user, 'credits', ['content' => 'Welcome to our new shop.']);
+        $this->studio($user)->assertDontSee(self::CARD, false)->assertSee('Welcome to our new shop.')->assertSee('id="handOverNote"', false)
+            ->assertSee(__('ui.dashboard.generate_voice_now'));
+        $this->studio($user)->assertSee(self::CARD, false);
+
+        // Not without credits that can make a second of voice.
+        $this->studio($this->member(14, 290))->assertDontSee('id="freeOrCredits"', false);
+
+        // The credits were spent elsewhere meanwhile: the page does not say that they are in use.
+        $spent = $this->member(10, 300);
+        $this->handOver($spent, 'credits', ['content' => 'Welcome to our new shop.']);
+        $this->studio($spent)->assertDontSee('id="handOverNote"', false)->assertSee(__('ui.demo_invite.used_up'))->assertSee('Welcome to our new shop.');
+    }
+
+    public function test_an_unfinished_dialogue_is_kept_as_it_is(): void
+    {
+        Plan::query()->where('slug', 'free')->update(['voice_tier' => 'hd', 'dialogue_enabled' => true]);
+        $user = $this->member(100, 300);
+        $this->handOver($user, 'credits', ['content' => 'Welcome.', 'target_language' => 'en', 'is_dialogue' => '1', 'dialogue_speakers' => [['name' => '', 'voice' => 'voice_1'], ['name' => 'Sam', 'voice' => '']]]);
+
+        $preset = $this->studio($user)->assertSee('Welcome.')->viewData('reusePreset');
+        $this->assertSame([null, 'Sam'], [$preset['dialogue_speakers'][0]['name'], $preset['dialogue_speakers'][1]['name']]);
+    }
+
     public function test_a_premium_free_plan_keeps_every_choice_with_the_credits_too(): void
     {
         Plan::query()->where('slug', 'free')->update(['voice_tier' => 'hd', 'dialogue_enabled' => true]);

@@ -2548,21 +2548,27 @@
                 {{-- The notices of a member on the free characters. The ways to the plans are the website's; in the
                      apps the words stand alone (lang/*/in_app.php), with the Android app's own "Upgrade" once all is used. --}}
                 @php $sellsHere = ! \App\Support\InApp\InApp::hidesPlans(); @endphp
+                {{-- Gift credits waited for the free characters to be used: they come next, or make the text that is too
+                     long to be free (App\Support\StudioHandOver). --}}
+                @php
+                  $creditsWait = ! empty($demoInvite) ? (int) ($usageSnapshot['remaining_chars'] ?? 0) : 0;
+                  $creditsWait = $creditsWait >= \App\Support\Credits::PER_SECOND ? $creditsWait : 0;
+                @endphp
+                @if($creditsWait)
+                  <x-free-note id="freeOrCredits" :title="__('ui.demo_invite.too_long')" :text="__('ui.demo_invite.used_up_credits', ['count' => number_format($creditsWait)])" hidden>
+                    <button type="button" class="free-note-go is-main" data-use-credits>{{ __('ui.demo_invite.use_credits') }}</button>
+                  </x-free-note>
+                @endif
                 @if(!empty($demoInvite))
                   <x-free-note id="freeTooLong" icon="cut" :title="__('ui.demo_invite.too_long')" :text="__('ui.demo_invite.too_long_text')" hidden>
                     @if($sellsHere)<a class="free-note-go" href="{{ route('pricing') }}">{{ __('ui.demo_invite.too_long_plans') }}</a>@endif
                   </x-free-note>
                 @endif
                 @if(!empty($demoInvite) || $noVoiceNow)
-                  @php
-                    $saysUsedUp = $freeUsedUp || ! $noVoiceNow;
-                    // Gift credits waited for the free characters to be used: they come next (App\Support\StudioHandOver).
-                    $creditsWait = ! empty($demoInvite) ? (int) ($usageSnapshot['remaining_chars'] ?? 0) : 0;
-                    $creditsWait = $creditsWait >= \App\Support\Credits::PER_SECOND ? $creditsWait : 0;
-                  @endphp
+                  @php $saysUsedUp = $freeUsedUp || ! $noVoiceNow; @endphp
                   <x-free-note id="freeUsedUp" :title="$saysUsedUp ? __('ui.demo_invite.used_up') : null" :text="$creditsWait ? __('ui.demo_invite.used_up_credits', ['count' => number_format($creditsWait)]) : ($saysUsedUp ? __('ui.demo_invite.used_up_next') : __('ui.pack.showcase_note'))" :hidden="! $noVoiceNow">
                     @if($creditsWait)
-                      <button type="button" class="free-note-go is-main" id="useCreditsBtn">{{ __('ui.demo_invite.use_credits') }}</button>
+                      <button type="button" class="free-note-go is-main" id="useCreditsBtn" data-use-credits>{{ __('ui.demo_invite.use_credits') }}</button>
                     @elseif($sellsHere)
                       <a class="free-note-go is-main" id="choosePlanBtn" href="{{ route('pricing') }}">{{ __('ui.demo_invite.choose_plan') }}</a>
                     @elseif(\App\Support\InApp\InApp::offersUpgradeOnWeb())
@@ -2579,7 +2585,7 @@
               </div>
             </div>
             <div id="formMessage" role="status" @if(!empty($demoInvite)) class="is-free" @endif>
-              @if(!empty($handOver))
+              @if(!empty($handOver) && ! $noVoiceNow)
                 {{-- Opened again for the free characters, or for the credits: why, and that all is as it was. --}}
                 @php
                   $handedTo = $demoInvite ? 'free' : 'credits';
@@ -3825,6 +3831,7 @@
       }
       feedbackScrollFrame = requestAnimationFrame(() => {
         feedbackScrollFrame = null;
+        if (!element.getClientRects().length) return; // in a section that is not open
         const rect = element.getBoundingClientRect();
         const top = 108;
         // The player and the phone apps' own bar float over the foot of the page: it stays clear of them too.
@@ -5530,8 +5537,13 @@
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           body: body,
         });
-        if (response.status === 419) { showPageExpired(formMessage); return false; }
-        if (!response.ok) throw new Error();
+        // Signed out meanwhile, or expired: only a reload helps.
+        if ([401, 419].includes(response.status)) { showPageExpired(formMessage); return false; }
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          showFormMessage('error', response.status === 429 ? i18n.server_overload : extractErrorMessage(data, i18n.server_overload, response.status));
+          return false;
+        }
       } catch (error) {
         showFormMessage('error', i18n.server_overload);
         return false;
@@ -5615,9 +5627,17 @@
     }
 
     // Longer than what is free now: the notice under the counter while it is, and nothing is sent.
+    // Credits that wait and are enough for it come before the way to the plans.
+    const creditsWait = {{ $creditsWait }};
+    function creditsCover(text) {
+      const plain = window.ListenAudioEstimate?.credits(text, { tier: 'standard' }) || 0; // a gift's own voices, on some plans
+      return creditsWait > 0 && Math.max(estimateCreditsFor(text), plain) <= creditsWait;
+    }
     function showFreeTooLong(tooLong) {
-      const line = document.getElementById('freeTooLong');
-      if (line.hidden === tooLong) line.hidden = !tooLong;
+      const withCredits = tooLong && creditsCover(String(contentInput?.value || ''));
+      const say = (id, shown) => { const note = document.getElementById(id); if (note && note.hidden === shown) note.hidden = !shown; };
+      say('freeOrCredits', withCredits);
+      say('freeTooLong', tooLong && !withCredits);
       generateBtn.classList.toggle('is-off', tooLong);
       generateBtn.setAttribute('aria-disabled', tooLong ? 'true' : 'false');
     }
@@ -5642,7 +5662,11 @@
       if (!text) { showFormMessage('error', freeText.required); contentInput?.focus(); return; }
       freeTextRead = false;
       checkFreeLength();
-      if (Array.from(text).length > maxCharsPerRequest) { contentInput?.focus(); inviteFriend('preview_overflow'); return; }
+      if (Array.from(text).length > maxCharsPerRequest) {
+        contentInput?.focus();
+        if (!creditsCover(text)) inviteFriend('preview_overflow');
+        return;
+      }
       const body = new FormData(voiceForm);
       ['content', 'title'].forEach((name) => body.delete(name));
       body.set('text', text);
@@ -5669,7 +5693,7 @@
           // Too many tries in a row, refused before our own words: the framework's are English only.
           const message = status === 429 && data?.ok === undefined ? i18n.server_overload : extractErrorMessage(data, i18n.voice_generation_failed, status);
           // Refused for its length (some were used elsewhere): the notice under the counter already says so.
-          if (freeCharsLeft > 0 && document.getElementById('freeTooLong').hidden) showFormMessage('error', message);
+          if (freeCharsLeft > 0 && !generateBtn.classList.contains('is-off')) showFormMessage('error', message);
           wait = parseInt(message.match(/(\d+)\s*(second|ثانية|ثواني)/i)?.[1] || '0', 10);
           return;
         }
@@ -5703,11 +5727,10 @@
       }
     }
 
-    document.getElementById('useCreditsBtn')?.addEventListener('click', async (event) => {
-      const button = event.currentTarget;
+    document.querySelectorAll('[data-use-credits]').forEach((button) => button.addEventListener('click', async () => {
       button.disabled = true;
       if (!(await handOver('credits'))) button.disabled = false;
-    });
+    }));
     contentInput?.addEventListener('input', () => { freeTextRead = false; checkFreeLength(); });
     checkFreeLength();
     // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).

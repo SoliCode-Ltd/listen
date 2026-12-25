@@ -173,7 +173,9 @@ class DashboardController extends Controller
         // plans, and with every premium option too, whether or not a plan is on sale now.
         $premiumProvider = VoiceCatalog::preferredProviderForTier(VoiceTier::HD);
         $toFree = ($handOver['to'] ?? null) === StudioHandOver::FREE;
-        $demoInvite = $freeMember && ($toFree || FreeMember::hasFewCredits($usageSnapshot))
+        // Asked for the credits, however few: a text too long for the free characters may be made with them.
+        $toCredits = ($handOver['to'] ?? null) === StudioHandOver::CREDITS && (int) $usageSnapshot['remaining_chars'] >= Credits::PER_SECOND;
+        $demoInvite = $freeMember && ! $toCredits && ($toFree || FreeMember::hasFewCredits($usageSnapshot))
             ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0, $toFree), null)
             : null;
         $planShowcase = $planShowcase || $demoInvite !== null;
@@ -415,6 +417,9 @@ class DashboardController extends Controller
             'audio_effect' => ['nullable', 'string', 'max:60'],
             'translate' => ['nullable', 'boolean'],
             KeepWords::KEY => ['nullable', 'boolean'],
+            // Kept as it is, finished or not: a speaker without a name yet comes back without one.
+            'dialogue_speakers.*.name' => ['nullable', 'string', 'max:50'],
+            'dialogue_speakers.*.voice' => ['nullable', 'string', 'max:100'],
         ] + DialogueSpeakers::rules());
 
         StudioHandOver::keep($request, $choices['to'], array_diff_key($choices, ['to' => true]));

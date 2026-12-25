@@ -1164,7 +1164,7 @@ return [
         'used_up_next' => 'اختر خطة لتواصل إنشاء الأصوات وتحميلها.',
         'choose_plan' => 'اختر خطتك',
         // Gift credits and free characters take turns (App\Support\StudioHandOver).
-        'used_up_credits' => 'ما زال لديك :count رصيد.',
+        'used_up_credits' => 'رصيدك المتبقي: :count.',
         'use_credits' => 'تابع برصيدك',
         'to_free' => 'رصيدك لا يكفي لهذا النص',
         'to_free_text' => 'لديك أحرف مجانية يمكنك استخدامها الآن.',
