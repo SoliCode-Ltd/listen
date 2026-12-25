@@ -82,7 +82,7 @@ IN THE APP
 
 Some features depend on your account. Sign in with your Listen account, or create one in the app.
 
-Your audio is made by AI. Before your first voice, the app tells you what is sent, who processes it and why, and asks for your agreement.
+Your audio is made by AI.
 
 Privacy: https://listenai.studio/en/privacy-policy
 Terms: https://listenai.studio/en/terms-of-service
@@ -122,7 +122,7 @@ Terms: https://listenai.studio/en/terms-of-service
 
 بعض المزايا حسب حسابك. سجّل الدخول بحسابك في إسمع، أو أنشئ حساباً من التطبيق.
 
-صوتك يُنشأ بالذكاء الاصطناعي. قبل أول صوت، يخبرك التطبيق بما يُرسَل ومن يعالجه ولماذا، ويطلب موافقتك.
+صوتك يُنشأ بالذكاء الاصطناعي.
 
 الخصوصية: https://listenai.studio/ar/privacy-policy
 الشروط: https://listenai.studio/ar/terms-of-service

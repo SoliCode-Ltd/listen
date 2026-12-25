@@ -41,6 +41,8 @@ class OutOfCredits extends ValidationException
             'errors' => $this->errors(),
             'out_of_credits' => true,
             'credits' => ['remaining' => $this->remaining, 'needed' => $this->needed],
+            // A member on the free plan whose free characters are still there: the studio opens again with those.
+            'free_characters' => rescue(fn (): bool => DemoInvite::for($request->user(), $request) !== null, false),
         ], $this->status);
     }
 }

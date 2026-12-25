@@ -294,6 +294,7 @@ class DashboardController extends Controller
                     : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
+            'outOfCredits' => $outOfCredits,
             'freeMember' => $freeMember,
             'demoInvite' => $demoInvite,
             'demoAgent' => $demoAgent,

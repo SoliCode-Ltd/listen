@@ -129,6 +129,29 @@ class DemoInviteTest extends TestCase
             ->assertSee('id="generateBtn" type="submit" >', false);
     }
 
+    public function test_the_open_studio_changes_between_free_characters_and_gift_credits_as_they_run_out(): void
+    {
+        $user = $this->member();
+        $counter = UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 100]);
+        // Free characters first: when they are gone the page knows a few credits waited for them.
+        $this->studio($user)->assertSee('const creditsWait = true;', false);
+        $counter->update(['bonus_chars' => 0]);
+        $this->studio($user->fresh())->assertSee('const creditsWait = false;', false);
+
+        // The page opened with credits enough to start with, and they have run low since. Too few for this
+        // text, with the free characters still there: the refusal says so, and the page opens with those.
+        $this->fakeVoices();
+        $counter->update(['bonus_chars' => 300]);
+        $form = $this->studioForm($user->fresh(), '');
+        unset($form['text'], $form['voice_tier']);
+        $form['content'] = str_repeat('Welcome to our shop, please come in. ', 12);
+        foreach ([60 => true, 160 => false] as $left => $free) {
+            $counter->update(['bonus_chars' => $left]);
+            $this->actingAs($user->fresh())->postJsonLocalizedRoute('dashboard.queue', $form)
+                ->assertStatus(422)->assertJson(['out_of_credits' => true, 'free_characters' => $free]);
+        }
+    }
+
     public function test_credits_that_were_paid_for_come_first_to_the_last_second(): void
     {
         foreach ([['pack', 0], ['monthly', 20]] as [$mode, $extra]) {

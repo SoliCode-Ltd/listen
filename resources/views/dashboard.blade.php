@@ -3780,7 +3780,14 @@
     // The text being written is kept for the reloaded page (this tab only).
     const studioDraftKey = 'listen_studio_draft';
     document.addEventListener('click', function(event) {
-      if (!event.target.closest('[data-action="reload-page"]')) return;
+      if (event.target.closest('[data-action="reload-page"]')) reloadWithText();
+    });
+    // What the studio works with has changed, from free characters to gift credits or back: it opens again with those.
+    function reopenStudio() {
+      history.replaceState(null, '', '#generateVoiceSection');
+      reloadWithText();
+    }
+    function reloadWithText() {
       try {
         const content = String(contentInput?.value || '');
         if (content.trim()) {
@@ -3788,7 +3795,7 @@
         }
       } catch (error) {}
       window.location.reload();
-    });
+    }
 
     // The history's own messages: the form's are hidden while the history is shown.
     function showJobsMessage(type, message) {
@@ -5502,6 +5509,8 @@
       'confirm_email' => __('ui.demo_invite.confirm_email'),
     ]) }};
     let freeCharsLeft = {{ (int) $demoInvite['left'] }};
+    // A few gift credits, kept until the free characters are used (FreeMember::hasFewCredits).
+    const creditsWait = @json(! $outOfCredits);
 
     document.addEventListener('listen:demo-quota', (event) => showFreeQuota(event.detail));
 
@@ -5550,8 +5559,9 @@
       });
       document.querySelectorAll('[data-free-left]').forEach((el) => { el.textContent = formatNumber(left); });
       if (freeCharsLeft === 0) {
-        // Nothing free left: the one button now leads to the plans.
         if (charCounter) charCounter.hidden = true;
+        if (creditsWait) return; // the button stays: pressed, it opens the studio that uses them
+        // Nothing free left: the one button now leads to the plans.
         generateBtn.hidden = true;
         document.getElementById('sampleTexts')?.remove();
         showFreeTooLong(false);
@@ -5691,6 +5701,7 @@
       if (generateInFlight) return;
       @if(!empty($demoInvite))
       // No credits, but free characters left: the voice is made here with those.
+      if (!freeCharsLeft && creditsWait) reopenStudio();
       return freeCharsLeft ? submitFreeVoice() : undefined;
       @endif
       if (@json($noVoiceNow)) return; // the button here is the one to the plans
@@ -5756,6 +5767,7 @@
         if (data?.job) upsertJobRow(data.job);
         if (data?.usage) updateUsagePanel(data.usage);
         if (data?.stats) updateStats(data.stats);
+        if (data?.free_characters) { reopenStudio(); return; }
         // The credits ran out: a paid plan is offered extra credits, with the same words
         // under the text once the dialog is closed without buying them.
         if (!response.ok && data?.out_of_credits && window.ListenExtraCredits) {

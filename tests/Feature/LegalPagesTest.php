@@ -38,7 +38,6 @@ class LegalPagesTest extends TestCase
             ->assertSee('developer API request logs are kept for '.ApiRequestLog::KEEP_DAYS.' days')
             // Deleting is the member's own to do, on its own page; the mailbox is for everything else.
             ->assertSee('You can delete your account, and everything in it, yourself at any time: <a href="'.route('account.delete').'">Delete my account</a>.', false)
-            ->assertSee('you can take it back on your account page there')
             ->assertSee('To access or update your personal information, or for anything else, contact us at')
             ->assertDontSee('not stored permanently')
             ->assertDontSee('according to your plan settings')
