@@ -47,8 +47,8 @@ class SystemInfo extends Page
                 'Default Voice Tier' => config('listen.voice.default_tier'),
                 'Billing Grace Days' => config('listen.billing.grace_days'),
                 'Subscription Sync TTL (min)' => config('listen.billing.subscription_sync_ttl_minutes'),
-                'Demo Characters per Member' => DemoAllowance::chars(),
-                'Demo User Char Allowance' => config('listen.demo.user_char_allowance'),
+                'Free Characters per Member' => DemoAllowance::chars(),
+                'Free Characters For Each Person' => config('listen.demo.user_char_allowance'),
             ],
             'disk' => [
                 'Storage Path' => storage_path(),

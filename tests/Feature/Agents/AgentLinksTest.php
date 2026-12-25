@@ -311,6 +311,10 @@ class AgentLinksTest extends TestCase
         $house = $this->liveAgent(['links' => [['network' => 'website', 'url' => self::SITE]], 'house' => 'ar']);
         $this->assertStringEndsWith('/ar/pricing', AgentLinks::askedPage($house, 'pricing page')['url']);
         $this->assertStringEndsWith('/ar/contact-us', AgentLinks::askedPage($house, 'صفحة التواصل')['url']);
+        // Someone who wants to try it needs an account first: the free tries are in the dashboard.
+        foreach (['demo', 'try it', 'صفحة التجربة', 'جرب الخدمة'] as $asked) {
+            $this->assertStringEndsWith('/ar/register', (string) (AgentLinks::askedPage($house, $asked)['url'] ?? ''), $asked);
+        }
         $this->assertNull(AgentLinks::askedPage($house, 'careers'));
     }
 }

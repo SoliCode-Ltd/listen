@@ -41,7 +41,7 @@ class SignUpGuardTest extends TestCase
 
     public function test_a_person_who_fills_in_the_form_is_sent_the_link_as_before(): void
     {
-        $this->signUpAsAPerson('member@example.com')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('member@example.com')->assertRedirect(route('dashboard'));
 
         $member = $this->member('member@example.com');
         $this->assertAuthenticatedAs($member);
@@ -49,7 +49,7 @@ class SignUpGuardTest extends TestCase
         $this->assertSame('member@example.com', $this->sentEmails()->first()->getOriginalMessage()->getTo()[0]->getAddress());
         $this->assertTrue(EmailVerificationMailer::linkSentRecently($member));
 
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('We sent a confirmation link to <bdi>member@example.com</bdi>. Open it to start making free voices.', false);
     }
 
@@ -91,7 +91,7 @@ class SignUpGuardTest extends TestCase
         // Back on the form, which is drawn again; they type the password once more and send it.
         $this->assertSame($value, $this->openTheForm());
         $this->travel(4)->seconds();
-        $this->submit('member@example.com', [SignUpGuard::FIELD => strrev($value)])->assertRedirect(route('demo.page'));
+        $this->submit('member@example.com', [SignUpGuard::FIELD => strrev($value)])->assertRedirect(route('dashboard'));
 
         $this->assertCount(1, $this->sentEmails());
     }
@@ -104,7 +104,7 @@ class SignUpGuardTest extends TestCase
     {
         Log::spy();
 
-        $this->submit('made-up@example.com')->assertRedirect(route('demo.page'));
+        $this->submit('made-up@example.com')->assertRedirect(route('dashboard'));
 
         $member = $this->member('made-up@example.com');
         $this->assertAuthenticatedAs($member);
@@ -121,7 +121,7 @@ class SignUpGuardTest extends TestCase
         $this->travel(5)->seconds();
 
         // The page was fetched (for its form token), but its script never ran.
-        $this->submit('made-up@example.com')->assertRedirect(route('demo.page'));
+        $this->submit('made-up@example.com')->assertRedirect(route('dashboard'));
 
         $this->assertCount(0, $this->sentEmails());
         $this->assertHeld($this->member('made-up@example.com'), SignUpGuard::NO_SCRIPT);
@@ -152,7 +152,7 @@ class SignUpGuardTest extends TestCase
         $value = $this->openTheForm();
         $this->travel(1)->seconds();
 
-        $this->submit('made-up@example.com', [SignUpGuard::FIELD => strrev($value)])->assertRedirect(route('demo.page'));
+        $this->submit('made-up@example.com', [SignUpGuard::FIELD => strrev($value)])->assertRedirect(route('dashboard'));
 
         $this->assertCount(0, $this->sentEmails());
         $this->assertHeld($this->member('made-up@example.com'), SignUpGuard::TOO_FAST);
@@ -167,24 +167,24 @@ class SignUpGuardTest extends TestCase
         Log::spy();
 
         // The first sign-up of the network is sent its link.
-        $this->signUpAsAPerson('first@example.com', '203.0.113.20')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('first@example.com', '203.0.113.20')->assertRedirect(route('dashboard'));
         $this->assertCount(1, $this->sentEmails());
         auth()->logout();
 
         // The next ones, from the same address or a neighbouring one, are made and signed in, without a link.
-        $this->signUpAsAPerson('second@example.com', '203.0.113.20')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('second@example.com', '203.0.113.20')->assertRedirect(route('dashboard'));
         $second = $this->member('second@example.com');
         $this->assertAuthenticatedAs($second);
         $this->assertHeld($second, SignUpGuard::NETWORK);
         auth()->logout();
-        $this->signUpAsAPerson('third@example.com', '203.0.113.250')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('third@example.com', '203.0.113.250')->assertRedirect(route('dashboard'));
         $this->assertHeld($this->member('third@example.com'), SignUpGuard::NETWORK);
         auth()->logout();
 
         $this->assertCount(1, $this->sentEmails(), 'one link for the whole network');
 
         // Another network is not touched by it.
-        $this->signUpAsAPerson('elsewhere@example.com', '203.0.114.20')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('elsewhere@example.com', '203.0.114.20')->assertRedirect(route('dashboard'));
         $this->assertCount(2, $this->sentEmails());
     }
 
@@ -194,7 +194,7 @@ class SignUpGuardTest extends TestCase
         $this->member('first@example.com')->forceFill(['email_verified_at' => now()])->save();
         auth()->logout();
 
-        $this->signUpAsAPerson('second@example.com', '203.0.113.21')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('second@example.com', '203.0.113.21')->assertRedirect(route('dashboard'));
 
         $this->assertCount(2, $this->sentEmails());
     }
@@ -245,18 +245,18 @@ class SignUpGuardTest extends TestCase
     {
         User::factory()->unverified()->create(['registration_ip' => '203.0.113.9']);
 
-        $this->signUpAsAPerson('member@example.com', '203.0.113.20')->assertRedirect(route('demo.page'));
+        $this->signUpAsAPerson('member@example.com', '203.0.113.20')->assertRedirect(route('dashboard'));
         $member = $this->member('member@example.com');
         $this->assertCount(0, $this->sentEmails());
 
         // Never "we sent a link": there is none yet.
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('Send yourself a confirmation link at <bdi>member@example.com</bdi>, then open it to start making free voices.', false)
             ->assertSee('Send me a confirmation link')
             ->assertDontSee('We sent a confirmation link');
 
-        $this->actingAs($member)->from($this->localizedRoute('demo.page'))->postLocalizedRoute('verification.send')
-            ->assertRedirect($this->localizedRoute('demo.page'))
+        $this->actingAs($member)->from($this->localizedRoute('dashboard'))->postLocalizedRoute('verification.send')
+            ->assertRedirect($this->localizedRoute('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'We sent a confirmation link to member@example.com. It works for 3 days.']);
 
         $this->assertCount(1, $this->sentEmails());
@@ -272,7 +272,7 @@ class SignUpGuardTest extends TestCase
             $this->flushSession();
             auth()->logout();
             // Even a script that runs the page as a browser does.
-            $this->signUpAsAPerson("made-up{$i}@example.com", $ip)->assertRedirect(route('demo.page'));
+            $this->signUpAsAPerson("made-up{$i}@example.com", $ip)->assertRedirect(route('dashboard'));
             $this->travel(20)->seconds();
         }
 
@@ -289,7 +289,7 @@ class SignUpGuardTest extends TestCase
         config(['listen.signup.guard' => false]);
         User::factory()->unverified()->create(['registration_ip' => '127.0.0.9']);
 
-        $this->submit('member@example.com')->assertRedirect(route('demo.page'));
+        $this->submit('member@example.com')->assertRedirect(route('dashboard'));
 
         $this->assertCount(1, $this->sentEmails());
         $this->assertNull(SignUpGuard::holds(Request::create('/register', 'POST')));
@@ -330,7 +330,7 @@ class SignUpGuardTest extends TestCase
     {
         SignUpGuard::assumePassedInTests();
 
-        $this->submit('member@example.com')->assertRedirect(route('demo.page'));
+        $this->submit('member@example.com')->assertRedirect(route('dashboard'));
 
         $this->assertCount(1, $this->sentEmails());
     }

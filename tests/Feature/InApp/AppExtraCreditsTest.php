@@ -17,7 +17,7 @@ use App\Support\CreditPeriod;
 class AppExtraCreditsTest extends InAppTestCase
 {
     /** A price, a way to pay or a call to buy (the same words InAppModeTest keeps out of the app). */
-    private const SELLING_WORDS = '/[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\b(EGP|USD|SAR|AED)\s?\d|\d\s?(ج\.م|جنيه|ريال|درهم|دولار)'
+    protected const SELLING_WORDS = '/[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\b(EGP|USD|SAR|AED)\s?\d|\d\s?(ج\.م|جنيه|ريال|درهم|دولار)'
         .'|\bupgrad|\bsubscrib|\bcheckout\b|\bbuy\b|\bpurchase|\bpricing\b|\bper month\b|\/mo\b'
         .'|InstaPay|Vodafone|Visa|Mastercard|ترقية|اشترِ|اشترك|إنستا|فودافون|ادفع/iu';
 

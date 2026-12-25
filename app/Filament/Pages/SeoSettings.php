@@ -397,7 +397,7 @@ class SeoSettings extends Page implements HasForms
                     ]),
 
                 Section::make('Visit recordings (Clarity)')
-                    ->description('Heatmaps and recordings of visits in Microsoft Clarity: where visitors click and tap, how far they scroll and where they leave. On the live site only: the public pages for visitors not signed in (home, pricing, samples, feature and dialect pages, developers, legal, contact, sign-in and sign-up) and the free demo for members trying it. Never in the studio, the account or billing pages, for paying members or the team, inside the apps, for visitors from the UK, the EEA or Switzerland, or for a visitor who turned it off on the cookie policy page. What visitors type, e-mail addresses and the member\'s name are hidden. The privacy and cookie policies name it, as its terms ask.')
+                    ->description('Heatmaps and recordings of visits in Microsoft Clarity: where visitors click and tap, how far they scroll and where they leave. On the live site only: the public pages for visitors not signed in (home, pricing, samples, feature and dialect pages, developers, legal, contact, sign-in and sign-up). Never in the studio, the account or billing pages, for paying members or the team, inside the apps, for visitors from the UK, the EEA or Switzerland, or for a visitor who turned it off on the cookie policy page. What visitors type, e-mail addresses and the member\'s name are hidden. The privacy and cookie policies name it, as its terms ask.')
                     ->columns(2)
                     ->schema([
                         Toggle::make(Clarity::ENABLED)
@@ -444,7 +444,7 @@ class SeoSettings extends Page implements HasForms
                             ->columnSpanFull(),
                         Toggle::make('sitemap_include_non_indexable')
                             ->label('Include Non-Indexable Pages In Sitemap')
-                            ->helperText('When enabled, pages like demo/login/dashboard can appear in sitemap. Turn off to include only indexable public pages.'),
+                            ->helperText('When enabled, pages like login/dashboard can appear in sitemap. Turn off to include only indexable public pages.'),
                         Textarea::make('sitemap_excluded_paths')
                             ->label('Sitemap Excluded Paths')
                             ->helperText('One path per line. Optional manual blocklist for sitemap URLs.')

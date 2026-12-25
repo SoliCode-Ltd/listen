@@ -30,3 +30,13 @@ app/Filament/Resources/SavedPaymentMethodResource/Pages/ViewSavedPaymentMethod.p
 # and this one no longer matches the report it reads.
 app/Filament/Pages/MemberSources.php
 resources/views/filament/pages/member-sources.blade.php
+
+# The free demo's own page, whose work is done in the dashboard since December 2026. Its address
+# (/demo) only leads there now (App\Http\Controllers\OpenDashboardController).
+resources/views/demo.blade.php
+resources/views/components/dub/mode-switch.blade.php
+app/Http/Middleware/SendDemoGuestsToSignUp.php
+public/css/demo-studio.css
+public/css/demo-phone.css
+public/css/studio-modes.css
+public/js/studio-modes.js

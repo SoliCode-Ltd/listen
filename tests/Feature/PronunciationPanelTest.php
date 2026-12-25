@@ -24,7 +24,7 @@ class PronunciationPanelTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PAGES = ['dashboard', 'demo.page'];
+    private const PAGES = ['dashboard'];
 
     protected function setUp(): void
     {
@@ -188,8 +188,7 @@ class PronunciationPanelTest extends TestCase
             .file_get_contents(app_path('Support/PronunciationList.php'))
             .file_get_contents(app_path('Support/Agents/HouseGuide.php'))
             .file_get_contents(resource_path('views/components/voice-studio/panel.blade.php'))
-            .file_get_contents(resource_path('views/dashboard.blade.php'))
-            .file_get_contents(resource_path('views/demo.blade.php'));
+            .file_get_contents(resource_path('views/dashboard.blade.php'));
 
         foreach (array_keys($labels) as $key) {
             $used = str_contains($script, "'{$key}'")
@@ -226,7 +225,7 @@ class PronunciationPanelTest extends TestCase
             $this->assertStringContainsString($part, $ar);
         }
 
-        // Both reach the page in its language, on the studio and the demo.
+        // Both reach the page in its language, in the studio.
         $this->actingAs(User::factory()->create());
         foreach (['en', 'ar'] as $language) {
             app()->setLocale($language);
@@ -308,8 +307,8 @@ class PronunciationPanelTest extends TestCase
 
     public function test_where_the_text_box_is_kept_out_of_visit_recordings_so_is_the_panel(): void
     {
-        // The demo's text box is masked in visit recordings; the panel shows that same text.
-        $this->assertStringContainsString('<textarea id="text" name="text" data-clarity-mask="True"', (string) file_get_contents(resource_path('views/demo.blade.php')));
+        // The studio is never recorded (App\Support\Clarity); were its text box ever marked, the panel, which shows
+        // that same text, takes the mark with it.
         $this->assertStringContainsString(
             "if (textarea.hasAttribute('data-clarity-mask')) modal.setAttribute('data-clarity-mask', textarea.getAttribute('data-clarity-mask'));",
             self::script(),

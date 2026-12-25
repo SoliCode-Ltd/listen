@@ -250,7 +250,7 @@ class AgentCalls
             $free = ! AgentAccess::houseCharged() || ! $this->ownerPaysWhole($agent, $max);
         } elseif ($channel === 'test') {
             $left = $this->freeTestSecondsLeft($userId);
-            // The demo page's calls (DemoAgent) only ever use the free test seconds, never credits.
+            // The sample business's calls (DemoAgent) only ever use the free test seconds, never credits.
             if (! empty($context['free_only']) && $left < 20) {
                 return ['ok' => false, 'error' => 'free_used'];
             }

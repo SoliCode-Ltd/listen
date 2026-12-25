@@ -31,7 +31,7 @@ class DemoGuestUsageResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-user-group';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Demo Tracking';
+    protected static string|\UnitEnum|null $navigationGroup = 'Free voices';
 
     protected static ?int $navigationSort = 1;
 
@@ -131,7 +131,7 @@ class DemoGuestUsageResource extends Resource
                     ->icon('heroicon-o-trash')
                     ->color('danger')
                     ->requiresConfirmation()
-                    ->modalDescription('Reset ALL identities in the same link group and remove links. Use this to fully reset a user\'s demo quota.')
+                    ->modalDescription('Reset ALL identities in the same link group and remove links. Use this to fully reset a user\'s free characters.')
                     ->visible(fn ($record) => ! empty($record->link_group))
                     ->action(function ($record) {
                         $linkGroup = $record->link_group;

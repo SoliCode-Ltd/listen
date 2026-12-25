@@ -198,7 +198,7 @@ class BillingSettings extends Page implements HasForms
                     ]),
 
                 Section::make('Yearly offer banner')
-                    ->description('A slim bar above the header of the public pages (home, pricing, voices, demo, agents, extension, contact, developers and the search pages) announcing the yearly discount set above. It is never shown on the sign-in and sign-up pages, inside the app, or to members who already pay yearly. Its button opens the pricing page on yearly, and while it is on the pricing page opens on yearly.')
+                    ->description('A slim bar above the header of the public pages (home, pricing, voices, agents, extension, contact, developers and the search pages) announcing the yearly discount set above. It is never shown on the sign-in and sign-up pages, inside the app, or to members who already pay yearly. Its button opens the pricing page on yearly, and while it is on the pricing page opens on yearly.')
                     ->columns(2)
                     ->schema([
                         Toggle::make('offer_banner_enabled')

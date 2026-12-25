@@ -24,7 +24,7 @@ use function Illuminate\Support\defer;
  * out at sign-up and when the member asks for a new link. That is the
  * member's own request, so staging sends it too (App\Support\LiveServer only
  * holds back the emails scheduled jobs send). A failure never stops sign-up:
- * it is logged, and the member can send a new link from the demo page.
+ * it is logged, and the member can send a new link from the dashboard.
  */
 class EmailVerificationMailer
 {

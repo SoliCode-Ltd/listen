@@ -1,7 +1,7 @@
 {{--
   The dashboard's Voice Design section: the studio (components/voice-design/studio), with the
   member's library under it, or, on a plan without Voice Design, what it does and the way to a
-  plan with it. $studio: App\Support\VoiceDesign::studio().
+  plan with it. On the free plan: how many free characters are left for its one take. $studio: App\Support\VoiceDesign::studio().
 --}}
 @props(['studio'])
 <section id="voiceDesignSection" class="dashboard-panel" data-dashboard-section>
@@ -11,7 +11,9 @@
         <h1><span class="grad-text">{{ __('voice_design.title') }}</span></h1>
         <p>{{ __('voice_design.subtitle') }}</p>
       </div>
-      @if($studio['allowed'] && $studio['unlimited'])
+      @if($studio['demo'])
+        <p class="vd-free-left"><bdi data-vd-free-left data-pattern="{{ __('voice_design.free_chars_left', ['count' => ':count']) }}">{{ __('voice_design.free_chars_left', ['count' => number_format((int) ($studio['free_left'] ?? 0))]) }}</bdi></p>
+      @elseif($studio['allowed'] && $studio['unlimited'])
         <div class="vd-section-meta">
           <x-quota-meter :value="__('voice_design.month_unlimited')" :caption="__('voice_design.month_unlimited_caption')" />
         </div>

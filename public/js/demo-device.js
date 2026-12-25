@@ -1,7 +1,7 @@
 /*
  * Which device the free characters are used from, so that one person's accounts share one allowance
- * (App\Services\DemoSamePerson, App\Services\DemoLinkedAccounts). One file for the demo page and the
- * studio's free voices: both must send exactly the same, or a second account could start again in the other.
+ * (App\Services\DemoSamePerson, App\Services\DemoLinkedAccounts). One file for all
+ * that is free in the dashboard: each must send exactly the same, or a second account could start again.
  *
  *   ListenDemoDevice.headers()   a promise of the headers to send with a free voice or its allowance
  */

@@ -1,8 +1,8 @@
 {{--
   The dubbing studio: the voice studio's own dialect, style and emotion
   pickers and voice library around a video instead of a script. The same
-  studio sits on the "Dub my video" page, in the demo and on the dashboard
-  (beside the text studio, js/dub-studio.js switches between them).
+  studio sits on the "Dub my video" page and on the dashboard
+  (js/dub-studio.js).
 
   $dub: App\Support\VideoDubbing::studio(), which says what this visitor may
   do now (state), what they have left (usage) and the studio's choices.
@@ -11,9 +11,9 @@
   in its place, with the pickers and voices still there to try.
 
   The finished videos are watched on the dashboard only ($onDashboard):
-  elsewhere (the demo, the page) the studio says the video is ready there.
+  elsewhere (the page) the studio says the video is ready there.
 --}}
-@props(['dub', 'hidden' => false, 'compactMeter' => false, 'onDashboard' => false])
+@props(['dub', 'compactMeter' => false, 'onDashboard' => false])
 @php
   $dubAr = app()->getLocale() === 'ar';
   $dubKeptText = $dub['free']
@@ -52,7 +52,7 @@
       'csrf' => csrf_token(),
   ];
 @endphp
-<section class="dub-studio" data-dub-studio data-studio-pane="dub" @if($hidden) hidden @endif aria-label="{{ __('ui.dub.studio_label') }}">
+<section class="dub-studio" data-dub-studio aria-label="{{ __('ui.dub.studio_label') }}">
   <form class="vs-layout dub-layout" data-dub-form novalidate>
     <div class="vs-main">
       <div class="vs-editor-card dub-card">

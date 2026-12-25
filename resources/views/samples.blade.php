@@ -500,8 +500,8 @@
           :secondary="['href' => route('pricing'), 'label' => __('ui.nav.pricing')]" />
       @else
         <x-closing-panel :title="__('ui.samples.cta_title')" :body="__('ui.samples.cta_body')"
-          :primary="['href' => \App\Http\Middleware\SendDemoGuestsToSignUp::link(), 'label' => __('ui.samples.cta_try')]"
-          :secondary="['href' => route('register'), 'label' => __('ui.samples.cta_signup')]" />
+          :primary="['href' => route('register', ['next' => 'studio']), 'label' => __('ui.samples.cta_signup')]"
+          :secondary="['href' => route('pricing'), 'label' => __('ui.nav.pricing')]" />
       @endauth
     </div>
   </main>

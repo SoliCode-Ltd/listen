@@ -444,7 +444,7 @@
       return id;
     } catch (e) { return ''; }
   }
-  // hooks (the demo page): onState(state) after each change; onError(message, error) returning
+  // hooks (the sample call in the dashboard): onState(state) after each change; onError(message, error) returning
   // false when it has dealt with a call that could not start.
   function talk(root, hooks) {
     if (!root) return;
@@ -1814,7 +1814,7 @@
     draw(true);
   }
 
-  /* ---------- The demo page's Voice agent tab (App\Support\Agents\DemoAgent) ---------- */
+  /* ---------- The dashboard's sample call (App\Support\Agents\DemoAgent) ---------- */
   // Three sample businesses: the one picked sets the agent's name, voice and lines; a call comes
   // out of the member's free test seconds, and the time left is read again after each call.
   function demo() {

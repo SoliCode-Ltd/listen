@@ -55,7 +55,7 @@ These are the owner's standing instructions. Follow them in every session.
   `legal.cookies.c7_*`), together with Microsoft, Microsoft Advertising and the
   link to Microsoft's privacy statement, because Clarity's terms require them
   there. Nowhere else in the site's text. Its script runs only on the live
-  site's public pages for visitors not signed in and on the free demo
+  site's public pages for visitors not signed in
   (`App\Support\Clarity`), never in the studio, for paying members, in the apps,
   or for visitors from the UK, the EEA or Switzerland.
   A seventh exception the owner asked for (26 November 2026): the developers

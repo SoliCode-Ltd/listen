@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\TranslationService;
@@ -11,7 +12,7 @@ use App\Services\Tts\GeminiTtsProvider;
 use App\Services\Tts\GoogleCloudTtsProvider;
 use App\Services\VoiceCloningService;
 use App\Support\ArabicDialects;
-use App\Support\DialectCounts;
+use App\Support\FreeAllowance;
 use App\Support\GeminiVocalTags;
 use App\Support\TtsStudioConfig;
 use App\Support\VoiceTier;
@@ -401,33 +402,29 @@ class GeminiVocalTagsTest extends TestCase
         $this->assertNull(ArabicDialects::countryOf('en-US'));
     }
 
-    public function test_demo_page_has_the_same_studio_panel(): void
+    public function test_a_free_members_studio_has_the_panel_and_the_ready_texts(): void
     {
+        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0]);
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $this->actingAs(User::factory()->create());
 
-        $html = $this->getLocalizedRoute('demo.page')->assertOk()->getContent();
+        $html = $this->getLocalizedRoute('dashboard')->assertOk()->getContent();
 
-        foreach (['data-vs-panel', 'data-vs-editor', 'data-vs-backdrop', 'data-vs-setbar', 'data-vs-library', 'data-vs-hd-only', 'data-vs-pick="dialect"', 'data-vs-pick="emotion"', 'data-vs-meta', 'id="voice_tier"', 'id="voice_key"', 'id="studioPanel"', 'js/voice-studio-icons.js', 'js/voice-studio.js'] as $needle) {
+        foreach (['data-vs-panel', 'data-vs-editor', 'data-vs-backdrop', 'data-vs-setbar', 'data-vs-library', 'data-vs-pick="dialect"', 'data-vs-pick="emotion"', 'data-vs-meta', 'id="voiceForm"', 'js/voice-studio-icons.js', 'js/voice-studio.js'] as $needle) {
             $this->assertStringContainsString($needle, $html, $needle);
         }
         $this->assertStringContainsString('[calm] How long have you been telling yourself', $html, 'the Premium sample uses the tags');
     }
 
-    public function test_demo_page_lays_the_studio_out_like_the_dashboard(): void
+    public function test_the_studio_has_the_voices_beside_the_text(): void
     {
         $this->actingAs(User::factory()->create());
 
-        $html = $this->getLocalizedRoute('demo.page')->assertOk()->getContent();
+        $html = $this->getLocalizedRoute('dashboard')->assertOk()->getContent();
 
-        // Text on one side, the voice library beside it (not under it), the result below both.
-        $this->assertMatchesRegularExpression('/class="vs-layout demo-vs-layout".*class="vs-main".*data-vs-editor.*<aside class="vs-side[^"]*">\s*<section class="vs-panel" data-vs-panel/s', $html);
-        $this->assertGreaterThan(strpos($html, '</form>'), strpos($html, 'id="outputPlaceholder"'));
-        // One red notice under the generate button, with the upgrade button inside it.
-        $this->assertMatchesRegularExpression('/id="previewBtn".*<div id="errorBox"[^>]*>\s*<span class="error-text" id="errorText"><\/span>\s*<a class="btn btn-primary error-upgrade" id="errorUpgrade"[^>]*hidden>.*?<\/a>\s*<\/div>.*<aside class="vs-side/s', $html);
-        $this->assertStringNotContainsString('id="upgradeBox"', $html);
-        // The facts under the title quote the catalogs.
-        $this->assertStringContainsString(DialectCounts::arabic().'+</span> Arabic dialects', $html);
-        $this->assertStringContainsString(DialectCounts::english().'+</span> English accents', $html);
+        // Text on one side, the voice library beside it (not under it).
+        $this->assertMatchesRegularExpression('/<aside class="vs-side[^"]*">\s*<section class="vs-panel" data-vs-panel/', $html);
+        $this->assertLessThan(strpos($html, '<aside class="vs-side'), strpos($html, '" data-vs-editor'));
     }
 
     public function test_qatar_offers_doha_and_bedouin_accents_with_their_markers(): void

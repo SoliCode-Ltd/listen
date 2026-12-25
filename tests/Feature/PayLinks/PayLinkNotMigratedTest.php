@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\PayLinks;
 
+use App\Console\Commands\SweepPayLinksCommand;
 use App\Models\ApiKey;
 use App\Models\PayLink;
 use App\Models\Plan;
@@ -135,7 +136,7 @@ class PayLinkNotMigratedTest extends TestCase
         $this->flushSession();
         $this->openSignUp('')->assertOk();
         $this->assertNull(session('url.intended'));
-        $this->signUp('plain@example.test')->assertRedirect(route('demo.page'));
+        $this->signUp('plain@example.test')->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs(User::query()->where('email', 'plain@example.test')->sole());
     }
 
@@ -322,7 +323,7 @@ class PayLinkNotMigratedTest extends TestCase
     #[DataProvider('modes')]
     public function test_the_minute_sweep_does_nothing_and_asks_stripe_nothing(string $mode): void
     {
-        if (! class_exists(\App\Console\Commands\SweepPayLinksCommand::class)) {
+        if (! class_exists(SweepPayLinksCommand::class)) {
             $this->markTestSkipped('No pay links in this code.');
         }
         $this->prepare($mode);

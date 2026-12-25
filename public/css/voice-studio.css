@@ -1,6 +1,6 @@
 /*
- * Voice studio: the editor and the side panel used by the dashboard
- * generator and the demo page (components/voice-studio/*, js/voice-studio.js).
+ * Voice studio: the editor and the side panel used by the dashboard's
+ * generator (components/voice-studio/*, js/voice-studio.js).
  * Uses each page's colour tokens (--surface, --surface2, --line, --text,
  * --muted, --a), so it follows light and dark themes.
  */
@@ -995,12 +995,6 @@ html[lang="ar"] .vs-tb-group { letter-spacing: 0; font-size: .8rem; }
 .vs-setbar .vs-pick-ico .vs-flag { width: 34px; height: 34px; }
 .vs-setbar .vs-pick-value { font-size: .86rem; }
 .vs-setbar .vs-pick-desc { font-size: .74rem; }
-/* The demo's text box sits inside its own card. */
-.s-card-editor .vs-setbar {
-  margin-bottom: .6rem;
-  border: 1px solid color-mix(in oklab, var(--line) 85%, transparent);
-  border-radius: 14px;
-}
 
 /* ---------- Voice library ---------- */
 .vs-lib { padding: 0 1.85rem; }

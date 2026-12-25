@@ -1652,8 +1652,8 @@
         :primary="['href' => route('dashboard'), 'label' => __('ui.pricing.go_to_dashboard')]" />
     @else
       <x-closing-panel :title="__('ui.pricing.cta_title')" :body="__('ui.pricing.cta_subtitle')"
-        :primary="['href' => \App\Http\Middleware\SendDemoGuestsToSignUp::link(), 'label' => __('ui.landing.try_demo')]"
-        :secondary="['href' => route('register'), 'label' => __('ui.pricing.create_free_account')]" />
+        :primary="['href' => route('register', ['next' => 'studio']), 'label' => __('ui.pricing.create_free_account')]"
+        :secondary="['href' => route('samples'), 'label' => __('ui.nav.samples')]" />
     @endauth
   </main>
 

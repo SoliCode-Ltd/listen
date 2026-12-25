@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AudioGeneration;
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\Voice;
@@ -11,6 +12,7 @@ use App\Services\TranslationService;
 use App\Services\TtsService;
 use App\Support\AudioEffects;
 use App\Support\AudioFormats;
+use App\Support\FreeAllowance;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceTier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -187,7 +189,7 @@ class AudioEffectsTest extends TestCase
         $this->assertSame('أماكن', $meta['audio_effectGroups']['space']);
     }
 
-    public function test_the_demo_offers_the_sound_environments_and_adds_the_chosen_one(): void
+    public function test_a_free_voice_has_the_sound_environments_and_adds_the_chosen_one(): void
     {
         $this->requireFfmpeg();
         Storage::fake('public');
@@ -199,7 +201,8 @@ class AudioEffectsTest extends TestCase
         $voiceKey = VoiceCatalog::keyFromId((int) $this->voice('hd')->id);
         $this->actingAs(User::factory()->create());
 
-        $this->assertStringContainsString('data-vs-pick="audio_effect"', $this->getLocalizedRoute('demo.page')->assertOk()->getContent());
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        $this->assertStringContainsString('data-vs-pick="audio_effect"', $this->getLocalizedRoute('dashboard')->assertOk()->getContent());
 
         $response = $this->postJsonLocalizedRoute('demo.preview', [
             'text' => 'Hello there, welcome to the show.',

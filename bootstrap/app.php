@@ -15,11 +15,9 @@ use App\Http\Middleware\AgentCors;
 use App\Http\Middleware\ApiRequestContext;
 use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\AuthenticateMcp;
+use App\Http\Middleware\CachePublicPages;
 use App\Http\Middleware\CanonicalHost;
 use App\Http\Middleware\CaptureAdClickId;
-use App\Http\Middleware\CachePublicPages;
-use App\Http\Middleware\RememberedLocale;
-use App\Support\HomeRedirect;
 use App\Http\Middleware\CaptureReferralVisit;
 use App\Http\Middleware\EnsureAuthMethodEnabled;
 use App\Http\Middleware\EnsureDemoEmailVerified;
@@ -27,15 +25,17 @@ use App\Http\Middleware\EnsureFreeDemoAccess;
 use App\Http\Middleware\EnsurePaidPlan;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
 use App\Http\Middleware\InAppMode;
+use App\Http\Middleware\RememberedLocale;
+use App\Http\Middleware\RequireAdminAuthenticator;
 use App\Http\Middleware\RequireApiScope;
 use App\Http\Middleware\SecurityHeaders;
-use App\Http\Middleware\SendDemoGuestsToSignUp;
 use App\Http\Middleware\ServePagesToAgents;
 use App\Http\Middleware\StartSessionKeepingPayLinksOut;
 use App\Http\Middleware\SyncSubscriptionStatus;
 use App\Mcp\McpErrors;
 use App\Support\Api\ApiError;
 use App\Support\Api\ApiErrorRenderer;
+use App\Support\HomeRedirect;
 use App\Support\InApp\InApp;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -120,8 +120,6 @@ return Application::configure(basePath: dirname(__DIR__))
             'subscription.sync' => SyncSubscriptionStatus::class,
             'demo.free' => EnsureFreeDemoAccess::class,
             'demo.verified' => EnsureDemoEmailVerified::class,
-            // A signed-out visitor at the free demo starts at sign-up, not sign-in.
-            'demo.guest' => SendDemoGuestsToSignUp::class,
             'user.not_blocked' => EnsureUserIsNotBlocked::class,
             'auth.method' => EnsureAuthMethodEnabled::class,
             'referral.capture' => CaptureReferralVisit::class,
@@ -136,7 +134,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.key' => AuthenticateApiKey::class,
             'api.scope' => RequireApiScope::class,
             // The admin's authenticator code, for the admin-only addresses outside /admin (routes/web.php).
-            'admin.authenticator' => \App\Http\Middleware\RequireAdminAuthenticator::class,
+            'admin.authenticator' => RequireAdminAuthenticator::class,
         ]);
 
         // The developer API's rate limit is per key and per plan, so the key
@@ -168,12 +166,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             before: AuthenticatesRequests::class,
             prepend: CaptureReferralVisit::class,
-        );
-        // A signed-out visitor who tapped "Try the demo" on the site is sent to sign-up before 'auth'
-        // can send them to sign-in, and after the two above: the app is known and the referral is kept.
-        $middleware->prependToPriorityList(
-            before: AuthenticatesRequests::class,
-            prepend: SendDemoGuestsToSignUp::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

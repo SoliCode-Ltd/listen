@@ -180,7 +180,7 @@ class MemberUsage extends Page implements HasTable
         return $table
             ->query(fn (): Builder => UsageCounter::query()->where('user_id', $this->memberId)->with('user'))
             ->heading('Month by month')
-            ->description('One row for each credit period, newest first. Demo generations and premium pack characters are not counted in the rows.')
+            ->description('One row for each credit period, newest first. Free voices and premium pack characters are not counted in the rows.')
             ->defaultSort('period_ym', 'desc')
             ->defaultPaginationPageOption(25)
             ->recordUrl(fn (UsageCounter $record): string => UsageCounterResource::getUrl('view', ['record' => $record]))

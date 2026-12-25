@@ -1,7 +1,6 @@
 /*
  * The dubbing studio (components/dub/studio.blade.php), on the "Dub my video"
- * page, in the demo and on the dashboard. The switch between it and the text
- * studio in the demo is js/studio-modes.js.
+ * page and on the dashboard.
  *
  * The studio's card goes from the drop zone to the chosen video, then its
  * upload (with the percentage sent) and its dubbing (the server's own steps
@@ -271,19 +270,7 @@
       root.dataset.dubState = c.state;
     }
 
-    // The demo's free-video box, where the text studio shows its characters.
-    function syncAllowance() {
-      var left = c.state === 'used' || c.state === 'closed' ? 0 : 1;
-      document.querySelectorAll('[data-dub-allowance]').forEach(function (box) {
-        var value = box.querySelector('[data-dub-allowance-value]');
-        var fill = box.querySelector('[data-dub-allowance-fill]');
-        if (value && t.allowance_value) value.textContent = t.allowance_value.replace(':left', left);
-        if (fill) fill.style.width = (left ? 100 : 0) + '%';
-      });
-    }
-
     function idle() {
-      syncAllowance();
       renderLock();
       renderMeter();
       if (!allowed()) { show('lock'); return; }
@@ -517,7 +504,7 @@
           });
         }).then(function (r) {
           if (r.xhr.status !== 202) return Promise.reject(r);
-          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; syncAllowance(); }
+          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; }
           chosen = null;
           follow(r.body);
         });

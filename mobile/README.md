@@ -377,7 +377,8 @@ button opens the phone's browser, the member signs in there, and the browser han
 a one-time code that only this app can use (it is tied to a secret the app made). Email
 and password sign-in happens inside the app directly.
 
-Which links open in the app: the studio, the demo, agents, dubbing and email confirmation.
+Which links open in the app: the studio, agents, dubbing, email confirmation, and the old demo address
+(`/demo`), which leads to the studio.
 The home page, pricing and billing links keep opening in the browser on purpose,
 so a link in an advert or an invoice email still reaches the page that sells.
 
@@ -406,7 +407,7 @@ debug APK (or the internal test) and go through them once:
 - [ ] "Continue with Google" opens the browser, and after choosing an account you land
       back in the app, signed in.
 - [ ] With `ANDROID_APP_PLANS=hidden`: no price, plan to buy, or payment anywhere: studio,
-      demo, agents, dubbing, menu, "My account".
+      agents, dubbing, menu, "My account".
 - [ ] With `ANDROID_APP_PLANS=web`: choose a plan in the app; the browser opens on the
       billing page with that plan, signed in as you; no card form ever shows in the app.
 - [ ] Generate a long text (ask first: it uses the shared speech quota). After you start,

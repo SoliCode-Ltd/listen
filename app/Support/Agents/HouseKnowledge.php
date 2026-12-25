@@ -215,7 +215,7 @@ final class HouseKnowledge
     private static function pages(bool $ar): string
     {
         return $ar
-            ? "# صفحات الموقع\n- الأسعار، ونماذج الأصوات، والتجربة المجانية (Demo)، واللهجات العربية، واللكنات الإنجليزية، والوكلاء الصوتيون، والتواصل، والتسجيل. يمكن كتابة رابط أي صفحة في المحادثة."
-            : "# The website's pages\n- Pricing, voice samples, the free demo, Arabic dialects, English accents, voice agents, contact and sign up. Any page's link can be written in the chat.";
+            ? "# صفحات الموقع\n- الأسعار، ونماذج الأصوات، واللهجات العربية، واللكنات الإنجليزية، والوكلاء الصوتيون، والتواصل، والتسجيل. يمكن كتابة رابط أي صفحة في المحادثة."
+            : "# The website's pages\n- Pricing, voice samples, Arabic dialects, English accents, voice agents, contact and sign up. Any page's link can be written in the chat.";
     }
 }

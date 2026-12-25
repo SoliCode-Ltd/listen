@@ -190,8 +190,8 @@ name: Server deploy
 #   free-voice-dry: the same check as free-voice-test with a record written in the
 #            voice's place: no audio. Run it first.
 #   free-voice-test: staging only. One free voice made in the studio, by a member
-#            the script makes and deletes again: the studio and the demo page must
-#            open with the same free characters and go down by exactly the text's
+#            the script makes and deletes again: the studio's free characters must
+#            be the server's own number and go down by exactly the text's
 #            length, a longer text must be refused, and a second account in the
 #            same browser must get no new allowance. MAKES ONE SHORT VOICE from
 #            the speech quota staging shares with live: only when the owner has

@@ -210,13 +210,13 @@ class VoiceShareController extends Controller
         return $picked;
     }
 
-    /** "Make your own, free": a visitor signs up for the demo; a member goes where they make voices. */
+    /** "Make your own, free": a visitor signs up; a member goes where they make voices. */
     private function ctaUrl($user): string
     {
         if ($user === null) {
             return route('register');
         }
 
-        return InApp::studioUrl($user);
+        return InApp::studioUrl();
     }
 }

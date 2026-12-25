@@ -8,10 +8,10 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The free demo is spent only by an account whose email is confirmed
+ * The free tries are spent only by an account whose email is confirmed
  * (App\Support\EmailVerification): an account made with an email and a
  * password is asked to open its link, or to send itself a new one from the
- * demo page, before anything is checked, made or charged. Google and phone
+ * dashboard, before anything is checked, made or charged. Google and phone
  * sign-ins are confirmed already, and paying members and pack holders never
  * wait for it.
  */
@@ -34,6 +34,6 @@ class EnsureDemoEmailVerified
             ], 403);
         }
 
-        return redirect()->route('demo.page')->with('verify_email_notice', ['type' => 'error', 'message' => $message]);
+        return redirect()->route('dashboard')->with('verify_email_notice', ['type' => 'error', 'message' => $message]);
     }
 }

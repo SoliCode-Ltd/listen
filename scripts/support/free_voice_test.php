@@ -4,11 +4,11 @@
  * For the "Server deploy" workflow's free-voice-test mode, on STAGING only: one free voice made
  * in the studio, over the site's own pages, by a member this script makes and deletes again.
  *
- * It proves that the studio and the demo page spend one and the same allowance:
- *   1. both pages open with the same number, and the server says the same;
+ * It proves that the studio spends one allowance for each person:
+ *   1. the studio opens with the number the server says, and the old demo address leads there;
  *   2. a text one character over the limit is refused and costs nothing;
- *   3. one real voice (THIS MAKES AUDIO, a few seconds) takes exactly its length off both;
- *   4. one character more than what is left is refused, from the studio and from the demo page;
+ *   3. one real voice (THIS MAKES AUDIO, a few seconds) takes exactly its length off it;
+ *   4. one character more than what is left is refused;
  *   5. a second account in the same browser finds what is left, not a new allowance.
  *
  * The voice is left in storage/app/listen-deploy/free-voice-test/ for the workflow to keep. The
@@ -87,9 +87,8 @@ $signIn = function (CookieJar $jar, string $name) use (&$members, $run, $base, $
     return $user;
 };
 $token = fn (string $html): string => preg_match('/name="_token" value="([^"]+)"/', $html, $m) ? $m[1] : '';
-/** The number each page opens with. */
+/** The number the studio opens with. */
 $studioSays = fn (string $html): ?int => preg_match('/let freeCharsLeft = (\d+);/', $html, $m) ? (int) $m[1] : null;
-$demoSays = fn (string $html): ?int => preg_match('/const demoQuota = (\{.*?\});/s', $html, $m) ? (int) (json_decode($m[1], true)['total_remaining_chars'] ?? -1) : null;
 /** The studio's own form as it stands on the page (submitFreeVoice), with this text. */
 $form = function (string $html, string $say): array {
     $dom = new DOMDocument;
@@ -132,10 +131,11 @@ try {
     $left = fn (string $html): int => (int) ($post($html, $quotaPath)->json('quota.total_remaining_chars') ?? -1);
 
     $studio = $open('dashboard');
-    $demo = $open('demo');
     $start = (int) $studioSays($studio);
-    echo "Before: studio {$start}, demo page {$demoSays($demo)}, server {$left($studio)}\n";
-    $must($start > $length && $demoSays($demo) === $start && $left($studio) === $start, 'both pages and the server say the same');
+    echo "Before: studio {$start}, server {$left($studio)}\n";
+    $must($start > $length && $left($studio) === $start, 'the studio and the server say the same');
+    $old = $http($jar)->withoutRedirecting()->get($base.'/ar/demo');
+    $check($old->status() === 302 && parse_url((string) $old->header('Location'), PHP_URL_PATH) === '/ar/dashboard', 'the old demo address leads straight to the studio');
 
     $reply = $post($studio, $previewPath, $form($studio, str_repeat('ا', $start + 1)));
     $must($limit($reply) && $left($studio) === $start, 'one character over the limit: refused for the limit, nothing used ('.mb_substr((string) $reply->json('message'), 0, 160).')');
@@ -161,15 +161,12 @@ try {
     }
 
     $studio = $open('dashboard');
-    $demo = $open('demo');
     $after = $start - $length;
-    echo "After: studio {$studioSays($studio)}, demo page {$demoSays($demo)}, server {$left($studio)}\n";
-    $must($studioSays($studio) === $after && $demoSays($demo) === $after && $left($demo) === $after, "both pages went down by exactly {$length}, to {$after}");
+    echo "After: studio {$studioSays($studio)}, server {$left($studio)}\n";
+    $must($studioSays($studio) === $after && $left($studio) === $after, "it went down by exactly {$length}, to {$after}");
 
-    foreach (['studio' => $studio, 'demo page' => $demo] as $page => $html) {
-        $reply = $post($html, $previewPath, $form($studio, str_repeat('ا', $after + 1)));
-        $must($limit($reply) && $left($html) === $after, 'from the '.$page.', one character more than is left: refused for the limit, nothing used');
-    }
+    $reply = $post($studio, $previewPath, $form($studio, str_repeat('ا', $after + 1)));
+    $must($limit($reply) && $left($studio) === $after, 'one character more than is left: refused for the limit, nothing used');
 
     // The same browser, another account: its own session, but the browser's id and the device stay.
     $same = new CookieJar;

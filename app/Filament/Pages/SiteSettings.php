@@ -107,42 +107,42 @@ class SiteSettings extends Page implements HasForms
                             ->rows(3)
                             ->columnSpanFull(),
                     ]),
-                Section::make('Free Demo')
+                Section::make('Free characters')
                     ->schema([
                         TextInput::make(DemoAllowance::SETTING_KEY)
-                            ->label('Demo characters per member')
+                            ->label('Free characters per member')
                             ->numeric()
                             ->integer()
                             ->minValue(1)
                             ->maxValue(DemoAllowance::MAX)
                             ->required()
                             ->suffix('characters')
-                            ->helperText('How many premium-voice characters each member can try on the demo page, in total. It is also the longest text a member can generate in one go there. Members who already used more keep what they generated; they just cannot generate more.'),
+                            ->helperText('How many premium-voice characters each member can try for free in the studio, in total. It is also the longest text a member can generate in one go with them. Members who already used more keep what they generated; they just cannot generate more.'),
                         Toggle::make(FreeAllowance::NEW_MEMBERS_KEY)
                             ->label('The free plan gives monthly characters')
-                            ->helperText('Off: everyone on the free plan, admins included, gets only the demo above (plus any characters you gift), and their dashboard offers your plans. On: they get the free plan\'s monthly characters set in Plans.'),
+                            ->helperText('Off: everyone on the free plan, admins included, gets only the free characters above (plus any characters you gift), and their dashboard offers your plans. On: they get the free plan\'s monthly characters set in Plans.'),
                     ]),
-                Section::make('Demo Page Sample Texts')
-                    ->description('The sample texts loaded when users click the English/Arabic sample chips on the demo page. HD samples can carry timings and [tags]; Standard samples must be plain text. Leave empty to use the built-in default.')
+                Section::make('Studio sample texts')
+                    ->description('The sample texts loaded when a member with free characters clicks the English/Arabic sample chips in the studio. HD samples can carry timings and [tags]; Standard samples must be plain text. Leave empty to use the built-in default.')
                     ->columns(1)
                     ->collapsible()
                     ->schema([
                         Textarea::make('demo_sample_en')
                             ->label('English Sample Text')
                             ->rows(10)
-                            ->helperText('Shown when the user clicks the "English sample" chip on the demo page.'),
+                            ->helperText('Shown when the user clicks the "English sample" chip in the studio.'),
                         Textarea::make('demo_sample_ar')
                             ->label('Arabic Sample Text')
                             ->rows(10)
-                            ->helperText('Shown when the user clicks the "Arabic sample" chip on the demo page.'),
+                            ->helperText('Shown when the user clicks the "Arabic sample" chip in the studio.'),
                         Textarea::make('demo_sample_standard_en')
                             ->label('English Sample Text (Standard quality)')
                             ->rows(4)
-                            ->helperText('Used instead when the demo is set to Standard quality. Standard voices read every character, so use plain sentences only: no timings, [tags] or (stage directions).'),
+                            ->helperText('Used instead when free voices are made in Standard quality. Standard voices read every character, so use plain sentences only: no timings, [tags] or (stage directions).'),
                         Textarea::make('demo_sample_standard_ar')
                             ->label('Arabic Sample Text (Standard quality)')
                             ->rows(4)
-                            ->helperText('Used instead when the demo is set to Standard quality. Plain sentences only.'),
+                            ->helperText('Used instead when free voices are made in Standard quality. Plain sentences only.'),
                     ]),
                 Section::make('Anti-Abuse')
                     ->columns(2)

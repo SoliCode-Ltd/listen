@@ -140,7 +140,7 @@ class VoiceSampleResource extends Resource
                         Select::make('category')
                             ->options([
                                 'hero' => 'Hero Section',
-                                'demo' => 'Demo Page',
+                                'demo' => 'Studio',
                                 'feature' => 'Feature Showcase',
                                 'testimonial' => 'Testimonial',
                                 'comparison' => 'Quality Comparison',
@@ -222,7 +222,7 @@ class VoiceSampleResource extends Resource
                 SelectFilter::make('category')
                     ->options([
                         'hero' => 'Hero Section',
-                        'demo' => 'Demo Page',
+                        'demo' => 'Studio',
                         'feature' => 'Feature Showcase',
                         'comparison' => 'Quality Comparison',
                     ]),

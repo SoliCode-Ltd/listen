@@ -21,7 +21,7 @@
   @unless(\App\Support\InApp\InApp::active() || auth()->check())
   @include('components.landed')
   @endunless
-  {{-- Visit recordings: the public pages and the free demo only (App\Support\Clarity). --}}
+  {{-- Visit recordings: the public pages only (App\Support\Clarity). --}}
   @php($clarityProject = \App\Support\Clarity::forPage(request()))
   @if($clarityProject !== null)
   @include('components.clarity', ['projectId' => $clarityProject])

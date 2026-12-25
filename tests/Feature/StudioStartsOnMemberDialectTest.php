@@ -112,13 +112,13 @@ class StudioStartsOnMemberDialectTest extends TestCase
         $this->studio($abroad)->assertOk()->assertSee('"dialect":"ar-XA"', false)->assertDontSee('"dialect":"ar-EG"', false);
     }
 
-    public function test_the_demo_page_opens_on_the_members_dialect(): void
+    public function test_a_free_members_studio_opens_on_their_dialect(): void
     {
         $member = User::factory()->create(['country_code' => 'QA', 'subscription_status_checked_at' => now(), 'email_verified_at' => now()]);
 
         $this->actingAs($member)
             ->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class])
-            ->get($this->localizedRoute('demo.page'))
+            ->get($this->localizedRoute('dashboard'))
             ->assertOk()
             ->assertSee('"dialect":"ar-QA"', false);
     }

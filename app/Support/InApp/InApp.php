@@ -5,7 +5,6 @@ namespace App\Support\InApp;
 use App\Models\User;
 use App\Services\PlanAccessService;
 use App\Support\CreditPeriod;
-use App\Support\Credits;
 use App\Support\UsageSnapshot;
 use Illuminate\Http\Request;
 
@@ -268,7 +267,7 @@ class InApp
     public static function noCreditsLine(?int $userId): string
     {
         // A plan that gives no credits each month (the free plan, when the admin has it so): nothing
-        // was used up and nothing comes back, so it says so, and the demo is the way to try.
+        // was used up and nothing comes back, so it says so.
         if ($userId && self::planGivesNoCredits($userId)) {
             return __('app.no_credits_on_plan');
         }
@@ -277,33 +276,10 @@ class InApp
         return $renews ? __('app.no_credits_until', ['date' => $renews]) : __('app.no_credits');
     }
 
-    /**
-     * Where the app's Studio tab leads: the demo for a member on the free plan with nothing to
-     * spend in the studio (the demo is their free try, as after signing in), else the studio.
-     */
-    public static function studioUrl(?User $user): string
+    /** Where the app's Studio tab leads: the dashboard, for every member. A free member's free tries are there. */
+    public static function studioUrl(): string
     {
-        return $user && self::studioIsDemo($user) ? route('demo.page') : route('dashboard');
-    }
-
-    /** A member on the free plan (who may use the demo: EnsureFreeDemoAccess) with no credits to spend in the studio. */
-    public static function studioIsDemo(User $user): bool
-    {
-        if ($user->is_admin) {
-            return false;
-        }
-
-        return rescue(function () use ($user): bool {
-            $plans = app(PlanAccessService::class);
-            $active = $plans->resolveActivePlanForUserId((int) $user->id);
-            if (strtolower(trim((string) ($active?->slug ?? 'free'))) !== 'free') {
-                return false;
-            }
-            $snapshot = UsageSnapshot::for((int) $user->id, $plans->resolveQuotaPlanForUserId((int) $user->id), CreditPeriod::counter((int) $user->id));
-
-            // Less than a second of voice is left: nothing can be made with that.
-            return (int) ($snapshot['remaining_chars'] ?? 0) < Credits::PER_SECOND;
-        }, false, false);
+        return route('dashboard');
     }
 
     /** The member's plan gives no credits each month and none are left from a gift or pack. */

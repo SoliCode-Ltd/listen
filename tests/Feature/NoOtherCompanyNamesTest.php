@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Support\FreeAllowance;
 use App\Support\VoiceCloningAccess;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,10 +50,11 @@ class NoOtherCompanyNamesTest extends TestCase
             ->assertSee('await toCloningWav(sampleSource)', false)
             ->assertDontSee('toGeminiWav', false);
 
-        $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')
+        // A free member's studio.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
+        $this->actingAs(User::factory()->create())->getLocalizedRoute('dashboard')
             ->assertOk()
-            ->assertSee('function findPreferredArabicHdVoiceKey(voices, language, tier)', false)
-            ->assertSee('const preferredArabicHdVoiceKey = findPreferredArabicHdVoiceKey(voices, lang, tier);', false)
+            ->assertSee('id="sampleTexts"', false)
             ->assertDontSee('GeminiVoiceKey', false);
     }
 

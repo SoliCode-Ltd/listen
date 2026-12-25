@@ -11,6 +11,7 @@ use App\Models\DemoVoiceGeneration;
 use App\Models\DesignedVoice;
 use App\Models\ManualPaymentRequest;
 use App\Models\Plan;
+use App\Models\ReferralCampaign;
 use App\Rules\DoesNotContainProfanity;
 use App\Services\Api\ApiAccountSummary;
 use App\Services\Api\ApiSpeechService;
@@ -19,20 +20,26 @@ use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
 use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\MemberUsageMeter;
+use App\Services\DemoSamePerson;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
 use App\Services\ProfanityFilter;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\VoiceCloningService;
+use App\Support\Agents\AgentAccess;
+use App\Support\Agents\DemoAgent;
 use App\Support\AudioEffects;
 use App\Support\AudioFiles;
 use App\Support\AudioUrl;
 use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
+use App\Support\DemoOffer;
 use App\Support\DialogueSpeakers;
 use App\Support\EmailVerification;
+use App\Support\FreeMember;
 use App\Support\GeminiVocalTags;
 use App\Support\GenerationMessage;
 use App\Support\GenerationSource;
@@ -73,6 +80,14 @@ class DashboardController extends Controller
 
         $activePlan = $this->planAccessService->resolveAccessPlanForUserId($userId);
         $quotaPlan = $this->planAccessService->resolveQuotaPlanForUserId($userId, $activePlan);
+
+        // On the free plan: what Listen gives for free is used here (the free characters, a call with a
+        // sample agent, one Voice Design take). It is one allowance for each person, so the browser is
+        // noted on every visit. Should any of it fail, the page opens as it is without it.
+        $freeMember = (bool) rescue(fn (): bool => FreeMember::is($request->user()), false);
+        if ($freeMember) {
+            rescue(fn () => FreeMember::rememberDevice($request->user(), $request));
+        }
 
         $baseQuery = $this->userHistoryQuery($userId);
         $voiceNameMap = $this->voiceNameMapForUser($userId);
@@ -146,26 +161,29 @@ class DashboardController extends Controller
         $packOffer = $this->packOffer($request, $usageSnapshot);
         // A member without a plan or characters sees every premium option, so
         // they can see what a plan gives them; generating asks them to choose one.
-        $planShowcase = $packOffer !== null && $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] < Credits::PER_SECOND;
+        $outOfCredits = $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] < Credits::PER_SECOND;
+        $planShowcase = $packOffer !== null && $outOfCredits;
+        // The free characters, while any are left: the studio makes a voice with them before it speaks of
+        // plans, and with every premium option too, whether or not a plan is on sale now.
+        $premiumProvider = VoiceCatalog::preferredProviderForTier(VoiceTier::HD);
+        $demoInvite = $freeMember && FreeMember::hasFewCredits($usageSnapshot)
+            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0), null)
+            : null;
+        $planShowcase = $planShowcase || $demoInvite !== null;
         if ($planShowcase) {
             $planTier = VoiceTier::HD;
-            $preferredProvider = VoiceCatalog::preferredProviderForTier($planTier);
+            $preferredProvider = $premiumProvider;
             $tierCatalog = $catalogByTier[$planTier] ?? VoiceCatalog::publicCatalog($planTier, $preferredProvider);
         }
-        // The demo's free characters, while any are left: the studio makes a voice with them before it speaks of plans.
-        // Should working it out fail, the page is as it was without it.
-        $demoInvite = $planShowcase
-            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
-            : null;
         // The voices listed are the ones a free voice may use (HomeController::preview refuses any other).
         $freeProvider = $demoInvite === null ? $preferredProvider : rescue(fn (): string => app(TtsRoutingService::class)->getProviderByName('gemini')->isAvailable() ? 'gemini' : 'google_cloud', $preferredProvider);
         if ($freeProvider !== $preferredProvider) {
             $preferredProvider = $freeProvider;
             $tierCatalog = VoiceCatalog::publicCatalog($planTier, $preferredProvider);
         }
-        // Free credits wait for a confirmed email (App\Support\EmailVerification): say so,
-        // with a button for a new link, while there are free credits to spend.
-        $verifyEmail = ($demoInvite !== null || (! $planShowcase
+        // Everything free waits for a confirmed email (App\Support\EmailVerification): say so, with a
+        // button for a new link, to a member on the free plan and to any with free credits to spend.
+        $verifyEmail = ($freeMember || (! $planShowcase
             && $usageSnapshot['mode'] === 'monthly'
             && (int) $usageSnapshot['remaining_chars'] > 0))
             && EmailVerification::requiredForFreeUse($request->user())
@@ -216,10 +234,22 @@ class DashboardController extends Controller
         $transcribe = rescue(fn () => TranscriptionAccess::openTo($request->user())
             ? TranscriptionPresenter::account($request->user(), app()->getLocale() === 'ar') : null, null, false);
 
-        // Voice Design, in its own section; the voices kept join the studio's voice list. A plan
-        // without it gets the section to try only while a plan with it is on sale.
-        $voiceDesign = VoiceDesign::allows($request->user(), $activePlan) || VoiceDesign::showsUpgrade($request->user(), $activePlan)
-            ? VoiceDesign::studio($request->user(), $activePlan) : null;
+        // Voice Design, in its own section; the voices kept join the studio's voice list. On the free
+        // plan it makes one take from the free characters. A paid plan without it gets the section to
+        // try only while a plan with it is on sale.
+        $voiceDesign = match (true) {
+            $freeMember && VoiceDesign::offersFreeTake($request->user(), $activePlan) => VoiceDesign::studio($request->user(), $activePlan, true) + [
+                'demo_used' => (bool) rescue(fn (): bool => app(DemoSamePerson::class)->designUsed($request->user(), $request), false),
+                'free_left' => (int) ($demoInvite['left'] ?? rescue(fn (): int => DemoAllowance::quota($request->user(), $request)['total_remaining_chars'], 0)),
+            ],
+            VoiceDesign::allows($request->user(), $activePlan), VoiceDesign::showsUpgrade($request->user(), $activePlan) => VoiceDesign::studio($request->user(), $activePlan),
+            default => null,
+        };
+        // A live call with a sample business's agent, from the free test seconds: for members whose
+        // plan has no agents of their own.
+        $demoAgent = $freeMember && ! AgentAccess::planIncludes($activePlan)
+            ? rescue(fn (): ?array => DemoAgent::openTo($request->user()) ? DemoAgent::studio($request->user(), app()->getLocale()) : null, null)
+            : null;
         $designedVoices = array_map(fn (array $voice): array => [
             'id' => $voice['id'],
             'name' => (string) $voice['name'],
@@ -264,14 +294,21 @@ class DashboardController extends Controller
                     : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
+            'freeMember' => $freeMember,
             'demoInvite' => $demoInvite,
+            'demoAgent' => $demoAgent,
+            // Under a free voice: the plan offer running now, if any, and the plan its buttons lead to.
+            'demoOffer' => $freeMember ? rescue(fn (): ?array => DemoOffer::current(), null) : null,
+            // Inviting a friend for more free characters, while a campaign runs. The phone apps show nothing about plans, and its reward can ask for one.
+            'inviteFriends' => $freeMember && ! InApp::hidesPlans($request) && rescue(fn (): bool => ReferralCampaign::active() !== null, false),
+            'upgradePlanSlug' => $freeMember ? (string) (Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->orderBy('price_cents')->value('slug') ?? 'starter') : null,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
-                // The free characters are a row of their own there, with what is really left of them (not in the apps).
+                // The free characters are a row of their own there, with what is really left of them.
                 fn (array $line): bool => ! in_array($line['label'], [
-                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase && ! InApp::active($request) ? [__('ui.pricing.lines.label_demo')] : []),
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase ? [__('ui.pricing.lines.label_demo')] : []),
                 ], true),
             )),
             'jobs' => $jobs,
@@ -348,7 +385,7 @@ class DashboardController extends Controller
             $response->header('Cache-Control', 'no-store, private');
         }
 
-        // The free voice is made here too: the browser is known the way the demo page knows it.
+        // A browser without an id gets one: the free allowance is one for each person (FreeMember).
         return DeviceCookie::attach($request, $response);
     }
 

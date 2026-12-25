@@ -80,10 +80,6 @@ class PlayerAndFormsAccessibilityTest extends TestCase
             // The × beside a chosen file is a real button with a name.
             ->assertSee('<button type="button" class="remove" id="vcFileRemove" aria-label="'.e(__('ui.voice_cloning.remove_file', [], 'ar')).'">&times;</button>', false)
             ->assertSee('<button type="button" class="remove" id="vcConsentFileRemove" aria-label="'.e(__('ui.voice_cloning.remove_file', [], 'ar')).'">&times;</button>', false);
-
-        $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')
-            ->assertOk()
-            ->assertSee('placeholder="'.e(__('ui.dashboard.paste_text')).'" aria-label="'.e(__('ui.dashboard.text_box_label')).'"', false);
     }
 
     public function test_messages_that_appear_are_announced(): void
@@ -94,10 +90,6 @@ class PlayerAndFormsAccessibilityTest extends TestCase
             // A cloned voice's status is spoken when it changes, not on every check.
             ->assertSee('<span class="vc-status ${escapeHtml(status)}" role="status">', false)
             ->assertSee("if (statusBadge && (statusBadge.textContent.trim() !== statusText || !statusBadge.classList.contains(status))) {", false);
-
-        $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')
-            ->assertOk()
-            ->assertSee('<div class="audio-meta" id="audioMeta" role="status"></div>', false);
 
         $member = User::factory()->create();
         $this->actingAs($member)->getLocalizedRoute('browsers-extension.page')

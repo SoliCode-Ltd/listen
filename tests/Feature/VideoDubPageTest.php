@@ -213,25 +213,30 @@ class VideoDubPageTest extends TestCase
         }
     }
 
-    public function test_the_demo_switches_between_text_to_speech_and_the_free_dub(): void
+    public function test_the_dubbing_script_calls_nothing_the_removed_demo_page_had(): void
     {
-        // The demo is for accounts without a plan.
+        // The demo page's own functions: a call to one of them after a dub was accepted looked like a failure.
+        $script = (string) file_get_contents(public_path('js/dub-studio.js'));
+        foreach (['syncAllowance', 'updateDemoQuota', 'demoQuota'] as $gone) {
+            $this->assertStringNotContainsString($gone, $script);
+        }
+    }
+
+    public function test_a_free_members_studio_has_the_free_dub_beside_text_to_speech(): void
+    {
         $user = User::factory()->create(['email_verified_at' => now(), 'subscription_status_checked_at' => now()]);
         $this->form();
-        // Only dubbing here: the demo's Voice agent tab (Agents) is closed, so nothing else adds the switch.
-        SiteSetting::set('agents_audience', \App\Support\Agents\AgentAccess::AUDIENCE_OFF, 'agents');
-        // Not open yet: the demo is as it was.
-        $this->actingAs($user)->get(route('demo.page'))->assertOk()->assertDontSee('data-studio-switch', false)->assertDontSee('data-dub-studio', false);
+        // Not open yet: nothing of it is there.
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertDontSee('href="#dubVideoSection"', false)->assertDontSee('data-dub-studio', false);
 
         $this->openToEveryone();
-        $page = $this->actingAs($user)->get(route('demo.page'))->assertOk()
-            ->assertSee('data-studio-switch', false)->assertSee('data-dub-studio', false)->assertSee('data-studio-host', false)
-            ->assertSee(__('ui.dub.mode_dub'))->assertSee('"state":"free"', false)
+        $page = $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertSee('href="#dubVideoSection"', false)->assertSee('data-dub-studio', false)
+            ->assertSee('"state":"free"', false)
             ->assertSee('js/dub-studio.js', false)->getContent();
         // The text studio keeps its own fields; the dubbing studio's are its own.
         $this->assertSame(1, substr_count($page, 'id="voice_key"'));
         $this->assertSame(1, substr_count($page, 'id="dub_voice_key"'));
-        $this->assertLessThan(strpos($page, 'js/voice-studio.js'), strpos($page, 'js/dub-studio.js'), 'the selects are filled before the pickers are drawn');
     }
 
     public function test_the_dashboard_has_its_own_dubbing_section_with_what_each_dub_took(): void

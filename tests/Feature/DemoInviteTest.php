@@ -9,6 +9,7 @@ use App\Models\SiteSetting;
 use App\Models\UsageCounter;
 use App\Models\User;
 use App\Models\Voice;
+use App\Services\Auth\EmailVerificationMailer;
 use App\Services\PlanAccessService;
 use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\Tts\GeminiKeyManager;
@@ -17,9 +18,9 @@ use App\Support\Auth\DeviceCookie;
 use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
 use App\Support\FreeAllowance;
+use App\Support\FreeMember;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -30,6 +31,9 @@ class DemoInviteTest extends TestCase
     use RefreshDatabase;
 
     private const CARD = '<section class="demo-invite" data-demo-invite>';
+
+    /** A link to a page where something is bought. */
+    private const TO_PAY = '#href="[^"]*/(billing|pricing|checkout)#';
 
     protected function setUp(): void
     {
@@ -55,7 +59,7 @@ class DemoInviteTest extends TestCase
             ->assertSee('<span id="charLimit">300</span>', false)
             ->assertSee(__('ui.demo_invite.generate_button'))
             ->assertSee(json_encode(route('demo.preview')), false)
-            // Downloading needs a plan, as on the demo page.
+            // Downloading needs a plan.
             ->assertSee('id="freeDownload"', false)
             ->assertDontSee('id="creditLive"', false)
             ->assertDontSee('class="plan-showcase-note"', false)
@@ -75,8 +79,8 @@ class DemoInviteTest extends TestCase
         $invite = DemoInvite::for($user);
         $this->assertSame([870, 1000, 87, true], [$invite['left'], $invite['limit'], $invite['percent'], $invite['started']]);
         $this->studio($user)->assertSee(__('ui.demo_invite.title_started'))->assertSee('<strong dir="ltr" data-free-left>870</strong>', false);
-        // The demo page says the same.
-        $this->assertSame(870, $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk()->viewData('demoQuota')['total_remaining_chars']);
+        // The characters friends brought are part of the number, and named beside it.
+        $this->studio($user)->assertSee('<strong dir="ltr" data-reward-left>50</strong>', false);
     }
 
     public function test_a_used_up_demo_leaves_the_plans_alone(): void
@@ -86,7 +90,8 @@ class DemoInviteTest extends TestCase
 
         $this->studio($user)
             ->assertDontSee(self::CARD, false)
-            ->assertDontSee('js/demo-device.js', false)
+            ->assertDontSee(route('demo.preview').'"', false)
+            ->assertDontSee('id="sampleTexts"', false)
             // One line and one button, to the plans: no "0 credits", and no second button that only refuses.
             ->assertSee(__('ui.demo_invite.used_up'))
             ->assertSee('id="choosePlanBtn" href="'.route('pricing').'">', false)
@@ -95,18 +100,18 @@ class DemoInviteTest extends TestCase
             ->assertDontSee('class="plan-showcase-note"', false);
     }
 
-    public function test_the_last_character_is_offered_in_the_studio_as_on_the_demo_page(): void
+    public function test_the_last_character_is_offered(): void
     {
         $user = $this->member();
         $this->used($user, 299);
 
         $this->studio($user)->assertSee('<strong dir="ltr" data-free-left>1</strong>', false)->assertDontSee('id="generateBtn" type="submit"  hidden', false);
-        $this->assertSame(1, $this->actingAs($user)->getLocalizedRoute('demo.page')->viewData('demoQuota')['total_remaining_chars']);
     }
 
-    public function test_credits_too_few_for_a_second_of_voice_do_not_hide_the_free_characters(): void
+    public function test_a_few_gift_credits_do_not_hide_the_free_characters(): void
     {
-        foreach ([0 => true, 1 => true, 14 => true, 15 => false, 500 => false] as $credits => $offered) {
+        // Up to ten seconds of voice (150 credits): too little for most texts, so the free characters come first.
+        foreach ([0 => true, 14 => true, 15 => true, 149 => true, 150 => false, 500 => false] as $credits => $offered) {
             $user = $this->member();
             UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $credits]);
             $page = $this->studio($user);
@@ -114,23 +119,40 @@ class DemoInviteTest extends TestCase
         }
     }
 
-    public function test_only_members_who_can_use_the_demo_and_have_no_credits_see_it(): void
+    public function test_the_few_credits_are_used_once_the_free_characters_are(): void
+    {
+        $user = $this->member();
+        UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => 100]);
+        $this->used($user, 300);
+
+        $this->studio($user)->assertDontSee(self::CARD, false)->assertDontSee(__('ui.demo_invite.used_up'))
+            ->assertSee('id="generateBtn" type="submit" >', false);
+    }
+
+    public function test_credits_that_were_paid_for_come_first_to_the_last_second(): void
+    {
+        foreach ([['pack', 0], ['monthly', 20]] as [$mode, $extra]) {
+            $this->assertFalse(FreeMember::hasFewCredits(['mode' => $mode, 'remaining_chars' => 15, 'extra_chars' => $extra]));
+            $this->assertTrue(FreeMember::hasFewCredits(['mode' => $mode, 'remaining_chars' => 14, 'extra_chars' => $extra]));
+        }
+    }
+
+    public function test_only_members_on_the_free_plan_without_credits_see_it(): void
     {
         $paying = $this->member();
         app(PlanAccessService::class)->assignPlan($paying, Plan::query()->where('slug', 'starter')->firstOrFail());
         $this->studio($paying)->assertDontSee(self::CARD, false);
 
         $this->assertNull(DemoInvite::for(null));
-        $this->assertNull(DemoInvite::for(User::factory()->create(['is_admin' => true])));
 
         // While the free plan gives monthly characters, they are spent in the studio itself.
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '1');
         $this->studio($this->member())->assertDontSee(self::CARD, false);
     }
 
-    public function test_an_admins_studio_does_not_have_it(): void
+    public function test_an_admin_on_the_free_plan_sees_what_its_members_see(): void
     {
-        $this->studio(User::factory()->create(['is_admin' => true]))->assertDontSee(self::CARD, false);
+        $this->studio(User::factory()->create(['is_admin' => true]))->assertSee(self::CARD, false);
     }
 
     public function test_someone_who_made_voices_in_the_studio_before_is_not_promised_a_first_voice(): void
@@ -160,12 +182,11 @@ class DemoInviteTest extends TestCase
         $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('id="choosePlanBtn" href="'.route('pricing').'">', false);
     }
 
-    public function test_the_studio_leaves_the_same_browser_id_as_the_demo_page(): void
+    public function test_the_studio_leaves_the_browsers_id(): void
     {
         $user = $this->member();
 
         $this->assertNotNull($this->studio($user)->getCookie(DeviceCookie::NAME));
-        $this->assertNotNull($this->actingAs($user)->getLocalizedRoute('demo.page')->getCookie(DeviceCookie::NAME));
         // The app's link that signs a member in on the phone's browser leaves it too.
         $this->assertNotNull($this->get('/app/continue?to=/')->getCookie(DeviceCookie::NAME));
         // A browser that has one keeps it.
@@ -185,24 +206,19 @@ class DemoInviteTest extends TestCase
         $html = $this->studio($this->member())->getContent();
 
         foreach (['freeTooLong', 'freeUsedUp', 'freeDownload'] as $id) {
-            $this->assertMatchesRegularExpression('/<div class="free-note" id="'.$id.'"[^>]*\shidden/', $html);
+            $this->assertMatchesRegularExpression('/<div class="free-note[^"]*" id="'.$id.'"[^>]*\shidden/', $html);
         }
     }
 
-    public function test_the_studio_and_the_demo_page_send_the_same_device_and_fields(): void
+    public function test_the_studio_sends_the_device_and_the_fields_the_free_voice_reads(): void
     {
-        $user = $this->member();
-        $demo = $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk()->assertSee('ListenDemoDevice?.headers()', false);
-        $studio = $this->studio($user)->assertSee('ListenDemoDevice?.headers()', false);
+        $studio = $this->studio($this->member())->assertSee('ListenDemoDevice?.headers()', false);
 
-        // The studio's form is read by the demo's address: the fields have one name on both pages.
+        // The studio's form is read by the free voice's address (HomeController::preview): the fields keep their names.
         foreach (['target_language', 'voice_key', 'dialect', 'performance_style', 'emotion', 'speed', 'pitch', 'translate', 'keep_words', 'is_dialogue', 'dialogue_speakers[0][voice]'] as $name) {
-            $demo->assertSee('name="'.$name.'"', false);
             $studio->assertSee('name="'.$name.'"', false);
         }
-        foreach (['demo.blade.php', 'dashboard.blade.php'] as $view) {
-            $this->assertStringNotContainsString("headers['X-Client-FP']", file_get_contents(resource_path('views/'.$view)));
-        }
+        $this->assertStringNotContainsString("headers['X-Client-FP']", file_get_contents(resource_path('views/dashboard.blade.php')));
     }
 
     public function test_the_studios_own_form_makes_the_free_voice_at_the_demos_address(): void
@@ -279,6 +295,13 @@ class DemoInviteTest extends TestCase
 
         $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee(self::CARD, false)
             ->assertSee(__('ui.demo_invite.confirm_title'))->assertDontSee(__('ui.verify_email.studio_notice_title'));
+
+        // With nothing left it promises nothing, and nor does the page they land on once it is confirmed.
+        $this->used($user, 300);
+        $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee('to finish setting up your account.')
+            ->assertDontSee(__('ui.verify_email.studio_notice_title'))->assertDontSee('to start making free voices');
+        $this->actingAs($user)->get(app(EmailVerificationMailer::class)->verificationUrl($user))
+            ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => __('ui.verify_email.verified_plain')]);
     }
 
     public function test_the_card_is_in_arabic_on_the_arabic_site(): void
@@ -288,18 +311,30 @@ class DemoInviteTest extends TestCase
         $this->studio($this->member())->assertSee('أول صوت لك هدية منا')->assertSee('الأحرف المجانية المتبقية');
     }
 
-    public function test_the_apps_keep_their_own_line(): void
+    public function test_the_apps_have_the_same_free_characters_and_no_way_to_pay_beside_them(): void
     {
-        $user = $this->member();
-        $this->actingAs($user)->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) ListenApp/1.4.0 (Android)')
-            ->getLocalizedRoute('dashboard')->assertOk()
-            ->assertDontSee(self::CARD, false)
-            ->assertSee('id="inAppTryDemo"', false)
-            ->assertSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false);
+        foreach (['Mozilla/5.0 (Linux; Android 14) ListenApp/1.4.0 (Android)', 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)'] as $app) {
+            $user = $this->member(['ai_consent_at' => now()]);
+            $page = $this->actingAs($user)->withHeader('User-Agent', $app)->getLocalizedRoute('dashboard')->assertOk()
+                ->assertSee('data-free-left>300</strong>', false)
+                ->assertSee('id="generateBtn" type="submit" >', false)
+                ->assertSee('id="sampleTexts"', false)
+                // A free voice is heard there; downloading it needs a plan, so there is no button for it.
+                ->assertSee('data-download-disabled="1"', false)
+                ->assertDontSee('id="freeDownload"', false)
+                ->assertDontSee('id="freeOffer"', false);
+            $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $page->getContent(), $app);
+            $this->assertSame(2, substr_count($page->getContent(), self::CARD), $app);
 
-        $iPhone = Request::create('/en/dashboard', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)']);
-        $this->assertNull(DemoInvite::for($user, $iPhone));
-        $this->assertNotNull(DemoInvite::for($user, Request::create('/en/dashboard')));
+            // Once they are used: said in place of the button, and nothing on how to pay but the Android app's own "Upgrade".
+            $this->used($user, 300);
+            $page = $this->actingAs($user)->withHeader('User-Agent', $app)->getLocalizedRoute('dashboard')->assertOk()
+                ->assertDontSee(self::CARD, false)
+                ->assertSee('id="generateBtn" type="submit"  hidden', false)
+                ->assertDontSee('id="choosePlanBtn"', false);
+            $this->assertDoesNotMatchRegularExpression(self::TO_PAY, $page->getContent(), $app);
+            $this->assertSame(str_contains($app, 'Android'), str_contains($page->getContent(), 'data-app-upgrade'), $app);
+        }
     }
 
     private function studio(User $user): TestResponse
@@ -368,9 +403,10 @@ class DemoInviteTest extends TestCase
         return $sent;
     }
 
-    private function member(): User
+    /** @param  array<string, mixed>  $with */
+    private function member(array $with = []): User
     {
-        return User::factory()->create(['subscription_status_checked_at' => now()]);
+        return tap(User::factory()->create(['subscription_status_checked_at' => now()]), fn (User $user) => $user->forceFill($with)->save());
     }
 
     private function used(User $user, int $chars): void

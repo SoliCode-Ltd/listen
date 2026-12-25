@@ -14,9 +14,8 @@ use Illuminate\Support\Facades\Cache;
  * - the public pages, for visitors not signed in: the home page, pricing, the voice samples,
  *   the voice agents page, the feature, dialect and accent pages, the developer docs, the
  *   legal pages, contact, sign-in and sign-up;
- * - the free demo, for the members trying it (only members without a paid plan reach it,
- *   EnsureFreeDemoAccess), the team excepted;
- * - never the studio, the account or billing pages, nor inside the Listen app (it declares no
+ * - never a signed-in member, on any page: the studio, where a free member has their free tries,
+ *   and the account and billing pages are not recorded. Nor inside the Listen app (it declares no
  *   trackers to its stores);
  * - never for visitors from where the consent rules apply or whose country is not known, the
  *   same rule as the ad clicks (CaptureAdClickId::mayTrack). Cloudflare gives most public pages
@@ -42,8 +41,8 @@ final class Clarity
     /** Pages for visitors not signed in (route names as Request::routeIs takes them). */
     public const PUBLIC_PAGES = [...PublicPageCache::PAGES, 'pricing', 'contact', 'login', 'register'];
 
-    /** Pages for signed-in members: the free demo. */
-    public const MEMBER_PAGES = ['demo.page'];
+    /** Pages for signed-in members: none. The studio must never be added: members' own work is in it. */
+    public const MEMBER_PAGES = [];
 
     /** Both settings, kept together so a page reads them with one cache look-up (SiteSetting::set forgets it). */
     public const CACHE = 'clarity.settings';
@@ -75,9 +74,9 @@ final class Clarity
         }
 
         $user = $request->user();
-        $allowed = $user === null
-            ? $request->routeIs(...self::PUBLIC_PAGES)
-            : ! $user->is_admin && $request->routeIs(...self::MEMBER_PAGES);
+        $pages = $user === null ? self::PUBLIC_PAGES : self::MEMBER_PAGES;
+        // No page named means no page at all.
+        $allowed = $pages !== [] && ! $user?->is_admin && $request->routeIs(...$pages);
 
         if (! $allowed || InApp::active($request) || ! self::enabled()) {
             return null;

@@ -128,12 +128,12 @@ final class DemoSamePerson
     }
 
     /**
-     * The demo fingerprint of a request: the one the demo page sends, else the
+     * The demo fingerprint of a request: the one the dashboard sends, else the
      * browser cookie, else the network address and browser together.
      */
     public static function fingerprintFrom(Request $request): string
     {
-        // The demo page sends 64 characters. A longer one, with its prefix, would not
+        // The dashboard sends 64 characters. A longer one, with its prefix, would not
         // fit the column: the voice would be made but never stored, so never counted.
         // Nor would one that is not plain letters and signs.
         $fp = trim((string) $request->header('X-Client-FP', ''));
