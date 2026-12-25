@@ -5,19 +5,21 @@
 @php
     use App\Filament\Pages\NeverEmailList;
     use App\Services\Newsletter\AmazonShare;
+    use App\Support\Mail\EmailsSent;
     use App\Support\Mail\SendingService;
+    use Illuminate\Support\HtmlString;
 
     $sent = $this->emailsSent();
     $newsletters = $this->newsletterFigures();
     $notices = $this->noticeFigures();
-    $label = 'text-sm text-gray-500 dark:text-gray-400';
-    $number = 'mt-1 text-2xl font-semibold tabular-nums';
-    $figure = $number.' text-gray-950 dark:text-white';
-    $detail = 'mt-1 text-xs text-gray-500 dark:text-gray-400';
-    $count = 'py-3 ps-1.5 text-end tabular-nums sm:ps-3';
+    $box = 'min-w-0 rounded-xl bg-white p-3.5 sm:p-4 shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10';
+    $title = 'text-base font-semibold text-gray-950 dark:text-white';
+    $period = 'text-sm text-gray-500 dark:text-gray-400';
+    // Who sent them. The names stand beside the colours, so neither is needed to read the other.
+    $colours = [AmazonShare::AMAZON => 'bg-blue-600 dark:bg-blue-500', AmazonShare::MAILBOX => 'bg-gray-400 dark:bg-gray-500'];
 @endphp
 <x-filament-panels::page>
-    <div class="flex flex-col gap-4" data-mailbox-overview>
+    <div class="flex flex-col gap-6" data-mailbox-overview>
         @foreach ($this->alerts() as $alert)
             <div @class([
                 'flex items-start gap-3 rounded-xl p-4 text-sm ring-1',
@@ -29,101 +31,138 @@
             </div>
         @endforeach
 
-        <dl class="flex flex-wrap items-center gap-x-8 gap-y-3">
+        {{-- A list with the states at its end on a phone, one line on a wider screen. --}}
+        <dl class="divide-y divide-gray-100 rounded-xl bg-white px-4 shadow-sm ring-1 ring-gray-950/5 sm:flex sm:flex-wrap sm:gap-x-8 sm:divide-y-0 sm:py-1 dark:divide-white/5 dark:bg-gray-900 dark:ring-white/10">
             @foreach ($this->services() as $name => [$state, $tone])
-                <div class="flex items-center gap-2" data-mailbox-service="{{ $name }}">
-                    <dt class="{{ $label }}">{{ $name }}</dt>
-                    <dd><x-filament::badge :color="$tone">{{ $state }}</x-filament::badge></dd>
+                <div class="flex items-center justify-between gap-2 py-2.5" data-mailbox-service="{{ $name }}">
+                    <dt class="{{ $period }}">{{ $name }}</dt>
+                    <dd class="shrink-0"><x-filament::badge :color="$tone">{{ $state }}</x-filament::badge></dd>
                 </div>
             @endforeach
         </dl>
 
-        <x-filament::section>
-            <x-slot name="heading">Emails sent</x-slot>
-            <x-slot name="description">The last two columns split the 7 days by sender</x-slot>
+        <section>
+            <h2 class="{{ $title }}">Emails sent</h2>
+            <p class="{{ $period }}">Last 7 days</p>
 
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm" data-emails-sent>
-                    <thead class="border-b border-gray-200 text-[11px] text-gray-500 sm:text-xs dark:border-white/10 dark:text-gray-400">
-                        <tr>
-                            <td></td>
-                            @foreach (['24 hours', '7 days', 'Amazon', 'Mailbox'] as $column)
-                                <th scope="col" class="pb-2 ps-1.5 text-end font-medium whitespace-nowrap sm:ps-3">{{ $column }}</th>
-                            @endforeach
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100 dark:divide-white/5">
-                        @foreach ($sent['lines'] as $kind => $line)
-                            <tr data-sent="{{ $kind }}">
-                                <th scope="row" class="py-3 text-start text-gray-950 dark:text-white {{ $kind === 'all' ? 'font-semibold' : 'font-normal' }}">{{ $line['label'] }}</th>
-                                <td class="{{ $count }} text-[13px] font-semibold text-gray-950 sm:text-lg dark:text-white">{{ $line['day'] }}</td>
-                                <td class="{{ $count }} text-[13px] font-semibold text-gray-950 sm:text-lg dark:text-white">{{ $line['week'] }}</td>
-                                <td class="{{ $count }} text-xs text-gray-500 sm:text-sm dark:text-gray-400">{{ $line['amazon'] }}</td>
-                                <td class="{{ $count }} text-xs text-gray-500 sm:text-sm dark:text-gray-400">{{ $line['mailbox'] }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+            <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 {{ isset($sent['boxes'][EmailsSent::OTHER]) ? 'xl:grid-cols-5' : 'lg:grid-cols-4' }}" data-emails-sent>
+                @foreach ($sent['boxes'] as $kind => $line)
+                    @if ($kind === 'all')
+                        <div class="{{ $box }} col-span-full sm:p-6" data-sent="all">
+                            <h3 class="flex items-center gap-2 text-sm font-medium text-gray-950 dark:text-white">
+                                <x-filament::icon :icon="$line['icon']" class="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500" />
+                                {{ $line['label'] }}
+                            </h3>
+                            <div class="mt-3 flex flex-wrap items-end gap-x-10 gap-y-3">
+                                <p>
+                                    <span class="block text-5xl font-semibold tracking-tight text-gray-950 dark:text-white" data-week>{{ $line['week'] }}</span>
+                                    <span class="mt-1 block {{ $period }}">in the last 7 days</span>
+                                </p>
+                                <p>
+                                    <span class="block text-2xl font-semibold tracking-tight text-gray-950 dark:text-white" data-day>{{ $line['day'] }}</span>
+                                    <span class="mt-1 block {{ $period }}">in the last 24 hours</span>
+                                </p>
+                            </div>
+                            @if ($line['by'] !== [])
+                                <div class="mt-5 flex h-2.5 gap-0.5" aria-hidden="true">
+                                    @foreach ($line['by'] as $by)
+                                        <div class="min-w-2 rounded-full {{ $colours[$by['service']] }}" style="flex: {{ $by['share'] }} 1 0"></div>
+                                    @endforeach
+                                </div>
+                                <ul class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+                                    @foreach ($line['by'] as $by)
+                                        <li class="flex items-center gap-2" data-by="{{ $by['service'] }}">
+                                            <span class="h-2.5 w-2.5 shrink-0 rounded-full {{ $colours[$by['service']] }}" aria-hidden="true"></span>
+                                            {{ $by['name'] }} <strong class="font-semibold text-gray-950 dark:text-white">{{ $by['emails'] }}</strong>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        </div>
+                    @else
+                        <div class="{{ $box }} row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-0 {{ $loop->last && $loop->iteration % 2 === 0 ? 'max-xl:col-span-full' : '' }}" data-sent="{{ $kind }}">
+                            <h3 class="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+                                <x-filament::icon :icon="$line['icon']" class="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500" />
+                                <span class="min-w-0">{{ $line['label'] }}</span>
+                            </h3>
+                            <p class="mt-3 text-3xl font-semibold tracking-tight text-gray-950 dark:text-white" data-week>{{ $line['week'] }}</p>
+                            <ul class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                @foreach ($line['by'] as $by)
+                                    <li class="flex items-center gap-1.5 leading-5" data-by="{{ $by['service'] }}">
+                                        <span class="h-2 w-2 shrink-0 rounded-full {{ $colours[$by['service']] }}" aria-hidden="true"></span>
+                                        {{ $by['name'] }} {{ $by['emails'] }}
+                                    </li>
+                                @endforeach
+                            </ul>
+                            <p class="mt-3 flex items-baseline justify-between gap-2 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-white/10 dark:text-gray-400">
+                                Last 24 hours
+                                <span class="text-sm font-semibold text-gray-950 dark:text-white" data-day>{{ $line['day'] }}</span>
+                            </p>
+                        </div>
+                    @endif
+                @endforeach
             </div>
 
             @if ($sent['note'] !== null)
                 <p class="mt-3 text-xs text-gray-500 dark:text-gray-400" data-sent-note>{{ $sent['note'] }}</p>
             @endif
-        </x-filament::section>
+        </section>
 
-        <div class="grid gap-4 xl:grid-cols-3">
-            <x-filament::section>
-                <x-slot name="heading">Newsletters through Amazon</x-slot>
-                <x-slot name="description">Last 24 hours</x-slot>
+        {{-- Side by side on a wide screen, where both share the same rows (heading, the three of a box, the line under them), so their boxes end together. --}}
+        <div class="grid gap-6 xl:grid-cols-3 xl:gap-y-0">
+            <section class="min-w-0 xl:row-span-5 xl:grid xl:grid-cols-1 xl:grid-rows-subgrid">
+                <div>
+                    <h2 class="{{ $title }}">Newsletters through Amazon</h2>
+                    <p class="{{ $period }}">Last 24 hours</p>
+                </div>
 
                 @if (is_string($newsletters))
-                    <p class="text-sm text-gray-700 dark:text-gray-200" data-newsletter-state>{{ $newsletters }}</p>
+                    <p class="{{ $box }} mt-3 text-sm text-gray-700 xl:row-span-3 dark:text-gray-200" data-newsletter-state>{{ $newsletters }}</p>
                 @else
-                    <dl class="grid grid-cols-2 gap-x-6 gap-y-5">
-                        <div class="min-w-0" data-figure="newsletters-sent">
-                            <dt class="{{ $label }}">Sent</dt>
-                            <dd class="{{ $figure }}">{{ number_format($newsletters['sent']) }}</dd>
-                            <dd class="{{ $detail }}">of {{ number_format($newsletters['limit']) }}</dd>
-                        </div>
-                        <div class="min-w-0" data-figure="newsletters-waiting">
-                            <dt class="{{ $label }}">Waiting</dt>
-                            <dd class="{{ $figure }}">{{ number_format($newsletters['waiting']) }}</dd>
-                            <dd class="{{ $detail }}">to go out</dd>
-                        </div>
+                    <dl class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 xl:row-span-3 xl:grid-rows-subgrid xl:gap-y-0">
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'newsletters-sent', 'icon' => 'heroicon-o-paper-airplane', 'label' => 'Sent',
+                            'number' => number_format($newsletters['sent']), 'detail' => 'of '.number_format($newsletters['limit']).' allowed',
+                            'share' => $newsletters['limit'] > 0 ? min(100, 100 * $newsletters['sent'] / $newsletters['limit']) : null,
+                        ])
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'newsletters-waiting', 'icon' => 'heroicon-o-queue-list', 'label' => 'Waiting',
+                            'number' => number_format($newsletters['waiting']), 'detail' => 'to go out',
+                        ])
                     </dl>
                 @endif
-            </x-filament::section>
+            </section>
 
-            <x-filament::section class="xl:col-span-2">
-                <x-slot name="heading">Returned-email notices</x-slot>
-                <x-slot name="description">All email through Amazon, last 7 days</x-slot>
+            <section class="min-w-0 xl:col-span-2 xl:row-span-5 xl:grid xl:grid-cols-1 xl:grid-rows-subgrid">
+                <div>
+                    <h2 class="{{ $title }}">Returned-email notices</h2>
+                    <p class="{{ $period }}">All email through Amazon, last 7 days</p>
+                </div>
 
                 @if (is_string($notices))
-                    <p class="text-sm text-gray-700 dark:text-gray-200" data-notices-state>{{ $notices }}</p>
+                    <p class="{{ $box }} mt-3 text-sm text-gray-700 xl:row-span-3 dark:text-gray-200" data-notices-state>{{ $notices }}</p>
                 @else
-                    <dl class="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
-                        <div class="min-w-0" data-figure="returned">
-                            <dt class="{{ $label }}">Came back for good</dt>
-                            <dd class="{{ $figure }}">{{ number_format($notices['permanent']) }}</dd>
-                            <dd class="{{ $detail }}">Address not working</dd>
-                        </div>
-                        <div class="min-w-0" data-figure="spam">
-                            <dt class="{{ $label }}">Spam reports</dt>
-                            <dd class="{{ $notices['complaints'] > 0 ? $number.' text-danger-600 dark:text-danger-400' : $figure }}">{{ number_format($notices['complaints']) }}</dd>
-                            <dd class="{{ $detail }}">Reader pressed "spam"</dd>
-                        </div>
-                        <div class="min-w-0" data-figure="returned-for-now">
-                            <dt class="{{ $label }}">Came back for now</dt>
-                            <dd class="{{ $figure }}">{{ number_format($notices['temporary']) }}</dd>
-                            <dd class="{{ $detail }}">Full inbox or auto-reply</dd>
-                        </div>
-                        <div class="min-w-0" data-figure="held">
-                            <dt class="{{ $label }}">Addresses held</dt>
-                            <dd class="{{ $figure }}">{{ number_format($notices['held']) }}</dd>
-                            <dd class="{{ $detail }}">In all. <a href="{{ NeverEmailList::getUrl() }}" class="font-medium text-primary-600 hover:underline dark:text-primary-400">See the list</a></dd>
-                        </div>
+                    <dl class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:row-span-3 xl:grid-rows-subgrid xl:gap-y-0">
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'returned', 'icon' => 'heroicon-o-x-circle', 'label' => 'Came back for good',
+                            'number' => number_format($notices['permanent']), 'detail' => 'Address not working',
+                        ])
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'spam', 'icon' => 'heroicon-o-flag', 'label' => 'Spam reports',
+                            'number' => number_format($notices['complaints']), 'detail' => 'Reader pressed "spam"',
+                            'alarm' => $notices['complaints'] > 0,
+                        ])
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'returned-for-now', 'icon' => 'heroicon-o-arrow-uturn-left', 'label' => 'Came back for now',
+                            'number' => number_format($notices['temporary']), 'detail' => 'Full inbox or auto-reply',
+                        ])
+                        @include('filament.pages.partials.figure-box', [
+                            'figure' => 'held', 'icon' => 'heroicon-o-no-symbol', 'label' => 'Addresses held',
+                            'number' => number_format($notices['held']),
+                            'detail' => new HtmlString('In all. <a href="'.e(NeverEmailList::getUrl()).'" class="font-medium text-primary-600 hover:underline dark:text-primary-400">See the list</a>'),
+                        ])
                     </dl>
-                    <p class="mt-5 text-xs text-gray-500 dark:text-gray-400" data-notices-last>
+                    <p class="mt-3 text-xs text-gray-500 dark:text-gray-400" data-notices-last>
                         The site is reading Amazon's notices.
                         @if ($notices['last'] !== null)
                             Last notice: {{ $notices['last'] }}.
@@ -133,7 +172,7 @@
                         @endif
                     </p>
                 @endif
-            </x-filament::section>
+            </section>
         </div>
     </div>
 

@@ -109,9 +109,9 @@ class EmailsSentTest extends TestCase
         // The page still opens: dashes, not noughts, and a line that says why. Newsletters have their own rows.
         $this->newsletterRow(['sent_at' => now()->subHour()]);
         $page = Livewire::actingAs($this->admin())->test(NewsletterMailbox::class)->assertSee('the database step for the other emails has not been run');
-        $this->assertSame(['–', '–', '–', '–'], $this->line($page->html(), 'sign_in'));
-        $this->assertSame(['–', '–', '–', '–'], $this->line($page->html(), 'all'));
-        $this->assertSame(['1', '1', '0', '1'], $this->line($page->html(), 'newsletter'));
+        $this->assertSame(['–', '–'], $this->box($page->html(), 'sign_in'));
+        $this->assertSame(['–', '–'], $this->box($page->html(), 'all'));
+        $this->assertSame(['1', '1', 'Mailbox 1'], $this->box($page->html(), 'newsletter'));
 
         // Nor does a fault in reading the newsletters' own rows fail the page's figures.
         Schema::drop('newsletter_deliveries');
@@ -154,20 +154,38 @@ class EmailsSentTest extends TestCase
 
         $page = Livewire::actingAs($this->admin())->test(NewsletterMailbox::class);
         $html = $page->html();
-        $this->assertSame(['1', '2', '1', '1'], $this->line($html, 'sign_in'));
-        $this->assertSame(['0', '1', '1', '0'], $this->line($html, 'account'));
-        $this->assertSame(['1', '1', '1', '0'], $this->line($html, 'newsletter'));
-        $this->assertSame(['1', '1', '0', '1'], $this->line($html, 'reminder'));
-        $this->assertSame(['3', '5', '3', '2'], $this->line($html, 'all'));
-        $this->assertSame([], $this->line($html, 'other'));
+        $this->assertSame(['1', '2', 'Amazon 1', 'Mailbox 1'], $this->box($html, 'sign_in'));
+        $this->assertSame(['0', '1', 'Amazon 1'], $this->box($html, 'account'));
+        $this->assertSame(['1', '1', 'Amazon 1'], $this->box($html, 'newsletter'));
+        $this->assertSame(['1', '1', 'Mailbox 1'], $this->box($html, 'reminder'));
+        $this->assertSame(['3', '5', 'Amazon 3', 'Mailbox 2'], $this->box($html, 'all'));
+        $this->assertSame([], $this->box($html, 'other'));
         // Counted for longer than the seven days shown: nothing to explain.
         $page->assertDontSee('counted since');
 
-        // An email no sender named is not hidden: it has a line of its own.
+        // An email no sender named is not hidden: it has a box of its own.
         Mail::raw('Words', fn ($message) => $message->to('someone@example.test')->subject('Unnamed'));
         $html = Livewire::actingAs($this->admin())->test(NewsletterMailbox::class)->html();
-        $this->assertSame(['1', '1', '0', '1'], $this->line($html, 'other'));
-        $this->assertSame(['4', '6', '3', '3'], $this->line($html, 'all'));
+        $this->assertSame(['1', '1', 'Mailbox 1'], $this->box($html, 'other'));
+        $this->assertSame(['4', '6', 'Amazon 3', 'Mailbox 3'], $this->box($html, 'all'));
+    }
+
+    public function test_the_bar_is_drawn_from_the_whole_numbers_and_only_when_there_is_something_to_split(): void
+    {
+        $admin = $this->admin();
+
+        // Nothing sent yet: noughts, no bar and nobody named as the sender.
+        $html = Livewire::actingAs($admin)->test(NewsletterMailbox::class)->html();
+        $this->assertSame(['0', '0'], $this->box($html, 'all'));
+        $this->assertStringNotContainsString('style="flex:', $html);
+
+        // Over a thousand: the figures are written with a comma, the bar is not measured from that.
+        DB::table(EmailsSent::TABLE)->insert(array_fill(0, 1200, ['kind' => SendingService::ACCOUNT, 'via' => 'amazon', 'sent_at' => now()->subHour()]));
+        DB::table(EmailsSent::TABLE)->insert(array_fill(0, 300, ['kind' => EmailsSent::REMINDER, 'via' => 'mailbox', 'sent_at' => now()->subHour()]));
+
+        $page = Livewire::actingAs($admin)->test(NewsletterMailbox::class);
+        $this->assertSame(['1,500', '1,500', 'Amazon 1,200', 'Mailbox 300'], $this->box($page->html(), 'all'));
+        $page->assertSeeHtmlInOrder(['data-sent="all"', 'style="flex: 80 1 0"', 'style="flex: 20 1 0"', 'data-sent="sign_in"', 'data-sent="account"', 'data-sent="newsletter"', 'data-sent="reminder"']);
     }
 
     public function test_the_first_week_says_since_when_the_others_are_counted(): void
@@ -250,14 +268,24 @@ class EmailsSentTest extends TestCase
             ->map(fn (object $row): array => [$row->kind, $row->via, (int) $row->emails])->all();
     }
 
-    /** @return list<string> the four figures of one line: 24 hours, 7 days, Amazon, mailbox */
-    private function line(string $html, string $kind): array
+    /** @return list<string> what one box says: 24 hours, 7 days, then who sent those of the 7 days */
+    private function box(string $html, string $kind): array
     {
-        if (preg_match('/data-sent="'.$kind.'">(.*?)<\/tr>/s', $html, $line) !== 1) {
+        $page = new \DOMDocument;
+        @$page->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $find = new \DOMXPath($page);
+        $box = $find->query('//*[@data-sent="'.$kind.'"]')->item(0);
+        if ($box === null) {
             return [];
         }
-        preg_match_all('/<td[^>]*>([^<]*)<\/td>/', $line[1], $found);
 
-        return array_map(fn (string $number): string => trim(html_entity_decode($number)), $found[1]);
+        $said = [];
+        foreach (['.//*[@data-day]', './/*[@data-week]', './/*[@data-by]'] as $path) {
+            foreach ($find->query($path, $box) as $node) {
+                $said[] = trim(preg_replace('/\s+/u', ' ', $node->textContent));
+            }
+        }
+
+        return $said;
     }
 }
