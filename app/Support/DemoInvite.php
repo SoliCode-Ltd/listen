@@ -23,11 +23,12 @@ final class DemoInvite
     /**
      * @param  array<string, mixed>  $voices  the studio's premium voices by language, for the faces on the card
      * @param  bool  $hasVoices  whether they have made a voice in the studio before
+     * @param  bool  $asked  the free characters are asked for although credits are left (StudioHandOver)
      * @return array{left: int, limit: int, percent: int, longest: int, bonus: int, started: bool, avatars: list<string>}|null null: nothing to offer
      */
-    public static function for(?User $user, ?Request $request = null, array $voices = [], bool $hasVoices = false): ?array
+    public static function for(?User $user, ?Request $request = null, array $voices = [], bool $hasVoices = false, bool $asked = false): ?array
     {
-        if (! FreeMember::withoutCredits($user)) {
+        if (! ($asked ? FreeMember::is($user) : FreeMember::withoutCredits($user))) {
             return null;
         }
 
