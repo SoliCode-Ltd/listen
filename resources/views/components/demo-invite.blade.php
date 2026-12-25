@@ -64,7 +64,7 @@
       <div class="demo-invite-left"><span>{{ __('ui.demo_invite.left') }}</span><strong dir="ltr">{{ number_format($invite['left']) }}</strong></div>
       <div class="demo-invite-track" aria-hidden="true"><i style="width: {{ $invite['percent'] }}%"></i></div>
     </div>
-    <a class="demo-invite-go" href="{{ route('demo.page') }}" data-demo-invite-go>
+    <a class="demo-invite-go" href="{{ route('demo.page') }}#text-to-speech" data-demo-invite-go>
       <span class="demo-invite-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       {{ __('ui.demo_invite.button') }}
     </a>

@@ -41,7 +41,7 @@ class DemoInviteTest extends TestCase
         $this->assertSame(2, substr_count($page->getContent(), self::CARD));
         $page->assertSee(__('ui.demo_invite.title'))
             ->assertSee('<strong dir="ltr">300</strong>', false)
-            ->assertSee('href="'.route('demo.page').'"', false)
+            ->assertSee('href="'.route('demo.page').'#text-to-speech"', false)
             ->assertSee('listen_demo_text')
             ->assertDontSee('class="plan-showcase-note"', false)
             // The plans stay on the Overview, under it.
@@ -125,8 +125,9 @@ class DemoInviteTest extends TestCase
         $user = $this->member();
         $page = $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk();
 
-        $page->assertSee("sessionStorage.getItem('listen_demo_text')", false)->assertSee('kept?.member === '.$user->id, false);
-        $this->studio($user)->assertSee("sessionStorage.setItem('listen_demo_text'", false)->assertSee('member: '.$user->id, false);
+        $page->assertSee("localStorage.getItem('listen_demo_text')", false)->assertSee('kept?.member === '.$user->id, false);
+        $this->assertStringContainsString("tts: '#text-to-speech'", file_get_contents(public_path('js/studio-modes.js')));
+        $this->studio($user)->assertSee("localStorage.setItem('listen_demo_text'", false)->assertSee('member: '.$user->id, false);
     }
 
     public function test_the_card_is_in_arabic_on_the_arabic_site(): void

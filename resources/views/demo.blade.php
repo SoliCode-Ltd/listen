@@ -1679,20 +1679,22 @@
     updateTranslateHint();
     syncKeepWords();
     // Sent here by the studio's invitation (components/demo-invite): the text typed there comes along, once
-    // (and stays while the member still has to confirm their email, as this page is opened again after that).
-    // Only their own, and only fresh: another member may sign in on the same tab later.
+    // (and stays while the member still has to confirm their email: the link in it opens this page again, in another tab).
+    // Only their own, and only fresh: another member may sign in on the same browser later.
     (function bringStudioText() {
       let brought = '';
       try {
-        const kept = JSON.parse(sessionStorage.getItem('listen_demo_text') || 'null');
+        const kept = JSON.parse(localStorage.getItem('listen_demo_text') || 'null');
         const theirs = kept?.member === {{ (int) auth()->id() }} && Date.now() - Number(kept?.at || 0) < 60 * 60 * 1000;
         if (theirs) brought = String(kept.text || '');
-        if (!theirs || !{{ ($verifyEmail ?? null) ? 'true' : 'false' }}) sessionStorage.removeItem('listen_demo_text');
+        if (!theirs || !{{ ($verifyEmail ?? null) ? 'true' : 'false' }}) localStorage.removeItem('listen_demo_text');
       } catch (error) {}
       if (!brought || !textInput || textInput.value.trim()) return;
       textInput.value = brought;
       textInput.dispatchEvent(new Event('input', { bubbles: true }));
       syncLanguageToCurrentTextWhenTranslationOff();
+      // Its box is on the Text to speech side, wherever this browser was last (js/studio-modes.js is ready by then).
+      document.addEventListener('DOMContentLoaded', () => document.querySelector('[data-studio-tab="tts"]')?.click());
     })();
     renderQuota(currentQuota);
     updateCharCount(); // Initialize char counter on load
