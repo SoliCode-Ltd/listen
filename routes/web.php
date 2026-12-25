@@ -525,7 +525,8 @@ Route::group([
             ->middleware(['auth.method:email', 'throttle:login'])
             ->name('login.submit');
 
-        Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+        // An invitation (/register?ref=CODE) is recorded here, as at the old demo address below.
+        Route::get('/register', [AuthController::class, 'showRegister'])->middleware('referral.capture')->name('register');
         Route::post('/register', [AuthController::class, 'register'])
             ->middleware(['auth.method:email', 'throttle:register'])
             ->name('register.submit');
