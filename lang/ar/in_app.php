@@ -9,7 +9,6 @@ return [
     'agents.talk_blocked_plans' => 'باقتك',
     'agents.balance.more' => 'باقتك',
     'agents.balance.see_plans' => 'باقتك',
-    'agents.balance.upgrade' => 'باقتك',
     'agents.missed_more_lines' => 'باقتك',
     'agents.error_plan_test' => 'انتهت دقائق التجربة المجانية، وباقتك لا تشمل الوكلاء.',
     'agents.demo.used_up' => 'استخدمت وقت المكالمات المجاني في تجربتك.',

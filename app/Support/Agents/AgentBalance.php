@@ -25,7 +25,7 @@ final class AgentBalance
     /**
      * @return array{state: string, included: bool, rate: int, credits_left: int, minutes_left: int, minutes_total: int,
      *   used_minutes: int, cap: int, by_cap: bool, renews_at: ?Carbon, pack: bool, free_test_seconds: int,
-     *   upgrade: array{url: string, plan: ?string, none: bool}, percent_left: int}
+     *   upgrade: array{url: string, none: bool}, percent_left: int}
      */
     public static function for(User $user): array
     {
@@ -70,7 +70,7 @@ final class AgentBalance
             'renews_at' => $pack ? (isset($snapshot['pack_expires_at']) && $snapshot['pack_expires_at'] ? Carbon::parse($snapshot['pack_expires_at']) : null) : ($period['ends_at'] ?? null),
             'pack' => $pack,
             'free_test_seconds' => $calls->freeTestSecondsLeft($userId),
-            'upgrade' => AgentAccess::upgrade(app()->getLocale() === 'ar'),
+            'upgrade' => AgentAccess::upgrade(),
             'percent_left' => $total > 0 ? (int) max(0, min(100, round($left / $total * 100))) : 0,
         ];
     }

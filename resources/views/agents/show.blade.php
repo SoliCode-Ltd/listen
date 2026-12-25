@@ -111,7 +111,7 @@
           <button type="button" class="ag-btn" data-ag-status-set="paused">{{ __('agents.live_pause') }}</button>
         @elseif(! $limits['included'] && ! $balance['upgrade']['none'])
           {{-- A plan without agents: the way to one, instead of a button that cannot work. --}}
-          <a class="ag-btn ag-btn-primary" href="{{ $balance['upgrade']['url'] }}">{{ __('agents.balance.upgrade', ['plan' => $balance['upgrade']['plan']]) }}</a>
+          <a class="ag-btn ag-btn-primary" href="{{ $balance['upgrade']['url'] }}">{{ __('agents.balance.see_plans') }}</a>
         @elseif(! $suspended)
           <button type="button" class="ag-btn ag-btn-primary" data-ag-status-set="live">{{ $agent->status === 'paused' ? __('agents.live_resume') : __('agents.live_go') }}</button>
         @endif
@@ -127,7 +127,7 @@
           <span>{{ match ($balance['state']) {
             'low' => $bDate ? __('agents.balance.state_low', ['date' => $bDate]) : __('agents.balance.state_low_nodate'),
             'out' => __('agents.balance.state_out'),
-            default => $balance['upgrade']['plan'] ? __('agents.balance.state_plan', ['plan' => $balance['upgrade']['plan']]) : __('agents.balance.state_plan_none'),
+            default => __($balance['upgrade']['none'] ? 'agents.balance.state_plan_none' : 'agents.balance.state_plan'),
           } }}</span>
           <a href="{{ route('voice-agents.index') }}">{{ __('agents.balance.title') }}</a>
         </p>
@@ -621,7 +621,7 @@
         'play' => __('agents.voice_play'), 'pause' => __('agents.voice_pause'), 'pick' => __('agents.voice_pick'), 'recommended' => __('agents.recommended'),
         'status' => __('agents.status'),
         'files' => __('agents.files'),
-        'balance' => ['upgrade' => __('agents.balance.upgrade')],
+        'balance' => ['see_plans' => __('agents.balance.see_plans')],
       ],
     ];
   @endphp

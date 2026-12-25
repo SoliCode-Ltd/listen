@@ -123,7 +123,7 @@ final class AgentAccess
         return self::limits(self::planFor($userId));
     }
 
-    /** The cheapest plan on sale with agents, for the upgrade button. */
+    /** The cheapest plan on sale with agents. */
     public static function cheapestPlan(): ?Plan
     {
         return rescue(fn () => once(fn () => Plan::query()->subscriptionPlans()->where('is_active', true)
@@ -162,27 +162,18 @@ final class AgentAccess
     }
 
     /**
-     * Where the upgrade button goes and the plan it names; none: no plan on sale has agents.
+     * Where a member whose plan has no agents goes to put one live: every plan side by side, never one
+     * plan's checkout. none: no plan on sale has agents, or the Listen app, where nothing is sold.
      *
-     * @return array{url: string, plan: ?string, none: bool}
+     * @return array{url: string, none: bool}
      */
-    public static function upgrade(bool $arabic): array
+    public static function upgrade(): array
     {
-        // Inside the Listen app nothing is sold: there is no plan to offer.
         if (\App\Support\InApp\InApp::hidesPlans()) {
-            return ['url' => \App\Support\InApp\InApp::planUrl(), 'plan' => null, 'none' => true];
+            return ['url' => \App\Support\InApp\InApp::planUrl(), 'none' => true];
         }
 
-        $plan = self::cheapestPlan();
-        if (! $plan) {
-            return ['url' => route('pricing'), 'plan' => null, 'none' => true];
-        }
-
-        return [
-            'url' => route('billing.page', ['plan' => $plan->slug]),
-            'plan' => $arabic && filled($plan->name_ar) ? (string) $plan->name_ar : (string) $plan->name,
-            'none' => false,
-        ];
+        return ['url' => route('pricing'), 'none' => self::cheapestPlan() === null];
     }
 
     /** A site-wide setting from Agents → Settings, or the config default. */

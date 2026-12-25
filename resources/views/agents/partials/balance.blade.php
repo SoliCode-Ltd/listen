@@ -20,11 +20,11 @@
     <span class="ag-balance-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
     <div class="ag-balance-main">
       <h2 id="ag-balance-title">{{ __('agents.balance.title') }}</h2>
-      <p class="ag-balance-plan">{{ $upgrade['plan'] ? __('agents.balance.state_plan', ['plan' => $upgrade['plan']]) : __('agents.balance.state_plan_none') }}</p>
+      <p class="ag-balance-plan">{{ __($upgrade['none'] ? 'agents.balance.state_plan_none' : 'agents.balance.state_plan') }}</p>
       <p class="ag-balance-sub">{{ trans_choice('agents.balance.free_test', $b['free_test_seconds'], ['count' => number_format($b['free_test_seconds'])]) }}</p>
     </div>
     @if(! $upgrade['none'])
-      <a class="ag-balance-cta" href="{{ $upgrade['url'] }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>{{ __('agents.balance.upgrade', ['plan' => $upgrade['plan']]) }}</a>
+      <a class="ag-balance-cta" href="{{ $upgrade['url'] }}">{{ __('agents.balance.see_plans') }}</a>
     @else
       <a class="ag-balance-cta" href="{{ route('contact') }}">{{ __('ui.nav.contact') }}</a>
     @endif

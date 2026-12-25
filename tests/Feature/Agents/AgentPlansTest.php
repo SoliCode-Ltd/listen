@@ -89,6 +89,36 @@ class AgentPlansTest extends TestCase
         return $this->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class, ValidateCsrfToken::class]);
     }
 
+    /** A member's first look at Agents: one clear start, and no single plan pushed on them. */
+    public function test_the_page_before_the_first_agent_starts_one_and_names_no_plan(): void
+    {
+        Plan::factory()->create(['slug' => 'starter', 'name' => 'Starter', 'price_cents' => 900, 'monthly_chars' => 90000, 'is_active' => true, 'agents_enabled' => true]);
+        $free = User::factory()->create();
+
+        $page = $this->actingAs($free)->getLocalizedRoute('voice-agents.index')->assertOk()
+            ->assertSee('<h1>'.__('agents.empty_title').'</h1>', false)
+            ->assertSee('href="'.route('voice-agents.create').'"', false)
+            // A real call to hear, the studio's sample agent to talk to, and the four steps.
+            ->assertSee('data-agl-real', false)->assertSee('js/agents-landing.js', false)
+            ->assertSee(route('dashboard').'#voiceAgentSection', false)
+            ->assertSeeInOrder(array_map(fn (string $step): string => __('agents.steps.'.$step), ['business', 'voice', 'talk', 'live']))
+            ->assertSee(trans_choice('agents.empty_free', 2, ['count' => 2]))
+            ->assertSee('<a href="'.route('pricing').'">'.__('agents.balance.see_plans').'</a>', false)
+            ->assertDontSee('data-ag-balance', false);
+        $this->assertStringNotContainsString('Starter', strstr((string) $page->getContent(), '<main'));
+
+        // The free test time is used: said, and no sample call offered.
+        $agent = $this->agent($free, ['status' => Agent::READY]);
+        AgentConversation::create(['agent_id' => $agent->id, 'user_id' => $free->id, 'channel' => 'test', 'free' => true, 'started_at' => now(), 'settled_at' => now(), 'billed_seconds' => AgentAccess::freeTestSeconds()]);
+        $agent->delete();
+        $this->actingAs($free)->getLocalizedRoute('voice-agents.index')->assertOk()
+            ->assertSee(trans_choice('agents.balance.free_test', 0, ['count' => 0]))->assertDontSee('#voiceAgentSection', false);
+
+        // A plan with agents: nothing about plans or free time.
+        $this->actingAs($this->owner())->getLocalizedRoute('voice-agents.index')->assertOk()
+            ->assertSee(__('agents.empty_cta'))->assertDontSee('ag-first-note', false)->assertDontSee('#voiceAgentSection', false);
+    }
+
     public function test_a_plan_without_agents_builds_and_tests_one_but_never_goes_live(): void
     {
         Plan::factory()->create(['slug' => 'creator', 'name' => 'Creator', 'price_cents' => 2200, 'monthly_chars' => 180000, 'is_active' => true, 'agents_enabled' => true]);
@@ -97,7 +127,9 @@ class AgentPlansTest extends TestCase
 
         $refused = $this->withoutLocale()->actingAs($member)->patchJson($this->localizedRoute('voice-agents.update', ['agent' => $agent]), ['status' => 'live'])
             ->assertStatus(422)->assertJsonPath('reason', 'plan');
-        $this->assertStringContainsString('Creator', $refused->json('message'));
+        // All the plans side by side, never one plan to choose.
+        $refused->assertJsonPath('upgrade.url', route('pricing'));
+        $this->assertSame(__('agents.error_plan_live'), $refused->json('message'));
         $this->assertSame(Agent::READY, $agent->fresh()->status);
 
         // The free test minutes still work.
@@ -112,7 +144,8 @@ class AgentPlansTest extends TestCase
         $this->callAgent($agent)->assertStatus(409)->assertJsonPath('error', 'paused');
         $this->assertSame('plan', AgentCalls::missedToday($agent)['reason']);
         $this->actingAs($member)->getLocalizedRoute('voice-agents.index')->assertOk()
-            ->assertSee('Choose Creator')->assertSee(__('agents.missed_reasons.plan'));
+            ->assertSee(__('agents.balance.state_plan'))->assertSee('href="'.route('pricing').'">'.__('agents.balance.see_plans'), false)
+            ->assertDontSee('Creator')->assertSee(__('agents.missed_reasons.plan'));
     }
 
     public function test_the_plan_sets_agents_call_minutes_calls_at_once_and_the_longest_call(): void

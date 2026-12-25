@@ -9,7 +9,6 @@ return [
     'agents.talk_blocked_plans' => 'Your plan',
     'agents.balance.more' => 'Your plan',
     'agents.balance.see_plans' => 'Your plan',
-    'agents.balance.upgrade' => 'Your plan',
     'agents.missed_more_lines' => 'Your plan',
     'agents.error_plan_test' => 'Your free test minutes are used up, and your plan doesn\'t include agents.',
     'agents.demo.used_up' => 'You\'ve used your free call time.',

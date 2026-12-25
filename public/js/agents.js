@@ -80,7 +80,7 @@
       var a = document.createElement('a');
       a.className = 'ag-btn ag-btn-sm ag-btn-primary';
       a.href = action.url;
-      a.textContent = action.plan ? ((T.balance && T.balance.upgrade) || '').replace(':plan', action.plan) : action.url;
+      a.textContent = (T.balance && T.balance.see_plans) || action.url;
       box.appendChild(a);
     }
     main.insertBefore(box, main.firstChild);

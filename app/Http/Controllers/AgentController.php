@@ -22,9 +22,11 @@ use App\Support\Agents\AgentPersona;
 use App\Services\Agents\SiteReader;
 use App\Services\Agents\WordPressPlugin;
 use App\Support\Agents\AgentVoices;
+use App\Support\Agents\DemoAgent;
 use App\Support\ArabicDialects;
 use App\Support\TtsStudioConfig;
 use App\Support\CreditPeriod;
+use App\Support\FreeMember;
 use App\Support\WhatsApp\AgentWhatsApp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -73,7 +75,9 @@ class AgentController extends Controller
             'customers' => $customers,
             'since' => $since,
             'voices' => $voices,
-            'balance' => AgentBalance::for($request->user()),
+            'balance' => $balance = AgentBalance::for($request->user()),
+            // No agent yet, on the free plan: the studio's sample agent to talk to, while free time is left.
+            'sampleAgent' => $agents->isEmpty() && $balance['state'] === 'plan' && $balance['free_test_seconds'] >= DemoAgent::MIN_SECONDS && FreeMember::is($request->user()),
             'limits' => AgentAccess::limitsFor((int) $request->user()->id),
             // Callers who could not reach an agent today, and why (no credits, its daily limit ...).
             'missed' => $agents->mapWithKeys(fn (Agent $agent) => [$agent->id => AgentCalls::missedToday($agent)]),
@@ -392,10 +396,10 @@ class AgentController extends Controller
         }
         $limits = AgentAccess::limitsFor((int) $request->user()->id);
         if (! $limits['included']) {
-            $upgrade = AgentAccess::upgrade(app()->getLocale() === 'ar');
+            $upgrade = AgentAccess::upgrade();
 
             return [
-                'message' => $upgrade['plan'] ? __('agents.error_plan_live', ['plan' => $upgrade['plan']]) : __('agents.error_plan_none'),
+                'message' => __($upgrade['none'] ? 'agents.error_plan_none' : 'agents.error_plan_live'),
                 'reason' => 'plan',
                 'upgrade' => $upgrade,
             ];
@@ -483,7 +487,7 @@ class AgentController extends Controller
             'testBlock' => $agent ? $this->calls->testBlock($agent) : null,
             'perMinute' => AgentCalls::creditsPerMinute(),
             'limits' => AgentAccess::limitsFor((int) $request->user()->id),
-            'upgrade' => AgentAccess::upgrade($arabic),
+            'upgrade' => AgentAccess::upgrade(),
         ];
     }
 
