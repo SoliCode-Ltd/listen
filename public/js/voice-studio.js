@@ -1928,9 +1928,19 @@
         at = e;
         count++;
       });
-      pickBox.innerHTML = html + esc(text.slice(at));
+      html += esc(text.slice(at));
+      var pageWay = window.getComputedStyle(textarea).direction === 'rtl' ? 'rtl' : 'ltr';
+      if (textarea.dir === 'auto') { // lines in both languages: each runs its own way, as in the text box
+        html = html.split('\n').map(function (line) {
+          var words = document.createElement('div');
+          words.innerHTML = line;
+          var way = textDir(words.textContent, pageWay);
+          return '<div dir="' + (way === 'auto' ? pageWay : way) + '">' + (line || '\n') + '</div>';
+        }).join('');
+      }
+      pickBox.innerHTML = html;
       pickBox.hidden = !count;
-      pickBox.setAttribute('dir', window.getComputedStyle(textarea).direction === 'rtl' ? 'rtl' : 'ltr');
+      pickBox.setAttribute('dir', pageWay);
       otherIn.placeholder = tr(count ? 'other_placeholder' : 'other_label');
     }
     function toPick(quiet) {
@@ -1958,7 +1968,7 @@
       if (!here) return;
       var all = Array.prototype.slice.call(pickBox.querySelectorAll('.vs-pron-w'));
       var at = all.indexOf(here);
-      var forward = pickBox.getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      var forward = here.closest('[dir]').getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
       var backward = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
       if (e.key === forward || e.key === 'ArrowDown') at++;
       else if (e.key === backward || e.key === 'ArrowUp') at--;
@@ -3058,6 +3068,31 @@
     bar.appendChild(link);
   }
 
+  // The way the text box runs: with the words written in it, whatever the page's language and the
+  // language of the tags. Lines of both kinds each run their own way ('auto', as the browser reads
+  // them) unless that would misread one, such as an Arabic line that opens with an English name.
+  var RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+  function wayOf(text) {
+    var letters = text.match(/\p{L}/gu) || [];
+    if (!letters.length) return '';
+    var rtl = 0;
+    for (var i = 0; i < letters.length; i++) if (RTL_LETTER.test(letters[i])) rtl++;
+    return rtl * 2 >= letters.length ? 'rtl' : 'ltr';
+  }
+  function textDir(text, pageDir) {
+    var said = function (part) { return part.replace(/<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]/g, ' '); };
+    var whole = wayOf(said(text)) || wayOf(text);
+    if (!whole) return pageDir;
+    var ways = {};
+    var plain = String(text).split('\n').every(function (line) {
+      var way = wayOf(said(line));
+      if (!way) return true;
+      ways[way] = true;
+      return wayOf((line.match(/\p{L}/u) || [''])[0]) === way;
+    });
+    return ways.rtl && ways.ltr && plain ? 'auto' : whole;
+  }
+
   // ---------- Voice library: every speaker as a card ----------
   // The voice select stays the form field; the page fills it per language
   // and tier, and the library draws one card per option.
@@ -3193,7 +3228,7 @@
       lastValue = select.value;
       render();
     }
-    function card(item) {
+    function card(item, ready) {
       var el = document.createElement('div');
       el.className = 'vs-voice' + (item.value === select.value ? ' is-selected' : '') + (playing === item.value ? ' is-playing' : '');
       el.setAttribute('role', 'option');
@@ -3203,7 +3238,7 @@
       if (item.disabled) el.setAttribute('aria-disabled', 'true');
       var initial = escAttr(item.label.charAt(0).toUpperCase());
       var avatar = item.avatar
-        ? '<img src="' + escAttr(item.avatar) + '" alt="" width="64" height="64" loading="lazy" decoding="async">'
+        ? '<img src="' + escAttr(item.avatar) + '" alt="" width="64" height="64" ' + (ready ? 'decoding="sync"' : 'loading="lazy" decoding="async"') + '>'
         : '<span class="vs-voice-initial">' + initial + '</span>';
       // The play button sits on the face; the ring around it fills as the preview plays.
       var play = item.preview
@@ -3217,7 +3252,7 @@
       // The gender filter above the cards already sorts by gender: no label on each card.
       el.innerHTML = '<button type="button" class="vs-voice-fav" aria-pressed="' + (favorites[item.value] ? 'true' : 'false') + '" aria-label="'
           + escAttr(t(meta, favorites[item.value] ? 'favorite_remove' : 'favorite_add')) + '">' + heart(favorites[item.value]) + '</button>'
-        + '<span class="vs-voice-avatar">' + avatar + play + (item.flag ? '<span class="vs-voice-flag"><img src="' + escAttr(item.flag) + '" alt="" width="18" height="18" loading="lazy"></span>' : '') + '</span>'
+        + '<span class="vs-voice-avatar">' + avatar + play + (item.flag ? '<span class="vs-voice-flag"><img src="' + escAttr(item.flag) + '" alt="" width="18" height="18"' + (ready ? '' : ' loading="lazy"') + '></span>' : '') + '</span>'
         + '<span class="vs-voice-name" dir="auto">' + escAttr(item.label) + '</span>'
         + (metaLine.length ? '<span class="vs-voice-meta">' + metaLine.join('') + '</span>' : '')
         + (item.dialect ? '<span class="vs-voice-dialect">' + escAttr(item.dialect) + '</span>' : '')
@@ -3289,8 +3324,42 @@
       render();
       grid.scrollTop = 0;
     }
+    // Another language's speakers (the text's language, or the one chosen): the cards dim, and the new
+    // ones come in together once the faces in view have loaded, so the list never blinks.
+    var FACES = 12;
+    var swapping = false;
+    var ready = false;
+    function voicesChanged() {
+      stopPreview();
+      if (swapping) return;
+      var now = {};
+      items().forEach(function (i) { if (!i.mine) now[i.value] = true; });
+      var cards = Array.prototype.slice.call(grid.querySelectorAll('.vs-voice'));
+      var stock = cards.filter(function (c) { return !/^(cloned|designed)_/.test(c.dataset.value); });
+      if (!stock.length || !grid.offsetParent || stock.some(function (c) { return now[c.dataset.value]; })) { render(); return; }
+      swapping = true;
+      grid.classList.add('is-changing');
+      // Read a moment later, when the page has also set the voice and the filters are final.
+      setTimeout(function () {
+        var faces = [];
+        items().filter(passes).slice(0, FACES).forEach(function (i) { faces.push(i.avatar, i.flag); });
+        var loaded = Promise.all(faces.filter(Boolean).map(function (src) {
+          return new Promise(function (done) { var img = new Image(); img.onload = img.onerror = done; img.src = src; });
+        }));
+        Promise.race([loaded, new Promise(function (late) { setTimeout(late, 700); })]).then(function () {
+          swapping = false;
+          ready = true;
+          lastValue = select.value;
+          pinned = '';
+          reveal();
+          ready = false;
+          requestAnimationFrame(function () { grid.classList.remove('is-changing'); });
+        });
+      }, 140);
+    }
     var lastKey = '';
     function render() {
+      if (swapping) return; // drawn once, when the new speakers come in
       var all = items();
       var counts = {
         all: all.filter(function (i) { return !i.mine; }).length,
@@ -3323,7 +3392,7 @@
       var focusedValue = grid.contains(document.activeElement) && document.activeElement.closest('.vs-voice') ? document.activeElement.closest('.vs-voice').dataset.value : null;
       lastKey = key;
       grid.innerHTML = '';
-      shown.forEach(function (i) { grid.appendChild(card(i)); });
+      shown.forEach(function (i, n) { grid.appendChild(card(i, ready && n < FACES)); });
       if (!grid.querySelector('.vs-voice[tabindex="0"]') && grid.firstChild) grid.firstChild.tabIndex = 0;
       if (focusedValue) {
         var again = grid.querySelector('.vs-voice[data-value="' + focusedValue.replace(/"/g, '') + '"]');
@@ -3364,7 +3433,7 @@
       if (picked) { picked.focus({ preventScroll: true }); picked.scrollIntoView({ block: 'nearest' }); }
     });
     if (window.MutationObserver) {
-      new MutationObserver(function () { stopPreview(); render(); }).observe(select, { childList: true, subtree: true });
+      new MutationObserver(voicesChanged).observe(select, { childList: true, subtree: true });
     }
     // Pages also set the speaker from code (language switch, reuse a generation).
     var lastValue = select.value;
@@ -3419,6 +3488,7 @@
     // ---------- Colour the tags inside the text box ----------
     var backdrop = form.querySelector('[data-vs-editor] [data-vs-backdrop]');
     if (backdrop && textarea) {
+      var pageDir = getComputedStyle(document.documentElement).direction;
       var tagHtml = function (raw) {
         return esc(raw)
           .replace(/&lt;([^&\n]{1,40}?)&gt;/g, '<mark class="t-sound">&lt;$1&gt;</mark>')
@@ -3427,6 +3497,9 @@
       var paint = function () {
         // The member's words are found on the text as written, the tags coloured in the pieces between.
         var text = textarea.value;
+        var dir = textDir(text, pageDir);
+        if (textarea.dir !== dir) textarea.dir = dir;
+        if (backdrop.dir !== dir) backdrop.dir = dir;
         backdrop.innerHTML = (pron ? pron.paint(text, tagHtml) : tagHtml(text)) + '\n ';
         backdrop.scrollTop = textarea.scrollTop;
       };

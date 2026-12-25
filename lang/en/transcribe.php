@@ -6,6 +6,9 @@
  */
 return [
     'time' => [
+        // A length said in words, for a sentence.
+        'words_minutes' => '{1} 1 minute|[2,*] :count minutes',
+        'words_hours' => '{1} 1 hour|[2,*] :count hours',
         'hours_minutes' => ':h h :m min',
         'minutes_seconds' => ':m min :s s',
         'minutes' => ':m min',
@@ -64,12 +67,12 @@ return [
         'stat_resets_note' => 'With your billing month',
         'stat_longest' => 'Longest file',
         'stat_longest_note' => 'For each file on your plan',
-        'upgrade_title' => 'Included in our plans',
-        'free_text' => 'Try it free with one recording up to :length. Plans include minutes every month.',
-        'used_text' => 'You have used your free try. Plans include minutes every month.',
-        'plan_text' => 'Your plan does not include speech to text. Plans with it include minutes every month.',
-        'see_plans' => 'See plans',
-        'get_plan' => 'Get :plan',
+        'free_title' => 'Try it free',
+        'free_text' => 'Turn one recording into text, up to :length.',
+        'used_title' => 'You have used your free try',
+        'day_full_title' => 'Today\'s free tries are all taken',
+        'day_full_text' => 'Yours is still waiting for you. Try again tomorrow.',
+        'used_text' => 'Choose a plan to keep turning your recordings into text.',
         'drop_title' => 'Add a recording',
         'drop_text' => 'Drop a file here, or choose one of the options below',
         'upload' => 'Upload',

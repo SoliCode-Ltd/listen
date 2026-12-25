@@ -11,6 +11,7 @@ use App\Models\SiteSetting;
 use App\Models\Subscription;
 use App\Models\UsageCounter;
 use App\Models\User;
+use App\Services\ProfanityFilter;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\VoiceDesignService;
 use App\Support\AudioUrl;
@@ -237,6 +238,36 @@ class VoiceDesignTest extends TestCase
 
         $this->assertSame(0, $this->creditsUsed($member));
         $this->assertSame(0, DesignedVoice::query()->count());
+    }
+
+    /** "Write it for me" on an empty box sends one of these: each must pass the form's own rules and be an adult. */
+    public function test_every_idea_for_an_empty_box_can_be_written_up(): void
+    {
+        $filter = app(ProfanityFilter::class);
+        preg_match('~var CHILD = /(.+)/iu;~', (string) file_get_contents(public_path('js/voice-design.js')), $child);
+        $this->assertNotEmpty($child);
+
+        foreach (['ar', 'en'] as $locale) {
+            $ideas = __('voice_design.ideas', [], $locale);
+            $this->assertSame(VoiceDesign::LANGUAGES, array_keys($ideas));
+            foreach ($ideas as $language => $byGender) {
+                $this->assertSame(['female', 'male'], array_keys($byGender));
+                foreach ($byGender as $gender => $lines) {
+                    // More than one, so a second press never repeats the first.
+                    $this->assertGreaterThan(1, count(array_unique($lines)), "{$locale} {$language} {$gender}");
+                    foreach ($lines as $line) {
+                        $this->assertGreaterThanOrEqual(3, mb_strlen($line));
+                        $this->assertNull($filter->firstMatch($line), $line);
+                        $this->assertDoesNotMatchRegularExpression('~'.$child[1].'~iu', $line);
+                    }
+                }
+            }
+        }
+
+        $member = $this->member($this->designPlan);
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertSee(json_encode(__('voice_design.ideas.ar.female.0')), false)
+            ->assertSee(json_encode(__('voice_design.errors.idea_short')), false);
     }
 
     public function test_the_members_own_line_is_spoken_without_writing_one(): void

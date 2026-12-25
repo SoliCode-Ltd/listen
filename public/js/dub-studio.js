@@ -216,6 +216,11 @@
     }
 
     // ---------- What may not be done yet ----------
+    // The card about the free dub stands above only while there is one to make.
+    function syncInvite() {
+      var invite = document.querySelector('#dubVideoSection [data-plan-invite]');
+      if (invite) invite.hidden = c.state !== 'free';
+    }
     function renderLock() {
       var actions = q('[data-dub-lock-actions]');
       actions.innerHTML = '';
@@ -268,6 +273,7 @@
       q('[data-dub-lock-title]').textContent = title;
       q('[data-dub-lock-text]').textContent = text;
       root.dataset.dubState = c.state;
+      syncInvite();
     }
 
     function idle() {
@@ -504,7 +510,7 @@
           });
         }).then(function (r) {
           if (r.xhr.status !== 202) return Promise.reject(r);
-          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; }
+          if (r.body.studio) { c.state = r.body.studio.state; c.usage = r.body.studio.usage; syncInvite(); }
           chosen = null;
           follow(r.body);
         });

@@ -71,6 +71,30 @@ class DeveloperDocsLayoutTest extends TestCase
         $this->assertStringNotContainsString('<wbr>/v1', $html, 'never before its first slash');
     }
 
+    public function test_the_example_voices_sound_address_leads_to_a_real_clip(): void
+    {
+        foreach (['ar' => 'Othman', 'en' => 'Maya'] as $locale => $name) {
+            $this->premiumVoice(['language' => $locale, 'gender' => $locale === 'ar' ? 'male' : 'female', 'display_name' => $name,
+                'internal_voice_id' => $locale.'-Example-HD-'.$name, 'provider_voice_id' => $name]);
+            $text = html_entity_decode(strip_tags((string) $this->docs($locale)->getContent()));
+            preg_match_all('#"preview_url":\s*"?(null|https?:[^"\s]+)#', $text, $found);
+            $this->assertNotEmpty($found[1], "The example voice is on the page ({$locale}).");
+            foreach (array_unique($found[1]) as $address) {
+                $this->assertStringContainsString($locale.'-'.strtolower($name).'.mp3', $address);
+                $this->assertFileExists(public_path(ltrim((string) parse_url($address, PHP_URL_PATH), '/')));
+            }
+        }
+    }
+
+    public function test_an_example_voice_without_a_clip_gives_no_sound_address(): void
+    {
+        $this->premiumVoice(['display_name' => 'Nobody Recorded']);
+        $text = html_entity_decode(strip_tags((string) $this->docs('en')->getContent()));
+
+        $this->assertMatchesRegularExpression('#"preview_url":\s*null#', $text);
+        $this->assertStringNotContainsString('/media/voice-previews/', $text);
+    }
+
     public function test_a_resource_with_no_endpoint_on_the_page_is_left_out(): void
     {
         $endpoints = [

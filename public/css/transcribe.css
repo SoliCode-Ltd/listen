@@ -12,7 +12,6 @@
 .tr-section .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tr-section [hidden] { display: none !important; }
 .tr-studio { margin-bottom: 0; }
-.tr-rule-action { margin-top: .8rem !important; }
 
 /* ---------- Three ways in ---------- */
 .tr-drop { cursor: default; }
@@ -620,8 +619,8 @@ html[dir="rtl"] .tr-ledger tr.is-leaving { transform: translateX(-10px); }
   .tr-usage-item span { font-size: .72rem; }
   .tr-usage-item strong { font-size: .88rem; }
 }
-/* The smallest phones: the three buttons keep their one row without their icons. */
-@media (max-width: 359px) { .tr-section .tr-option svg { display: none; } }
+/* Narrow phones: the three buttons keep their one row without their icons. */
+@media (max-width: 389px) { .tr-section .tr-option svg { display: none; } }
 
 /* Phones: every menu here (the language a text is shown in, downloads) opens in the sheet from the foot of
    the screen that every list to choose from opens in (components/scripts: ListenSheet), rows as tall as

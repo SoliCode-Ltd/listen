@@ -38,7 +38,7 @@ class DemoSpeechToTextTest extends TestCase
             ->assertSee('data-tr-studio', false)
             ->assertSee('js/transcribe.js', false)
             ->assertSee('css/transcribe.css', false)
-            ->assertSee(__('transcribe.page.free_text', ['length' => '1 min']), false);
+            ->assertSee(__('transcribe.page.free_text', ['length' => '1 minute']), false);
     }
 
     public function test_a_second_account_in_the_same_browser_is_told_its_free_try_is_used(): void
@@ -52,6 +52,6 @@ class DemoSpeechToTextTest extends TestCase
 
         $this->withCredentials()->withCookies(['listen_demo_device' => 'browser_demo_stt_0123456789abcdefg'])
             ->actingAs($second)->getLocalizedRoute('dashboard')->assertOk()
-            ->assertSee(__('transcribe.page.used_text'), false);
+            ->assertSee('<h2>'.__('transcribe.page.used_title').'</h2>', false);
     }
 }

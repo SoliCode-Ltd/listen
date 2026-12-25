@@ -175,9 +175,42 @@ return [
         'month_used' => 'You have kept :count new designed voice this month, the most your plan allows. More come with your next credit month.|You have kept :count new designed voices this month, the most your plan allows. More come with your next credit month.',
         'line_needed' => 'Type the line the voice should say, or let Listen write it for you.',
         'line_too_long' => 'The line can be up to :max characters.',
+        'idea_short' => 'Write a few words about the voice, or leave the box empty and Listen will write it for you.',
         'enhance_failed' => 'We could not write a description right now. Please try again, or write your own.',
         'network' => 'The connection dropped. Please try again.',
         'demo_used' => 'You’ve had your free Voice Design try. Choose a plan with Voice Design to design more.',
+    ],
+
+    // What "Write it for me" starts from on an empty box, by the language and the voice chosen: adults, nobody real.
+    'ideas' => [
+        'ar' => [
+            'female' => [
+                'A calm Syrian teacher in her forties who explains patiently',
+                'A confident Gulf newsreader, a woman presenting the evening news',
+                'A warm Tunisian grandmother telling a story',
+                'A cheerful young Egyptian woman sharing a quick recipe',
+            ],
+            'male' => [
+                'An Iraqi storyteller, a man with a deep, quiet voice',
+                'A witty Moroccan seller, a man in a busy market',
+                'An energetic Saudi fitness coach, a man in his thirties',
+                'A kind Lebanese doctor, a man who puts patients at ease',
+            ],
+        ],
+        'en' => [
+            'female' => [
+                'A calm British audiobook narrator, a woman in her fifties',
+                'A cheerful American podcast host, a woman in her thirties',
+                'A warm Irish tour guide, a woman with a smile in her voice',
+                'A bright Australian flight attendant, a woman in her forties',
+            ],
+            'male' => [
+                'A British documentary narrator, a man with a deep voice',
+                'A fast, lively American radio host, a man in his thirties',
+                'An old Scottish sailor, a man with a gravelly voice',
+                'A calm Canadian meditation coach, a man in his forties',
+            ],
+        ],
     ],
 
     // Characters to start from: shown in both languages; an Arabic page puts the Arabic ones first.

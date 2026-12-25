@@ -342,6 +342,39 @@ html[dir="rtl"] .dub-toggle input:checked + .dub-switch::after { transform: tran
 .dub-rule li { display: grid; gap: .15rem; padding: .7rem .85rem; border-radius: 12px; background: var(--surface); border: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .dub-rule li b { font-size: .95rem; }
 .dub-rule li span { font-size: .9rem; color: color-mix(in oklab, var(--text) 72%, var(--muted)); }
+/* A tool the plan does not include (components/plan-invite): what is free now, and the way to the plans. */
+.pi-card {
+  container-type: inline-size;
+  margin: 0 0 1.5rem;
+  border: 1px solid color-mix(in oklab, var(--a) 20%, var(--line));
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.pi-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .2rem 1rem; padding: 1.1rem 1.2rem; }
+.pi-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: color-mix(in oklab, var(--a) 12%, transparent); color: var(--a); }
+.pi-mark svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pi-words { min-width: 0; }
+.page-card .pi-words h2, .pi-words h2 { margin: 0; font-size: 1.08rem; font-weight: 800; line-height: 1.45; }
+.pi-words p { text-wrap: balance; text-wrap: pretty; margin: .1rem 0 0; font-size: .95rem; line-height: 1.6; color: color-mix(in oklab, var(--text) 74%, var(--muted)); }
+.pi-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: .5rem 1.35rem;
+  border: 1.5px solid color-mix(in oklab, var(--a) 45%, var(--line)); border-radius: 999px;
+  color: var(--accent-text, var(--a)); font-size: .95rem; font-weight: 700; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.pi-btn:hover { border-color: var(--a); background: color-mix(in oklab, var(--a) 8%, transparent); }
+.pi-card.is-strong .pi-btn { border-color: transparent; background: var(--a); color: #fff; }
+.pi-card.is-strong .pi-btn:hover { background: color-mix(in oklab, var(--a) 88%, #000); }
+.pi-btn:focus-visible { outline: 3px solid color-mix(in oklab, var(--a) 45%, transparent); outline-offset: 2px; }
+@container (max-width: 520px) {
+  .pi-row { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }
+  /* While something is free the way to the plans is a line under the words: the tool stays in view. */
+  .pi-btn { grid-column: 2; justify-self: start; margin-bottom: -.5rem; padding: 0; border-color: transparent; border-radius: 8px; text-decoration: underline; text-underline-offset: 4px; }
+  .pi-btn:hover { border-color: transparent; background: none; }
+  .pi-card.is-strong .pi-btn { grid-column: 1 / -1; justify-self: stretch; margin: .75rem 0 0; padding: .5rem 1.35rem; border-radius: 999px; text-decoration: none; }
+}
 .dub-ledger { margin-top: 2.2rem; padding-top: 2rem; border-top: 1px solid color-mix(in oklab, var(--line) 80%, transparent); }
 .page-card .dub-ledger h2, .dub-ledger h2 { margin: 0 0 .35rem; font-size: 1.4rem; font-weight: 800; line-height: 1.3; }
 .dub-ledger > p { margin: 0 0 1.1rem; color: color-mix(in oklab, var(--text) 70%, var(--muted)); font-size: .98rem; line-height: 1.6; }

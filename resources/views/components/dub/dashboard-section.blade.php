@@ -74,19 +74,12 @@
           <li><b>{{ __('ui.dub.rule_failed') }}</b><span>{{ __('ui.dub.rule_failed_value') }}</span></li>
         </ul>
       </div>
-    @else
-      <div class="dub-rule">
-        <strong class="dub-rule-title">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
-          {{ __('ui.dub.upgrade_title') }}
-        </strong>
-        {{-- A paid plan without dubbing has no free dub; a free account its one free dub, still to try or made. --}}
-        <p>{{ match ($dub['state']) {
-            'closed' => __('ui.dub.upgrade_text_closed'),
-            'used' => __('ui.dub.upgrade_text_used'),
-            default => __('ui.dub.upgrade_text'),
-        } }}</p>
-      </div>
+    @elseif($dub['state'] === 'free')
+      {{-- Any other state has the studio's own panel below: what stands in the way, and the way on. --}}
+      <x-plan-invite :title="__('ui.dub.free_title')" :text="__('ui.dub.free_text')"
+        :url="\App\Support\VideoDubbing::cheapestPlan() ? route('pricing') : null">
+        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></svg>
+      </x-plan-invite>
     @endif
 
     {{-- What a dub costs is above: the studio shows only what the chosen video will use. --}}

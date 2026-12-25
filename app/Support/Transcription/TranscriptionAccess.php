@@ -252,4 +252,10 @@ final class TranscriptionAccess
             'url' => rescue(fn () => route('billing.page', ['plan' => $plan->slug]), route('pricing'), false),
         ];
     }
+
+    /** Whether a plan on sale has it: where the way to the plans leads. Never inside the Listen app, where plans are not sold. */
+    public static function onSale(): bool
+    {
+        return ! InApp::hidesPlans() && self::nextPlanThatFits(null) !== null;
+    }
 }

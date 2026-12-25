@@ -34,6 +34,7 @@
       'csrf' => csrf_token(),
       'csrfUrl' => route('dashboard.csrf-token'),
       'palettes' => \App\Support\Orbs::PALETTES,
+      'ideas' => __('voice_design.ideas'),
       'i18n' => [
           'take' => __('voice_design.take_label', ['n' => ':n']),
           'take_sample' => __('voice_design.take_sample'),
@@ -47,6 +48,7 @@
           'design' => __('voice_design.design_button'),
           'writing' => __('voice_design.writing'),
           'write_for_me' => __('voice_design.write_for_me'),
+          'idea_short' => __('voice_design.errors.idea_short'),
           'cost' => __('voice_design.summary_cost_value', ['credits' => ':credits']),
           'demo_cost' => __('voice_design.summary_demo_cost_value', ['count' => ':count']),
           'takes_count' => [1 => trans_choice('voice_design.takes_count', 1), 2 => trans_choice('voice_design.takes_count', 2), 3 => trans_choice('voice_design.takes_count', 3)],

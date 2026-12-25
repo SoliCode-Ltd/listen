@@ -101,16 +101,20 @@
         </div>
       </div>
     @else
-      <div class="dub-rule">
-        <strong class="dub-rule-title">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
-          {{ __('transcribe.page.upgrade_title') }}
-        </strong>
-        <p>{{ $account['free_try'] ? __('transcribe.page.free_text', ['length' => \App\Support\Transcription\Minutes::format((int) $account['free_try_seconds'])]) : __('transcribe.page.used_text') }}</p>
-        @if($account['upgrade']['url'])
-          <p class="tr-rule-action"><a class="btn btn-primary" href="{{ $account['upgrade']['url'] }}">{{ $account['upgrade']['plan'] ? __('transcribe.page.get_plan', ['plan' => $account['upgrade']['plan']]) : __('transcribe.page.see_plans') }}</a></p>
-        @endif
-      </div>
+      @php
+        $plans = \App\Support\Transcription\TranscriptionAccess::onSale();
+        $inWords = fn (int $seconds): string => \App\Support\Transcription\Minutes::words($seconds);
+      @endphp
+      <x-plan-invite :title="__('transcribe.page.'.match (true) { $account['free_try'] => 'free_title', $account['free_day_full'] => 'day_full_title', default => 'used_title' })"
+        :text="match (true) {
+          $account['free_try'] => __('transcribe.page.free_text', ['length' => $inWords((int) $account['free_try_seconds'])]),
+          $account['free_day_full'] => __('transcribe.page.day_full_text'),
+          default => $plans ? __('transcribe.page.used_text') : null,
+        }"
+        :url="$plans ? route('pricing') : null" :strong="! $account['free_try'] && ! $account['free_day_full']"
+        :used="$account['free_try'] ? ['title' => __('transcribe.page.used_title'), 'text' => $plans ? __('transcribe.page.used_text') : null] : null">
+        <svg viewBox="0 0 24 24"><path d="M4 10v4M7.5 7v10M11 4.5v15M14.5 9H20M14.5 12.5H20M14.5 16H18"/></svg>
+      </x-plan-invite>
     @endif
 
     {{-- The box: add audio, see what it will use, start it. --}}
@@ -160,7 +164,7 @@
             </span>
             <span class="dub-drop-limits">
               <span>{{ __('transcribe.page.formats') }}</span>
-              <span>{{ __('transcribe.page.longest', ['length' => $trLongest]) }}</span>
+              <span>{{ __('transcribe.page.longest', ['length' => \App\Support\Transcription\Minutes::words((int) $account['max_file_seconds'])]) }}</span>
               <span>{{ __('transcribe.page.size', ['mb' => $trMaxMb]) }}</span>
             </span>
           </div>
