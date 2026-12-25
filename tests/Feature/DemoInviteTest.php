@@ -22,7 +22,7 @@ class DemoInviteTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const CARD = 'data-demo-invite>';
+    private const CARD = '<section class="demo-invite" data-demo-invite>';
 
     protected function setUp(): void
     {
@@ -40,9 +40,17 @@ class DemoInviteTest extends TestCase
 
         $this->assertSame(2, substr_count($page->getContent(), self::CARD));
         $page->assertSee(__('ui.demo_invite.title'))
-            ->assertSee('<strong dir="ltr">300</strong>', false)
-            ->assertSee('href="'.route('demo.page').'#text-to-speech"', false)
-            ->assertSee('listen_demo_text')
+            ->assertSee('<strong dir="ltr" data-free-left>300</strong>', false)
+            // One way to it: the Overview leads to the studio, and the studio makes the voice itself.
+            ->assertSee('<a class="demo-invite-go" href="#generateVoiceSection" data-dashboard-go="generateVoiceSection">', false)
+            ->assertSee('js/demo-device.js', false)
+            // One message at the button: the free characters it counts, never "0 credits".
+            ->assertSee('<span id="charLimit">300</span>', false)
+            ->assertSee(__('ui.demo_invite.generate_button'))
+            ->assertSee(json_encode(route('demo.preview')), false)
+            // Downloading needs a plan, as on the demo page.
+            ->assertSee('data-download-notice="freeDownload"', false)
+            ->assertDontSee('id="creditLive"', false)
             ->assertDontSee('class="plan-showcase-note"', false)
             // The plans stay on the Overview, under it.
             ->assertSee('id="packOffer"', false);
@@ -57,7 +65,7 @@ class DemoInviteTest extends TestCase
 
         $invite = DemoInvite::for($user);
         $this->assertSame([870, 1000, 87, true], [$invite['left'], $invite['limit'], $invite['percent'], $invite['started']]);
-        $this->studio($user)->assertSee(__('ui.demo_invite.title_started'))->assertSee('<strong dir="ltr">870</strong>', false);
+        $this->studio($user)->assertSee(__('ui.demo_invite.title_started'))->assertSee('<strong dir="ltr" data-free-left>870</strong>', false);
         // The demo page says the same.
         $this->assertSame(870, $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk()->viewData('demoQuota')['total_remaining_chars']);
     }
@@ -69,7 +77,9 @@ class DemoInviteTest extends TestCase
 
         $this->studio($user)
             ->assertDontSee(self::CARD, false)
-            ->assertDontSee('listen_demo_text')
+            ->assertDontSee('js/demo-device.js', false)
+            ->assertSee('id="creditLive"', false)
+            ->assertSee(__('ui.dashboard.generate_voice_now'))
             ->assertSee('class="plan-showcase-note"', false)
             ->assertSee(__('ui.pack.showcase_note'));
     }
@@ -110,7 +120,7 @@ class DemoInviteTest extends TestCase
 
         $invite = DemoInvite::for($user);
         $this->assertSame([800, 300], [$invite['left'], $invite['longest']]);
-        $this->studio($user)->assertSee('.length <= 300;', false);
+        $this->studio($user)->assertSee('let maxCharsPerRequest = 300;', false);
     }
 
     public function test_the_studio_still_opens_when_the_free_characters_cannot_be_read(): void
@@ -120,14 +130,29 @@ class DemoInviteTest extends TestCase
         $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('class="plan-showcase-note"', false);
     }
 
-    public function test_the_demo_page_reads_the_text_the_studio_sends(): void
+    public function test_the_studio_and_the_demo_page_send_the_same_device_and_fields(): void
     {
         $user = $this->member();
-        $page = $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk();
+        $demo = $this->actingAs($user)->getLocalizedRoute('demo.page')->assertOk()->assertSee('ListenDemoDevice?.headers()', false);
+        $studio = $this->studio($user)->assertSee('ListenDemoDevice?.headers()', false);
 
-        $page->assertSee("localStorage.getItem('listen_demo_text')", false)->assertSee('kept?.member === '.$user->id, false);
-        $this->assertStringContainsString("tts: '#text-to-speech'", file_get_contents(public_path('js/studio-modes.js')));
-        $this->studio($user)->assertSee("localStorage.setItem('listen_demo_text'", false)->assertSee('member: '.$user->id, false);
+        // The studio's form is read by the demo's address: the fields have one name on both pages.
+        foreach (['target_language', 'voice_key', 'dialect', 'performance_style', 'emotion', 'speed', 'pitch', 'translate', 'keep_words', 'is_dialogue', 'dialogue_speakers[0][voice]'] as $name) {
+            $demo->assertSee('name="'.$name.'"', false);
+            $studio->assertSee('name="'.$name.'"', false);
+        }
+        foreach (['demo.blade.php', 'dashboard.blade.php'] as $view) {
+            $this->assertStringNotContainsString("headers['X-Client-FP']", file_get_contents(resource_path('views/'.$view)));
+        }
+    }
+
+    public function test_a_member_who_has_not_confirmed_their_email_finds_the_notice_in_the_studio(): void
+    {
+        $user = $this->member();
+        $this->studio($user)->assertDontSee('id="verifyEmailNotice"', false);
+        $user->forceFill(['email_verified_at' => null])->save();
+
+        $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee(self::CARD, false);
     }
 
     public function test_the_card_is_in_arabic_on_the_arabic_site(): void

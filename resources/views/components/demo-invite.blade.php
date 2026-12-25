@@ -1,6 +1,7 @@
-{{-- The studio's invitation to the free demo (App\Support\DemoInvite): shown to a member without credits
-     while free characters are left there. What they have typed in the studio goes with them. --}}
-@props(['invite'])
+{{-- The dashboard's invitation to a free voice (App\Support\DemoInvite): for a member without credits while
+     free characters are left. On the Overview it leads to the studio; in the studio ($here) it stands above
+     the form that uses them, so it has no button. --}}
+@props(['invite', 'here' => false])
 @once
   <style>
     .demo-invite {
@@ -11,6 +12,7 @@
       background: linear-gradient(115deg, color-mix(in oklab, var(--a) 15%, var(--surface)), color-mix(in oklab, var(--a) 4%, var(--surface)) 70%);
     }
     html[dir="rtl"] .demo-invite { background: linear-gradient(245deg, color-mix(in oklab, var(--a) 15%, var(--surface)), color-mix(in oklab, var(--a) 4%, var(--surface)) 70%); }
+    .demo-invite[hidden] { display: none; }
     .demo-invite-main { display: flex; align-items: center; gap: 1.2rem; min-width: 0; }
     .demo-invite-faces { display: flex; flex: none; }
     .demo-invite-faces img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid var(--surface); background: var(--surface2); }
@@ -61,13 +63,15 @@
   </div>
   <div class="demo-invite-side">
     <div>
-      <div class="demo-invite-left"><span>{{ __('ui.demo_invite.left') }}</span><strong dir="ltr">{{ number_format($invite['left']) }}</strong></div>
-      <div class="demo-invite-track" aria-hidden="true"><i style="width: {{ $invite['percent'] }}%"></i></div>
+      <div class="demo-invite-left"><span>{{ __('ui.demo_invite.left') }}</span><strong dir="ltr" data-free-left>{{ number_format($invite['left']) }}</strong></div>
+      <div class="demo-invite-track" aria-hidden="true"><i style="width: {{ $invite['percent'] }}%" data-free-bar></i></div>
     </div>
-    <a class="demo-invite-go" href="{{ route('demo.page') }}#text-to-speech" data-demo-invite-go>
-      <span class="demo-invite-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      {{ __('ui.demo_invite.button') }}
-    </a>
+    @unless($here)
+      <a class="demo-invite-go" href="#generateVoiceSection" data-dashboard-go="generateVoiceSection">
+        <span class="demo-invite-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        {{ __('ui.demo_invite.button') }}
+      </a>
+    @endunless
     <a class="demo-invite-plans" href="{{ route('pricing') }}">{{ __('ui.demo_invite.plans') }}</a>
   </div>
 </section>

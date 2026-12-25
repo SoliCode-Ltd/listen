@@ -150,11 +150,16 @@ class DashboardController extends Controller
             $preferredProvider = VoiceCatalog::preferredProviderForTier($planTier);
             $tierCatalog = $catalogByTier[$planTier] ?? VoiceCatalog::publicCatalog($planTier, $preferredProvider);
         }
+        // The demo's free characters, while any are left: the studio makes a voice with them before it speaks of plans.
+        // Should working it out fail, the page is as it was without it.
+        $demoInvite = $planShowcase
+            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
+            : null;
         // Free credits wait for a confirmed email (App\Support\EmailVerification): say so,
         // with a button for a new link, while there are free credits to spend.
-        $verifyEmail = ! $planShowcase
+        $verifyEmail = ($demoInvite !== null || (! $planShowcase
             && $usageSnapshot['mode'] === 'monthly'
-            && (int) $usageSnapshot['remaining_chars'] > 0
+            && (int) $usageSnapshot['remaining_chars'] > 0))
             && EmailVerification::requiredForFreeUse($request->user())
                 ? ['address' => (string) $request->user()->email, 'sent' => EmailVerificationMailer::linkSentRecently($request->user())]
                 : null;
@@ -251,11 +256,7 @@ class DashboardController extends Controller
                     : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
-            // Free characters still waiting in the demo: the studio leads there before it speaks of plans.
-            // Should working it out fail, the page is as it was without it.
-            'demoInvite' => $planShowcase
-                ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
-                : null,
+            'demoInvite' => $demoInvite,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(
@@ -272,7 +273,8 @@ class DashboardController extends Controller
             'planTierLabel' => VoiceTier::label($planTier),
             'planChars' => $planChars,
             'giftChars' => $giftChars,
-            'maxCharsPerRequest' => PlanUsageGuard::maxCharsPerRequest($activePlan),
+            // While there are free characters to use, the text box counts those.
+            'maxCharsPerRequest' => $demoInvite['longest'] ?? PlanUsageGuard::maxCharsPerRequest($activePlan),
             'planRequests' => $requestsUnlimited ? null : $planRequests,
             'requestsUnlimited' => $requestsUnlimited,
             'usageCharsPercent' => $usageCharsPercent,

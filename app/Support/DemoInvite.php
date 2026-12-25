@@ -7,15 +7,16 @@ use App\Support\InApp\InApp;
 use Illuminate\Http\Request;
 
 /**
- * The studio's invitation to the free demo, for a member who has no credits to
- * spend in the studio but still has free characters in the demo. Until 24
- * December 2026 the website's studio asked them to choose a plan and never
- * said that their free voice was one page away (the apps already did).
+ * Free characters used in the studio itself, for a member who has no credits to
+ * spend there but still has the demo's free characters. Until 24 December 2026
+ * the website's studio only asked them to choose a plan, and never said that
+ * their free voice was one page away (the apps already did).
  *
- * The free characters stay on the demo page, and are not given again here:
- * that page is where one person's allowance is counted across their accounts.
- * The demo also knows the device once it has been opened there, so for a second
- * account that has not opened it yet the card can show more than the demo then gives.
+ * They are the demo's own characters, not more of them: the studio sends the text
+ * to the same address as the demo page (HomeController::preview), with the same
+ * device (public/js/demo-device.js), so one person's accounts still share one
+ * allowance. The device is known once it has been sent, so for a second account
+ * the card can show more until they start writing; then the true number is shown.
  */
 final class DemoInvite
 {

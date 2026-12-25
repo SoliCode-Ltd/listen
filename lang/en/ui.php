@@ -1158,12 +1158,15 @@ return [
     'demo_invite' => [
         'title' => 'Your first voice is on us',
         'title_started' => 'You still have free characters',
-        'body' => 'Write your text and hear it in the premium voice in the free demo, with every voice, dialect and emotion. No card needed.',
+        'body' => 'Write your text and hear it right away in a premium voice, with every voice, dialect and emotion. No card needed.',
         'left' => 'Free characters left',
         'button' => 'Try it free now',
         'plans' => 'Or see the plans',
-        'generate' => 'Your free characters are waiting in the demo. Your text goes with you: choose a speaker there and listen.',
-        'generate_long' => 'Your free characters are waiting in the demo, but your text is longer than it takes (:count characters). It goes with you to shorten there, or choose a plan to make all of it.',
+        'unit' => 'free characters',
+        'estimate' => '≈ :duration of audio',
+        'used_up' => 'You have used all your free characters. Choose a plan to keep making voices.',
+        'too_long' => 'A free voice can have up to :count characters now. Shorten your text, or choose a plan to make all of it.',
+        'see_plans' => 'See the plans',
         'generate_button' => 'Make it for free',
     ],
     'demo' => [
