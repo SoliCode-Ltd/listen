@@ -356,7 +356,7 @@ html[dir="rtl"] .dub-toggle input:checked + .dub-switch::after { transform: tran
 .pi-mark svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pi-words { min-width: 0; }
 .page-card .pi-words h2, .pi-words h2 { margin: 0; font-size: 1.08rem; font-weight: 800; line-height: 1.45; }
-.pi-words p { text-wrap: pretty; margin: .1rem 0 0; font-size: .95rem; line-height: 1.6; color: color-mix(in oklab, var(--text) 74%, var(--muted)); }
+.pi-words p { text-wrap: balance; text-wrap: pretty; margin: .1rem 0 0; font-size: .95rem; line-height: 1.6; color: color-mix(in oklab, var(--text) 74%, var(--muted)); }
 .pi-btn {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: .5rem 1.35rem;

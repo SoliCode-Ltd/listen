@@ -1093,7 +1093,7 @@ html[lang="ar"] .vs-tb-group { letter-spacing: 0; font-size: .8rem; }
 /* Another language's speakers on their way (js/voice-studio.js: voicesChanged). */
 .vs-lib-grid.is-changing { opacity: .25; pointer-events: none; transition-duration: .14s; }
 /* Why the text's own language will be read, when another was chosen without translation. */
-.vs-lang-note { margin: 0; padding: .8rem 1.2rem; color: color-mix(in oklab, var(--text) 78%, var(--muted)); font-size: .88rem; line-height: 1.65; }
+.vs-lang-note { margin: 0; padding: .8rem 1.3rem; color: color-mix(in oklab, var(--text) 78%, var(--muted)); font-size: .88rem; line-height: 1.65; }
 .vs-lang-note[hidden] { display: none; }
 .vs-voice {
   position: relative;
@@ -1371,7 +1371,7 @@ html[dir="ltr"] .vs-setbar .vs-pick-value { padding-inline-end: 0; }
 .vs-setbar-studio > :not([hidden]) { display: flex; flex-direction: column; }
 .vs-setbar .vs-select { display: grid; flex: 1; }
 .vs-setbar .vs-pick { flex: 1 0 auto; }
-@container (max-width: 365px) { .vs-setbar .vs-pick-desc { display: none; } }
+@container (max-width: 369px) { .vs-setbar .vs-pick-desc { display: none; } }
 @container (max-width: 279px) {
   .vs-setbar .vs-pick { padding: .45rem .55rem .45rem .6rem; gap: .5rem; }
   html[dir="rtl"] .vs-setbar .vs-pick { padding: .45rem .6rem .45rem .55rem; }
@@ -1410,6 +1410,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 
 @media (max-width: 480px) {
   .vs-setbar { gap: .75rem; padding: .9rem; }
+  .vs-lang-note { padding-inline: .9rem; }
   .vs-setbar .vs-select-button,
   .vs-setbar .vs-pick { min-height: 52px; }
   .vs-setbar .vs-pick { padding: .4rem .5rem .4rem .55rem; gap: .45rem; }
@@ -1419,6 +1420,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 /* Narrower still, the names take the room of their pictures; the smallest phones show the name alone. */
 @media (max-width: 419px) {
   .vs-setbar { gap: .65rem; padding: .7rem; }
+  .vs-lang-note { padding-inline: .7rem; }
   .vs-setbar .vs-pick,
   html[dir="rtl"] .vs-setbar .vs-pick { padding-inline: .5rem .3rem; gap: .4rem; }
   .vs-setbar .vs-select-button,
@@ -1428,6 +1430,7 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 }
 @media (max-width: 389px) {
   .vs-setbar { gap: .55rem; padding: .65rem; }
+  .vs-lang-note { padding-inline: .65rem; }
   .vs-setbar .vs-pick,
   html[dir="rtl"] .vs-setbar .vs-pick { padding-inline: .35rem .2rem; gap: .3rem; }
   .vs-setbar .vs-pick-value { font-size: .75rem; }
