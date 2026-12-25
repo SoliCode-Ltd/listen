@@ -25,9 +25,9 @@ use Symfony\Component\HttpFoundation\Response;
  * second of video, up to its number of videos a month and its longest video,
  * and gets the copy without the mark.
  *
- * studio() is everything the dubbing studio shows a visitor (on its own page,
- * in the demo and on the dashboard): what they may do now and why not,
- * what they have left, and the studio's choices.
+ * studio() is everything the dubbing studio shows a visitor (on its own page
+ * and on the dashboard): what they may do now and why not, what they have
+ * left, and the studio's choices.
  */
 final class VideoDubbing
 {
@@ -45,7 +45,7 @@ final class VideoDubbing
         return in_array($value, [self::AUDIENCE_EVERYONE, self::AUDIENCE_OFF], true) ? $value : self::AUDIENCE_PREVIEW;
     }
 
-    /** Off: no page, no studio in the demo or the dashboard, and no dubbed video to watch or download. */
+    /** Off: no page, no studio on the dashboard, and no dubbed video to watch or download. */
     public static function off(): bool
     {
         return self::audience() === self::AUDIENCE_OFF;

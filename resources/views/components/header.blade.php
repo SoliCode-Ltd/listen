@@ -89,7 +89,7 @@
     $onVoices = $currentRoute === 'samples';
     $onAccount = in_array($currentRoute, ['app.plan', 'app.upgrade', 'app.consent', 'account.delete', 'contact'], true) || str_starts_with($currentRoute, 'legal.');
     // Where the app's studio is for this member (InApp::studioUrl).
-    $appTabLinks[] = ['key' => 'studio', 'href' => \App\Support\InApp\InApp::studioUrl(auth()->user()), 'label' => __('agents.switch_studio'), 'on' => ! $onAgents && ! $onVoices && ! $onAccount,
+    $appTabLinks[] = ['key' => 'studio', 'href' => \App\Support\InApp\InApp::studioUrl(), 'label' => __('agents.switch_studio'), 'on' => ! $onAgents && ! $onVoices && ! $onAccount,
       'icon' => '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/>'];
     if ($agentsOpen) {
       $appTabLinks[] = ['key' => 'agents', 'href' => route('voice-agents.index'), 'label' => __('agents.switch_agents'), 'on' => $onAgents,

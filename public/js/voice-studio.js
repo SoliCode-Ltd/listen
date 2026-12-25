@@ -695,7 +695,7 @@
   }
 
   // ---------- Saving from the panel (favourite voices, pronunciations) ----------
-  // The page's form token, read when sent: the dashboard renews its own; the demo's form has none.
+  // The page's form token, read when sent: the dashboard renews its own.
   function pageToken(meta) {
     var node = document.querySelector('meta[name="csrf-token"]') || document.querySelector('input[name="_token"]');
     return (node ? (node.content || node.value || '') : '') || meta.token || '';

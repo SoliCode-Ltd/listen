@@ -1,6 +1,6 @@
 /*
- * Voice Design (components/voice-design/studio.blade.php): the dashboard's section and the
- * demo's tab. Uses the pages' colour tokens (--surface, --surface2, --line, --text, --muted,
+ * Voice Design (components/voice-design/studio.blade.php): the dashboard's section.
+ * Uses the page's colour tokens (--surface, --surface2, --line, --text, --muted,
  * --a, --b), so it follows light and dark themes, and logical properties, so Arabic mirrors it.
  * One control height, one label style and one spacing step for every field.
  */
