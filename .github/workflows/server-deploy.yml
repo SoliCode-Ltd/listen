@@ -85,6 +85,10 @@ name: Server deploy
 #            texts of the last 90 days fared, and PHP's memory and time errors
 #            in the app's logs (counts, times and code lines, never a text).
 #            Prints member ids only.
+#   release-errors: read-only (READ ONLY database session). The kinds of error in
+#            the app's logs since the last deploy, beside the time before it, and
+#            the names of saved texts that still speak of the free demo page. Never
+#            a message, a member or a saved text (scripts/support/release_errors.php).
 #   wording-blocks: read-only. Re-checks the accounts the wording rule blocked
 #            by itself against today's word list and rule (member ids and words
 #            only, never a text). wording-blocks-apply unblocks the accounts
@@ -435,7 +439,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-dry, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, release-errors, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-dry, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -854,6 +858,11 @@ jobs:
           if [ "$MODE" = chatgpt-ads-check ]; then
             if [ -n "$CUSTOMER" ]; then printf '%s' "$CUSTOMER" | grep -qE '^cus_[A-Za-z0-9]+$' || { echo "customer must look like cus_..."; exit 1; }; fi
             tool chatgpt_ads_check.php | $S "$FIND; CUSTOMER='$CUSTOMER' php"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
+          if [ "$MODE" = release-errors ]; then
+            tool release_errors.php | $S "$FIND; php"
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
