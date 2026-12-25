@@ -80,14 +80,15 @@
   overflow-wrap: break-word;
   word-break: normal;
   color: transparent;
-  unicode-bidi: plaintext;
+  /* Runs the way the text box does (js/voice-studio.js gives both the same dir), or the colours leave their words. */
+  unicode-bidi: isolate;
   text-align: start;
   /* Text boxes do not inherit the site's font-size-adjust; the copy behind
      must not either, or it renders narrower and the colours drift off the tags. */
   font-size-adjust: none;
   font-kerning: auto;
 }
-html[lang="ar"] .tag-editor-backdrop { direction: rtl; text-align: right; }
+.tag-editor-backdrop[dir="auto"] { unicode-bidi: plaintext; }
 .tag-editor-backdrop mark {
   color: transparent;
   border-radius: 6px;
@@ -1087,7 +1088,13 @@ html[lang="ar"] .vs-tb-group { letter-spacing: 0; font-size: .8rem; }
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  transition: opacity .2s ease;
 }
+/* Another language's speakers on their way (js/voice-studio.js: voicesChanged). */
+.vs-lib-grid.is-changing { opacity: .25; pointer-events: none; transition-duration: .14s; }
+/* Why the text's own language will be read, when another was chosen without translation. */
+.vs-lang-note { margin: -.2rem 0 0; padding: 0 1.2rem 1rem; color: color-mix(in oklab, var(--text) 78%, var(--muted)); font-size: .88rem; line-height: 1.65; }
+.vs-lang-note[hidden] { display: none; }
 .vs-voice {
   position: relative;
   display: flex;
@@ -1315,7 +1322,7 @@ html[lang="ar"] .vs-tb-group { letter-spacing: 0; font-size: .8rem; }
   .vs-lib-tab svg, .vs-lib-tab small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .vs-voice { transition: none; }
+  .vs-voice, .vs-lib-grid { transition: none; }
   .vs-voice.is-loading .vs-voice-ring { animation: none; }
 }
 @media (max-width: 480px) {

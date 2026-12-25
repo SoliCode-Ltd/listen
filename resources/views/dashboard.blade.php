@@ -665,8 +665,7 @@
     html[dir="rtl"] .perf-section textarea {
       font-family: var(--font-body);
     }
-    html[lang="ar"] input[name="title"],
-    html[lang="ar"] textarea[name="content"] {
+    html[lang="ar"] input[name="title"] {
       direction: rtl;
       text-align: right;
     }
@@ -2499,6 +2498,7 @@
                   </select>
                 </div>
               </x-voice-studio.setbar>
+              <p class="vs-lang-note" id="languageNote" role="status" data-pattern="{{ __('ui.dashboard.language_follows_text', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" hidden></p>
               {{-- "Keep my words exactly" (components/voice-studio/keep-words): under the dialect. --}}
               @unless($featureLocks['studio'] ?? null)
                 <x-voice-studio.keep-words :checked="$prefillKeepWords" />
@@ -3672,6 +3672,12 @@
       preferredVoiceKeyByLanguage[normalizeLanguage(language)] = selectedVoiceKey;
     }
 
+    // The member's own voice speaks every language, so it stays chosen when the language changes.
+    function keepOwnVoice(language) {
+      const selectedVoiceKey = String(voiceSelect?.value || '').trim();
+      if (/^(cloned|designed)_/.test(selectedVoiceKey)) preferredVoiceKeyByLanguage[normalizeLanguage(language)] = selectedVoiceKey;
+    }
+
     function cleanSpeakerLabel(value) {
       return String(value || '')
         .replace(/^\++\s*/, '')
@@ -4082,6 +4088,48 @@
       preferredVoiceKeyByLanguage[lang] = String(voiceSelect.value || '').trim();
     }
 
+    // The language of what is said: tags such as [whispering] or <ضحكة> are directions, not words.
+    function textLanguage(value) {
+      const text = String(window.ListenDialogue?.words(value) ?? value);
+      const said = text.replace(/<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]/g, ' ');
+      return detectSourceLanguage(/\p{L}/u.test(said) ? said : text);
+    }
+
+    // Without translation the voices follow the text as it comes, so nothing changes any more when the
+    // button is pressed: at once for a ready or pasted text, at a pause while typing. An English word
+    // or two may open an Arabic text, so for those it waits until the box is left.
+    let followTextTimer = 0;
+    const languageNote = document.getElementById('languageNote');
+    function followText() {
+      clearTimeout(followTextTimer);
+      if (languageNote) languageNote.hidden = true;
+      if (!syncLanguageToCurrentTextWhenTranslationOff()) return;
+      dialogueMode?.settle();
+      refreshCreditLive();
+    }
+    contentInput?.addEventListener('input', function(event) {
+      clearTimeout(followTextTimer);
+      const typing = /^(insertText|insertCompositionText|insertLineBreak|insertReplacementText|delete|history)/.test(String(event.inputType || ''));
+      if (!typing) { followText(); return; }
+      followTextTimer = setTimeout(function() {
+        const words = String(contentInput.value || '').match(/\p{L}{2,}/gu) || [];
+        if (words.length >= 3 || textLanguage(contentInput.value) === 'ar') followText();
+      }, 600);
+    });
+    contentInput?.addEventListener('change', followText);
+    // Another language chosen for a text that will not be translated: said here, before the button is pressed.
+    function noteOtherLanguage() {
+      clearTimeout(followTextTimer); // their choice stands until they write again
+      if (!languageNote) return;
+      const text = String(contentInput?.value || '').trim();
+      const written = textLanguage(text);
+      const chosen = normalizeLanguage(targetLanguage?.value);
+      languageNote.hidden = !text || isTranslateEnabled() || textFitsLanguage(written, chosen);
+      if (!languageNote.hidden) {
+        languageNote.textContent = languageNote.dataset.pattern.replaceAll(':written', languageLabel(written)).replaceAll(':chosen', languageLabel(chosen));
+      }
+    }
+
     function syncLanguageToCurrentTextWhenTranslationOff(fallbackLanguage = null) {
       if (!targetLanguage || !contentInput || isTranslateEnabled()) return false;
       const text = String(contentInput.value || '').trim();
@@ -4091,13 +4139,14 @@
         const currentLanguage = normalizeLanguage(targetLanguage.value);
         if (currentLanguage === fallback) return false;
         rememberCurrentVoiceSelection(currentLanguage);
+        keepOwnVoice(fallback);
         targetLanguage.value = fallback;
         renderVoiceOptions();
         renderDialectOptions();
         applyStudioDefaults();
         return true;
       }
-      const sourceLanguage = detectSourceLanguage(window.ListenDialogue?.words(text) ?? text);
+      const sourceLanguage = textLanguage(text);
       const currentLanguage = normalizeLanguage(targetLanguage.value);
       if (textFitsLanguage(sourceLanguage, currentLanguage)) return false;
       // Without translation the voice reads the text as written: follow its language
@@ -4105,6 +4154,7 @@
       const sourceOption = Array.from(targetLanguage.options || []).find((opt) => opt.value === sourceLanguage);
       if (!sourceOption || sourceOption.disabled) return false;
       rememberCurrentVoiceSelection(currentLanguage);
+      keepOwnVoice(sourceLanguage);
       targetLanguage.value = sourceLanguage;
       renderVoiceOptions();
       renderDialectOptions();
@@ -4118,6 +4168,7 @@
       const desiredLanguage = normalizeLanguage(preferredTranslateLanguage);
       if (currentLanguage === desiredLanguage) return false;
       rememberCurrentVoiceSelection(currentLanguage);
+      keepOwnVoice(desiredLanguage);
       targetLanguage.value = desiredLanguage;
       renderVoiceOptions();
       renderDialectOptions();
@@ -5809,6 +5860,7 @@
       renderDialectOptions();
       applyStudioDefaults();
       refreshCreditLive();
+      noteOtherLanguage();
     });
     voiceSelect?.addEventListener('change', function() {
       rememberCurrentVoiceSelection();
@@ -5831,6 +5883,7 @@
         syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage));
       }
       dialogueMode?.settle();
+      noteOtherLanguage();
       updateTranslateHint();
     });
     // "Keep my words exactly": remembered on this browser; a reused voice keeps what it was made with.
@@ -5977,6 +6030,7 @@
       studioLabel: pageLocale === 'ar' ? 'الأصوات المتاحة' : 'Available Voices',
     });
     targetLanguage?.addEventListener('change', function () { dialogueMode?.refresh(); });
+    followText(); // a text the page came back with
 
     // One column: the chosen voice above the text; a tap scrolls to the library.
     (function () {

@@ -1261,6 +1261,7 @@ return [
         'upgrade_to_plan' => 'متاح في :plan',
         'upgrade_to_unlock' => 'متاح في الباقات الأعلى',
         'speaker' => 'المتحدث',
+        'language_follows_text' => 'نصّك :written، فسيقرؤه صوت :written. لتسمعه بصوت :chosen فعّل «:translate».',
         'translate_before_speaking' => 'ترجمة قبل النُطق',
         'translate_enabled_hint' => 'سيتم ترجمة النص تلقائياً إلى لغة الصوت المحددة.',
         'translate_disabled_hint' => 'سيتم نُطق النص كما هو باللغة المحددة.',
