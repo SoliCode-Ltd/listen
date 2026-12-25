@@ -15,6 +15,7 @@ use App\Support\UsageSnapshot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -108,7 +109,7 @@ class AppShellController extends Controller
         $agreedAt = $request->user()->getAttribute(AiConsent::COLUMN);
 
         return view('app.consent', [
-            'agreedOn' => $agreedAt ? \Illuminate\Support\Carbon::parse($agreedAt)->locale(app()->getLocale())->translatedFormat('j F Y') : null,
+            'agreedOn' => $agreedAt ? Carbon::parse($agreedAt)->locale(app()->getLocale())->translatedFormat('j F Y') : null,
         ]);
     }
 
