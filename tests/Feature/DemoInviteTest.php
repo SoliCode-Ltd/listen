@@ -12,6 +12,7 @@ use App\Services\PlanAccessService;
 use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\TtsService;
+use App\Support\Auth\DeviceCookie;
 use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
 use App\Support\FreeAllowance;
@@ -137,6 +138,35 @@ class DemoInviteTest extends TestCase
         $this->app->bind(DemoRewardLedgerService::class, fn () => throw new \RuntimeException('It cannot be read.'));
 
         $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('id="choosePlanBtn" href="'.route('pricing').'">', false);
+    }
+
+    public function test_the_studio_leaves_the_same_browser_id_as_the_demo_page(): void
+    {
+        $user = $this->member();
+
+        $this->assertNotNull($this->studio($user)->getCookie(DeviceCookie::NAME));
+        $this->assertNotNull($this->actingAs($user)->getLocalizedRoute('demo.page')->getCookie(DeviceCookie::NAME));
+        // The app's link that signs a member in on the phone's browser leaves it too.
+        $this->assertNotNull($this->get('/app/continue?to=/')->getCookie(DeviceCookie::NAME));
+        // A browser that has one keeps it.
+        $this->assertNull($this->withCookie(DeviceCookie::NAME, str_repeat('a', 48))->actingAs($user)->getLocalizedRoute('dashboard')->getCookie(DeviceCookie::NAME));
+    }
+
+    public function test_the_studio_asks_for_the_true_number_as_it_opens(): void
+    {
+        $html = $this->studio($this->member())->getContent();
+
+        $this->assertStringContainsString('askFreeVoice('.json_encode(route('demo.quota')), $html);
+        $this->assertStringNotContainsString("contentInput?.addEventListener('focus'", $html);
+    }
+
+    public function test_every_notice_about_the_free_characters_has_the_same_card(): void
+    {
+        $html = $this->studio($this->member())->getContent();
+
+        foreach (['freeTooLong', 'freeUsedUp', 'freeDownload'] as $id) {
+            $this->assertMatchesRegularExpression('/<div class="free-note" id="'.$id.'"[^>]*\shidden/', $html);
+        }
     }
 
     public function test_the_studio_and_the_demo_page_send_the_same_device_and_fields(): void

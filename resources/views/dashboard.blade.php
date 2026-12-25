@@ -1563,6 +1563,9 @@
     .vs-editor-foot .char-counter.is-free.danger .char-counter-text b { color: var(--text); }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-track span { background: var(--warning, #f59e0b); }
     .vs-editor-foot [hidden] { display: none !important; }
+    #formMessage.is-free { justify-self: stretch; }
+    /* On phones the free voice's counter, button and card share one even margin. */
+    @media (max-width: 720px) { html .vs-editor-foot.vs-editor-foot:has(.is-free) { padding-inline: 1rem; } }
     .char-counter-over { display: inline-block; margin-inline: .4rem; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in oklab, #F0B04A 18%, var(--surface)); color: #F0B04A; font-size: .78rem; font-weight: 700; }
     html[data-theme="light"] .char-counter-over { background: #FFF4E0; color: #9A5B00; }
     /* Waiting for a shorter text: a plain button, not a faded purple one. */
@@ -5407,7 +5410,6 @@
       'confirm_email' => __('ui.demo_invite.confirm_email'),
     ]) }};
     let freeCharsLeft = {{ (int) $demoInvite['left'] }};
-    let freeQuotaAsked = false;
 
     async function askFreeVoice(url, body) {
       const device = (await window.ListenDemoDevice?.headers()) || {};
@@ -5525,12 +5527,10 @@
 
     contentInput?.addEventListener('input', checkFreeLength);
     checkFreeLength();
-    // Another account of theirs may have used some: the true number is asked for once they start.
-    contentInput?.addEventListener('focus', async () => {
-      if (freeQuotaAsked) return;
-      freeQuotaAsked = true;
+    // Another account of theirs may have used some: the true number is asked for as the page opens, as on the demo page.
+    (async () => {
       try { showFreeQuota((await askFreeVoice(@json(route('demo.quota')), new FormData())).data?.quota); } catch (error) { /* the voice asks again */ }
-    });
+    })();
     // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).
     document.querySelector('.verify-email-form')?.addEventListener('submit', () => {
       try { if (contentInput?.value.trim()) sessionStorage.setItem(studioDraftKey, JSON.stringify({ content: contentInput.value, title: '' })); } catch (error) {}

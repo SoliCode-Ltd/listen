@@ -27,6 +27,7 @@ use App\Services\VoiceCloningService;
 use App\Support\AudioEffects;
 use App\Support\AudioFiles;
 use App\Support\AudioUrl;
+use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
 use App\Support\DemoInvite;
@@ -341,10 +342,14 @@ class DashboardController extends Controller
             'voiceCloningMaxUploadMb' => VoiceCloningService::maxUploadSizeMb(),
         ]);
 
+        $response = response($page);
         // A new developer API key is on this page once: the browser must not keep a copy.
-        return session()->has('new_api_key_plain')
-            ? response($page)->header('Cache-Control', 'no-store, private')
-            : $page;
+        if (session()->has('new_api_key_plain')) {
+            $response->header('Cache-Control', 'no-store, private');
+        }
+
+        // The free voice is made here too: the browser is known the way the demo page knows it.
+        return DeviceCookie::attach($request, $response);
     }
 
     public function queue(Request $request)

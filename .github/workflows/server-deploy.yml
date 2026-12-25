@@ -187,6 +187,13 @@ name: Server deploy
 #            (scripts/support/dialogue_test.php). A request for each turn from
 #            the speech quota staging shares with live: only when the owner has
 #            said yes.
+#   free-voice-test: staging only. One free voice made in the studio, by a member
+#            the script makes and deletes again: the studio and the demo page must
+#            open with the same free characters and go down by exactly the text's
+#            length, a longer text must be refused, and a second account in the
+#            same browser must get no new allowance. MAKES ONE SHORT VOICE from
+#            the speech quota staging shares with live: only when the owner has
+#            said yes (scripts/support/free_voice_test.php).
 #   content-check: makes no audio and changes nothing. Asks the reading of a
 #            text's meaning (the content check that refuses sexual content before
 #            a voice is made) for real, on the server's own text model. Input
@@ -426,7 +433,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -976,6 +983,16 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
+          if [ "$MODE" = free-voice-test ]; then
+            [ "$TARGET" = staging ] || { echo "free-voice-test runs on staging only"; exit 1; }
+            failed=0
+            mkdir -p free-voice-test
+            tool free_voice_test.php | $S "$FIND; php" || failed=1
+            $S "$FIND; cat storage/app/listen-deploy/free-voice-test/voice.audio 2>/dev/null" > free-voice-test/voice.audio || true
+            [ -s free-voice-test/voice.audio ] || rm -f free-voice-test/voice.audio
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = keep-words-test ]; then
             printf '%s' "$MEMBER" | grep -qE '^(clean|(dry|make):(sample|[0-9]+(,[0-9]+){0,4}))$' || { echo "member must be dry:<voice ids>, make:<voice ids> or clean"; exit 1; }
             failed=0
@@ -1335,6 +1352,14 @@ jobs:
         with:
           name: dialogue-test
           path: dialogue-test/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Keep the free voice with the run
+        if: always() && inputs.mode == 'free-voice-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-voice-test
+          path: free-voice-test/
           if-no-files-found: ignore
           retention-days: 3
       - name: Keep the test design's takes with the run

@@ -15,8 +15,8 @@ use Illuminate\Http\Request;
  * They are the demo's own characters, not more of them: the studio sends the text
  * to the same address as the demo page (HomeController::preview), with the same
  * device (public/js/demo-device.js), so one person's accounts still share one
- * allowance. The device is known once it has been sent, so for a second account
- * the card can show more until they start writing; then the true number is shown.
+ * allowance. The device is known once the page has sent it, so the studio asks for
+ * the true number as soon as it opens, as the demo page does.
  */
 final class DemoInvite
 {

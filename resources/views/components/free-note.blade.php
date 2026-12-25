@@ -29,8 +29,9 @@
     @media (max-width: 560px) {
       .free-note { flex-wrap: wrap; gap: .75rem; padding: .8rem; }
       .free-note-text { flex: 1 1 calc(100% - 40px - .75rem); }
-      .free-note-go { min-height: 38px; margin-inline-start: calc(40px + .75rem); }
-      .free-note-go.is-main { flex: 1 1 100%; min-height: 44px; margin: 0; border-radius: 12px; font-size: .92rem; }
+      .free-note-text b { font-size: .9rem; text-wrap: balance; }
+      .free-note-text span { text-wrap: pretty; }
+      .free-note-go { flex: 1 1 100%; min-height: 44px; border-radius: 12px; font-size: .92rem; }
     }
   </style>
 @endonce
