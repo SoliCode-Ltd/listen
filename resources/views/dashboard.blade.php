@@ -1561,7 +1561,7 @@
     .vs-editor-foot .editor-counters:has(.free-line:not([hidden])) { flex: 1 1 18rem; min-width: 0; }
     .free-line { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.6; }
     .free-line b { color: var(--text); font-weight: 700; }
-    .free-line a { color: var(--accent-text, var(--brand-accent)); font-weight: 700; text-decoration: none; }
+    .free-line a { color: var(--accent-text, var(--brand-accent)); font-weight: 700; text-decoration: none; display: inline-block; }
     .free-line a:hover { text-decoration: underline; }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-text b { color: var(--text); }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-track span { background: var(--warning, #f59e0b); }
