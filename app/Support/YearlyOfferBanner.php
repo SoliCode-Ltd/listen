@@ -41,7 +41,7 @@ final class YearlyOfferBanner
      * studio and the account pages never show it.
      */
     public const ROUTES = [
-        'home', 'pricing', 'samples', 'demo.page', 'agents-landing', 'browsers-extension.page',
+        'home', 'pricing', 'samples', 'agents-landing', 'browsers-extension.page',
         'contact', 'developers', 'seo.*',
     ];
 
