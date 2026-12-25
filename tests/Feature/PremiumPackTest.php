@@ -635,6 +635,49 @@ class PremiumPackTest extends TestCase
             ->assertDontSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false);
     }
 
+    public function test_a_pack_holders_numbers_are_the_packs_everywhere_and_follow_each_voice(): void
+    {
+        $user = $this->member();
+        $this->paidPurchase($user);
+        $packs = app(CharPackService::class);
+        // 5,000 of the pack used before this credit period, 2,100 in it: the box tells this period's use.
+        $packs->reserve($user->id, 5000);
+        $this->travelTo(\App\Support\CreditPeriod::current($user->id)['ends_at']->copy()->addDay());
+        CharPackWallet::query()->where('user_id', $user->id)->update(['expires_at' => now()->addDays(10)]);
+        // Nothing used yet in the new period: no box, and no link to it.
+        $this->assertFalse(\App\Support\CreditUsage::hasUse(\App\Support\CreditUsage::for($user)));
+        $packs->reserve($user->id, 2100);
+        (new AudioGeneration())->forceFill(['user_id' => $user->id, 'input_text' => 'Hello', 'target_language' => 'en', 'status' => 'done', 'billable_chars' => 5, 'billed_to_pack' => true, 'duration_seconds' => 140])->save();
+
+        $usage = \App\Support\CreditUsage::for($user);
+        $this->assertSame(['pack', 12900, 2100, 0], [$usage['mode'], $usage['left'], $usage['parts']['studio']['credits'], $usage['parts']['other']['credits']]);
+        $ends = now()->addDays(10);
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+            $date = $ends->copy()->locale($locale)->translatedFormat('j F Y');
+            $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk()
+                // "Credit usage": what is left of the pack, not of the free plan, and a bar of the two (2,100 of 15,000).
+                ->assertSee(__('usage.left').' <b>12,900</b>', false)
+                ->assertSee('<i class="is-studio" style="--w: 14%"></i>', false)
+                // The two sentences of the pack are marked, so that the page fills them in again after each voice.
+                ->assertSee('<p  data-credits-pack="'.__('ui.pack.offer_has_pack_body', ['date' => $date]).'" >'.__('ui.pack.offer_has_pack_body', ['count' => '12,900', 'date' => $date]).'</p>', false)
+                ->assertSee('data-credits-pack="'.__('ui.pack.meter_text').'" data-pack-total="20000" >'.__('ui.pack.meter_text', ['remaining' => '12,900', 'total' => '20,000']).'</span>', false)
+                ->assertDontSee('data-credits-line="', false);
+            $this->assertStringContainsString(__('usage.left').' <b>12,900</b>', (string) $this->getJson($this->localizedRoute('dashboard.usage-breakdown'))->assertOk()->json('html'));
+        }
+
+        // The voice that uses up the pack: its reply already tells what is left as a reload would: the free plan's 10,000 and a gift's 700.
+        \App\Support\CreditPeriod::counter($user->id)->forceFill(['bonus_chars' => 700])->save();
+        $wallet = CharPackWallet::query()->where('user_id', $user->id)->firstOrFail();
+        $wallet->forceFill(['chars_used' => $wallet->chars_total - 45])->save();
+        $usage = $this->postJsonLocalizedRoute('dashboard.queue', [
+            'content' => 'Hello there',
+            'target_language' => 'en',
+            'voice_key' => VoiceCatalog::keyFromId((int) $this->premiumVoice()->id),
+        ])->assertOk()->json('usage');
+        $this->assertSame(['monthly', 10700], [$usage['mode'], $usage['remaining_chars']]);
+    }
+
     public function test_plan_members_get_no_pack_offer(): void
     {
         $user = $this->member();

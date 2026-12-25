@@ -1,7 +1,8 @@
 {{-- Where the credits went this period, inside the studio's overview and on the Agents page (the
      same credits pay for both): one bar of what used them, each kind with its credits, the calls by
      agent, the written chats, and every item on request. Read from what was charged (App\Support\CreditUsage); Latin
-     digits in both languages; styles in css/usage.css. --}}
+     digits in both languages; styles in css/usage.css. It opens by components/usage/opener, and the
+     studio reads it again after each voice (DashboardController::usageBreakdown). --}}
 @props(['usage', 'agentsOpen' => true, 'perMinute' => null])
 @php
   $u = $usage;
@@ -10,15 +11,17 @@
   $locale = app()->getLocale();
   $minutes = fn (int $s) => trans_choice('usage.minutes', intdiv($s, 60), ['count' => number_format(intdiv($s, 60))]);
   $length = fn (int $s) => $s > 0 ? sprintf('%d:%02d', intdiv($s, 60), $s % 60) : '—';
-  $kinds = array_values(array_filter(['studio', 'agent', 'chat', 'api', 'dub'], fn ($k) => ($k !== 'agent' || $agentsOpen || $u['parts']['agent']['count'] > 0) && ($k === 'studio' || $k === 'agent' || ($u['parts'][$k]['count'] ?? 0) > 0)));
+  $kinds = array_values(array_filter(['studio', 'agent', 'chat', 'api', 'dub', 'other'], fn ($k) => ($k !== 'agent' || $agentsOpen || $u['parts']['agent']['count'] > 0) && ($k === 'studio' || $k === 'agent' || ($u['parts'][$k]['count'] ?? 0) > 0)));
   $replies = fn (int $n) => trans_choice('usage.replies', $n, ['count' => number_format($n)]);
   $usedParts = max(1, array_sum(array_map(fn ($k) => $u['parts'][$k]['credits'], $kinds)));
-  $scale = max(1, $u['total'], $usedParts + $u['left']);
+  // A pack's total holds what was used of it before this period too: its bar is this period's use and what is left.
+  $scale = max(1, $u['mode'] === 'pack' ? 0 : $u['total'], $usedParts + $u['left']);
   $icons = [
     'studio' => '<path d="M3 10v4M7.5 7v10M12 4v16M16.5 7v10M21 10v4"/>',
     'agent' => '<path d="M5.1 3.5h3.1l1.6 4.1-2 1.3a11.3 11.3 0 0 0 5.3 5.3l1.3-2 4.1 1.6v3.1a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.1 5.7a2 2 0 0 1 2-2.2z"/>',
     'api' => '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
     'dub' => '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5v5l4.5-2.5z"/>',
+    'other' => '<path d="M12 3.5l8.5 4.6L12 12.7 3.5 8.1zM4 12.4l8 4.4 8-4.4M4 16.3l8 4.4 8-4.4"/>',
     'chat' => '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L8 20.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
   ];
 @endphp
@@ -106,22 +109,4 @@
     @endif
   </div>
 </section>
-<script>
-  (function () {
-    var box = document.getElementById('usage-breakdown');
-    if (!box) return;
-    function open(scroll) {
-      if (box.hidden) { box.hidden = false; box.classList.add('is-opening'); }
-      if (scroll) box.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-    }
-    document.addEventListener('click', function (e) {
-      var a = e.target.closest && e.target.closest('a[href="#usage-breakdown"]');
-      if (!a) return;
-      e.preventDefault();
-      open(true);
-      if (history.replaceState) history.replaceState(null, '', '#usage-breakdown');
-    });
-    if (location.hash === '#usage-breakdown') open(true);
-  })();
-</script>
 @endif

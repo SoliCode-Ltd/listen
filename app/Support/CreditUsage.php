@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\VideoDub;
 use App\Services\Agents\AgentChats;
 use App\Services\PlanAccessService;
+use App\Support\Agents\AgentAccess;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -21,6 +22,10 @@ final class CreditUsage
     /** Items listed at most on the page. */
     public const ITEMS = 60;
 
+    /** The newest voices, and the calls and chats, read one by one. */
+    private const NEWEST = 500;
+    private const MOST_CALLS = 5000;
+
     /** Whether anything used credits this period (else there is nothing to show, nor a link to it). */
     public static function hasUse(array $usage): bool
     {
@@ -28,8 +33,19 @@ final class CreditUsage
     }
 
     /**
+     * What the box in the studio's overview is drawn with (components/usage/breakdown), for the page
+     * and for its refresh after each voice.
+     *
+     * @return array{usage: array<string, mixed>, agentsOpen: bool, perMinute: int}
+     */
+    public static function box(User $user, ?array $usage = null): array
+    {
+        return ['usage' => $usage ?? self::for($user), 'agentsOpen' => AgentAccess::openTo($user), 'perMinute' => AgentAccess::creditsPerMinute()];
+    }
+
+    /**
      * @return array{period: array{starts_at: Carbon, ends_at: Carbon}, mode: string, total: int, left: int, used: int,
-     *     parts: array<string, array{credits: int, seconds: int, count: int}>, agents: list<array{name: string, credits: int, seconds: int, count: int}>,
+     *     parts: array<string, array{credits: int, seconds: int, count: int, replies: int}>, agents: list<array{name: string, credits: int, seconds: int, count: int}>,
      *     items: list<array{kind: string, title: string, at: Carbon, seconds: int, credits: int}>}
      */
     public static function for(User $user): array
@@ -37,17 +53,22 @@ final class CreditUsage
         $id = (int) $user->id;
         $period = CreditPeriod::current($id);
         $from = $period['starts_at'];
-        $snapshot = UsageSnapshot::for($id, app(PlanAccessService::class)->resolveQuotaPlanForUserId($id), CreditPeriod::counter($id));
+        // By the plan in use, as the studio counts: a pack holder's credits are the pack's, not the free plan's.
+        $plans = app(PlanAccessService::class);
+        $counter = CreditPeriod::counter($id);
+        $snapshot = UsageSnapshot::for($id, $plans->resolveQuotaPlanForUserId($id, $plans->resolveAccessPlanForUserId($id)), $counter);
+        $pack = ($snapshot['mode'] ?? '') === 'pack';
 
-        $audio = AudioGeneration::query()->with('textItem:id,title')
-            ->where('user_id', $id)->where('status', 'done')->where('created_at', '>=', $from)
-            ->latest('id')->limit(500)
-            ->get(AudioGeneration::memberNewestColumns(['id', 'text_item_id', 'api_key_id', 'billable_chars', 'duration_seconds', 'created_at', 'is_dialogue']));
+        $voices = AudioGeneration::query()->where('user_id', $id)->where('status', 'done')->where('created_at', '>=', $from);
+        $audio = (clone $voices)->with('textItem:id,title')
+            ->latest('id')->limit(self::NEWEST)
+            ->get(AudioGeneration::memberNewestColumns(['id', 'text_item_id', 'api_key_id', 'duration_seconds', 'created_at']));
         // No calls before the agents tables exist (a deploy just ahead of its migration).
-        $calls = \App\Support\Agents\AgentAccess::tablesReady() ? AgentConversation::query()->with('agent:id,name')
+        $calls = AgentAccess::tablesReady() ? AgentConversation::query()->with('agent:id,name')
             ->where('user_id', $id)->where('free', false)->whereNotNull('settled_at')->where('started_at', '>=', $from)
-            ->latest('id')->limit(500)
+            ->latest('id')->limit(self::MOST_CALLS)
             ->get(['id', 'agent_id', 'channel', 'credits', 'billed_seconds', 'started_at', 'usage']) : collect();
+        $allCalls = $calls->count() < self::MOST_CALLS;
         // A written chat is not a call: it has replies, not minutes.
         [$chats, $calls] = $calls->partition(fn (AgentConversation $c): bool => AgentChats::isChat($c));
         $dubs = rescue(fn () => VideoDub::query()
@@ -61,7 +82,8 @@ final class CreditUsage
                 'title' => trim((string) ($g->textItem->title ?? '')),
                 'at' => $g->created_at,
                 'seconds' => (int) $g->duration_seconds,
-                'credits' => max(0, (int) $g->billable_chars),
+                // By the audio's length, as it was charged (GenerateAudioJob); billable_chars counts the text's letters.
+                'credits' => Credits::forSeconds((int) $g->duration_seconds),
             ]);
         }
         foreach ($calls as $c) {
@@ -100,6 +122,18 @@ final class CreditUsage
             $of = $items->where('kind', $kind);
             $parts[$kind] = ['credits' => (int) $of->sum('credits'), 'seconds' => (int) $of->sum('seconds'), 'count' => $of->count(), 'replies' => (int) $of->sum('replies')];
         }
+        if ($audio->count() === self::NEWEST) {
+            // More voices than the newest that were read: the sums are of them all.
+            foreach (['studio' => $voices->clone()->whereNull('api_key_id'), 'api' => $voices->clone()->whereNotNull('api_key_id')] as $kind => $all) {
+                $sum = $all->toBase()->selectRaw('count(*) as items, coalesce(sum(duration_seconds), 0) as seconds')->first();
+                $parts[$kind] = ['credits' => Credits::forSeconds((int) $sum->seconds), 'seconds' => (int) $sum->seconds, 'count' => (int) $sum->items] + $parts[$kind];
+            }
+        }
+        // Charged, with no item of its own: Voice Design, what was deleted since, and what is still being
+        // made. So the parts always come to what was used. (A pack keeps no count by period.)
+        $used = max(0, (int) $counter->total_chars);
+        $other = $pack || ! $allCalls ? 0 : max(0, $used - array_sum(array_column($parts, 'credits')));
+        $parts['other'] = ['credits' => $other, 'seconds' => 0, 'count' => $other > 0 ? 1 : 0, 'replies' => 0];
         $agents = $calls->groupBy('agent_id')->map(fn (Collection $rows) => [
             'name' => (string) ($rows->first()->agent->name ?? ''),
             'credits' => (int) $rows->sum('credits'),
@@ -115,7 +149,7 @@ final class CreditUsage
             'mode' => (string) ($snapshot['mode'] ?? 'monthly'),
             'total' => $total,
             'left' => $left,
-            'used' => max(0, (int) ($snapshot['total_chars'] ?? 0)),
+            'used' => $used,
             'parts' => $parts,
             'agents' => $agents,
             'items' => $items->sortByDesc(fn ($i) => $i['at']?->getTimestamp() ?? 0)->take(self::ITEMS)->values()->all(),
