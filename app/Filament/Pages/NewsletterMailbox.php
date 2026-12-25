@@ -289,33 +289,49 @@ class NewsletterMailbox extends Page implements HasForms
     }
 
     /**
-     * Every kind of email that left the site, one line each, with the total last. A kind that is
-     * not counted yet (its database step has not been run) shows a dash, never a nought.
+     * The boxes under "Emails sent": every kind of email, and all of them together. The figures are
+     * ready to show ("–" where nothing can be read), and "by" says which service took the seven days'.
      *
-     * @return array{lines: array<string, array{label: string, day: string, week: string, amazon: string, mailbox: string}>, note: ?string}
+     * @return array{boxes: array<string, array{label: string, icon: string, week: string, day: string, by: list<array{service: string, name: string, emails: string, share: float}>}>, note: string|null}
      */
     public function emailsSent(): array
     {
         $figures = EmailsSent::figures();
-        $labels = [
-            SendingService::SIGN_IN => 'Sign-in',
-            SendingService::ACCOUNT => 'Account',
-            SendingService::NEWSLETTER => 'Newsletters',
-            EmailsSent::REMINDER => 'Checkout reminder',
-            EmailsSent::OTHER => 'Other',
-            'all' => 'All emails',
+        $names = [
+            'all' => ['All emails', 'heroicon-o-envelope'],
+            SendingService::SIGN_IN => ['Sign-in', 'heroicon-o-key'],
+            SendingService::ACCOUNT => ['Account', 'heroicon-o-user-circle'],
+            SendingService::NEWSLETTER => ['Newsletters', 'heroicon-o-megaphone'],
+            EmailsSent::REMINDER => ['Checkout reminder', 'heroicon-o-shopping-cart'],
+            EmailsSent::OTHER => ['Other', 'heroicon-o-ellipsis-horizontal-circle'],
         ];
 
-        $lines = [];
-        foreach ($figures['kinds'] + ['all' => $figures['all']] as $kind => $numbers) {
-            $lines[$kind] = ['label' => $labels[$kind]] + array_map(
-                fn (?int $number): string => $number === null ? '–' : number_format($number),
-                $numbers ?? array_fill_keys(['day', 'week', 'amazon', 'mailbox'], null),
-            );
+        $boxes = [];
+        foreach (['all' => $figures['all']] + $figures['kinds'] as $kind => $numbers) {
+            [$label, $icon] = $names[$kind];
+            $by = [];
+            foreach ([AmazonShare::AMAZON => 'Amazon', AmazonShare::MAILBOX => 'Mailbox'] as $service => $name) {
+                // A service that took none is left out: nothing to read, and no empty piece in the bar.
+                if (($numbers[$service] ?? 0) > 0) {
+                    $by[] = [
+                        'service' => $service,
+                        'name' => $name,
+                        'emails' => number_format($numbers[$service]),
+                        'share' => round(100 * $numbers[$service] / $numbers['week'], 2),
+                    ];
+                }
+            }
+            $boxes[$kind] = [
+                'label' => $label,
+                'icon' => $icon,
+                'week' => $numbers === null ? '–' : number_format($numbers['week']),
+                'day' => $numbers === null ? '–' : number_format($numbers['day']),
+                'by' => $by,
+            ];
         }
 
         return [
-            'lines' => $lines,
+            'boxes' => $boxes,
             'note' => match (true) {
                 ! $figures['counted'] => 'Only newsletters are counted so far: the database step for the other emails has not been run on this server.',
                 $figures['since'] !== null => 'Newsletters were always counted. The other emails are counted since '.$figures['since']->format('j F Y').'.',
