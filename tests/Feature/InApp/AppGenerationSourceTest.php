@@ -54,9 +54,7 @@ class AppGenerationSourceTest extends TestCase
         // A request of the app's that does not carry its name is still the app's (InApp::COOKIE).
         $this->assertSame(GenerationSource::APP, $source(['User-Agent' => self::BROWSER_UA], [InApp::COOKIE => '1']));
         $this->assertSame(GenerationSource::STUDIO, $source(['User-Agent' => self::BROWSER_UA]));
-        // The iPhone app is its own source, by its name or by its cookie (it asks first whether
-        // text may go to the AI provider: this member has agreed).
-        $member->forceFill([\App\Support\InApp\AiConsent::COLUMN => now()])->save();
+        // The iPhone app is its own source, by its name or by its cookie.
         $this->assertSame(GenerationSource::APP_IOS, $source(['User-Agent' => self::IPHONE_APP_UA]));
         $this->assertSame(GenerationSource::APP_IOS, $source(['User-Agent' => self::BROWSER_UA], [InApp::COOKIE => InApp::COOKIE_IOS]));
     }

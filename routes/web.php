@@ -601,10 +601,9 @@ Route::group([
         // Extra credits from the Android app: bought in the phone's browser, signed in.
         Route::get('/app/extra-credits', [AppShellController::class, 'extraCredits'])->middleware('throttle:30,1')->name('app.extra-credits');
         Route::get('/app/signin/done', [AppShellController::class, 'signInDone'])->name('app.signin.done');
-        // The iPhone app's question before a member's text or voice is sent to the AI provider.
-        Route::get('/app/consent', [AppShellController::class, 'consent'])->name('app.consent');
-        Route::post('/app/consent', [AppShellController::class, 'consentAgree'])->middleware('throttle:20,1')->name('app.consent.agree');
-        Route::post('/app/consent/withdraw', [AppShellController::class, 'consentWithdraw'])->middleware('throttle:20,1')->name('app.consent.withdraw');
+        // The old address of a page that is gone; its two buttons too, for a phone that still has it open.
+        Route::match(['get', 'post'], '/app/consent', [AppShellController::class, 'pastConsent'])->name('app.consent');
+        Route::post('/app/consent/withdraw', [AppShellController::class, 'pastConsent'])->name('app.consent.withdraw');
     });
 
     // "Delete my account": a member deletes their own account, on the site and in the apps

@@ -620,6 +620,8 @@ html[dir="rtl"] .tr-ledger tr.is-leaving { transform: translateX(-10px); }
   .tr-usage-item span { font-size: .72rem; }
   .tr-usage-item strong { font-size: .88rem; }
 }
+/* The smallest phones: the three buttons keep their one row without their icons. */
+@media (max-width: 359px) { .tr-section .tr-option svg { display: none; } }
 
 /* Phones: every menu here (the language a text is shown in, downloads) opens in the sheet from the foot of
    the screen that every list to choose from opens in (components/scripts: ListenSheet), rows as tall as

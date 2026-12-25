@@ -1651,6 +1651,11 @@ html[dir="rtl"] .user-dropdown {
   right: auto;
   left: 0;
 }
+/* The smallest phones: the menu is wider than the room beside its button, so it opens past it. */
+@media (max-width: 359px) {
+  .user-dropdown { right: -44px; }
+  html[dir="rtl"] .user-dropdown { right: auto; left: -44px; }
+}
 
 html[dir="rtl"] .custom-audio-play svg {
   margin-left: 0;

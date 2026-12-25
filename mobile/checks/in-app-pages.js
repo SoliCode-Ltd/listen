@@ -30,7 +30,7 @@ const PAGES = IOS ? {
   // A visitor: the pages the sign-in page's menu leads to, and every public address a link could bring into the app.
   guest: ['login', 'register', 'forgot-password', 'voice-samples', 'contact-us', 'privacy-policy', 'terms-of-service', 'cookie-policy',
     '', 'pricing', 'developers', 'voice-agents', 'text-to-speech', 'arabic-dialects', 'browsers-extension', 'free-trial', 'premium-pack'],
-  // The free member has not answered the iPhone app's question yet: it comes first, then they agree.
+  // 'app/consent' is the old address of a question the iPhone app no longer asks: it must end on the dashboard.
   // On live a free member has no monthly credits: the studio works with their free characters, and every way to more is closed in the app.
   // 'demo' is the old address of the free demo page, which every app already installed may still open: it must end on the dashboard.
   free: ['app/consent', 'demo', 'dashboard', 'start', 'app/plan', 'agents', 'agents/new',  'dashboard/voice-cloning', 'dashboard/voice-design',
@@ -66,13 +66,6 @@ const PAGES = IOS ? {
             await page.fill('input[name="email"]', `${who}@example.test`);
             await page.fill('input[name="password"]', 'password-123');
             await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('form:has(input[name="password"]) button[type="submit"]').first().click()]);
-          }
-          // iPhone: the question before a first voice. The free member starts unanswered (so the
-          // question itself is looked at); everyone else has agreed.
-          if (IOS && who !== 'guest') {
-            await page.goto(`${BASE}/${locale}/app/consent`, { waitUntil: 'load' });
-            const button = page.locator(who === 'free' ? 'form[action$="/app/consent/withdraw"] button' : 'form[action$="/app/consent"] button');
-            if (await button.count()) await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), button.first().click()]);
           }
           for (const path of pages) {
             const name = `${who}_${path.replace(/[^a-z0-9]+/gi, '-').replace(/agt-[a-z0-9]+/, 'agent')}_${locale}_${theme}_${w}`;
@@ -116,14 +109,10 @@ const PAGES = IOS ? {
                 return {
                   upgrade: [...document.querySelectorAll('[data-app-upgrade], [data-app-open-web], a[href*="/app/upgrade"], a[href*="/app/continue"]')].filter(shown).length,
                   platform: (text.match(/android|google\s?play|play\s?store|أندرويد|اندرويد|جوجل بلاي|غوغل بلاي/i) || [])[0] || '',
-                  asks: !!document.querySelector('form[action$="/app/consent"] button'),
+                  provider: (text.match(/gemini|google\s?cloud/i) || [])[0] || '',
                 };
               });
               facts.ios = ios;
-              // The question is answered once it has been looked at, so the tools after it open.
-              if (path === 'app/consent' && ios.asks) {
-                await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('form[action$="/app/consent"] button').first().click()]);
-              }
             }
             const problems = [];
             if (!response || response.status() >= 400) problems.push('status ' + (response && response.status()));
@@ -141,8 +130,8 @@ const PAGES = IOS ? {
             if (errors.length) problems.push('JS: ' + errors.join(' | '));
             if (IOS && facts.ios.upgrade) problems.push('UPGRADE OR BROWSER HAND-OVER on iPhone');
             if (IOS && facts.ios.platform) problems.push('NAMES ANOTHER PLATFORM: ' + facts.ios.platform);
-            if (IOS && who === 'free' && path === 'app/consent' && !facts.ios.asks) problems.push('the question before a first voice is missing');
-            if (IOS && path !== 'app/consent' && /\/app\/consent$/.test(facts.url)) problems.push('stopped at the question after agreeing');
+            if (IOS && facts.ios.provider) problems.push('NAMES THE COMPANY BEHIND THE VOICES: ' + facts.ios.provider);
+            if (path === 'app/consent' && facts.url.replace(/#.*/, '') !== `/${locale}/dashboard`) problems.push('the old question ends on ' + facts.url);
             report.push(`${problems.length ? 'PROBLEM' : 'ok     '} ${name} -> ${facts.url}${problems.length ? '\n        ' + problems.join('\n        ') : ''}`);
           }
           await context.close();

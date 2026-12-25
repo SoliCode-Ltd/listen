@@ -107,7 +107,7 @@ class SignInWithListenTest extends TestCase
             ->assertSee($user->email);
 
         $tokens = $this->exchange($clientId, $this->approve($page), $verifier)->assertOk()->json();
-        $this->assertSame(3600, $tokens['expires_in']);
+        $this->assertEqualsWithDelta(3600, $tokens['expires_in'], 5, 'an hour, counted from a moment ago');
         $this->assertNotEmpty($tokens['refresh_token']);
 
         // The app now shows as a connected app, with what a connected app may do.

@@ -40,3 +40,7 @@ public/css/demo-studio.css
 public/css/demo-phone.css
 public/css/studio-modes.css
 public/js/studio-modes.js
+
+# The iPhone app's question before a first voice, taken out at the owner's request on 25 December 2026.
+resources/views/app/consent.blade.php
+app/Support/InApp/AiConsent.php

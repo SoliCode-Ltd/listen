@@ -3,7 +3,6 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\AppShellController;
-use App\Support\InApp\AiConsent;
 use App\Support\InApp\InApp;
 use App\Support\InApp\InAppWording;
 use Closure;
@@ -42,22 +41,6 @@ class InAppMode
 
         $route = (string) $request->route()?->getName();
         $reads = in_array($request->method(), ['GET', 'HEAD'], true) && ! $request->expectsJson();
-
-        // The iPhone app asks before a member's text or voice is sent to the AI provider (AiConsent).
-        if (AiConsent::stands($request)) {
-            if (! $reads) {
-                return response()->json(['ok' => false, 'message' => __('app.consent.needed'), 'consent_url' => route('app.consent')], 403);
-            }
-            // Where agreeing leads. The old demo address only leads on to the dashboard, so the dashboard
-            // itself. A HEAD, which nobody reads, leaves nothing behind.
-            if ($request->isMethod('GET')) {
-                $request->session()->put(AppShellController::CONSENT_INTENDED, $route === 'demo.page'
-                    ? (string) parse_url(AppShellController::localized('dashboard', $pageLanguage ?? InApp::language($request)), PHP_URL_PATH)
-                    : '/'.ltrim($request->getRequestUri(), '/'));
-            }
-
-            return redirect()->route('app.consent');
-        }
 
         if (InApp::hidesPlans($request)) {
             InAppWording::apply();

@@ -123,7 +123,8 @@ What that changed for people today:
 - **Android app:** the offer bar no longer shows inside it, even to a visitor; the empty
   band above the studio's tabs is gone; "Delete my account" works inside the app.
 - **iPhone app:** everything it needs from the site is live and waits for it: the Apple
-  sign-in button, the question before a first voice, links into the app, notifications.
+  sign-in button, links into the app, notifications. (A question before a first voice was
+  live too, until 25 December 2026.)
 
 Checked after the deploy: live answers normally in both languages; the offer bar is on
 the website and in neither app; the Apple button shows in the iPhone app only; the link
@@ -201,8 +202,6 @@ one Google's reviewers use, so each stays clean):
    the `@`, and a strong password you keep.
 2. In the admin panel, give that member the plan that opens every feature, as you did for
    Google's reviewer, and create one voice agent in it (the reviewer is told to open it).
-3. Do not open the studio with it in the iPhone app: it should still be asked the question
-   before a first voice when the reviewer signs in.
 
 Its email and password go in App Review Information (`APP-STORE-LISTING.md`, section 7).
 
@@ -252,8 +251,8 @@ checklist must be done, and the site's side must be live (step 5).
   still insists, the choice is yours: give free members a monthly allowance in the app,
   sell the plans through Apple's payment inside the iPhone app (a large piece of work, and
   Apple keeps 15%), or both. Table 4 of `PRE-SUBMISSION-AUDIT.md` has the detail.
-- **5.1.2 "Who receives the data".** The page before a first voice names the provider and
-  asks for a yes; the notes say where it is.
+- **5.1.2 "Who receives the data".** The app has had no question before a first voice since 25
+  December 2026. If Apple asks for one, see 1.3 of `APPLE-RULES.md`: a site change, no new build.
 - **2.1 "We could not sign in" or "something did not load".** Usually the reviewer's
   account or a server problem at that moment: check the account works, answer, resubmit.
 

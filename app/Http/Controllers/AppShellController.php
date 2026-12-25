@@ -9,13 +9,11 @@ use App\Services\BlockedUserService;
 use App\Services\PlanAccessService;
 use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
-use App\Support\InApp\AiConsent;
 use App\Support\InApp\InApp;
 use App\Support\UsageSnapshot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -40,9 +38,6 @@ class AppShellController extends Controller
 
     /** Places the app can start at by name (/app/start?to=voices), and the page each one is. */
     private const START_PLACES = ['voices' => 'samples', 'agents' => 'voice-agents.index'];
-
-    /** Session key: the page a member was on the way to when the iPhone app asked for their agreement. */
-    public const CONSENT_INTENDED = 'app_consent.intended';
 
     private const SIGN_IN_CHALLENGE = 'app_signin.challenge';
 
@@ -95,43 +90,12 @@ class AppShellController extends Controller
     }
 
     /**
-     * The iPhone app's question before a member's first voice: what is sent to the AI
-     * provider, to whom, and for what (App\Support\InApp\AiConsent). Later, the same page
-     * says when they agreed and lets them take it back.
+     * The iPhone app's old question before a first voice is gone. A phone that still has that
+     * page open, or its address, goes on to the studio whichever button is pressed.
      */
-    public function consent(Request $request): View|RedirectResponse
+    public function pastConsent(): RedirectResponse
     {
-        // The question belongs to the iPhone app; anywhere else there is nothing to ask.
-        if (! InApp::onIphone($request)) {
-            return redirect()->to($this->memberHome(app()->getLocale()));
-        }
-
-        $agreedAt = $request->user()->getAttribute(AiConsent::COLUMN);
-
-        return view('app.consent', [
-            'agreedOn' => $agreedAt ? Carbon::parse($agreedAt)->locale(app()->getLocale())->translatedFormat('j F Y') : null,
-        ]);
-    }
-
-    public function consentAgree(Request $request): RedirectResponse
-    {
-        $user = $request->user();
-        AiConsent::give($user);
-
-        $to = (string) $request->session()->pull(self::CONSENT_INTENDED, '');
-        // Only a page of this site: a path, never an address.
-        if (preg_match('#^/(?![/\\\\])[^\s\\\\]*$#', $to) !== 1) {
-            $to = '';
-        }
-
-        return redirect()->to($to !== '' ? url($to) : $this->memberHome(app()->getLocale()));
-    }
-
-    public function consentWithdraw(Request $request): RedirectResponse
-    {
-        AiConsent::withdraw($request->user());
-
-        return redirect()->route('app.consent');
+        return redirect()->to($this->memberHome(app()->getLocale()));
     }
 
     /**

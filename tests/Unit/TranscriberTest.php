@@ -504,7 +504,7 @@ class TranscriberTest extends TestCase
         $file = sys_get_temp_dir().'/transcriber-bed-'.getmypid().'.wav';
         (new Process([AudioFormats::ffmpegPath(), '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=0.5',
             '-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-filter_complex',
-            '[0:a]aformat=sample_rates=44100:channel_layouts=mono[a];[2:a]aformat=sample_rates=44100:channel_layouts=mono[c];[a][1:a][c]concat=n=3:v=0:a=1[s];anoisesrc=color=pink:amplitude=0.12:sample_rate=44100,atrim=0:4.5[n];[s][n]amix=inputs=2:duration=first:normalize=0[o]',
+            '[0:a]aformat=sample_rates=44100:channel_layouts=mono[a];[2:a]aformat=sample_rates=44100:channel_layouts=mono[c];[a][1:a][c]concat=n=3:v=0:a=1[s];anoisesrc=color=pink:amplitude=0.12:sample_rate=44100:seed=7,atrim=0:4.5[n];[s][n]amix=inputs=2:duration=first:normalize=0[o]',
             '-map', '[o]', $file]))->mustRun();
         $found = Transcriber::softPausesFrom(app(Transcriber::class)->levels(AudioFormats::ffmpegPath(), $file), Transcriber::LEVEL_FRAME);
         @unlink($file);

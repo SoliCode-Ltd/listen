@@ -36,7 +36,7 @@ class DemoOfferTest extends TestCase
         }
         // The studio of a member on the free characters.
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
-        $this->member = User::factory()->create(['email_verified_at' => now(), 'ai_consent_at' => now()]);
+        $this->member = User::factory()->create(['email_verified_at' => now()]);
     }
 
     protected function tearDown(): void

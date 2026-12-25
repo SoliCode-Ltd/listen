@@ -38,13 +38,15 @@ class LegalPagesTest extends TestCase
             ->assertSee('developer API request logs are kept for '.ApiRequestLog::KEEP_DAYS.' days')
             // Deleting is the member's own to do, on its own page; the mailbox is for everything else.
             ->assertSee('You can delete your account, and everything in it, yourself at any time: <a href="'.route('account.delete').'">Delete my account</a>.', false)
-            ->assertSee('you can take it back on your account page there')
             ->assertSee('To access or update your personal information, or for anything else, contact us at')
             ->assertDontSee('not stored permanently')
             ->assertDontSee('according to your plan settings')
+            // The iPhone app asks nothing before a first voice any more.
+            ->assertDontSee('asked for your agreement')
             ->assertDontSee('through your dashboard');
 
         $this->page('ar', 'legal.privacy')
+            ->assertDontSee('موافقتك قبل أول صوت')
             ->assertSee('تاريخ السريان: 25 ديسمبر 2026')
             ->assertSee('ولا نحفظ الصورة أو التسجيل نفسه أبدًا. أما الفيديو والملفات والملفات الصوتية الأخرى فتبقى على واتساب.')
             ->assertSee('أحدُ مزوّدي المعالجة بالذكاء الاصطناعي لدينا مرة واحدة')

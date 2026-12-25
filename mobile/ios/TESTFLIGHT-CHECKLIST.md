@@ -36,15 +36,10 @@ customer's account). Making a few short voices is expected and fine.
 - [ ] On the sign-in page, tap **Continue with Google** twice quickly: one sheet opens, not
       two, and closing it leaves the page usable (the button still works).
 
-## 3. The question before a first voice
+## 3. The first voice
 
-- [ ] The first time you open the **Studio** tab with a member who has not answered, a
-      page asks before anything else: what is sent, who receives it, **Agree and
-      continue** / **Not now**. Both buttons are visible without scrolling.
-- [ ] **Not now** takes you to the Account page; the Studio stays closed and asks again.
-- [ ] **Agree and continue** opens the Studio.
-- [ ] Account tab → **How your text and voice are processed** shows the date you agreed
-      and a way to withdraw.
+- [ ] A new member who opens the **Studio** tab lands in the studio at once: no page asks
+      anything first, and nothing in the app names the company behind the voices.
 
 ## 4. Making and hearing a voice
 
