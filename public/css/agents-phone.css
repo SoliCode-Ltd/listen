@@ -18,7 +18,7 @@
   .ag .ag-head h1,
   .ag .ag-hero-text h1,
   .ag .ag-pane-head h2,
-  .ag .ag-empty h2 { font-size: 1.4rem; line-height: 1.3; }
+  .ag .ag-first-copy h1 { font-size: 1.4rem; line-height: 1.3; }
   .ag .ag-list-head h2,
   .ag .ag-checklist h2,
   .ag .ag-kb-head h2,
@@ -44,7 +44,7 @@
   /* ---------- Text ---------- */
   .ag .ag-home-head p,
   .ag .ag-pane-head p,
-  .ag .ag-empty p,
+  .ag .ag-first-copy > p,
   .ag .ag-empty-state p,
   .ag .ag-design-intro p,
   .ag .ag-live-head p,

@@ -1,32 +1,73 @@
 @include('components.page-head', ['pageTitle' => __('agents.title'), 'page' => 'agents'])
   <link rel="stylesheet" href="{{ asset('css/agents.css') }}?v={{ filemtime(public_path('css/agents.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/usage.css') }}?v={{ filemtime(public_path('css/usage.css')) }}">
+  @if($agents->isEmpty())<link rel="stylesheet" href="{{ asset('css/agents-landing.css') }}?v={{ filemtime(public_path('css/agents-landing.css')) }}">@endif
   <link rel="stylesheet" href="{{ asset('css/agents-phone.css') }}?v={{ filemtime(public_path('css/agents-phone.css')) }}">
 </head>
 <body>
   @include('components.header')
 
-  <main class="ag {{ $agents->isEmpty() ? '' : 'ag-page ag-home' }}" id="agents">
+  <main class="ag ag-page ag-home" id="agents">
     @if($agents->isEmpty())
-      {{-- No agents yet, so no side menu: Studio | Agents above the first step. --}}
-      <x-app-switch current="agents" class="is-solo" />
-      <section class="ag-card ag-empty">
-        <x-orb name="listen" />
-        <h1 class="sr-only">{{ __('agents.title') }}</h1>
-        <h2>{{ __('agents.empty_title') }}</h2>
-        <p>{{ __('agents.empty_text') }}</p>
-        <ol class="ag-flow">
-          @foreach(['business', 'voice', 'talk', 'live'] as $i => $step)
-            <li><b>{{ $i + 1 }}</b>{{ __('agents.steps.'.$step) }}</li>
-          @endforeach
-        </ol>
-        <a class="ag-btn ag-btn-primary ag-btn-lg" href="{{ route('voice-agents.create') }}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ __('agents.empty_cta') }}
-        </a>
-      </section>
-      @if(in_array($balance['state'], ['plan', 'out', 'low'], true))
-        <div style="margin-top:1rem">@include('agents.partials.balance', ['balance' => $balance])</div>
-      @endif
+      @php
+        $planless = $balance['state'] === 'plan';
+        $freeSeconds = (int) $balance['free_test_seconds'];
+      @endphp
+      {{-- No agents yet: the studio's frame, and in it one clear start: what an agent does, the button that
+           makes one, a real call to hear, and the four steps. --}}
+      <div @class(['ag-layout', 'is-alone' => \App\Support\InApp\InApp::hidesPlans()])>
+        <aside class="ag-side">
+          <div class="ag-side-inner">
+            <x-app-switch current="agents" />
+            {{-- Inside the Listen app this page would stand alone in the menu, so there is none. --}}
+            @unless(\App\Support\InApp\InApp::hidesPlans())
+            <nav class="ag-tabs" aria-label="{{ __('agents.title') }}">
+              <a class="ag-tab is-current" href="#agents-start" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>{{ __('agents.menu_start') }}</span></a>
+              <a class="ag-tab" href="{{ route('billing.page') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M3 10h18M7 14.5h4"/></svg><span>{{ __('agents.menu_plan') }}</span></a>
+              <a class="ag-tab" href="{{ route('agents-landing') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/></svg><span>{{ __('agents.menu_guide') }}</span></a>
+            </nav>
+            @endunless
+            @include('agents.partials.side-foot')
+          </div>
+        </aside>
+        <div class="ag-main">
+          <section @class(['ag-home-card ag-first', 'is-alone' => \App\Support\InApp\InApp::hidesPlans()]) id="agents-start">
+            <div class="ag-first-copy">
+              <h1>{{ __('agents.empty_title') }}</h1>
+              <p>{{ __('agents.empty_text') }}</p>
+              <div class="ag-first-go">
+                <a class="ag-btn ag-btn-primary ag-btn-lg" href="{{ route('voice-agents.create') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ __('agents.empty_cta') }}</a>
+                @if($sampleAgent)
+                  <a class="ag-btn ag-btn-lg" href="{{ route('dashboard') }}#voiceAgentSection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg>{{ __('agents.empty_try') }}</a>
+                @endif
+              </div>
+              {{-- A plan without agents: what is free, then the way to every plan, never one of them. --}}
+              @if($planless)
+                <p class="ag-first-note">
+                  <span>{{ $freeSeconds >= 60 && $freeSeconds % 60 === 0 ? trans_choice('agents.empty_free', intdiv($freeSeconds, 60), ['count' => intdiv($freeSeconds, 60)]) : trans_choice('agents.balance.free_test', $freeSeconds, ['count' => number_format($freeSeconds)]) }}</span>
+                  @if($balance['upgrade']['none'])
+                    <span>{{ __($freeSeconds > 0 ? 'agents.balance.state_plan_none' : 'agents.balance.state_plan_none_used') }}</span>
+                  @else
+                    <span>{{ __('agents.empty_live') }} <a href="{{ $balance['upgrade']['url'] }}">{{ __('agents.balance.see_plans') }}</a></span>
+                  @endif
+                </p>
+              @endif
+            </div>
+            <div class="ag-first-call agl"><x-agents.real-call size="hero" :footnote="__('agents_landing.home_note')" /></div>
+            <div class="ag-first-how">
+              <h2>{{ __('agents.empty_steps_title') }}</h2>
+              <ol>
+                @foreach(__('agents.empty_steps') as $step => $line)
+                  <li><b aria-hidden="true">{{ $loop->iteration }}</b><span><strong>{{ __('agents.steps.'.$step) }}</strong><small>{{ $line }}</small></span></li>
+                @endforeach
+              </ol>
+            </div>
+          </section>
+          @if(in_array($balance['state'], ['out', 'low'], true))
+            <div class="ag-first-balance">@include('agents.partials.balance', ['balance' => $balance, 'noAgents' => true])</div>
+          @endif
+        </div>
+      </div>
     @else
       @php
         // Where the credits went: read once, shown only when asked for and only when something was used.
@@ -161,7 +202,23 @@
 
   @include('components.scripts')
   @include('components.orb-script')
+  @if($agents->isEmpty())<script src="{{ asset('js/agents-landing.js') }}?v={{ filemtime(public_path('js/agents-landing.js')) }}" defer></script>@endif
   <script>
+    // On tablets and phones the menu is a strip of tabs: it fades only at an edge with more behind it
+    // (as js/agents.js does on an agent's page).
+    (function () {
+      var bar = document.querySelector('.ag-tabs');
+      if (!bar) return;
+      var edges = function () {
+        var max = bar.scrollWidth - bar.clientWidth, x = Math.abs(bar.scrollLeft);
+        bar.classList.toggle('is-scrolled', max > 2 && x > 2);
+        bar.classList.toggle('is-end', max <= 2 || x >= max - 2);
+      };
+      bar.addEventListener('scroll', edges, { passive: true });
+      window.addEventListener('resize', edges);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(edges);
+      edges();
+    })();
     // The menu follows the page: the lit item is the last section whose top has passed under the header
     // (the first at the top of the page, the last one in view at the bottom); a tap scrolls there.
     (function () {

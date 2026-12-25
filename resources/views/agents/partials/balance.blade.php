@@ -20,11 +20,11 @@
     <span class="ag-balance-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
     <div class="ag-balance-main">
       <h2 id="ag-balance-title">{{ __('agents.balance.title') }}</h2>
-      <p class="ag-balance-plan">{{ $upgrade['plan'] ? __('agents.balance.state_plan', ['plan' => $upgrade['plan']]) : __('agents.balance.state_plan_none') }}</p>
+      <p class="ag-balance-plan">{{ __('agents.balance.state_plan'.($upgrade['none'] ? '_none' : '').($b['free_test_seconds'] > 0 ? '' : '_used')) }}</p>
       <p class="ag-balance-sub">{{ trans_choice('agents.balance.free_test', $b['free_test_seconds'], ['count' => number_format($b['free_test_seconds'])]) }}</p>
     </div>
     @if(! $upgrade['none'])
-      <a class="ag-balance-cta" href="{{ $upgrade['url'] }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>{{ __('agents.balance.upgrade', ['plan' => $upgrade['plan']]) }}</a>
+      <a class="ag-balance-cta" href="{{ $upgrade['url'] }}">{{ __('agents.balance.see_plans') }}</a>
     @else
       <a class="ag-balance-cta" href="{{ route('contact') }}">{{ __('ui.nav.contact') }}</a>
     @endif
@@ -46,7 +46,7 @@
       <div class="ag-balance-bar" aria-hidden="true"><i style="width: {{ $usedPct }}%"></i></div>
       <p class="ag-balance-sub"><span>{{ trans_choice('agents.balance.of_month', $total, ['count' => number_format($total)]) }}</span><span class="ag-balance-dot" aria-hidden="true"> · </span><span>{{ trans_choice('agents.balance.used', $b['used_minutes'], ['count' => number_format($b['used_minutes'])]) }}</span></p>
       @if($state === 'out')
-        <p class="ag-balance-out" role="alert">{{ $b['by_cap'] && $date ? __('agents.balance.state_out_cap', ['count' => number_format($b['cap']), 'date' => $date]) : __('agents.balance.state_out') }}</p>
+        <p class="ag-balance-out" role="alert">{{ ($noAgents ?? false) ? __('agents.balance.state_out_new') : ($b['by_cap'] && $date ? __('agents.balance.state_out_cap', ['count' => number_format($b['cap']), 'date' => $date]) : __('agents.balance.state_out')) }}</p>
       @endif
       <div class="ag-balance-chips">
         <span class="ag-fact"><x-credit-icon /><span class="ag-fact-t"><b class="ag-fact-v">{{ number_format($b['credits_left']) }}</b> <span class="ag-fact-k">{{ __('ui.dashboard.credits_left_suffix') }}</span></span></span>

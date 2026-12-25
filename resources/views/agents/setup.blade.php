@@ -194,9 +194,9 @@
               <button type="button" class="ag-btn ag-btn-primary ag-btn-lg" data-ag-golive-btn>{{ __('agents.live_go') }}</button>
             @else
               {{-- A plan without agents: built and tested, and the way to put it live. --}}
-              <p class="ag-golive-plan">{{ $upgrade['plan'] ? __('agents.balance.state_plan', ['plan' => $upgrade['plan']]) : __('agents.balance.state_plan_none') }}</p>
+              <p class="ag-golive-plan">{{ __($upgrade['none'] ? 'agents.balance.state_plan_none' : 'agents.balance.state_plan') }}</p>
               @unless($upgrade['none'])
-                <a class="ag-btn ag-btn-primary ag-btn-lg" href="{{ $upgrade['url'] }}">{{ __('agents.balance.upgrade', ['plan' => $upgrade['plan']]) }}</a>
+                <a class="ag-btn ag-btn-primary ag-btn-lg" href="{{ $upgrade['url'] }}">{{ __('agents.balance.see_plans') }}</a>
               @endunless
             @endif
           </div>
@@ -240,7 +240,7 @@
         'play' => __('agents.voice_play'), 'pause' => __('agents.voice_pause'), 'pick' => __('agents.voice_pick'), 'recommended' => __('agents.recommended'),
         'talk_heading' => __('agents.talk_heading'), 'error_name' => __('agents.error_name'),
         'voice_renamed' => __('agents.voice_renamed'), 'voice_renamed_female' => \App\Support\Agents\Gendered::line('agents.voice_renamed', true),
-        'balance' => ['upgrade' => __('agents.balance.upgrade')],
+        'balance' => ['see_plans' => __('agents.balance.see_plans')],
       ],
     ];
   @endphp

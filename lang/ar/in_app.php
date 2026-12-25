@@ -9,7 +9,6 @@ return [
     'agents.talk_blocked_plans' => 'باقتك',
     'agents.balance.more' => 'باقتك',
     'agents.balance.see_plans' => 'باقتك',
-    'agents.balance.upgrade' => 'باقتك',
     'agents.missed_more_lines' => 'باقتك',
     'agents.error_plan_test' => 'انتهت دقائق التجربة المجانية، وباقتك لا تشمل الوكلاء.',
     'agents.demo.used_up' => 'استخدمت وقت المكالمات المجاني في تجربتك.',
@@ -98,6 +97,10 @@ return [
     'voice_design.limit_cta' => 'باقتك',
     'voice_design.demo_keep_title' => 'صوت خاص بك',
     'voice_design.demo_keep_cta' => 'باقتك',
+    'agents.balance.state_plan_used' => 'باقتك لا تشمل تشغيل الوكلاء.',
+    'agents.balance.state_plan_none_used' => 'باقتك لا تشمل تشغيل الوكلاء.',
+    'agents.error_plan_live' => 'باقتك لا تشمل تشغيل الوكلاء.',
+    'agents.error_plan_none' => 'باقتك لا تشمل تشغيل الوكلاء.',
     'agents.balance.state_plan_none' => 'باقتك لا تشمل تشغيل الوكلاء. يمكنك بناء وكيل وتجربته الآن.',
     // The app's menu is the bar at the bottom, not the top of the page.
     'agents.start_continue_note' => 'يمكنك التنقل بين الاستوديو والوكلاء في أي وقت، من الشريط أسفل كل صفحة.',
