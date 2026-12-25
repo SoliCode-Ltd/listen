@@ -127,6 +127,8 @@ const PAGES = IOS ? {
             }
             const problems = [];
             if (!response || response.status() >= 400) problems.push('status ' + (response && response.status()));
+            // Too many sign-ins in a minute end on the sign-in page: nothing was looked at then.
+            if (who !== 'guest' && /\/login$/.test(facts.url.replace(/#.*/, ''))) problems.push('NOT SIGNED IN');
             if (path === 'demo' && facts.url.replace(/#.*/, '') !== `/${locale}/dashboard`) problems.push('the old demo address ends on ' + facts.url);
             if (facts.scrollW > facts.vw + 1) problems.push(`sideways scroll ${facts.scrollW}>${facts.vw}`);
             if (facts.cut.length) problems.push('cut off: ' + facts.cut.join(' | '));
