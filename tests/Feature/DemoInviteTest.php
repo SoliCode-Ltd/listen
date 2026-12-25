@@ -300,6 +300,7 @@ class DemoInviteTest extends TestCase
         // Under a minute from the start; and a little over one, with less than a minute left.
         foreach ([[200, 0, '200', '200'], [1000, 150, '850', '1,000']] as [$gift, $used, $left, $total]) {
             $user = $this->member();
+            $this->used($user, 60);
             UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $gift, 'total_chars' => $used]);
             $html = $this->studio($user)
                 ->assertSee('<strong id="usageCreditsLeft">'.$left.'</strong>', false)
@@ -312,6 +313,13 @@ class DemoInviteTest extends TestCase
             $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
             $this->assertStringContainsString('<span class="info-value" dir="ltr">'.$left.'</span>', $settings[0]);
             $this->assertStringNotContainsString(__('ui.pricing.characters_per_month'), $settings[0]);
+            // And the free characters still waiting, as many as are really left; no row once they are used.
+            $free = fn (string $left): string => '<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr">'.$left.'</span>';
+            $this->assertStringContainsString($free('240'), $settings[0]);
+            $this->assertStringNotContainsString(__('ui.pricing.lines.label_demo'), $settings[0]);
+            $this->used($user, 240);
+            $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $this->studio($user)->getContent(), $settings));
+            $this->assertStringNotContainsString(__('ui.demo_invite.left'), $settings[0]);
         }
     }
 

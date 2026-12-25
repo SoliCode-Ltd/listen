@@ -2746,6 +2746,9 @@
           @else
             <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
           @endif
+          @if(($freeCharsLeft ?? 0) > 0)
+            <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr">{{ number_format($freeCharsLeft) }}</span></div>
+          @endif
           @if($packMode && $packEndsOn)
             <div class="info-row"><span class="info-label">{{ __('ui.pack.ends_label') }}</span><span class="info-value">{{ $packEndsOn }}</span></div>
           @endif

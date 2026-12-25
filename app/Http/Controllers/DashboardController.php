@@ -319,9 +319,12 @@ class DashboardController extends Controller
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
                 // The free characters are a row of their own there, with what is really left of them.
                 fn (array $line): bool => ! in_array($line['label'], [
-                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase ? [__('ui.pricing.lines.label_demo')] : []),
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase || $freeMember ? [__('ui.pricing.lines.label_demo')] : []),
                 ], true),
             )),
+            // Beside credits (a gift, a pack): the free characters still waiting for this member, if any.
+            'freeCharsLeft' => $freeMember && $demoInvite === null
+                ? (int) rescue(fn (): int => DemoAllowance::quota($request->user(), $request)['total_remaining_chars'], 0) : 0,
             'jobs' => $jobs,
             'jobRatings' => $jobRatings,
             // Where "Show older voices" goes on from, while there are older ones.
