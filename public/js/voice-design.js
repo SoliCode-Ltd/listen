@@ -670,7 +670,8 @@
           if (note) note.textContent = fmt(t.demo_cost_note, { count: res.estimated_chars || 0 });
         }
         if (res.quota) document.dispatchEvent(new CustomEvent('listen:demo-quota', { detail: res.quota }));
-        if (res.usage) document.dispatchEvent(new CustomEvent('listen:usage', { detail: res.usage }));
+        // The studio's credits left follow at once, as after extra credits are bought.
+        if (res.usage) window.dispatchEvent(new CustomEvent('listen:usage', { detail: { usage: res.usage } }));
       }).catch(function (error) {
         working(false);
         setStage('idle');

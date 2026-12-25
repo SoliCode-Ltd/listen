@@ -14,6 +14,7 @@ use App\Models\UsageCounter;
 use App\Services\Billing\ExtraCredits;
 use App\Services\Billing\RenewalGrace;
 use App\Services\Billing\UnusedCredits;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -136,6 +137,22 @@ final class CreditPeriod
         return is_string($stored) && $stored !== ''
             ? $stored
             : ($generation->created_at?->format('Y-m') ?? now()->format('Y-m'));
+    }
+
+    /**
+     * Leaves out what was charged to a period of the other kind than $key's: a calendar month and a plan's
+     * dates can overlap (a plan that ended this month), and between the two no usage is carried. $column keeps
+     * the period of each row; one without it stays.
+     *
+     * @template T of Builder
+     *
+     * @param  T  $rows
+     * @return T
+     */
+    public static function chargedAlike(Builder $rows, string $column, string $key): Builder
+    {
+        return $rows->where(fn (Builder $q) => $q->whereNull($column)
+            ->orWhere($column, self::followsPlan($key) ? 'like' : 'not like', '%:%'));
     }
 
     /** Since when paid plans' credits follow the plan's dates, or null (calendar months). */

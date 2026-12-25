@@ -270,6 +270,22 @@ class VoiceDesignTest extends TestCase
             ->assertSee(json_encode(__('voice_design.errors.idea_short')), false);
     }
 
+    public function test_the_studios_credits_left_follow_a_design_at_once(): void
+    {
+        $member = $this->member($this->designPlan);
+        $this->fakeEngine();
+        $reply = $this->actingAs($member)->postJsonLocalizedRoute('voice-design.design', $this->designInput())->assertOk();
+        $this->assertSame((int) $this->designPlan->monthly_chars - $reply->json('charged_credits'), $reply->json('usage.remaining_chars'));
+        $this->assertSame('monthly', $reply->json('usage.mode'));
+
+        // Told where the studio listens, and in the form it reads (as after extra credits are bought).
+        $told = "window.dispatchEvent(new CustomEvent('listen:usage', { detail: { usage: ";
+        $this->assertStringContainsString($told.'res.usage } }))', (string) file_get_contents(public_path('js/voice-design.js')));
+        $this->assertStringContainsString($told.'data.usage } }))', (string) file_get_contents(resource_path('views/components/extra-credits-dialog.blade.php')));
+        $this->getLocalizedRoute('dashboard')->assertOk()
+            ->assertSee("window.addEventListener('listen:usage', (event) => updateUsagePanel(event.detail?.usage));", false);
+    }
+
     public function test_the_members_own_line_is_spoken_without_writing_one(): void
     {
         $member = $this->member($this->designPlan);

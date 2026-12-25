@@ -194,7 +194,7 @@
       </div>
 
       {{-- Where the credits went: calls by agent, and the studio's audio (the same credits). --}}
-      @if($hasUse)<div class="ag-usage"><x-usage.breakdown :usage="$creditUse" :per-minute="\App\Support\Agents\AgentAccess::creditsPerMinute()" /></div>@endif
+      @if($hasUse)<div class="ag-usage"><x-usage.breakdown :usage="$creditUse" :per-minute="\App\Support\Agents\AgentAccess::creditsPerMinute()" /><x-usage.opener /></div>@endif
         </div>
       </div>
     @endif

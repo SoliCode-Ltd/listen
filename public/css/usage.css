@@ -9,6 +9,7 @@
   --k-chat: #D97706;
   --k-api: #1E88E5;
   --k-dub: #0E9F6E;
+  --k-other: #64748B;
   --k-left: color-mix(in srgb, var(--line) 70%, transparent);
   --us-r: 20px;
   max-width: 1080px;
@@ -19,7 +20,7 @@
 }
 /* Inside the studio's overview and the Agents page: the host page sets the width. */
 .us.us-embed { max-width: none; margin: 0; padding: 0; scroll-margin-top: 96px; }
-html[data-theme="dark"] .us, html:not([data-theme]) .us { --k-agent: #F472B6; --k-chat: #FBBF24; --k-api: #5AA9F0; --k-dub: #34C38F; }
+html[data-theme="dark"] .us, html:not([data-theme]) .us { --k-agent: #F472B6; --k-chat: #FBBF24; --k-api: #5AA9F0; --k-dub: #34C38F; --k-other: #94A3B8; }
 .us *, .us *::before, .us *::after { box-sizing: border-box; }
 .us h1, .us h2, .us h3, .us p { margin: 0; }
 
@@ -60,6 +61,7 @@ html[dir="rtl"] .us-bar i + i { box-shadow: inset -2px 0 0 var(--surface); }
 .us .is-chat { --k: var(--k-chat); }
 .us .is-api { --k: var(--k-api); }
 .us .is-dub { --k: var(--k-dub); }
+.us .is-other { --k: var(--k-other); }
 .us .is-left { --k: var(--k-left); }
 .us-bar i, .us-legend i, .us-item > i { background: var(--k); }
 
@@ -88,11 +90,17 @@ html[dir="rtl"] .us-agents li i { background-position: 100% 0, 0 0; }
 .us-note { margin-top: 1rem !important; color: var(--muted); font-size: .84rem; line-height: 1.7; }
 
 /* Every item. */
-.us-table-wrap { overflow-x: auto; margin-inline: -.2rem; }
+.us-table-wrap { overflow-x: auto; }
 .us-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-.us-table th { padding: 0 .6rem .6rem; color: var(--muted); font-size: .78rem; font-weight: 700; text-align: start; white-space: nowrap; }
+.us-table th { padding: .35rem .6rem .6rem; color: var(--muted); font-size: .78rem; font-weight: 700; text-align: start; white-space: nowrap; }
 .us-table td { padding: .7rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }
 .us-table .is-num { text-align: end; font-variant-numeric: tabular-nums; }
+/* The studio's page has a style of its own for tables (a grey head, lines at the sides): not in this list. */
+.us-table thead th { position: static; background: none; backdrop-filter: none; }
+.us-table tr > :is(th, td) { border-inline: 0; border-bottom: 0; }
+.us-table tbody tr { background: none; }
+.us-table tr > :first-child { padding-inline-start: 0; }
+.us-table tr > :last-child { padding-inline-end: 0; }
 .us-table tbody tr { transition: background .15s ease; }
 .us-table tbody tr:hover { background: color-mix(in srgb, var(--a) 4%, transparent); }
 .us-item { display: flex; align-items: center; gap: .7rem; min-width: 0; }
@@ -118,8 +126,11 @@ html[dir="rtl"] .us-agents li i { background-position: 100% 0, 0 0; }
   .us-actions .us-btn { flex: 1; }
   .us-table thead { display: none; }
   .us-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .8rem; padding: .75rem 0; border-top: 1px solid var(--line); }
-  .us-table td { padding: 0; border: 0; }
-  .us-table td:first-child { grid-column: 1 / -1; }
+  .us-table tr > td { padding: 0; border: 0; }
+  /* The item and its credits, then when and how long. */
+  .us-table tr > td.is-num { grid-area: 1 / 2; align-self: center; }
+  .us-table tr > .us-when { padding-inline-start: calc(8px + .7rem); }
+  .us-table tr > .us-len { text-align: end; }
   .us-item b { max-width: 26ch; }
 }
 @media (prefers-reduced-motion: reduce) { .us-bar i { animation: none; } .us-btn, .us-table tbody tr { transition: none; } }
@@ -128,3 +139,7 @@ html[dir="rtl"] .us-agents li i { background-position: 100% 0, 0 0; }
 /* Opened from "Where your credits went": it unfolds into view. */
 .us.us-embed.is-opening { animation: us-open .38s cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .us.us-embed.is-opening { animation: none; } }
+/* In the studio: where the box stands, or comes with the first voice; it takes no room of its own. */
+.us-place { display: contents; }
+/* Read again after a voice: the bar shows the new shares at once, it does not grow from nothing. */
+.us.is-fresh .us-bar i { animation: none; }

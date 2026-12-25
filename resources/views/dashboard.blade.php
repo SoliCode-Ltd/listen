@@ -2273,19 +2273,19 @@
           @if(!empty($packOffer) && ! \App\Support\InApp\InApp::hidesPlans())
             @php
               $offer = $packOffer;
+              // With ":count" where the credits left go: the page fills it in again after each voice.
               $offerBody = match (true) {
-                $offer['state'] === 'has_pack' => __('ui.pack.offer_has_pack_body', ['count' => number_format((int) $usageSnapshot['remaining_chars']), 'date' => $packEndsOn]),
+                $offer['state'] === 'has_pack' => __('ui.pack.offer_has_pack_body', ['date' => $packEndsOn]),
                 ! empty($demoInvite) => __('ui.demo_invite.plans_body'),
                 $offer['state'] === 'no_chars' => __('ui.pack.offer_no_chars_body_plans'),
                 \App\Support\FreeAllowance::freePlanGivesMonthlyChars() => __('ui.pack.offer_free_chars_body_plans'),
-                // With ":count" where the credits left go: the page fills it in again after each voice.
                 default => __('ui.pack.offer_gift_left_body'),
               };
             @endphp
             <section class="plan-offer plan-offer--{{ $offer['state'] }}" id="packOffer">
               <div class="plan-offer-head">
                 <h2>{{ $offer['state'] === 'has_pack' ? __('ui.pack.offer_has_pack_title') : __('ui.pack.offer_choose_title') }}</h2>
-                <p @if(str_contains($offerBody, ':count')) data-credits-line="{{ $offerBody }}" @endif>{{ str_replace(':count', number_format((int) $usageSnapshot['remaining_chars']), $offerBody) }}</p>
+                <p @if($offer['state'] === 'has_pack') data-credits-pack="{{ $offerBody }}" @elseif(str_contains($offerBody, ':count')) data-credits-line="{{ $offerBody }}" @endif>{{ str_replace(':count', number_format((int) $usageSnapshot['remaining_chars']), $offerBody) }}</p>
               </div>
               <div class="plan-offer-grid">
                 @foreach($offer['options'] as $option)
@@ -2382,9 +2382,8 @@
                 <span class="usage-chip" title="{{ __('ui.pricing.credits_hint') }}"><x-credit-icon /><span class="usage-chip-t"><b class="usage-chip-v" id="usageCreditsLeft">{{ number_format($remainingChars) }}</b> <span class="usage-chip-k">{{ __('ui.dashboard.credits_left_suffix') }}</span></span></span>
                 @endunless
                 @php $creditUse ??= \App\Support\CreditUsage::for(auth()->user()); @endphp
-                @if(\App\Support\CreditUsage::hasUse($creditUse))
-                <a class="usage-chip usage-chip-link" href="#usage-breakdown" data-usage-jump>{{ __('usage.where') }}<svg viewBox="0 0 24 24" aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></a>
-                @endif
+                {{-- Nothing used yet: it waits without its link, and comes with the first voice. --}}
+                <a class="usage-chip usage-chip-link" @if(\App\Support\CreditUsage::hasUse($creditUse)) href="#usage-breakdown" @else hidden @endif data-usage-jump>{{ __('usage.where') }}<svg viewBox="0 0 24 24" aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></a>
                 @if ($packMode && $packEndsOn)
                   <span class="usage-chip">{!! str_replace('@@', '<span class="usage-chip-v">'.e($packEndsOn).'</span>', e(__('ui.pack.meter_ends', ['date' => '@@']))) !!}</span>
                 @endif
@@ -2456,7 +2455,9 @@
 
         </article>
         {{-- Where the credits went this period: studio audio, agent calls and the rest (the same credits). --}}
-        <x-usage.breakdown :usage="$creditUse ?? \App\Support\CreditUsage::for(auth()->user())" :agents-open="\App\Support\Agents\AgentAccess::openTo(auth()->user())" :per-minute="\App\Support\Agents\AgentAccess::creditsPerMinute()" />
+        @php $usageBox = \App\Support\CreditUsage::box(auth()->user(), $creditUse ?? null); @endphp
+        <div class="us-place" data-usage-box><x-usage.breakdown :usage="$usageBox['usage']" :agents-open="$usageBox['agentsOpen']" :per-minute="$usageBox['perMinute']" /></div>
+        <x-usage.opener />
       </div>
     </section>
 
@@ -2745,7 +2746,7 @@
               <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr">0</span></div>
             @endif
           @else
-            <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
+            <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value" @if($packMode) data-credits-pack="{{ __('ui.pack.meter_text') }}" data-pack-total="{{ (int) $usageSnapshot['plan_chars'] }}" @endif>{{ $charsValue }}</span></div>
           @endif
           @if(($freeCharsLeft ?? 0) > 0)
             <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr" data-free-left>{{ number_format($freeCharsLeft) }}</span></div>
@@ -4398,6 +4399,15 @@
       if (usage.remaining_chars !== undefined) {
         document.querySelectorAll('[data-credits-line]').forEach((el) => { el.textContent = formatQuotaText(el.dataset.creditsLine, { count: formatNumber(usage.remaining_chars) }); });
       }
+      // A pack's own lines tell the pack's credits only: once it is used up, 0, and never what a gift has left.
+      document.querySelectorAll('[data-credits-pack]').forEach((el) => {
+        const left = formatNumber(usage.mode === 'pack' ? usage.remaining_chars : 0);
+        el.textContent = formatQuotaText(el.dataset.creditsPack, {
+          count: left,
+          remaining: left,
+          total: formatNumber(el.dataset.packTotal),
+        });
+      });
       // Extra credits still left, beside the credits and on the month's chips.
       if (usage.extra_chars !== undefined) {
         const extra = Math.max(0, Number(usage.extra_chars) || 0);
@@ -4446,6 +4456,59 @@
           limit: formatNumber(usage.daily_requests_limit),
         });
       }
+      refreshUsageBox();
+    }
+
+    // "Credit usage" is read from what was charged, so it comes from the server again after each voice, as
+    // the page would show it; the last one asked for counts. Open or closed, it stays as it is.
+    let usageBoxAsked = 0;
+    let usageBoxTimer = 0;
+    function refreshUsageBox() {
+      const place = document.querySelector('[data-usage-box]');
+      if (!place) return;
+      const asked = ++usageBoxAsked;
+      clearTimeout(usageBoxTimer);
+      usageBoxTimer = setTimeout(async function () {
+        let data = null;
+        try {
+          const response = await fetch(@json(route('dashboard.usage-breakdown')), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            cache: 'no-store',
+          });
+          data = response.ok ? await response.json() : null;
+        } catch (error) {
+          // No connection for a moment: the next voice asks again.
+        }
+        if (asked === usageBoxAsked && typeof data?.html === 'string') showUsageBox(place, data.html);
+      }, 200);
+    }
+
+    function showUsageBox(place, html) {
+      const holder = document.createElement('template');
+      holder.innerHTML = html;
+      const next = holder.content.querySelector('#usage-breakdown');
+      const now = document.getElementById('usage-breakdown');
+      const jump = document.querySelector('[data-usage-jump]');
+      if (jump) {
+        // Nothing used after all (the first voice failed, and its credits came back): no box, and no link to it.
+        if (next) jump.setAttribute('href', '#usage-breakdown'); else jump.removeAttribute('href');
+        jump.hidden = !next;
+      }
+      if (!next || !now) {
+        place.replaceChildren(...(next ? [next] : []));
+        return;
+      }
+      const items = now.querySelector('.us-items');
+      const summary = items?.querySelector('summary');
+      const scrolled = now.querySelector('.us-table-wrap')?.scrollTop || 0;
+      const focused = Boolean(summary) && document.activeElement === summary;
+      if (items?.open) next.querySelector('.us-items')?.setAttribute('open', '');
+      now.classList.add('is-fresh');
+      now.replaceChildren(...next.childNodes);
+      const wrap = now.querySelector('.us-table-wrap');
+      if (wrap && items?.open) wrap.style.animation = 'none';
+      if (wrap) wrap.scrollTop = scrolled;
+      if (focused) now.querySelector('.us-items > summary')?.focus({ preventScroll: true });
     }
 
     function updateStats(stats) {
@@ -5519,6 +5582,8 @@
         renderJobsPage();
         showJobsMessage(null, '');
         hxToast(i18n.history_deleted);
+        // A deleted voice leaves the items in "Credit usage" too.
+        if (parsedSource === 'audio') refreshUsageBox();
         // Focus goes to the row that took its place, so the keyboard is not sent back to the top.
         const rowsAfter = jobsTableBody ? jobsTableBody.querySelectorAll('.hx-card') : [];
         const next = place >= 0 && rowsAfter.length ? rowsAfter[Math.min(place, rowsAfter.length - 1)] : null;

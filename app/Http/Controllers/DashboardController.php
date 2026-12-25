@@ -34,6 +34,7 @@ use App\Support\AudioUrl;
 use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\CreditUsage;
 use App\Support\DemoAllowance;
 use App\Support\DemoInvite;
 use App\Support\DemoOffer;
@@ -61,6 +62,7 @@ use App\Support\VoiceCatalog;
 use App\Support\VoiceCloningAccess;
 use App\Support\VoiceDesign;
 use App\Support\VoiceTier;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -662,6 +664,10 @@ class DashboardController extends Controller
             'total' => (clone $baseQuery)->count(),
         ];
 
+        if ($job->billed_to_pack) {
+            // This voice may have used up the pack: what is left is then the plan's own again, as a reload would say.
+            $quotaPlan = $this->planAccessService->resolveQuotaPlanForUserId($userId, $this->planAccessService->resolveAccessPlanForUserId($userId));
+        }
         $usageSnapshot = UsageSnapshot::for($userId, $quotaPlan, $counter);
         $voiceNameMap = $this->voiceNameMapForUser($userId);
 
@@ -727,6 +733,14 @@ class DashboardController extends Controller
         }
 
         return response()->json($payload)->header('Cache-Control', 'no-store, private');
+    }
+
+    /** "Credit usage" as the page shows it, for the page to read again after a voice (html: '' when nothing was used). */
+    public function usageBreakdown(Request $request): JsonResponse
+    {
+        return response()
+            ->json(['ok' => true, 'html' => trim(view('components.usage.breakdown', CreditUsage::box($request->user()))->render())])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     /**
