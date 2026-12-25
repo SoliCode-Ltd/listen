@@ -2234,6 +2234,7 @@
               $offer = $packOffer;
               $offerBody = match (true) {
                 $offer['state'] === 'has_pack' => __('ui.pack.offer_has_pack_body', ['count' => number_format((int) $usageSnapshot['remaining_chars']), 'date' => $packEndsOn]),
+                ! empty($demoInvite) => __('ui.demo_invite.plans_body'),
                 $offer['state'] === 'no_chars' => __('ui.pack.offer_no_chars_body_plans'),
                 \App\Support\FreeAllowance::freePlanGivesMonthlyChars() => __('ui.pack.offer_free_chars_body_plans'),
                 default => __('ui.pack.offer_gift_left_body', ['count' => number_format((int) $usageSnapshot['remaining_chars'])]),
@@ -2430,7 +2431,7 @@
         @if(session('error'))<div class="error">{{ session('error') }}</div>@endif
         @if($errors->any())<div class="error">{{ $errors->first() }}</div>@endif
         {{-- Free credits wait for a confirmed email: what to do, with a button for a new link. --}}
-        @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => __('ui.verify_email.studio_notice_title')])
+        @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => empty($demoInvite) ? __('ui.verify_email.studio_notice_title') : __('ui.demo_invite.confirm_title')])
         @php
           $prefillValue = fn (string $key, mixed $default = null) => old($key, data_get($reusePreset ?? [], $key, $default));
           $prefillTranslate = (string) old('translate', data_get($reusePreset ?? [], 'translate') ? '1' : '0');
@@ -2566,7 +2567,7 @@
             <div class="audio-meta" id="generatedAudioMeta" role="status"></div>
             <div class="rt-slot" id="generatedAudioRating"></div>
           </div>
-          <audio id="generatedPreviewAudio" controls preload="none" @if(!empty($demoInvite)) data-download-notice="freeDownload" @endif></audio>
+          <audio id="generatedPreviewAudio" controls preload="none"></audio>
           @if(!empty($demoInvite))
             {{-- As on the demo page: downloading needs a plan, and pressing it says so here. --}}
             <div class="free-download" id="freeDownload" tabindex="-1" role="status" hidden>
@@ -3803,6 +3804,11 @@
       generatedPreviewAudio.dataset.downloadText = String(job?.text_excerpt || job?.title || '').slice(0, 42);
       generatedPreviewAudio.dataset.downloadSpeaker = voiceLabel;
       generatedPreviewAudio.dataset.downloadQuality = voiceTier;
+      // A free voice is downloaded with a plan: pressing Download says so (components/scripts).
+      const freeDownload = document.getElementById('freeDownload');
+      if (freeDownload) freeDownload.hidden = true;
+      if (freeDownload && job?.just_made) generatedPreviewAudio.dataset.downloadNotice = 'freeDownload';
+      else delete generatedPreviewAudio.dataset.downloadNotice;
       generatedPreviewAudio.src = audioUrl;
       generatedPreviewAudio.load();
       mountDockRating(job);
@@ -5377,7 +5383,7 @@
       'used_up' => __('ui.demo_invite.used_up'),
       'plans' => __('ui.demo_invite.see_plans'),
       'title_started' => __('ui.demo_invite.title_started'),
-      'confirm_email' => __('ui.verify_email.studio_required', ['email' => (string) auth()->user()->email]),
+      'confirm_email' => __('ui.demo_invite.confirm_email'),
     ]) }};
     let freeCharsLeft = {{ (int) $demoInvite['left'] }};
     let freeQuotaAsked = false;
@@ -5407,6 +5413,10 @@
       if (freeCharsLeft === 0) {
         charCounter?.classList.add('is-used-up');
         i18n.generate_voice_now = @json(__('ui.dashboard.generate_voice_now'));
+        if (!generateInFlight) {
+          renderGenerateButtonContent(i18n.generate_voice_now);
+          showFreeMessage('note', freeText.used_up);
+        }
         return;
       }
       maxCharsPerRequest = Math.min(left, limit);
@@ -5441,6 +5451,9 @@
       ['content', 'title'].forEach((name) => body.delete(name));
       body.set('text', text);
       body.set('voice_tier', 'hd');
+      const speakers = body.get('is_dialogue') === '1'
+        ? [0, 1].map((i) => String(body.get(`dialogue_speakers[${i}][name]`) || '').trim()).filter(Boolean).join(' + ')
+        : '';
       showFormMessage(null, '');
       document.getElementById('freeDownload').hidden = true;
       generateInFlight = true;
@@ -5467,7 +5480,8 @@
           is_demo_history: true,
           just_made: true,
           audio_url: data.audio_url,
-          voice_label: (@json(app()->getLocale()) === 'ar' && data.voice?.label_ar) || data.voice?.label,
+          // A dialogue is named by its two speakers, as in the studio's own voices.
+          voice_label: speakers || (@json(app()->getLocale()) === 'ar' && data.voice?.label_ar) || data.voice?.label,
           voice_tier: data.voice_tier_label,
           target_language: data.target_language,
           text_excerpt: text,

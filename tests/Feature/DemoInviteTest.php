@@ -49,10 +49,12 @@ class DemoInviteTest extends TestCase
             ->assertSee(__('ui.demo_invite.generate_button'))
             ->assertSee(json_encode(route('demo.preview')), false)
             // Downloading needs a plan, as on the demo page.
-            ->assertSee('data-download-notice="freeDownload"', false)
+            ->assertSee('id="freeDownload"', false)
             ->assertDontSee('id="creditLive"', false)
             ->assertDontSee('class="plan-showcase-note"', false)
-            // The plans stay on the Overview, under it.
+            // The plans stay on the Overview, under it, and do not say there is nothing to use.
+            ->assertSee(__('ui.demo_invite.plans_body'))
+            ->assertDontSee(__('ui.pack.offer_no_chars_body_plans'))
             ->assertSee('id="packOffer"', false);
     }
 
@@ -152,7 +154,8 @@ class DemoInviteTest extends TestCase
         $this->studio($user)->assertDontSee('id="verifyEmailNotice"', false);
         $user->forceFill(['email_verified_at' => null])->save();
 
-        $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee(self::CARD, false);
+        $this->studio($user)->assertSee('id="verifyEmailNotice"', false)->assertSee(self::CARD, false)
+            ->assertSee(__('ui.demo_invite.confirm_title'))->assertDontSee(__('ui.verify_email.studio_notice_title'));
     }
 
     public function test_the_card_is_in_arabic_on_the_arabic_site(): void
