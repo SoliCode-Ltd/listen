@@ -34,7 +34,7 @@ class DemoAccessForPlanMembersTest extends TestCase
             ->assertForbidden()
             ->assertExactJson([
                 'ok' => false,
-                'message' => 'The demo is for free accounts. Your plan is active, so create your voices in the dashboard.',
+                'message' => 'The free characters are for free accounts. Your plan is active, so create your voices as usual.',
                 'redirect_url' => route('dashboard'),
             ]);
 
@@ -42,7 +42,7 @@ class DemoAccessForPlanMembersTest extends TestCase
         $this->actingAs($member)->postJsonLocalizedRoute('demo.run', ['text' => 'مرحبا بكم'])
             ->assertForbidden()
             ->assertJsonPath('ok', false)
-            ->assertJsonPath('message', 'العرض التجريبي مخصّص للحسابات المجانية. خطتك مفعّلة، فأنشئ أصواتك من لوحة التحكم.')
+            ->assertJsonPath('message', 'الأحرف المجانية للحسابات المجانية. باقتك مفعّلة، فأنشئ أصواتك كالمعتاد.')
             ->assertJsonPath('redirect_url', route('dashboard'));
     }
 

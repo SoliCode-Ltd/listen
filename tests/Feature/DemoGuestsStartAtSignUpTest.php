@@ -17,11 +17,11 @@ use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Tests\TestCase;
 
 /**
- * "Try the demo" on the site's own pages is most often tapped by someone new. Signed out, they are
- * sent to "create your account", not to the sign-in page that says "welcome back", and they still
- * land on the demo afterwards. Only those buttons (their link carries a mark) and a friend's
- * invitation: the demo's plain address, which members keep and newsletters link, leads to sign-in
- * as before.
+ * A demo link that carries the mark (the site's own old buttons, still in pages people kept open)
+ * and a friend's invitation lead someone signed out to "create your account", not to the sign-in
+ * page that says "welcome back", and they still land on the demo afterwards. The demo's plain
+ * address, which members keep and newsletters link, leads to sign-in as before. No page of the
+ * site links to it any more (NoDemoPageLeftTest).
  */
 class DemoGuestsStartAtSignUpTest extends TestCase
 {
@@ -37,9 +37,9 @@ class DemoGuestsStartAtSignUpTest extends TestCase
         ]);
     }
 
-    public function test_the_sites_try_the_demo_buttons_send_a_signed_out_visitor_to_sign_up_and_say_why(): void
+    public function test_a_marked_link_sends_a_signed_out_visitor_to_sign_up(): void
     {
-        foreach (['ar' => 'أنشئ حسابك المجاني لتجرّب العرض التجريبي', 'en' => 'Create your free account to try the demo'] as $locale => $line) {
+        foreach (['ar', 'en'] as $locale) {
             app()->setLocale($locale);
             $this->flushSession();
 
@@ -49,27 +49,11 @@ class DemoGuestsStartAtSignUpTest extends TestCase
                 // Where signing up or signing in leads next: the demo at its own address, without the mark.
                 ->assertSessionHas('url.intended', route('demo.page'));
 
-            // The page says why they see a form, and still offers sign-in to a member who was only signed out.
+            // The page keeps its usual line, and still offers sign-in to a member who was only signed out.
             $this->getLocalizedRoute('register')
                 ->assertOk()
-                ->assertSee($line)
+                ->assertSee(__('ui.auth.register_subtitle'))
                 ->assertSee($this->localizedRoute('login'), false);
-
-            // Opened on its own, the sign-up page keeps its usual line.
-            $this->getLocalizedRoute('register')->assertOk()->assertDontSee($line);
-        }
-    }
-
-    public function test_the_buttons_on_the_sites_pages_carry_the_mark_for_a_signed_out_visitor(): void
-    {
-        $marked = 'href="'.e(route('demo.page', [SendDemoGuestsToSignUp::MARK => 1])).'"';
-
-        foreach (['home', 'pricing', 'samples'] as $page) {
-            $html = $this->getLocalizedRoute($page)->assertOk()->getContent();
-
-            $this->assertStringContainsString($marked, $html, "The {$page} page's button does not lead to sign-up.");
-            // No link on the page is left on the demo's plain address.
-            $this->assertStringNotContainsString('href="'.route('demo.page').'"', $html, "The {$page} page still has a plain demo link.");
         }
     }
 
@@ -156,7 +140,7 @@ class DemoGuestsStartAtSignUpTest extends TestCase
         $this->postLocalizedRoute('demo.quota')->assertRedirect($this->localizedRoute('login'));
     }
 
-    /** The link of a "Try the demo" button as a signed-out visitor is given it, opened without the language redirects. */
+    /** A marked link as the site's buttons gave it to a signed-out visitor, opened without the language redirects. */
     private function buttonLink(bool $signedOut = false): string
     {
         $this->withoutMiddleware([LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class]);

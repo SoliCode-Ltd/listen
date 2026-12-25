@@ -323,7 +323,9 @@ class CreatorTrialFlowTest extends TestCase
             ->assertSee('class="btn btn-trial"', false)
             ->assertSee('Start 7-day free trial', false)
             ->assertSee(route('trial.start'), false)
-            ->assertDontSee(__('ui.landing.create_free_account'), false);
+            // Beside "Create your account", in the place of the voice samples button.
+            ->assertSee('<a class="btn btn-primary" href="'.route('register').'">'.__('ui.landing.create_free_account').'</a>', false)
+            ->assertDontSee('<a class="btn" href="'.route('samples').'"', false);
 
         $this->getLocalizedRoute('trial.start')->assertRedirect(route('register'));
         $this->assertSame($billingUrl, session('url.intended'));
@@ -383,6 +385,13 @@ class CreatorTrialFlowTest extends TestCase
     {
         $user = User::factory()->create(['subscription_status_checked_at' => now()]);
         SiteSetting::set('billing_trial_enabled', '0', 'billing');
+
+        // A visitor creates an account or hears the voices first.
+        $this->getLocalizedRoute('home')
+            ->assertOk()
+            ->assertDontSee('class="btn btn-trial"', false)
+            ->assertSee('<a class="btn btn-primary" href="'.route('register').'">'.__('ui.landing.create_free_account').'</a>', false)
+            ->assertSee('<a class="btn" href="'.route('samples').'">'.__('ui.nav.samples').'</a>', false);
 
         $this->actingAs($user)->getLocalizedRoute('billing.page')
             ->assertOk()

@@ -70,7 +70,7 @@ class EmailVerificationLinkTest extends TestCase
         $this->assertSame('Confirm your email for Listen', $email->getSubject());
         $body = rtrim((string) $email->getTextBody());
         $this->assertStringStartsWith("Confirm your email\n\nHi Sara,\n\nThanks for signing up to Listen. Press the button below to confirm your email address and finish setting up your account.\n\n", $body);
-        $this->assertStringContainsString('The link works for 3 days. If it has run out, sign in and send yourself a new one from the demo page.', $body);
+        $this->assertStringContainsString('The link works for 3 days. If it has run out, sign in and send yourself a new one from your dashboard.', $body);
         $this->assertStringContainsString("If you didn't sign up to Listen, you can ignore this email.", $body);
         $this->assertStringContainsString("\n\nConfirm my email: ".$this->linkIn($email)."\n\n", $body);
         $this->assertStringEndsWith('Questions? Just reply to this email — we read every message.', $body);
@@ -185,14 +185,14 @@ class EmailVerificationLinkTest extends TestCase
 
         $this->openLink($this->linkIn($this->onlyEmail()))
             ->assertRedirect(route('demo.page'))
-            ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'Thanks, your email is confirmed. You can try the demo now.']);
+            ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'Thanks, your email is confirmed. You can use your free characters now.']);
 
         $this->assertNotNull($member->fresh()->email_verified_at);
         $this->assertFalse(EmailVerification::requiredForFreeUse($member->fresh()));
 
         // The next page loads the member afresh, as every request does.
         $this->actingAs($member->fresh())->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('Thanks, your email is confirmed. You can try the demo now.')
+            ->assertSee('Thanks, your email is confirmed. You can use your free characters now.')
             ->assertDontSee(__('ui.verify_email.notice_title'))
             ->assertSee('const emailVerificationRequired = false;', false);
     }
@@ -204,11 +204,11 @@ class EmailVerificationLinkTest extends TestCase
 
         $this->openLink($link)
             ->assertRedirect(route('login'))
-            ->assertSessionHas('verify_email_status', 'Thanks, your email is confirmed. Sign in to try the demo.');
+            ->assertSessionHas('verify_email_status', 'Thanks, your email is confirmed. Sign in to start.');
 
         $this->assertGuest();
         $this->assertNotNull($member->fresh()->email_verified_at);
-        $this->getLocalizedRoute('login')->assertOk()->assertSee('Thanks, your email is confirmed. Sign in to try the demo.');
+        $this->getLocalizedRoute('login')->assertOk()->assertSee('Thanks, your email is confirmed. Sign in to start.');
 
         // Opened again: nothing changes, and it says so.
         $confirmedAt = $member->fresh()->email_verified_at;

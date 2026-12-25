@@ -37,12 +37,6 @@
       $logoUrl = Storage::disk('public')->url($logoPath);
     }
   }
-
-  $showDemoFooterLink = true;
-  if (auth()->check()) {
-    $activePlan = app(\App\Services\PlanAccessService::class)->resolveActivePlanForUserId((int) auth()->id());
-    $showDemoFooterLink = strtolower(trim((string) ($activePlan?->slug ?? 'free'))) === 'free';
-  }
 @endphp
 
 {{-- Inside the Listen app there is no footer: an app has none. The legal pages, help and
@@ -91,9 +85,6 @@
           <ul>
             <li><a href="{{ route('samples') }}">{{ __('ui.nav.samples') }}</a></li>
             <li><a href="{{ route('pricing') }}">{{ __('ui.nav.pricing') }}</a></li>
-            @if($showDemoFooterLink)
-              <li><a href="{{ \App\Http\Middleware\SendDemoGuestsToSignUp::link() }}">{{ __('ui.footer.demo') }}</a></li>
-            @endif
             <li><a href="{{ route('browsers-extension.page') }}">{{ __('ui.nav.extension') }}</a></li>
             <li><a href="{{ route('developers') }}">{{ __('developers.footer_link') }}</a></li>
             {{-- The agent on WhatsApp, only while members can connect a number (CLAUDE.md). --}}

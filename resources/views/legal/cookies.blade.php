@@ -120,7 +120,7 @@
 
   <main class="container legal-page">
     @php
-      $effectiveDate = app()->getLocale() === 'ar' ? '21 نوفمبر 2026' : 'November 21, 2026';
+      $effectiveDate = app()->getLocale() === 'ar' ? '25 ديسمبر 2026' : 'December 25, 2026';
       $contactEmail = trim((string) \App\Models\SiteSetting::get('contact_email', '')) ?: 'help@listenai.studio';
       $supportEmailLink = '<a href="mailto:'.e($contactEmail).'">'.e($contactEmail).'</a>';
     @endphp
