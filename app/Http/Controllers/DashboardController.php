@@ -22,6 +22,7 @@ use App\Services\Billing\MemberUsageMeter;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
 use App\Services\ProfanityFilter;
+use App\Services\Tts\TtsRoutingService;
 use App\Services\VoiceCloningService;
 use App\Support\AudioEffects;
 use App\Support\AudioFiles;
@@ -155,6 +156,12 @@ class DashboardController extends Controller
         $demoInvite = $planShowcase
             ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
             : null;
+        // The voices listed are the ones a free voice may use (HomeController::preview refuses any other).
+        $freeProvider = $demoInvite === null ? $preferredProvider : rescue(fn (): string => app(TtsRoutingService::class)->getProviderByName('gemini')->isAvailable() ? 'gemini' : 'google_cloud', $preferredProvider);
+        if ($freeProvider !== $preferredProvider) {
+            $preferredProvider = $freeProvider;
+            $tierCatalog = VoiceCatalog::publicCatalog($planTier, $preferredProvider);
+        }
         // Free credits wait for a confirmed email (App\Support\EmailVerification): say so,
         // with a button for a new link, while there are free credits to spend.
         $verifyEmail = ($demoInvite !== null || (! $planShowcase
@@ -261,7 +268,10 @@ class DashboardController extends Controller
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
-                fn (array $line): bool => $line['label'] !== __('ui.pricing.lines.label_card_needed'),
+                // The free characters are a row of their own there, with what is really left of them.
+                fn (array $line): bool => ! in_array($line['label'], [
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase ? [__('ui.pricing.lines.label_demo')] : []),
+                ], true),
             )),
             'jobs' => $jobs,
             'jobRatings' => $jobRatings,

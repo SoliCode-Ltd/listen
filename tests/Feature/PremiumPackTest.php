@@ -650,7 +650,7 @@ class PremiumPackTest extends TestCase
 
         $this->actingAs($this->member())->getLocalizedRoute('dashboard')
             ->assertOk()
-            ->assertSee(__('ui.pack.offer_no_chars_body_plans'))
+            ->assertSee(__('ui.demo_invite.plans_body'))
             ->assertSee(route('billing.page', ['plan' => 'basic']), false)
             ->assertSee(route('billing.page', ['plan' => 'starter']), false)
             ->assertDontSee(route('billing.pack'), false);
@@ -691,7 +691,8 @@ class PremiumPackTest extends TestCase
 
         $page = $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk();
 
-        $page->assertSee(__('ui.pack.showcase_note'))
+        $page->assertSee(__('ui.demo_invite.used_up'))
+            ->assertSee(__('ui.demo_invite.choose_plan'))
             ->assertSee('Kore')
             ->assertSee(__('ui.pack.no_chars_value'))
             ->assertSee('class="usage-hero"  style="display:none"', false)
