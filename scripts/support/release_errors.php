@@ -18,7 +18,8 @@ if (in_array(Illuminate\Support\Facades\DB::connection()->getDriverName(), ['mys
     Illuminate\Support\Facades\DB::statement('SET SESSION TRANSACTION READ ONLY');
 }
 
-$deployed = @filemtime('storage/app/listen-deploy/manifest.md5');
+// The list of deployed files is written by a deploy only; the manifest beside it by every run of the workflow.
+$deployed = @filemtime('storage/app/listen-deploy/deployed-files.txt');
 if (! $deployed) {
     exit("No deploy found on this server.\n");
 }
@@ -30,12 +31,16 @@ echo "== Errors in the app's logs: since the deploy | as long before it | the da
 $from = $at($deployed - 86400);
 $root = rtrim((string) realpath('.'), '/').'/';
 $kinds = [];
+$read = [];
 foreach (glob('storage/logs/*.log') ?: [] as $file) {
     if (filemtime($file) < $deployed - 86400) {
         continue;
     }
+    $read[basename($file)] = ['lines' => 0, 'entries' => 0, 'last' => gmdate('Y-m-d H:i', filemtime($file))];
     $handle = fopen($file, 'r');
     while ($handle && ($line = fgets($handle)) !== false) {
+        $read[basename($file)]['lines']++;
+        $read[basename($file)]['entries'] += (int) preg_match('/^\[\d{4}-\d\d-\d\d[ T]/', $line);
         if (! preg_match('/^\[(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)[^\]]*\] \w+\.(ERROR|CRITICAL|ALERT|EMERGENCY): /', $line, $m) || ($when = $m[1].' '.$m[2]) < $from) {
             continue;
         }
@@ -64,6 +69,12 @@ foreach (array_slice($kinds, 0, 40, true) as $kind => [$since, $same, $day]) {
     printf("  %5d | %5d | %5d  %s%s\n", $since, $same, $day, $kind, $since > 0 && $day === 0 ? '   <- new since the deploy' : '');
 }
 echo $kinds === [] ? "  none\n" : sprintf("  in all: %d | %d | %d\n", ...array_map(fn (int $i): int => array_sum(array_column($kinds, $i)), [0, 1, 2]));
+
+echo "== Log files read (log level: ", (string) config('logging.channels.'.config('logging.default').'.level', 'not set'), ", time zone: ", date_default_timezone_get(), ") ==\n";
+foreach ($read as $name => $about) {
+    printf("  %s: %d lines, %d entries, last written %s UTC\n", $name, $about['lines'], $about['entries'], $about['last']);
+}
+echo $read === [] ? "  none: this check saw no log at all\n" : '';
 
 echo "== Saved texts that speak of the demo ==\n";
 $speaks = fn (?string $text): int => preg_match_all('~/demo\b|\bdemo\b(?!_)|ديمو~iu', (string) $text) ?: 0;
