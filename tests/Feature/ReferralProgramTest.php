@@ -16,6 +16,7 @@ use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\Referral\ReferralService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Testing\TestResponse;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
@@ -268,7 +269,8 @@ class ReferralProgramTest extends TestCase
         $code = app(ReferralService::class)->ensureProfile(User::factory()->create())->referral_code;
 
         $first = $this->get('/demo?ref='.$code)->assertRedirect(url('/en/register').'?ref='.$code);
-        // The same browser goes on to sign-up, in the same visit.
+        // The same browser goes on to sign-up, in the same visit. (Tests keep the last answer's cookies waiting.)
+        Cookie::flushQueuedCookies();
         $this->withCookie((string) config('session.cookie'), (string) $first->getCookie((string) config('session.cookie'))?->getValue());
         $second = $this->invitationPage('register', $code)->assertOk();
 
