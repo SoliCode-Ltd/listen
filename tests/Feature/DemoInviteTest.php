@@ -39,7 +39,7 @@ class DemoInviteTest extends TestCase
     {
         parent::setUp();
 
-        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0, 'monthly_chars' => 10000]);
+        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0, 'monthly_chars' => 10000, 'voice_tier' => 'hd']);
         Plan::factory()->create(['slug' => 'starter', 'name' => 'Starter', 'price_cents' => 900, 'monthly_chars' => 500000, 'voice_tier' => 'hd']);
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         SiteSetting::set(DemoAllowance::SETTING_KEY, '300');
@@ -141,9 +141,11 @@ class DemoInviteTest extends TestCase
         // The page opened with credits enough to start with, and they have run low since. Too few for this
         // text, with the free characters still there: the refusal says so, and the page opens with those.
         $this->fakeVoices();
+        SiteSetting::set('tts_mode', 'hybrid');
         $counter->update(['bonus_chars' => 300]);
         $form = $this->studioForm($user->fresh(), '');
         unset($form['text'], $form['voice_tier']);
+        $form['voice_key'] = VoiceCatalog::keyFromId((int) Voice::query()->firstOrFail()->id);
         $form['content'] = str_repeat('Welcome to our shop, please come in. ', 12);
         foreach ([60 => true, 160 => false] as $left => $free) {
             $counter->update(['bonus_chars' => $left]);
