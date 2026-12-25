@@ -304,6 +304,7 @@
   color: var(--muted);
   margin: 0 auto;
   max-width: 460px;
+  text-wrap: balance;
 }
 
 .ref-modal__body { position: relative; }
