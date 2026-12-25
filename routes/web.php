@@ -31,6 +31,7 @@ use App\Http\Controllers\ListenRatingController;
 use App\Http\Controllers\ManualPaymentController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NewsletterUnsubscribeController;
+use App\Http\Controllers\OpenDashboardController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PayLinkController;
 use App\Http\Controllers\PronunciationController;
@@ -614,14 +615,18 @@ Route::group([
     });
     Route::get('/account/deleted', [AccountDeletionController::class, 'done'])->name('account.deleted');
 
-    // Referral capture runs BEFORE auth so guests landing on the demo page
-    // with ?ref=CODE still record the visit and get the referral cookie set
-    // before the redirect. A signed-out visitor who tapped "Try the demo" on the site (a marked
-    // link) is then sent to sign-up, not sign-in (App\Http\Middleware\SendDemoGuestsToSignUp),
-    // also before auth; the demo's plain address still leads to sign-in.
-    Route::middleware(['referral.capture', 'demo.guest'])->group(function () {
+    // The old address of the free demo page: one step to the dashboard, by sign-up or sign-in for a
+    // visitor. It works for ever (ads, newsletters, invitations already sent, the phone apps). The
+    // language redirects are skipped, so /demo without a language is one step too; an invitation's
+    // code is kept on the way. Nothing that waits for another service runs here.
+    Route::get('/demo', OpenDashboardController::class)
+        ->middleware('referral.capture')
+        ->withoutMiddleware(['localeSessionRedirect', 'localizationRedirect'])
+        ->name('demo.page');
+
+    // What the free characters, the free designed voice and the sample call are used through.
+    Route::middleware(['referral.capture'])->group(function () {
         Route::middleware(['auth', 'subscription.sync', 'demo.free'])->group(function () {
-            Route::get('/demo', [HomeController::class, 'demoPage'])->name('demo.page');
             Route::post('/demo/quota', [HomeController::class, 'demoQuota'])->name('demo.quota');
             // Spending the demo needs a confirmed email (Google and phone sign-ins have one).
             Route::post('/demo', [HomeController::class, 'demo'])->middleware('demo.verified')->name('demo.run');

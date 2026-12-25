@@ -131,7 +131,7 @@ class InAppModeTest extends InAppTestCase
 
         $this->inApp($paid)->get('/app/start')->assertRedirect();
         $this->assertStringEndsWith('/dashboard', (string) $this->inApp($paid)->get('/app/start')->headers->get('Location'));
-        $this->assertStringEndsWith('/demo', (string) $this->inApp($free)->get('/app/start')->headers->get('Location'));
+        $this->assertStringEndsWith('/dashboard', (string) $this->inApp($free)->get('/app/start')->headers->get('Location'));
         $this->assertStringEndsWith('/login', (string) $this->inApp(null)->get('/app/start')->headers->get('Location'));
         // The app follows the phone: Arabic on an Arabic phone, English on an English one or any other.
         $start = fn (string $phone): string => (string) $this->inApp(null)->withHeader('Accept-Language', $phone)->get('/app/start')->headers->get('Location');
@@ -181,7 +181,7 @@ class InAppModeTest extends InAppTestCase
                 foreach (['en', 'ar'] as $locale) {
                     $response = $this->inApp($member, $locale)->page($route, $parameters);
                     if ($response->getStatusCode() !== 200) {
-                        // Not this member's page (the demo for a paying member, someone else's agent): never a purchase page.
+                        // Not a page of this member's (the old demo address, someone else's agent): never a purchase page.
                         $this->assertContains($response->getStatusCode(), [302, 403, 404], "$route for $who");
                         $this->assertDoesNotMatchRegularExpression(self::PURCHASE_PATHS, (string) $response->headers->get('Location'), "$route for $who");
 
@@ -200,7 +200,7 @@ class InAppModeTest extends InAppTestCase
                 }
             }
         }
-        // The check is of real pages: the studio, the demo, dubbing, agents and the rest all rendered.
+        // The check is of real pages: the studio, dubbing, agents and the rest all rendered.
         $this->assertGreaterThanOrEqual(50, $seen);
     }
 

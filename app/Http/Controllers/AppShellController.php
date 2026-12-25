@@ -65,10 +65,10 @@ class AppShellController extends Controller
         // address in the member's language. Anything else is the usual first page.
         $place = self::START_PLACES[(string) $request->query('to', '')] ?? null;
         if ($user && $place !== null) {
-            return redirect()->to($this->localized($place, $locale));
+            return redirect()->to(self::localized($place, $locale));
         }
 
-        return redirect()->to($user ? $this->memberHome($user, $locale) : $this->localized('login', $locale));
+        return redirect()->to($user ? $this->memberHome($locale) : self::localized('login', $locale));
     }
 
     /** In the app, every purchase page is this one: the plan as it is, and nothing to buy. */
@@ -87,7 +87,7 @@ class AppShellController extends Controller
         return view('app.plan', [
             'plan' => $plan,
             'usage' => $usage,
-            'studioUrl' => $this->memberHome($user, app()->getLocale()),
+            'studioUrl' => $this->memberHome(app()->getLocale()),
             // A plan that gives no credits each month has none coming on any day: no "renew" line.
             'renewsOn' => InApp::planGivesNoCredits((int) $user->id) ? null : InApp::renewsOn((int) $user->id),
         ]);
@@ -102,7 +102,7 @@ class AppShellController extends Controller
     {
         // The question belongs to the iPhone app; anywhere else there is nothing to ask.
         if (! InApp::onIphone($request)) {
-            return redirect()->to($this->memberHome($request->user(), app()->getLocale()));
+            return redirect()->to($this->memberHome(app()->getLocale()));
         }
 
         $agreedAt = $request->user()->getAttribute(AiConsent::COLUMN);
@@ -123,7 +123,7 @@ class AppShellController extends Controller
             $to = '';
         }
 
-        return redirect()->to($to !== '' ? url($to) : $this->memberHome($user, app()->getLocale()));
+        return redirect()->to($to !== '' ? url($to) : $this->memberHome(app()->getLocale()));
     }
 
     public function consentWithdraw(Request $request): RedirectResponse
@@ -149,7 +149,7 @@ class AppShellController extends Controller
         // Which app opened this tab: the iPhone app says so, and its rules then hold here too.
         $request->session()->put(InApp::SIGN_IN_PLATFORM, $request->query('platform') === InApp::PLATFORM_IOS ? InApp::PLATFORM_IOS : InApp::PLATFORM_ANDROID);
 
-        $done = $this->localized('app.signin.done', $locale);
+        $done = self::localized('app.signin.done', $locale);
         if ($request->user()) {
             return redirect()->to($done);
         }
@@ -161,7 +161,7 @@ class AppShellController extends Controller
             && filled(config('services.google.client_id'))
             && filled(config('services.google.client_secret'));
 
-        return redirect()->to($this->localized($google ? 'auth.social.redirect' : 'login', $locale));
+        return redirect()->to(self::localized($google ? 'auth.social.redirect' : 'login', $locale));
     }
 
     /** Signed in, in the browser: hand the member back to the app. */
@@ -198,7 +198,7 @@ class AppShellController extends Controller
         $verifier = (string) $request->query('verifier', '');
         // Made only when it is needed: a redirect with an error puts the error in the session at
         // once, so one made in advance would show after a sign-in that worked.
-        $failed = fn (): RedirectResponse => redirect()->to($this->localized('login', $locale))->withErrors(['auth' => __('app.signin_failed')]);
+        $failed = fn (): RedirectResponse => redirect()->to(self::localized('login', $locale))->withErrors(['auth' => __('app.signin_failed')]);
 
         if (preg_match('/^[A-Za-z0-9]{64}$/', $code) !== 1 || preg_match('/^[A-Za-z0-9_-]{43,128}$/', $verifier) !== 1) {
             return $this->signedInAlready($request, $locale) ?? $failed();
@@ -225,16 +225,16 @@ class AppShellController extends Controller
             return $failed();
         }
         if ($blocked->isBlocked($user)) {
-            return redirect()->to($this->localized('login', $locale))->with('blocked_notice', $blocked->noticePayload($user));
+            return redirect()->to(self::localized('login', $locale))->with('blocked_notice', $blocked->noticePayload($user));
         }
         if ((int) $request->user()?->id === (int) $user->id) {
-            return redirect()->to($this->memberHome($user, $locale));
+            return redirect()->to($this->memberHome($locale));
         }
 
         Auth::login($user, true);
         $request->session()->regenerate();
 
-        return redirect()->to($this->memberHome($user, $locale));
+        return redirect()->to($this->memberHome($locale));
     }
 
     /**
@@ -253,7 +253,7 @@ class AppShellController extends Controller
 
         return response()->view('app.open-web', [
             'webUrl' => $webUrl,
-            'backUrl' => $user ? $this->memberHome($user, app()->getLocale()) : $this->localized('login', $this->locale($request)),
+            'backUrl' => $user ? $this->memberHome(app()->getLocale()) : self::localized('login', $this->locale($request)),
         ])->header('Cache-Control', 'no-store, private');
     }
 
@@ -446,16 +446,13 @@ class AppShellController extends Controller
     /** A sign-in that cannot be finished, asked by an app that is signed in: no error, just the studio. */
     private function signedInAlready(Request $request, string $locale): ?RedirectResponse
     {
-        return $request->user() ? redirect()->to($this->memberHome($request->user(), $locale)) : null;
+        return $request->user() ? redirect()->to($this->memberHome($locale)) : null;
     }
 
-    /** The studio for a paying member (or the admin), the free demo for the rest, as after any sign-in. */
-    private function memberHome(User $user, string $locale): string
+    /** The dashboard, for every member, as after any sign-in: a free member has their free tries there. */
+    private function memberHome(string $locale): string
     {
-        $plan = $this->plans->resolveAccessPlanForUserId((int) $user->id);
-        $paid = $plan !== null && ($plan->isPack() || (int) $plan->price_cents > 0);
-
-        return $this->localized($paid || $user->is_admin ? 'dashboard' : 'demo.page', $locale);
+        return self::localized('dashboard', $locale);
     }
 
     /** The language asked for; in the app, else the member's last choice, else the phone's (InApp::language); in a browser, the browser's. */
@@ -476,7 +473,8 @@ class AppShellController extends Controller
         return $request->getPreferredLanguage(['ar', 'en']) ?: 'ar';
     }
 
-    private function localized(string $route, string $locale): string
+    /** A page's address in this language, whatever the language of the address that was asked for. */
+    public static function localized(string $route, string $locale): string
     {
         return (string) LaravelLocalization::getLocalizedURL($locale, route($route, [], true), [], true);
     }

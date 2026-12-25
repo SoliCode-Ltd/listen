@@ -14,7 +14,7 @@ use App\Support\Transcription\TranscriptionSettings;
  */
 class AppFreeMemberTest extends InAppTestCase
 {
-    public function test_a_free_member_with_nothing_to_spend_has_the_demo_as_the_studio_tab(): void
+    public function test_a_free_member_with_nothing_to_spend_has_the_dashboard_as_the_studio_tab(): void
     {
         $this->seedPlansWithEverythingOpen();
         // The free plan gives no credits each month: the demo is the free try.
@@ -23,7 +23,7 @@ class AppFreeMemberTest extends InAppTestCase
         $paid = $this->memberOn('starter');
 
         $voices = (string) $this->inApp($free)->page('samples')->assertOk()->getContent();
-        $this->assertSame(route('demo.page'), $this->studioTab($voices), 'The Studio tab opens the demo.');
+        $this->assertSame(route('dashboard'), $this->studioTab($voices), 'The Studio tab opens the dashboard, where the free tries are.');
 
         // Reached all the same (the studio's own tabs), the studio tells the truth and leads to the demo.
         $studio = $this->inApp($free)->page('dashboard')->assertOk();

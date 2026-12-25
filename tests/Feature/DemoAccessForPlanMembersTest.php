@@ -9,9 +9,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The demo is for free accounts. A member who has a plan (say, one who just
- * upgraded in another tab) is sent to the dashboard: page visits by redirect,
- * the demo's own requests by a JSON answer in the page's language.
+ * The free tries are for free accounts. A member who has a plan (say, one who
+ * just upgraded in another tab) is told so by a JSON answer in the page's
+ * language, with the dashboard's address.
  */
 class DemoAccessForPlanMembersTest extends TestCase
 {
@@ -46,17 +46,8 @@ class DemoAccessForPlanMembersTest extends TestCase
             ->assertJsonPath('redirect_url', route('dashboard'));
     }
 
-    public function test_the_demo_page_sends_a_member_with_a_plan_to_the_dashboard(): void
+    public function test_free_accounts_use_them(): void
     {
-        $this->actingAs($this->memberWithPlan())->getLocalizedRoute('demo.page')
-            ->assertRedirect(route('dashboard'));
-    }
-
-    public function test_free_accounts_still_reach_the_demo(): void
-    {
-        $free = User::factory()->create();
-
-        $this->actingAs($free)->getLocalizedRoute('demo.page')->assertOk();
-        $this->actingAs($free)->postJsonLocalizedRoute('demo.quota')->assertOk();
+        $this->actingAs(User::factory()->create())->postJsonLocalizedRoute('demo.quota')->assertOk()->assertJsonPath('ok', true);
     }
 }
