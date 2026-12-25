@@ -2,7 +2,7 @@
  * How long a text's audio will be, and what it costs, while it is typed: the
  * same estimate as App\Support\UsageEstimator, which the server reserves, with
  * its numbers (UsageEstimator::clientConfig(), given to configure()). The
- * text is read as the speech pipeline reads it (App\Support\GeminiVocalTags):
+ * text is read as the speech pipeline reads it (the server's reading of the text):
  * sounds such as <laugh>, pauses, and the extra takes a mood tag in the
  * middle starts. Keep the two in step: tests/Feature/AudioEstimateScriptTest.php
  * runs both on the same texts.
@@ -21,7 +21,7 @@
     return String(text).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
   }
 
-  // GeminiVocalTags::plainArabic().
+  // As the server does (plainArabic()).
   function plainArabic(text) {
     return String(text).replace(/[ً-ٰٟـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
   }
@@ -83,7 +83,7 @@
     }).join('\n'));
   }
 
-  // GeminiVocalTags::prepare(): sounds become <tag>, other bracketed moods are taken out.
+  // As the server does (prepare()): sounds become <tag>, other bracketed moods are taken out.
   function prepare(text) {
     const pattern = new RegExp('\\[([^\\[\\]\\n]{1,' + MAX_CUE + '})\\]|<([^<>\\s](?:[^<>\\n]{0,' + (MAX_CUE - 2) + '}[^<>\\s])?)>|\\(([^()\\n]{1,' + MAX_CUE + '})\\)', 'gu');
 
@@ -97,7 +97,7 @@
     }));
   }
 
-  // GeminiVocalTags::parts($text, true): the takes a script is read in.
+  // As the server does (parts($text, true)): the takes a script is read in.
   function parts(text) {
     const pieces = normalizeMarkup(text).split(new RegExp('(\\[[^\\[\\]\\n]{1,' + MAX_CUE + '}\\])', 'u'));
     const out = [];
