@@ -92,8 +92,6 @@ const sheet = (size, lang, head, sub, shot, pageColor, look) => `
       await page.fill('input[name="email"]', 'max@example.test');
       await page.fill('input[name="password"]', 'password-123');
       await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('form:has(input[name="password"]) button[type="submit"]').first().click()]);
-      // The same member has answered the iPhone app's question before a first voice.
-      if (page.url().includes('/app/consent')) await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('.ai-ask-actions .btn-primary').click()]);
 
       const board = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 3 });
       const canvas = await board.newPage();
@@ -104,10 +102,6 @@ const sheet = (size, lang, head, sub, shot, pageColor, look) => `
         await page.emulateMedia({ colorScheme: shot.look });
         await page.evaluate((look) => { try { localStorage.setItem('listen_theme', look); } catch (e) {} }, shot.look);
         await page.goto(`${BASE}/${shot.path[lang]}`, { waitUntil: 'load' });
-        if (page.url().includes('/app/consent')) {
-          await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('.ai-ask-actions .btn-primary').click()]);
-          await page.goto(`${BASE}/${shot.path[lang]}`, { waitUntil: 'load' });
-        }
         if (shot.then) {
           await shot.then[lang](page);
           await page.waitForLoadState('load');

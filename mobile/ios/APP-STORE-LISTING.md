@@ -297,7 +297,7 @@ SIGNING IN
 The demo account above is an ordinary member account with every feature switched on. You can also create a new account in the app (email, Sign in with Apple, or Google).
 
 AI AND PERSONAL DATA (5.1.2)
-Before a member's first voice, the app shows a page that says what is sent (their text, recordings and uploads), who receives it (Google, through its AI services) and why, and asks "Agree and continue" or "Not now". Nothing is sent before they agree. If the demo account has not answered yet, you will see this page when you open the Studio tab. It can be read again and withdrawn at any time: Account tab > "How your text and voice are processed".
+Speech is made with AI from the member's own text. What is processed, and for what, is in the privacy policy: Account tab > "Privacy Policy".
 
 WHAT TO TRY
 1. Studio tab: type a sentence and press "Generate Voice Now". Play the result, then lock the phone: it keeps playing, with play/pause on the Lock Screen and in Control Centre.
@@ -306,7 +306,7 @@ WHAT TO TRY
 4. Agents tab: open the agent and press "Talk to...": a live voice conversation with an AI agent.
 5. Studio > Speech to text: upload or record a short clip and get it written out, with who said what.
 6. Voices tab: samples of the voices.
-7. Account tab: help, privacy, how your text and voice are processed, delete account.
+7. Account tab: help, privacy, delete account.
 
 ACCOUNT DELETION (5.1.1(v))
 Account tab > "Delete my account". It is done inside the app, immediately, after a confirmation. Accounts made with Sign in with Apple have their Apple tokens revoked. If you want to complete a deletion, please do it with a new account that you create, so the demo account stays available to you.

@@ -252,8 +252,8 @@ checklist must be done, and the site's side must be live (step 5).
   still insists, the choice is yours: give free members a monthly allowance in the app,
   sell the plans through Apple's payment inside the iPhone app (a large piece of work, and
   Apple keeps 15%), or both. Table 4 of `PRE-SUBMISSION-AUDIT.md` has the detail.
-- **5.1.2 "Who receives the data".** The page before a first voice names the provider and
-  asks for a yes; the notes say where it is.
+- **5.1.2 "Who receives the data".** The app has had no question before a first voice since 25
+  December 2026. If Apple asks for one, see 1.3 of `APPLE-RULES.md`: a site change, no new build.
 - **2.1 "We could not sign in" or "something did not load".** Usually the reviewer's
   account or a server problem at that moment: check the account works, answer, resubmit.
 

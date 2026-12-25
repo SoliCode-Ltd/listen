@@ -25,13 +25,11 @@ These are the owner's standing instructions. Follow them in every session.
   badge files, unchanged, in the page's language (`public/images/partners/`).
   The badge only: no trademark sentence beside it (the owner had it removed),
   and nowhere else on the site.
-  A third exception the owner approved (17 November 2026), for the iPhone app
-  only: the page that asks a member, before their first voice, whether their
-  text and voice may be sent to the AI provider names that provider (Google:
-  Gemini and Google Cloud), because Apple requires that people are told who
-  receives their data. That one page inside the iPhone app
-  (`resources/views/app/consent.blade.php`, `lang/*/app.php` → `consent`), and
-  nowhere else on the site or in the Android app.
+  The third exception (17 November 2026: the iPhone app's page that named the AI
+  provider before a member's first voice) was withdrawn by the owner on 25
+  December 2026 and the page was taken out. Never name the AI provider (Google,
+  Gemini, Google Cloud) as what makes Listen's voices, in the iPhone app either
+  (`tests/Feature/InApp/IphoneAppNamesNoProviderTest.php`).
   A fourth exception the owner approved (17 November 2026), for the iPhone app
   only: "Sign in with Apple" on the sign-in and sign-up pages, beside "Continue
   with Google", because Apple requires its own sign-in wherever another

@@ -14,7 +14,6 @@ use App\Services\Billing\CharPackService;
 use App\Services\PlanAccessService;
 use App\Services\Referral\ReferralService;
 use App\Support\HomeRedirect;
-use App\Support\InApp\AiConsent;
 use App\Support\InApp\InApp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -281,7 +280,7 @@ class OldDemoAddressTest extends TestCase
 
     public function test_in_the_apps_a_member_goes_to_the_dashboard_in_the_apps_language(): void
     {
-        $member = User::factory()->create([AiConsent::COLUMN => now()]);
+        $member = User::factory()->create();
 
         foreach ([self::IPHONE_APP, self::ANDROID_APP] as $userAgent) {
             // The phone's language, English when it is neither.
@@ -291,22 +290,6 @@ class OldDemoAddressTest extends TestCase
         // The member's own choice in the app comes first.
         $this->assertSentTo('/ar/dashboard', $this->actingAs($member)->withUnencryptedCookie(InApp::LANGUAGE_COOKIE, 'ar')
             ->get('/demo', ['User-Agent' => self::ANDROID_APP, 'Accept-Language' => 'en-GB']));
-    }
-
-    public function test_the_iphone_apps_question_comes_first_and_agreeing_leads_straight_to_the_dashboard(): void
-    {
-        $member = User::factory()->create([AiConsent::COLUMN => null]);
-        $iphone = ['User-Agent' => self::IPHONE_APP, 'Accept-Language' => 'ar-EG'];
-
-        // A HEAD leaves no page to come back to.
-        $this->actingAs($member)->head('/demo', $iphone)->assertRedirect($this->localizedRoute('app.consent'))->assertSessionMissing('app_consent.intended');
-
-        $this->actingAs($member)->get('/demo?utm_source=x', $iphone)
-            ->assertRedirect($this->localizedRoute('app.consent'))
-            ->assertSessionHas('app_consent.intended', '/ar/dashboard');
-        $this->post($this->localizedRoute('app.consent.agree'), [], $iphone)->assertRedirect(url('/ar/dashboard'));
-
-        $this->assertSentTo('/ar/dashboard', $this->actingAs($member->fresh())->get('/demo', $iphone));
     }
 
     // ──────────────────────────────────────────────────────────────────

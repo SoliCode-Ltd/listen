@@ -314,7 +314,7 @@ class DemoInviteTest extends TestCase
     public function test_the_apps_have_the_same_free_characters_and_no_way_to_pay_beside_them(): void
     {
         foreach (['Mozilla/5.0 (Linux; Android 14) ListenApp/1.4.0 (Android)', 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)'] as $app) {
-            $user = $this->member(['ai_consent_at' => now()]);
+            $user = $this->member();
             $page = $this->actingAs($user)->withHeader('User-Agent', $app)->getLocalizedRoute('dashboard')->assertOk()
                 ->assertSee('data-free-left>300</strong>', false)
                 ->assertSee('id="generateBtn" type="submit" >', false)

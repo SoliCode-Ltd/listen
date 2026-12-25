@@ -109,6 +109,13 @@ Two ways:
 the member's first use of the studio, the voices they make and the agents, and the member
 can read it again and withdraw from the account page.
 
+**Changed on 25 December 2026: the page was taken out at the owner's request**, because the
+provider must not be named anywhere. The app no longer asks. The privacy policy still says, in
+general words, that texts and recordings go to a speech provider. This leaves the app short of
+guideline 5.1.2(i): Apple may object at the next review, or at any time. If it does, a question
+in general words ("our AI speech provider"), with no name, is the first answer to try; it is a
+change on the site, not a new build.
+
 ### 1.4 "More than a website" (guideline 4.2)
 
 **The rule.** "Your app should include features, content, and UI that elevate it beyond a
@@ -148,7 +155,7 @@ risk is named here because it cannot be brought to zero.
 | 5.1.1(ii) Purpose strings | Each permission explains its use clearly. | Microphone, in Arabic and English. Nothing else is asked for (no camera, photos, location, contacts, tracking). |
 | 5.1.1(v) Account deletion | An app that lets people create an account must let them **start deleting it inside the app**. Sending people to email, chat or a support form is not accepted. A manual process that takes a reasonable time is accepted if the person is told how long. | **The site must change.** Today "Delete my account" opens the contact form. A real page is needed: Account → Delete my account → confirm → the account and its data are deleted. See section 4. |
 | 5.1.1(v) Sign-up | Sending people to the browser to register is "not appropriate". | Registering happens inside the app. "Continue with Google" (if kept) uses the system sign-in sheet that stays in the app, not the Safari app. |
-| 5.1.2(i) Sharing data, AI | See 1.3 above. | A consent sheet before the first voice. |
+| 5.1.2(i) Sharing data, AI | See 1.3 above. | None since 25 December 2026 (see 1.3). |
 | Privacy manifest | A `PrivacyInfo.xcprivacy` file listing collected data and each "required reason" API used. Capacitor is on Apple's list of SDKs that must bring their own manifest. | The app has its own manifest; Capacitor 8 ships one. Firebase is **not** used on iPhone (notifications go straight to Apple's service), so no Google SDK is in the app. |
 | App Privacy answers | Data collected through the web view must be declared too. | The answers mirror the Play "Data safety" answers; given field by field in the submission guide. No tracking. |
 | Export compliance | Only the phone's own HTTPS encryption is "exempt". | `ITSAppUsesNonExemptEncryption` = NO in the app, so the question is not asked at each upload. |
@@ -162,8 +169,8 @@ risk is named here because it cannot be brought to zero.
 
 1. **Payments (1.2).** A reviewer may ask for in-app purchase.
 2. **"More than a website" (1.4).** A reviewer may still find the app too close to the site.
-3. **The consent page (1.3).** The provider is named and a yes is asked; a reviewer could
-   still want other wording or another place for it.
+3. **No question before a first voice (1.3).** It was taken out on 25 December 2026; a reviewer
+   may ask for one.
 4. **A real iPhone.** Neither the owner nor the builder has one. Lock-screen audio,
    notifications arriving, the microphone, saving and sharing, and sign-in returning to the
    app can only be confirmed by the TestFlight tester. Apple reviews on real devices.
@@ -186,7 +193,7 @@ Connect (and a new build if needed). A rejection does not harm the account.
 3. **Links that open in the app** (`/.well-known/apple-app-site-association`).
 4. **Notifications to iPhones**, sent straight to Apple's service with a key from the
    Apple developer account.
-5. **The consent sheet** of 1.3.
+5. **The consent sheet** of 1.3 (built, and taken out again on 25 December 2026).
 6. **Sign in with Apple** (1.1 A, chosen).
 
 ---
