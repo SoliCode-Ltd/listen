@@ -15,7 +15,7 @@
       @endphp
       {{-- No agents yet: the studio's frame, and in it one clear start: what an agent does, the button that
            makes one, a real call to hear, and the four steps. --}}
-      <div class="ag-layout">
+      <div @class(['ag-layout', 'is-alone' => \App\Support\InApp\InApp::hidesPlans()])>
         <aside class="ag-side">
           <div class="ag-side-inner">
             <x-app-switch current="agents" />
@@ -46,7 +46,7 @@
                 <p class="ag-first-note">
                   <span>{{ $freeSeconds >= 60 && $freeSeconds % 60 === 0 ? trans_choice('agents.empty_free', intdiv($freeSeconds, 60), ['count' => intdiv($freeSeconds, 60)]) : trans_choice('agents.balance.free_test', $freeSeconds, ['count' => number_format($freeSeconds)]) }}</span>
                   @if($balance['upgrade']['none'])
-                    <span>{{ __('agents.balance.state_plan_none') }}</span>
+                    <span>{{ __($freeSeconds > 0 ? 'agents.balance.state_plan_none' : 'agents.balance.state_plan_none_used') }}</span>
                   @else
                     <span>{{ __('agents.empty_live') }} <a href="{{ $balance['upgrade']['url'] }}">{{ __('agents.balance.see_plans') }}</a></span>
                   @endif
@@ -64,7 +64,7 @@
             </div>
           </section>
           @if(in_array($balance['state'], ['out', 'low'], true))
-            <div class="ag-first-balance">@include('agents.partials.balance', ['balance' => $balance])</div>
+            <div class="ag-first-balance">@include('agents.partials.balance', ['balance' => $balance, 'noAgents' => true])</div>
           @endif
         </div>
       </div>
@@ -204,6 +204,21 @@
   @include('components.orb-script')
   @if($agents->isEmpty())<script src="{{ asset('js/agents-landing.js') }}?v={{ filemtime(public_path('js/agents-landing.js')) }}" defer></script>@endif
   <script>
+    // On tablets and phones the menu is a strip of tabs: it fades only at an edge with more behind it
+    // (as js/agents.js does on an agent's page).
+    (function () {
+      var bar = document.querySelector('.ag-tabs');
+      if (!bar) return;
+      var edges = function () {
+        var max = bar.scrollWidth - bar.clientWidth, x = Math.abs(bar.scrollLeft);
+        bar.classList.toggle('is-scrolled', max > 2 && x > 2);
+        bar.classList.toggle('is-end', max <= 2 || x >= max - 2);
+      };
+      bar.addEventListener('scroll', edges, { passive: true });
+      window.addEventListener('resize', edges);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(edges);
+      edges();
+    })();
     // The menu follows the page: the lit item is the last section whose top has passed under the header
     // (the first at the top of the page, the last one in view at the bottom); a tap scrolls there.
     (function () {

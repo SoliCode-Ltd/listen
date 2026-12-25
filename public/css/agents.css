@@ -83,11 +83,13 @@ html[dir="rtl"] .ag-head h1 { letter-spacing: 0; }
 /* No agents yet: what an agent does and the button that makes one, a real call to hear beside it
    (its own ink card, css/agents-landing.css), and the four steps under the words. */
 .ag-first { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27.5rem); grid-template-areas: "copy call" "how call"; grid-template-rows: auto 1fr; gap: 2rem clamp(1.75rem, 4vw, 3.5rem); align-items: start; }
-.ag-first-copy { grid-area: copy; }
+.ag-first-copy { grid-area: copy; container-type: inline-size; }
 .ag-first-copy h1 { font-size: clamp(1.65rem, 2.6vw, 2.2rem); font-weight: 800; line-height: 1.3; text-wrap: balance; }
 html[dir="rtl"] .ag-first-copy h1 { letter-spacing: 0; line-height: 1.45; }
 .ag-first-copy > p { margin-top: .6rem; max-width: 46ch; color: var(--muted); font-size: 1.05rem; line-height: 1.75; text-wrap: pretty; }
 .ag-first-go { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.4rem; }
+/* Not enough room for both buttons on one line: one under the other, as wide as each other. */
+@container (max-width: 29rem) { .ag-first-go { display: inline-grid; } }
 .ag-first-copy > .ag-first-note { display: grid; gap: .1rem; margin-top: 1.1rem; font-size: .92rem; line-height: 1.7; }
 .ag-first-note span:first-child { color: var(--text); font-weight: 600; }
 .ag-first-note a { color: var(--accent-text, var(--a)); font-weight: 700; text-underline-offset: 3px; }
@@ -98,7 +100,7 @@ html[dir="rtl"] .ag-first-copy h1 { letter-spacing: 0; line-height: 1.45; }
 .ag-first-how li b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ag-soft); color: var(--accent-text, var(--a)); font-size: .92rem; font-weight: 800; }
 .ag-first-how strong, .ag-first-how small { display: block; }
 .ag-first-how strong { font-size: .98rem; font-weight: 700; line-height: 1.5; }
-.ag-first-how small { color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.ag-first-how small { color: var(--muted); font-size: .92rem; line-height: 1.6; text-wrap: pretty; }
 .ag-first-call { grid-area: call; min-width: 0; }
 .ag-first-call .agl-real { gap: .8rem; box-shadow: none; }
 .ag-first-call .agl-real.is-hero .agl-real-orb { --orb-size: 104px; }
@@ -1323,6 +1325,11 @@ html[dir="rtl"] .ag-home-head h1 { letter-spacing: 0; }
   .ag-side .ag-tab.is-current::before { content: ""; position: absolute; inset-inline-start: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--a); }
   html[dir="rtl"] .ag-side .ag-tab.is-current::before { border-radius: 3px 0 0 3px; }
   .ag-side .ag-tab-count { margin-inline-start: auto; }
+  /* The start page in the Listen app has no menu: the switch above the card, and no column for it. */
+  .ag-layout.is-alone { display: block; min-height: 0; }
+  .ag-layout.is-alone .ag-side, .ag-layout.is-alone .ag-side-inner { display: contents; }
+  .ag-layout.is-alone .ag-side-foot, .ag-layout.is-alone .ag-side::after { display: none; }
+  .ag-layout.is-alone .app-switch { width: min(100%, 300px); margin: 0 0 1.25rem; }
   .ag-side-foot { display: flex; flex-direction: column; gap: .35rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
   .ag-side-link { display: flex; align-items: center; gap: .7rem; min-height: 40px; padding: .45rem .75rem; border-radius: 10px; color: var(--muted); font-size: .9rem; font-weight: 600; text-decoration: none; transition: background-color .15s ease, color .15s ease; }
   .ag-side-link:hover { color: var(--text); background: var(--surface2, var(--ag-soft)); }

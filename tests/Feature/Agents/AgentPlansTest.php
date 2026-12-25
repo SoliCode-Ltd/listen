@@ -107,16 +107,25 @@ class AgentPlansTest extends TestCase
             ->assertDontSee('data-ag-balance', false);
         $this->assertStringNotContainsString('Starter', strstr((string) $page->getContent(), '<main'));
 
-        // The free test time is used: said, and no sample call offered.
+        // The free test time is used, but for less than a call can start with: said, and no sample call offered.
         $agent = $this->agent($free, ['status' => Agent::READY]);
-        AgentConversation::create(['agent_id' => $agent->id, 'user_id' => $free->id, 'channel' => 'test', 'free' => true, 'started_at' => now(), 'settled_at' => now(), 'billed_seconds' => AgentAccess::freeTestSeconds()]);
+        AgentConversation::create(['agent_id' => $agent->id, 'user_id' => $free->id, 'channel' => 'test', 'free' => true, 'started_at' => now(), 'settled_at' => now(), 'billed_seconds' => AgentAccess::freeTestSeconds() - 19]);
         $agent->delete();
         $this->actingAs($free)->getLocalizedRoute('voice-agents.index')->assertOk()
             ->assertSee(trans_choice('agents.balance.free_test', 0, ['count' => 0]))->assertDontSee('#voiceAgentSection', false);
+        // In the Listen app nothing is promised either: no test that cannot be had, no plan to choose.
+        $app = strstr((string) $this->actingAs($free)->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) ListenApp/1.0 (Android)')->getLocalizedRoute('voice-agents.index')->assertOk()->getContent(), '<main');
+        $app = (string) strstr($app, '</main>', true);
+        $this->assertStringContainsString('Your plan doesn&#039;t include live agents.', $app);
+        $this->assertDoesNotMatchRegularExpression('~build and test one now|Contact us to put|/pricing"~', $app);
+        $this->withoutHeader('User-Agent');
 
         // A plan with agents: nothing about plans or free time.
         $this->actingAs($this->owner())->getLocalizedRoute('voice-agents.index')->assertOk()
             ->assertSee(__('agents.empty_cta'))->assertDontSee('ag-first-note', false)->assertDontSee('#voiceAgentSection', false);
+        // Its call time is used up: said without agents or callers they do not have.
+        $this->actingAs($this->owner([], 0))->getLocalizedRoute('voice-agents.index')->assertOk()
+            ->assertSee(__('agents.balance.state_out_new'))->assertDontSee('Your agents are not answering');
     }
 
     public function test_a_plan_without_agents_builds_and_tests_one_but_never_goes_live(): void
@@ -131,6 +140,10 @@ class AgentPlansTest extends TestCase
         $refused->assertJsonPath('upgrade.url', route('pricing'));
         $this->assertSame(__('agents.error_plan_live'), $refused->json('message'));
         $this->assertSame(Agent::READY, $agent->fresh()->status);
+        // In the Listen app, where no plan is sold: the plain fact, no plan to choose and no "not on a plan yet".
+        $this->assertSame('Your plan doesn\'t include live agents.', $this->withoutLocale()->actingAs($member)
+            ->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) ListenApp/1.0 (Android)')->patchJson($this->localizedRoute('voice-agents.update', ['agent' => $agent]), ['status' => 'live'])->json('message'));
+        $this->withoutHeader('User-Agent');
 
         // The free test minutes still work.
         $this->withoutLocale()->actingAs($member)->postJson($this->localizedRoute('voice-agents.test-call', ['agent' => $agent]))->assertOk()->assertJsonPath('free', true);
@@ -144,7 +157,8 @@ class AgentPlansTest extends TestCase
         $this->callAgent($agent)->assertStatus(409)->assertJsonPath('error', 'paused');
         $this->assertSame('plan', AgentCalls::missedToday($agent)['reason']);
         $this->actingAs($member)->getLocalizedRoute('voice-agents.index')->assertOk()
-            ->assertSee(__('agents.balance.state_plan'))->assertSee('href="'.route('pricing').'">'.__('agents.balance.see_plans'), false)
+            // Its free test time is held by the call above, so no test is promised.
+            ->assertSee(__('agents.balance.state_plan_used'))->assertSee('href="'.route('pricing').'">'.__('agents.balance.see_plans'), false)
             ->assertDontSee('Creator')->assertSee(__('agents.missed_reasons.plan'));
     }
 
@@ -209,6 +223,7 @@ class AgentPlansTest extends TestCase
 
         $none = $this->owner([], 10);
         $this->assertSame('out', AgentBalance::for($none)['state']);
+        $this->agent($none);
         $this->actingAs($none)->getLocalizedRoute('voice-agents.index')->assertOk()->assertSee(__('agents.balance.state_out'));
 
         // The admin can change the rate.
