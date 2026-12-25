@@ -318,7 +318,7 @@ class AppShellController extends Controller
             return redirect()->to(InApp::planUrl());
         }
 
-        // The plan the button was for (the demo's, as on the website), when it names one.
+        // The plan the button was for (as on the website), when it names one.
         $plan = (string) $request->query('plan', '');
         $query = preg_match('/^[a-z0-9_-]{1,40}$/', $plan) === 1 ? '?'.http_build_query(['plan' => $plan]) : '';
 

@@ -1,5 +1,5 @@
 {{--
-  Voice studio side panel, shared by the dashboard generator and the demo page:
+  Voice studio side panel, for the dashboard's generator:
   the voice library (every speaker with avatar, gender, accent, a preview and
   favourites) above the fine-tuning settings in the slot. Language, dialect,
   style and emotion sit on the text box (voice-studio.setbar), and the tags

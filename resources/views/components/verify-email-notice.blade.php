@@ -1,6 +1,6 @@
 {{--
   Confirming the email of an account made with an email and a password
-  (App\Support\EmailVerification), on the demo page and in the studio: what a
+  (App\Support\EmailVerification), at the top of the dashboard: what a
   link or a new link did, and while the email still has to be confirmed, what
   to do, with a button for a link.
 

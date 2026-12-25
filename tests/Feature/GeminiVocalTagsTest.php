@@ -404,12 +404,13 @@ class GeminiVocalTagsTest extends TestCase
 
     public function test_a_free_members_studio_has_the_panel_and_the_ready_texts(): void
     {
+        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0]);
         SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $this->actingAs(User::factory()->create());
 
         $html = $this->getLocalizedRoute('dashboard')->assertOk()->getContent();
 
-        foreach (['data-vs-panel', 'data-vs-editor', 'data-vs-backdrop', 'data-vs-setbar', 'data-vs-library', 'data-vs-pick="dialect"', 'data-vs-pick="emotion"', 'data-vs-meta', 'id="voice_tier"', 'id="voice_key"', 'id="studioPanel"', 'js/voice-studio-icons.js', 'js/voice-studio.js'] as $needle) {
+        foreach (['data-vs-panel', 'data-vs-editor', 'data-vs-backdrop', 'data-vs-setbar', 'data-vs-library', 'data-vs-pick="dialect"', 'data-vs-pick="emotion"', 'data-vs-meta', 'id="voiceForm"', 'js/voice-studio-icons.js', 'js/voice-studio.js'] as $needle) {
             $this->assertStringContainsString($needle, $html, $needle);
         }
         $this->assertStringContainsString('[calm] How long have you been telling yourself', $html, 'the Premium sample uses the tags');

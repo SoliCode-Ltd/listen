@@ -31,7 +31,8 @@ const PAGES = IOS ? {
   guest: ['login', 'register', 'forgot-password', 'voice-samples', 'contact-us', 'privacy-policy', 'terms-of-service', 'cookie-policy',
     '', 'pricing', 'developers', 'voice-agents', 'text-to-speech', 'arabic-dialects', 'browsers-extension', 'free-trial', 'premium-pack'],
   // The free member has not answered the iPhone app's question yet: it comes first, then they agree.
-  // On live a free member has no monthly credits: the demo is their studio, and every way to more is closed in the app.
+  // On live a free member has no monthly credits: the studio works with their free characters, and every way to more is closed in the app.
+  // 'demo' is the old address of the free demo page, which every app already installed may still open: it must end on the dashboard.
   free: ['app/consent', 'demo', 'dashboard', 'start', 'app/plan', 'agents', 'agents/new',  'dashboard/voice-cloning', 'dashboard/voice-design',
     'dashboard?extra_credits=1', 'app/extra-credits', 'billing?extra_credits=1', 'billing/pack', 'manage-subscription', 'dashboard/api-keys',
     'account/delete', 'contact-us?topic=delete'],
@@ -56,8 +57,8 @@ const PAGES = IOS ? {
           await context.addInitScript((t) => { try { localStorage.setItem('listen_theme', t); } catch (e) {} }, theme);
           const page = await context.newPage();
           const errors = [];
-          // WebKit reports a request the page itself gave up and sent again (the demo page's first
-          // look at the allowance) as "... due to access control checks": the page handles it, and
+          // WebKit reports a request the page itself gave up and sent again (the studio's first
+          // look at the free characters) as "... due to access control checks": the page handles it, and
           // it is the same in an ordinary browser, so it is not counted.
           page.on('pageerror', (e) => { if (!(WEBKIT && /due to access control checks/.test(String(e.message)))) errors.push(String(e.message).slice(0, 160)); });
           if (who !== 'guest') {
@@ -81,7 +82,7 @@ const PAGES = IOS ? {
             const facts = await page.evaluate(() => {
               const vw = document.documentElement.clientWidth;
               const cut = [];
-              const sellRe = /[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\d\s?% off\b|خصم|\bupgrad|\bsubscrib|\bcheckout\b|\bpricing\b|\/mo\b|choose a plan|see plans|compare plans|ترقية|رقِّ|اشترِ|اختر (خطة|باقة)|الأسعار والخطط/i;
+              const sellRe = /[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\d\s?% off\b|خصم|\bupgrad|\bsubscrib|\bcheckout\b|\bpricing\b|\/mo\b|choose (a|your) plan|see (the )?plans|compare plans|ترقية|رقِّ|اشترِ|اختر (خطة|خطتك|باقة|باقتك)|عرض (الخطط|الباقات)|الأسعار والخطط/i;
               const sells = [];
               for (const el of document.body.querySelectorAll('*')) {
                 const cs = getComputedStyle(el);
@@ -100,7 +101,7 @@ const PAGES = IOS ? {
                 }
               }
               const links = [...document.querySelectorAll('a[href]')].filter((a) => /\/(pricing|billing|manage-subscription|premium-pack|free-trial)\b/.test(a.getAttribute('href')) || (/\/app\/plan/.test(a.getAttribute('href')) && !a.hasAttribute('data-in-app-plan'))).filter((a) => a.getClientRects().length).map((a) => a.getAttribute('href') + ' "' + a.textContent.trim().slice(0, 30) + '"');
-              // An offer on the screen (the yearly offer bar, the demo's offer): its words are split
+              // An offer on the screen (the yearly offer bar, the offer under a free voice): its words are split
               // over several small elements, so it is found by what it is, not by what it says.
               const offers = [...document.querySelectorAll('[class*="offer"], [id*="offer" i]')]
                 .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
@@ -126,6 +127,7 @@ const PAGES = IOS ? {
             }
             const problems = [];
             if (!response || response.status() >= 400) problems.push('status ' + (response && response.status()));
+            if (path === 'demo' && facts.url.replace(/#.*/, '') !== `/${locale}/dashboard`) problems.push('the old demo address ends on ' + facts.url);
             if (facts.scrollW > facts.vw + 1) problems.push(`sideways scroll ${facts.scrollW}>${facts.vw}`);
             if (facts.cut.length) problems.push('cut off: ' + facts.cut.join(' | '));
             if (facts.sells.length) problems.push('SELLS: ' + facts.sells.join(' | '));

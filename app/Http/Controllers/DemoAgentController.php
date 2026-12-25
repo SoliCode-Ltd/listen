@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * The demo page's Voice agents tab (App\Support\Agents\DemoAgent): a live call with a sample
+ * The dashboard's sample call (App\Support\Agents\DemoAgent): a live call with a sample
  * business's agent. It comes out of the member's free test seconds, never their credits.
  */
 class DemoAgentController extends Controller

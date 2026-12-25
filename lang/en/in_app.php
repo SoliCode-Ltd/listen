@@ -33,8 +33,8 @@ return [
     'ui.dashboard.upgrade_plan' => 'Your plan',
     'ui.dashboard.upgrade_link' => 'Your plan',
 
-    'ui.backend.demo_trial_limit_exceeded' => 'Text exceeds your :max character trial limit.',
-    'ui.backend.demo_trial_exhausted' => 'Your trial allowance has been used.',
+    'ui.backend.demo_trial_limit_exceeded' => 'Your text is over the free limit of :max characters. Shorten it a little.',
+    'ui.backend.demo_trial_exhausted' => 'You do not have enough free characters left for this text.',
     'ui.backend.monthly_chars_exceeded' => 'Your monthly credits are used up.',
     'ui.backend.monthly_chars_not_enough' => 'You have :remaining credits left this month and this text needs about :needed. Shorten it to continue.',
     'ui.backend.monthly_requests_exceeded' => 'You have reached this month\'s number of requests on your plan.',

@@ -35,7 +35,7 @@ use Tests\TestCase;
  * An account whose email is not confirmed cannot spend a free allowance: the
  * demo (its check and its voices) and the free credits of the studio and the
  * browser extension. It is told what to do in its language and nothing is
- * made or charged; the demo page and the studio show the button for a new
+ * made or charged; the studio shows the button for a new
  * link. Confirmed accounts, Google and phone sign-ins, and anyone who pays or
  * has paid work as before. Speech is faked.
  */
@@ -199,25 +199,24 @@ class FreeUseEmailVerificationTest extends TestCase
     }
 
     // ──────────────────────────────────────────────────────────────────
-    //  The demo page
+    //  The notice in the dashboard
     // ──────────────────────────────────────────────────────────────────
 
-    public function test_the_demo_page_shows_the_notice_with_a_button_for_a_new_link(): void
+    public function test_the_dashboard_shows_the_notice_with_a_button_for_a_new_link(): void
     {
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $member = $this->unconfirmed('member@example.com');
         app(EmailVerificationMailer::class)->send($member, 'en');
 
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('Confirm your email to use your free characters')
             ->assertSee('We sent a confirmation link to <bdi>member@example.com</bdi>. Open it to start making free voices.', false)
             ->assertSee("Can't find it? Look in your spam or junk folder, or send yourself a new link.")
             ->assertSee('action="'.route('verification.send').'"', false)
-            ->assertSee('Send a new link')
-            ->assertSee('const emailVerificationRequired = true;', false)
-            ->assertSee('const shouldDisable = emailVerificationRequired || isQuotaRefreshing', false);
+            ->assertSee('Send a new link');
 
         app()->setLocale('ar');
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('أكّد بريدك الإلكتروني لتستخدم أحرفك المجانية')
             ->assertSee('أرسلنا رابط التأكيد إلى <bdi>member@example.com</bdi>. افتحه لتبدأ إنشاء أصواتك المجانية.', false)
             ->assertSee('لم تجد الرسالة؟ ابحث في مجلد الرسائل غير المرغوب فيها، أو أرسل لنفسك رابطاً جديداً.')
@@ -227,45 +226,42 @@ class FreeUseEmailVerificationTest extends TestCase
     public function test_an_account_that_was_never_sent_a_link_is_offered_one(): void
     {
         // Made before sign-up sent links, or its email failed.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $member = $this->unconfirmed('member@example.com');
 
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('Confirm your email to use your free characters')
             ->assertSee('Send yourself a confirmation link at <bdi>member@example.com</bdi>, then open it to start making free voices.', false)
             ->assertSee('Send me a confirmation link')
-            ->assertDontSee('We sent a confirmation link')
-            ->assertSee('const emailVerificationRequired = true;', false);
+            ->assertDontSee('We sent a confirmation link');
 
         app()->setLocale('ar');
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('أرسل لنفسك رابط التأكيد إلى <bdi>member@example.com</bdi>، ثم افتحه لتبدأ إنشاء أصواتك المجانية.', false)
             ->assertSee('أرسل لي رابط التأكيد');
     }
 
-    public function test_the_notice_is_the_first_thing_on_the_demo_page(): void
+    public function test_the_notice_is_the_first_thing_on_the_dashboard(): void
     {
-        // Nothing on the page works until the email is confirmed, so the box and its button
-        // come before the headline and the tools, in both languages, sent or not.
+        // Nothing that is free works until the email is confirmed, so the box and its button
+        // come before every section, in both languages, sent or not.
         $member = $this->unconfirmed('member@example.com');
 
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
-            '<main class="container">',
-            '<div class="demo-verify-first">',
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()->assertSeeInOrder([
+            '<div class="dashboard-messages">',
             'id="verifyEmailNotice"',
             'Send me a confirmation link',
-            '<section class="studio-hero reveal">',
-            '<section class="studio-workspace"',
-            'id="quotaBox"',
+            '<section id="commandCenterSection"',
+            '<section id="generateVoiceSection"',
         ], false);
 
         app(EmailVerificationMailer::class)->send($member, 'en');
         app()->setLocale('ar');
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
-            '<div class="demo-verify-first">',
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()->assertSeeInOrder([
+            '<div class="dashboard-messages">',
             'id="verifyEmailNotice"',
             'أرسل رابطاً جديداً',
-            '<section class="studio-hero reveal">',
-            '<section class="studio-workspace"',
+            '<section id="commandCenterSection"',
         ], false);
     }
 
@@ -274,21 +270,20 @@ class FreeUseEmailVerificationTest extends TestCase
         $member = $this->unconfirmed('member@example.com');
 
         $this->actingAs($member)->withSession(['verify_email_notice' => ['type' => 'success', 'message' => 'We sent a confirmation link to member@example.com. It works for 3 days.']])
-            ->getLocalizedRoute('demo.page')->assertOk()->assertSeeInOrder([
-                '<div class="demo-verify-first">',
+            ->getLocalizedRoute('dashboard')->assertOk()->assertSeeInOrder([
+                '<div class="dashboard-messages">',
                 'We sent a confirmation link to member@example.com. It works for 3 days.',
                 'id="verifyEmailNotice"',
-                '<section class="studio-hero reveal">',
+                '<section id="commandCenterSection"',
             ], false);
     }
 
     public function test_a_confirmed_account_sees_no_notice(): void
     {
-        $this->actingAs(User::factory()->create())->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs(User::factory()->create())->getLocalizedRoute('dashboard')->assertOk()
             ->assertDontSee('Confirm your email to use your free characters')
             ->assertDontSee('id="verifyEmailNotice"', false)
-            ->assertDontSee('class="verify-email"', false)
-            ->assertSee('const emailVerificationRequired = false;', false);
+            ->assertDontSee('class="verify-email"', false);
     }
 
     // ──────────────────────────────────────────────────────────────────

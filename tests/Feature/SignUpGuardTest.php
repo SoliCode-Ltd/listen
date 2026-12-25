@@ -49,7 +49,7 @@ class SignUpGuardTest extends TestCase
         $this->assertSame('member@example.com', $this->sentEmails()->first()->getOriginalMessage()->getTo()[0]->getAddress());
         $this->assertTrue(EmailVerificationMailer::linkSentRecently($member));
 
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('We sent a confirmation link to <bdi>member@example.com</bdi>. Open it to start making free voices.', false);
     }
 
@@ -250,7 +250,7 @@ class SignUpGuardTest extends TestCase
         $this->assertCount(0, $this->sentEmails());
 
         // Never "we sent a link": there is none yet.
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('Send yourself a confirmation link at <bdi>member@example.com</bdi>, then open it to start making free voices.', false)
             ->assertSee('Send me a confirmation link')
             ->assertDontSee('We sent a confirmation link');

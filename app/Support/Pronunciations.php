@@ -11,7 +11,7 @@ use Normalizer;
 /**
  * A member's pronunciations: words they write one way and want said another
  * (with Arabic vowel marks, or spelled the way it sounds). Saved in the
- * studio's (or the demo's) pronunciation panel, applied to the text of every new
+ * studio's pronunciation panel, applied to the text of every new
  * voice just before it is read: the studio, the demo, the browser extension and
  * the developer API (App\Support\SpeechText::forVoice).
  *

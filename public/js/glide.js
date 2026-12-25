@@ -1,7 +1,6 @@
 /*
- * Segmented toggles whose highlight glides to the chosen button instead of jumping: the demo's
- * mode switch (components/dub/mode-switch.blade.php) and the voice library's tabs, gender and age
- * (components/voice-studio/panel.blade.php). A container marked data-glide="aria-selected" (or
+ * Segmented toggles whose highlight glides to the chosen button instead of jumping: the voice
+ * library's tabs, gender and age (components/voice-studio/panel.blade.php). A container marked data-glide="aria-selected" (or
  * "aria-pressed") gets one thumb behind its buttons, moved with a transform to whichever button has
  * that attribute "true"; it follows the choice however it changes (a click, a script, a restored
  * choice), buttons that come and go (hidden ages), resizing and the two-row layout on phones.

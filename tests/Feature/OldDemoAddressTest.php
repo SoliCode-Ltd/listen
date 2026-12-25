@@ -155,6 +155,7 @@ class OldDemoAddressTest extends TestCase
     public function test_a_hand_made_link_neither_breaks_it_nor_reaches_the_address(): void
     {
         $this->assertSentTo('/en/login', $this->get('/demo?utm_source[]=x&ref[]=y&fbclid[a]=b'));
+        $this->assertSentTo('/en/login', $this->get('/demo?gclid[]=x&oppref[]=y'));
         // A "#" in a value stays inside that value.
         $this->assertSentTo('/en/login?utm_campaign=a%23b%26plan%3Dpro%0D%0AX-Y%3A1', $this->get('/demo?utm_campaign=a%23b%26plan%3Dpro%0D%0AX-Y%3A1'));
     }

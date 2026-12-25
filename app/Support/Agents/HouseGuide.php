@@ -153,7 +153,7 @@ final class HouseGuide
                 'free' => <<<'TXT'
                 # الأحرف المجانية
                 - لكل عضو على الباقة المجانية أحرف مجانية لمرة واحدة، لا تتجدد، بعد تأكيد البريد الإلكتروني أو رقم الهاتف. تُستخدم في الاستوديو نفسه: [[ui.nav.dashboard]] ثم [[ui.dashboard.generate_new_voice]]، ولا تحتاج إلى بطاقة.
-                - كلها بالأصوات المميزة، ومعها خيارات الاستوديو: اللهجة والأسلوب والمشاعر والوسوم والحوار والسرعة. [[ui.demo.arabic_sample]] و[[ui.demo.english_sample]] لنص جاهز، ثم [[ui.demo_invite.generate_button]]. ويعرض الاستوديو ما بقي منها: [[ui.demo_invite.left]].
+                - كلها بالأصوات المميزة، ومعها خيارات الاستوديو: اللهجة والأسلوب والمشاعر والوسوم والحوار والسرعة. [[ui.demo_invite.sample_ar]] و[[ui.demo_invite.sample_en]] لنص جاهز، ثم [[ui.demo_invite.generate_button]]. ويعرض الاستوديو ما بقي منها: [[ui.demo_invite.left]].
                 - الصوت المصنوع بها يُسمع ويُشارك لكن لا يُنزَّل: التنزيل مع أي باقة مدفوعة.
                 - هي للشخص الواحد: الحسابات على الجهاز نفسه تتشارك الأحرف نفسها، ولا يعطي حساب جديد أحرفًا جديدة.
                 TXT,
@@ -290,7 +290,7 @@ final class HouseGuide
             'free' => <<<'TXT'
             # Free characters
             - Every member on the free plan has free characters, given once and not renewed, once the email address or phone number is confirmed. They are used in the studio itself: [[ui.nav.dashboard]] then [[ui.dashboard.generate_new_voice]]. No card is needed.
-            - They always use the premium voices, with the studio's options: dialect, style, emotion, tags, dialogue, speed. [[ui.demo.arabic_sample]] and [[ui.demo.english_sample]] give a ready script, then [[ui.demo_invite.generate_button]]. The studio shows what is left: [[ui.demo_invite.left]].
+            - They always use the premium voices, with the studio's options: dialect, style, emotion, tags, dialogue, speed. [[ui.demo_invite.sample_ar]] and [[ui.demo_invite.sample_en]] give a ready script, then [[ui.demo_invite.generate_button]]. The studio shows what is left: [[ui.demo_invite.left]].
             - A voice made with them can be played and shared but not downloaded: downloading comes with any paid plan.
             - They are per person: accounts on the same device share the same characters, and a new account does not bring new ones.
             TXT,

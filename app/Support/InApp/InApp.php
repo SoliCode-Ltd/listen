@@ -283,26 +283,6 @@ class InApp
         return route('dashboard');
     }
 
-    /** A member on the free plan (who has the free tries: EnsureFreeDemoAccess) with no credits to spend in the studio. */
-    public static function studioIsDemo(User $user): bool
-    {
-        if ($user->is_admin) {
-            return false;
-        }
-
-        return rescue(function () use ($user): bool {
-            $plans = app(PlanAccessService::class);
-            $active = $plans->resolveActivePlanForUserId((int) $user->id);
-            if (strtolower(trim((string) ($active?->slug ?? 'free'))) !== 'free') {
-                return false;
-            }
-            $snapshot = UsageSnapshot::for((int) $user->id, $plans->resolveQuotaPlanForUserId((int) $user->id), CreditPeriod::counter((int) $user->id));
-
-            // Less than a second of voice is left: nothing can be made with that.
-            return (int) ($snapshot['remaining_chars'] ?? 0) < Credits::PER_SECOND;
-        }, false, false);
-    }
-
     /** The member's plan gives no credits each month and none are left from a gift or pack. */
     public static function planGivesNoCredits(int $userId): bool
     {

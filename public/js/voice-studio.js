@@ -1,6 +1,6 @@
 /*
- * Voice studio panel (components/voice-studio/panel.blade.php), shared by the
- * dashboard generator and the demo page:
+ * Voice studio panel (components/voice-studio/panel.blade.php), for the
+ * dashboard's generator:
  *  - the voice library: every speaker as a card with avatar, gender, accent,
  *    a preview and favourites (kept on the account and in the browser);
  *  - tags inserted at the cursor from the toolbar above the text (sounds,

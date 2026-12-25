@@ -33,8 +33,8 @@ return [
     'ui.dashboard.upgrade_plan' => 'باقتك',
     'ui.dashboard.upgrade_link' => 'باقتك',
 
-    'ui.backend.demo_trial_limit_exceeded' => 'النص يتجاوز حد :max حرف التجريبي.',
-    'ui.backend.demo_trial_exhausted' => 'انتهى رصيدك التجريبي.',
+    'ui.backend.demo_trial_limit_exceeded' => 'النص أطول من الحد المجاني، وهو :max حرف. اختصره قليلًا.',
+    'ui.backend.demo_trial_exhausted' => 'أحرفك المجانية المتبقية لا تكفي لهذا النص.',
     'ui.backend.monthly_chars_exceeded' => 'لقد استهلكت رصيد هذا الشهر.',
     'ui.backend.monthly_chars_not_enough' => 'تبقّى لك هذا الشهر :remaining رصيد، وهذا النص يحتاج حوالي :needed رصيد. اختصر النص للمتابعة.',
     'ui.backend.monthly_requests_exceeded' => 'لقد استهلكت عدد مرات التوليد المتاح في باقتك لهذا الشهر.',

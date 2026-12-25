@@ -42,14 +42,6 @@ class NoDemoPageLeftTest extends TestCase
         'Product demos and presentations',
     ];
 
-    /**
-     * Texts of the free studio itself, rewritten apart from this change.
-     * TEMPORARY: take each one out as soon as its texts are done.
-     */
-    private const STILL_BEING_REWRITTEN = [
-        'ui.demo.*', 'ui.demo_invite.*', 'ui.seo.demo_*', 'in_app.*', 'voice_design.*', 'agents.demo.*', 'transcribe.*',
-    ];
-
     public function test_the_words_and_links_are_recognised(): void
     {
         foreach (['Try the demo', 'Demo', 'two demos', 'جرّب العرض التجريبي', 'بمسار الديمو', 'داخل صفحة التجربة'] as $text) {
@@ -81,13 +73,13 @@ class NoDemoPageLeftTest extends TestCase
         }
     }
 
-    public function test_a_signed_in_free_members_menus_do_not_either(): void
+    public function test_a_signed_in_free_members_pages_do_not_either(): void
     {
         $this->openEverything();
         $this->actingAs(User::factory()->create());
 
         foreach (['en', 'ar'] as $locale) {
-            foreach (['home', 'pricing', 'samples'] as $route) {
+            foreach (['home', 'pricing', 'samples', 'dashboard', 'billing.page', 'contact'] as $route) {
                 app()->setLocale($locale);
                 $this->assertNoDemo((string) $this->getLocalizedRoute($route)->assertOk()->getContent(), 'member '.$route.' '.$locale);
             }
@@ -144,7 +136,7 @@ class NoDemoPageLeftTest extends TestCase
                 foreach (Arr::dot((array) require $file) as $key => $text) {
                     $key = $group.'.'.$key;
                     // The admin's own words are the owner's, not the site's.
-                    if (! is_string($text) || Str::is(['ui.admin.*', ...self::STILL_BEING_REWRITTEN], $key)) {
+                    if (! is_string($text) || Str::is('ui.admin.*', $key)) {
                         continue;
                     }
                     $seen++;

@@ -1,6 +1,5 @@
 {{--
-  Settings on the text box: the language (and, on the demo, the voice
-  quality) in the slot, then dialect, performance style and emotion, which
+  Settings on the text box: the language in the slot, then dialect, performance style and emotion, which
   only Premium voices use. Behaviour in js/voice-studio.js. A second studio
   on the same page (the dubbing studio) gives its fields' ids a prefix.
 --}}

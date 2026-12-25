@@ -744,7 +744,6 @@ BLADE],
     // The demo page's Voice agents tab (App\Support\Agents\DemoAgent).
     'demo' => [
         'tab' => 'Voice agent',
-        'tab_hint' => 'Call an agent and talk to it',
         'title' => 'Talk to a voice agent',
         'text' => 'Pick a business and call its agent. It answers in its own accent, knows its prices and hours, and takes your details, just as it would for your customers.',
         'pick' => 'Choose a business',

@@ -10,7 +10,6 @@ use App\Models\User;
 use App\Models\VoiceSample;
 use App\Rules\DoesNotContainProfanity;
 use App\Rules\PassesContentCheck;
-use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\TrialEligibilityService;
@@ -28,16 +27,13 @@ use App\Services\TranslationService;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
 use App\Services\VoiceDesignService;
-use App\Support\Agents\DemoAgent;
 use App\Support\AudioDuration;
 use App\Support\AudioEffects;
 use App\Support\AudioUrl;
 use App\Support\DemoAllowance;
-use App\Support\DemoOffer;
 use App\Support\DialogueScript;
 use App\Support\DialogueSpeakers;
 use App\Support\DiscountTerms;
-use App\Support\EmailVerification;
 use App\Support\FreeAllowance;
 use App\Support\FreeMember;
 use App\Support\GeminiSpend;
@@ -59,12 +55,9 @@ use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
 use App\Support\SpeechLanguages;
 use App\Support\SpeechText;
-use App\Support\Transcription\TranscriptionAccess;
-use App\Support\Transcription\TranscriptionPresenter;
 use App\Support\TtsStudioConfig;
 use App\Support\UsageEstimator;
 use App\Support\VersionedAsset;
-use App\Support\VideoDubbing;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceDesign;
 use App\Support\VoiceFlag;
@@ -72,7 +65,6 @@ use App\Support\VoicePreviews;
 use App\Support\VoiceTier;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -83,8 +75,6 @@ use Illuminate\Validation\ValidationException;
 
 class HomeController extends Controller
 {
-    private const DEMO_DEVICE_COOKIE = 'listen_demo_device';
-
     private const DEMO_QUOTA_LOCK = 'demo:quota:lock';
 
     // A request that dies mid-generation must not hold its chars forever.
@@ -794,88 +784,6 @@ class HomeController extends Controller
             'samples' => $this->seoSamples('codes', $locale, ['language' => 'ar', 'codes' => array_column(SeoDialectPages::accents($dialect), 'code')]),
             'currentDialect' => $dialect,
         ]);
-    }
-
-    public function demoPage(Request $request)
-    {
-        $this->syncCurrentUserDeviceIdentity($request);
-
-        $defaultTier = VoiceTier::HD;
-        $defaultProvider = $this->demoPreferredProviderForTier($defaultTier);
-        $defaultVoiceKeysByTier = [];
-
-        foreach (VoiceTier::all() as $tier) {
-            $provider = $this->demoPreferredProviderForTier($tier);
-            $defaultVoiceKeysByTier[$tier] = [
-                'ar' => (string) data_get(
-                    VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('ar', $tier, $provider)),
-                    'key',
-                    ''
-                ),
-                'en' => (string) data_get(
-                    VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('en', $tier, $provider)),
-                    'key',
-                    ''
-                ),
-            ];
-        }
-
-        $upgradePlanSlug = (string) (Plan::query()->subscriptionPlans()
-            ->where('is_active', true)
-            ->where('price_cents', '>', 0)
-            ->orderBy('price_cents')
-            ->value('slug') ?? 'starter');
-
-        // An account that must confirm its email first sees what to do, with a button for a new link, instead of Generate.
-        $member = $request->user();
-        $verifyEmail = EmailVerification::requiredForFreeUse($member)
-            ? ['address' => (string) $member->email, 'sent' => EmailVerificationMailer::linkSentRecently($member)]
-            : null;
-
-        $response = response()->view('demo', [
-            'verifyEmail' => $verifyEmail,
-            'voiceCatalog' => $this->demoVoiceCatalog(),
-            'defaultTier' => $defaultTier,
-            'defaultVoiceAr' => VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('ar', $defaultTier, $defaultProvider)),
-            'defaultVoiceEn' => VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('en', $defaultTier, $defaultProvider)),
-            'defaultVoiceKeysByTier' => $defaultVoiceKeysByTier,
-            'studioPerformanceStyles' => TtsStudioConfig::performanceStyleCatalog(),
-            'studioEmotions' => TtsStudioConfig::emotionCatalog(),
-            'studioDialectsByLanguage' => TtsStudioConfig::dialectCatalogByLanguage(),
-            'studioDefaultsByLanguage' => [
-                'ar' => [
-                    'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
-                    'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
-                    'dialect' => TtsStudioConfig::startingDialect('ar', $member, $request),
-                ],
-                'en' => [
-                    'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
-                    'emotion' => TtsStudioConfig::defaultEmotion('en'),
-                    'dialect' => TtsStudioConfig::defaultDialect('en'),
-                ],
-            ],
-            'demoQuota' => $this->demoQuotaForPageLoad($request),
-            'trialAllowanceChars' => $this->demoCharAllowance($request),
-            'upgradePlanSlug' => $upgradePlanSlug,
-            // Under a voice the demo has just made: the plan offer running now, if any.
-            'demoOffer' => DemoOffer::current(),
-            // Dub a video, beside the text studio: the free dub (App\Support\VideoDubbing).
-            'dubStudio' => VideoDubbing::openTo($member) ? VideoDubbing::studio($member, $request) : null,
-            // Voice Design, beside it too: one take from the demo's characters (App\Support\VoiceDesign).
-            'voiceDesign' => VoiceDesign::openTo($member)
-                ? VoiceDesign::studio($member, $this->planAccessService->resolveAccessPlanForUserId((int) $member->id), true)
-                    + ['demo_used' => $this->usedDemoDesign($member, $request)]
-                : null,
-            // A Voice agent: a live call with a sample business's agent, from the free test seconds
-            // (App\Support\Agents\DemoAgent).
-            'demoAgent' => DemoAgent::openTo($member) ? DemoAgent::studio($member, app()->getLocale()) : null,
-            // Speech to text, once it is public: the free try, one for each person (App\Support\Transcription\TranscriptionAccess).
-            'transcribe' => rescue(fn () => TranscriptionAccess::openTo($member)
-                ? TranscriptionPresenter::account($member, app()->getLocale() === 'ar') : null, null, false),
-        ]);
-
-        return $this->attachDemoDeviceCookie($request, $response);
     }
 
     public function demoQuota(Request $request)
@@ -1754,29 +1662,6 @@ class HomeController extends Controller
         return $voiceName;
     }
 
-    /**
-     * Demo rule: standard previews use Google, premium/HD previews use Gemini when available.
-     *
-     * @return array<string, array<string, array<int, array<string, mixed>>>>
-     */
-    private function demoVoiceCatalog(): array
-    {
-        $catalog = [];
-
-        foreach (VoiceTier::all() as $tier) {
-            $provider = $this->demoPreferredProviderForTier($tier);
-            $voices = VoiceCatalog::publicCatalog($tier, $provider);
-
-            if (! $this->voiceCatalogHasVoices($voices)) {
-                $voices = VoiceCatalog::publicCatalog($tier);
-            }
-
-            $catalog[$tier] = $voices;
-        }
-
-        return $catalog;
-    }
-
     private function demoPreferredProviderForTier(string $tier): ?string
     {
         $normalizedTier = VoiceTier::normalize($tier);
@@ -1800,20 +1685,6 @@ class HomeController extends Controller
         $routingPlan->tts_provider_policy = 'auto';
 
         return $routingPlan;
-    }
-
-    /**
-     * @param  array<string, array<int, array<string, mixed>>>  $catalog
-     */
-    private function voiceCatalogHasVoices(array $catalog): bool
-    {
-        foreach ($catalog as $voices) {
-            if (is_array($voices) && $voices !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -2026,19 +1897,6 @@ class HomeController extends Controller
     }
 
     /**
-     * Quota snapshot for the page load (GET).
-     *
-     * Source of truth is the authenticated user's own usage history.
-     */
-    private function demoQuotaForPageLoad(Request $request): array
-    {
-        return $this->formatDemoQuotaForClient(
-            $this->demoQuotaSnapshot($request, false),
-            true,
-        );
-    }
-
-    /**
      * @return array{scope:string,limit_chars:int,used_chars:int,remaining_chars:int,is_exhausted:bool,verification_source:string,requires_client_sync:bool}
      */
     private function demoQuotaForClient(Request $request): array
@@ -2112,38 +1970,6 @@ class HomeController extends Controller
     private function extractClientFingerprint(Request $request): string
     {
         return DemoSamePerson::fingerprintFrom($request);
-    }
-
-    private function demoDeviceIdFromRequest(Request $request): ?string
-    {
-        $raw = trim((string) $request->cookie(self::DEMO_DEVICE_COOKIE, ''));
-
-        if ($raw !== '' && preg_match('/^[A-Za-z0-9_-]{24,128}$/', $raw) === 1) {
-            return $raw;
-        }
-
-        return null;
-    }
-
-    private function attachDemoDeviceCookie(Request $request, Response $response): Response
-    {
-        if ($this->demoDeviceIdFromRequest($request) !== null) {
-            return $response;
-        }
-
-        return $response->cookie(
-            cookie(
-                self::DEMO_DEVICE_COOKIE,
-                Str::random(48),
-                60 * 24 * 730,
-                '/',
-                null,
-                $request->isSecure(),
-                true,
-                false,
-                'lax'
-            )
-        );
     }
 
     private function syncCurrentUserDeviceIdentity(Request $request): void

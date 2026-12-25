@@ -30,7 +30,7 @@ final class DemoAllowance
     /**
      * What a member has left in the demo: their allowance less what every
      * account that is the same person has used (App\Services\DemoSamePerson),
-     * and their invitation characters. The demo page and the studio's
+     * and their invitation characters. The studio and its
      * invitation to it (App\Support\DemoInvite) read it here, so they agree.
      *
      * @return array{limit_chars: int, used_chars: int, remaining_chars: int, reward_chars_remaining: int, reward_chars_earned: int, total_remaining_chars: int}

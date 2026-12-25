@@ -1,6 +1,6 @@
 /*
- * Dialogue mode panel (components/voice-studio/dialogue.blade.php), shared by the
- * dashboard generator and the demo page. Each page passes how to read its own
+ * Dialogue mode panel (components/voice-studio/dialogue.blade.php), for the
+ * dashboard's generator. The page passes how to read its own
  * language, premium voices and dialects:
  *
  *   ListenDialogue.init({

@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Plan;
+use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\Credits;
+use App\Support\FreeAllowance;
 use App\Support\SeoDialectPages;
 use App\Support\SeoEnglishPages;
 use App\Support\SeoHelper;
@@ -85,9 +87,11 @@ class SeoProductClaimsTest extends TestCase
 
     public function test_downloads_are_promised_on_paid_plans_only(): void
     {
-        // A demo clip's download button opens billing instead.
+        // Under a free voice, the download button says that a plan is what downloads.
+        Plan::factory()->create(['slug' => 'free', 'name' => 'Free', 'price_cents' => 0]);
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $this->actingAs(User::factory()->create());
-        $this->page('en', 'demo.page')->assertOk()->assertSee('data-download-redirect-url="'.route('billing.page'), false);
+        $this->page('en', 'dashboard')->assertOk()->assertSee('id="freeDownload"', false)->assertSee(__('ui.demo.download_title', [], 'en'));
         auth()->logout();
 
         foreach ([['seo.dialect', ['dialect' => 'egyptian']], ['seo.accent', ['accent' => 'british']]] as [$route, $params]) {

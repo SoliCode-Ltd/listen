@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  *
  * This ledger is strictly isolated from dashboard balances, plan balances,
  * and subscription quotas. Reward characters gifted through the referral
- * program can only be consumed inside the demo page flow.
+ * program can only be consumed for free voices.
  */
 class DemoRewardLedgerService
 {
