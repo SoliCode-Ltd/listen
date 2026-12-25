@@ -95,7 +95,7 @@ class ReferralCampaignSettings extends Page implements HasForms
                                 ReferralCampaign::QUALIFICATION_PAID_PLAN => 'Referred user purchases any paid plan',
                                 ReferralCampaign::QUALIFICATION_SIGNUP => 'Referred user completes signup',
                                 ReferralCampaign::QUALIFICATION_EMAIL_VERIFIED => 'Referred user verifies email',
-                                ReferralCampaign::QUALIFICATION_FIRST_DEMO => 'Referred user runs their first demo',
+                                ReferralCampaign::QUALIFICATION_FIRST_DEMO => 'Referred user makes their first voice',
                             ])
                             ->helperText('The event that promotes a pending conversion to approved. Default: paid plan purchase.'),
                     ]),
@@ -111,7 +111,7 @@ class ReferralCampaignSettings extends Page implements HasForms
                             ->required()
                             ->default(1000)
                             ->suffix('chars')
-                            ->helperText('Amount of demo-only bonus characters granted per approved conversion.'),
+                            ->helperText('Extra free characters granted per approved conversion.'),
                         TextInput::make('visit_window_days')
                             ->label('Visit Attribution Window')
                             ->numeric()

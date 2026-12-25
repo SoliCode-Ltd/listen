@@ -65,9 +65,9 @@ class VoiceDesignSettings extends Page implements HasForms
                                 VoiceDesign::AUDIENCE_EVERYONE => 'Everyone',
                             ])
                             ->descriptions([
-                                VoiceDesign::AUDIENCE_OFF => 'No section and no demo tab, for anyone. Voices members kept stay saved but leave the studio\'s voice list until it is open again.',
-                                VoiceDesign::AUDIENCE_PREVIEW => 'Only the admin email sees the section and the demo tab, and may design on any plan.',
-                                VoiceDesign::AUDIENCE_EVERYONE => 'Every signed-in member sees the section: plans with Voice Design design and keep voices, the others see what it does and the way to a plan with it. Free accounts can try one take in the demo, from the demo\'s characters.',
+                                VoiceDesign::AUDIENCE_OFF => 'No section, for anyone. Voices members kept stay saved but leave the studio\'s voice list until it is open again.',
+                                VoiceDesign::AUDIENCE_PREVIEW => 'Only the admin email sees the section, and may design on any plan.',
+                                VoiceDesign::AUDIENCE_EVERYONE => 'Every signed-in member sees the section: plans with Voice Design design and keep voices, the others see what it does and the way to a plan with it. Free accounts can try one take there, from their free characters.',
                             ])
                             ->default(VoiceDesign::AUDIENCE_PREVIEW)
                             ->required(),
@@ -82,7 +82,7 @@ class VoiceDesignSettings extends Page implements HasForms
                             ->default(3)
                             ->live()
                             ->required()
-                            ->helperText('Each take is a voice of its own speaking the same line, and is charged. The demo always makes one.'),
+                            ->helperText('Each take is a voice of its own speaking the same line, and is charged. A free account\'s try always makes one.'),
                         TextInput::make('voice_design_max_per_user')
                             ->label('Voices a member keeps (site default)')
                             ->numeric()
