@@ -33,7 +33,7 @@ class SiteVideos
             'email_width' => 528,
             'seconds' => 30,
             'spoken' => 'ar',
-            'button' => 'demo#generateVoiceSection',
+            'button' => 'dashboard#generateVoiceSection',
             'names' => ['button' => 'ui.dashboard.pron.button'],
         ],
     ];

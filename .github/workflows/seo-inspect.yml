@@ -32,7 +32,7 @@ jobs:
           exec > >(tee /tmp/report/01-status.txt) 2>&1
           for path in / /en /ar /en/ /ar/ /en/pricing /ar/pricing /en/ai-text-to-speech /ar/ai-text-to-speech \
                       /en/ai-voice-generator /ar/ai-voice-generator /en/text-to-speech-arabic /ar/text-to-speech-arabic \
-                      /en/browsers-extension /ar/browsers-extension /en/contact-us /en/demo /en/login /en/register \
+                      /en/browsers-extension /ar/browsers-extension /en/contact-us /en/login /en/register \
                       /en/free-trial /sitemap.xml /robots.txt /llms.txt /site.webmanifest /favicon.ico /does-not-exist; do
             curl -s -o /dev/null --max-time 25 -w "%{http_code}  ${path}  ->  %{redirect_url}  (%{time_total}s, %{size_download}B)\n" "$BASE$path" || echo "ERR $path"
           done
