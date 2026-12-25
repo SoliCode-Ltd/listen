@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Auth\AuthSettingsService;
 use App\Services\BlockedUserService;
 use App\Services\PlanAccessService;
+use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
 use App\Support\InApp\AiConsent;
 use App\Support\InApp\InApp;
@@ -352,7 +353,8 @@ class AppShellController extends Controller
         // This browser is now on the website itself, not the app's sign-in tab.
         $request->session()->forget([InApp::SIGN_IN_SESSION, InApp::SIGN_IN_PLATFORM]);
 
-        return redirect()->to(url($to));
+        // As every other page that signs a member in does (DeviceCookie).
+        return DeviceCookie::attach($request, redirect()->to(url($to)));
     }
 
     /** The phone's messaging token, kept for the member who is signed in on it. */

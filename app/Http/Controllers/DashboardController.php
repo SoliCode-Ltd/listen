@@ -22,12 +22,15 @@ use App\Services\Billing\MemberUsageMeter;
 use App\Services\LocalizedPricingService;
 use App\Services\PlanAccessService;
 use App\Services\ProfanityFilter;
+use App\Services\Tts\TtsRoutingService;
 use App\Services\VoiceCloningService;
 use App\Support\AudioEffects;
 use App\Support\AudioFiles;
 use App\Support\AudioUrl;
+use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
 use App\Support\Credits;
+use App\Support\DemoInvite;
 use App\Support\DialogueSpeakers;
 use App\Support\EmailVerification;
 use App\Support\GeminiVocalTags;
@@ -143,17 +146,28 @@ class DashboardController extends Controller
         $packOffer = $this->packOffer($request, $usageSnapshot);
         // A member without a plan or characters sees every premium option, so
         // they can see what a plan gives them; generating asks them to choose one.
-        $planShowcase = $packOffer !== null && $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] <= 0;
+        $planShowcase = $packOffer !== null && $usageSnapshot['mode'] === 'monthly' && $usageSnapshot['remaining_chars'] < Credits::PER_SECOND;
         if ($planShowcase) {
             $planTier = VoiceTier::HD;
             $preferredProvider = VoiceCatalog::preferredProviderForTier($planTier);
             $tierCatalog = $catalogByTier[$planTier] ?? VoiceCatalog::publicCatalog($planTier, $preferredProvider);
         }
+        // The demo's free characters, while any are left: the studio makes a voice with them before it speaks of plans.
+        // Should working it out fail, the page is as it was without it.
+        $demoInvite = $planShowcase
+            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $tierCatalog, $stats['total'] > 0), null)
+            : null;
+        // The voices listed are the ones a free voice may use (HomeController::preview refuses any other).
+        $freeProvider = $demoInvite === null ? $preferredProvider : rescue(fn (): string => app(TtsRoutingService::class)->getProviderByName('gemini')->isAvailable() ? 'gemini' : 'google_cloud', $preferredProvider);
+        if ($freeProvider !== $preferredProvider) {
+            $preferredProvider = $freeProvider;
+            $tierCatalog = VoiceCatalog::publicCatalog($planTier, $preferredProvider);
+        }
         // Free credits wait for a confirmed email (App\Support\EmailVerification): say so,
         // with a button for a new link, while there are free credits to spend.
-        $verifyEmail = ! $planShowcase
+        $verifyEmail = ($demoInvite !== null || (! $planShowcase
             && $usageSnapshot['mode'] === 'monthly'
-            && (int) $usageSnapshot['remaining_chars'] > 0
+            && (int) $usageSnapshot['remaining_chars'] > 0))
             && EmailVerification::requiredForFreeUse($request->user())
                 ? ['address' => (string) $request->user()->email, 'sent' => EmailVerificationMailer::linkSentRecently($request->user())]
                 : null;
@@ -250,11 +264,15 @@ class DashboardController extends Controller
                     : null,
             'packOffer' => $packOffer,
             'planShowcase' => $planShowcase,
+            'demoInvite' => $demoInvite,
             // The plan's own pricing-page lines; "credit card not needed" means nothing once signed in.
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
-                fn (array $line): bool => $line['label'] !== __('ui.pricing.lines.label_card_needed'),
+                // The free characters are a row of their own there, with what is really left of them (not in the apps).
+                fn (array $line): bool => ! in_array($line['label'], [
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase && ! InApp::active($request) ? [__('ui.pricing.lines.label_demo')] : []),
+                ], true),
             )),
             'jobs' => $jobs,
             'jobRatings' => $jobRatings,
@@ -266,7 +284,8 @@ class DashboardController extends Controller
             'planTierLabel' => VoiceTier::label($planTier),
             'planChars' => $planChars,
             'giftChars' => $giftChars,
-            'maxCharsPerRequest' => PlanUsageGuard::maxCharsPerRequest($activePlan),
+            // While there are free characters to use, the text box counts those.
+            'maxCharsPerRequest' => $demoInvite['longest'] ?? PlanUsageGuard::maxCharsPerRequest($activePlan),
             'planRequests' => $requestsUnlimited ? null : $planRequests,
             'requestsUnlimited' => $requestsUnlimited,
             'usageCharsPercent' => $usageCharsPercent,
@@ -323,10 +342,14 @@ class DashboardController extends Controller
             'voiceCloningMaxUploadMb' => VoiceCloningService::maxUploadSizeMb(),
         ]);
 
+        $response = response($page);
         // A new developer API key is on this page once: the browser must not keep a copy.
-        return session()->has('new_api_key_plain')
-            ? response($page)->header('Cache-Control', 'no-store, private')
-            : $page;
+        if (session()->has('new_api_key_plain')) {
+            $response->header('Cache-Control', 'no-store, private');
+        }
+
+        // The free voice is made here too: the browser is known the way the demo page knows it.
+        return DeviceCookie::attach($request, $response);
     }
 
     public function queue(Request $request)
@@ -860,7 +883,7 @@ class DashboardController extends Controller
 
         $state = match (true) {
             $usageSnapshot['mode'] === 'pack' => 'has_pack',
-            $usageSnapshot['remaining_chars'] <= 0 => 'no_chars',
+            $usageSnapshot['remaining_chars'] < Credits::PER_SECOND => 'no_chars',
             default => 'free_chars',
         };
 

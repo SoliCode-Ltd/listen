@@ -146,6 +146,9 @@ class SignUpGuardTest extends TestCase
     public function test_a_form_sent_faster_than_a_person_types_sends_no_email(): void
     {
         Log::spy();
+        // The clock stands still while the form is drawn: otherwise a second that ticks over in
+        // between makes this one second look like two, and the form a person's.
+        $this->freezeSecond();
         $value = $this->openTheForm();
         $this->travel(1)->seconds();
 

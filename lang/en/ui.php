@@ -1154,6 +1154,28 @@ return [
     ],
 
     // ===== DEMO PAGE =====
+    // The studio's invitation to the free demo (App\Support\DemoInvite).
+    'demo_invite' => [
+        'title' => 'Your first voice is on us',
+        'title_started' => 'You still have free characters',
+        'body' => 'Write your text and hear it right away in a premium voice, with every voice, dialect and emotion. No card needed.',
+        'left' => 'Free characters left',
+        'button' => 'Try it free now',
+        'plans' => 'Or see the plans',
+        'unit' => 'free characters',
+        'estimate' => '≈ :duration of audio',
+        'plans_body' => 'For more voices, and to download them, pick the plan that suits you.',
+        'confirm_title' => 'Confirm your email to use your free characters',
+        'confirm_email' => 'Confirm your email first: open the confirmation link we sent you, then press the button again. No email? Send yourself a link at the top of the page.',
+        'generate_button' => 'Make it for free',
+        'too_long' => 'Your text is over the free limit',
+        'too_long_text' => 'Shorten it a little, or pick a plan for the full text.',
+        'too_long_plans' => 'See the plans',
+        'used_up' => 'You have used all your free characters',
+        'used_up_next' => 'Pick a plan to keep making voices and download them.',
+        'choose_plan' => 'Choose your plan',
+        'history_empty' => 'Voices you make with any plan are kept here, to play again and download.',
+    ],
     'demo' => [
         'hero_title' => 'Choose speaker, voice language, and translation - then preview instantly.',
         'hero_subtitle' => 'This page is optimized for quick product validation. No clutter, only the controls that matter.',
@@ -1427,7 +1449,7 @@ return [
         'history_cancel' => 'Cancel',
         'history_play' => 'Play',
         'history_pause' => 'Pause',
-        'no_jobs_yet' => 'No voices generated yet. Create your first one above!',
+        'no_jobs_yet' => 'You have not made any voices yet. Start in Text to speech.',
         'any' => 'Any',
         'no_speakers' => 'No speakers available',
         'preview' => 'Preview',

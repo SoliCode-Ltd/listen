@@ -8,6 +8,7 @@ use App\Models\CharGift;
 use App\Models\CharPackPurchase;
 use App\Models\CharPackWallet;
 use App\Models\ManualPaymentRequest;
+use App\Models\DemoVoiceGeneration;
 use App\Models\Plan;
 use App\Models\SiteSetting;
 use App\Models\Subscription;
@@ -20,6 +21,7 @@ use App\Services\ManualPaymentService;
 use App\Services\PlanAccessService;
 use App\Services\TranslationService;
 use App\Services\TtsService;
+use App\Support\DemoAllowance;
 use App\Support\FreeAllowance;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -648,7 +650,7 @@ class PremiumPackTest extends TestCase
 
         $this->actingAs($this->member())->getLocalizedRoute('dashboard')
             ->assertOk()
-            ->assertSee(__('ui.pack.offer_no_chars_body_plans'))
+            ->assertSee(__('ui.demo_invite.plans_body'))
             ->assertSee(route('billing.page', ['plan' => 'basic']), false)
             ->assertSee(route('billing.page', ['plan' => 'starter']), false)
             ->assertDontSee(route('billing.pack'), false);
@@ -681,10 +683,16 @@ class PremiumPackTest extends TestCase
         $this->premiumVoice();
         $user = $this->member();
         UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'total_chars' => 3998, 'total_requests' => 23]);
+        // Their free demo is used up too: with characters left there, the studio leads to it first (DemoInviteTest).
+        DemoVoiceGeneration::query()->create([
+            'user_id' => $user->id, 'primary_identity_hash' => hash('sha256', 'member-'.$user->id), 'input_text' => 'Hello.', 'speech_text' => 'Hello.', 'source_language' => 'en', 'target_language' => 'en',
+            'voice_name' => 'Kore', 'voice_provider' => 'gemini', 'voice_tier' => 'hd', 'audio_path' => 'demo/a.wav', 'billable_chars' => DemoAllowance::chars(),
+        ]);
 
         $page = $this->actingAs($user)->getLocalizedRoute('dashboard')->assertOk();
 
-        $page->assertSee(__('ui.pack.showcase_note'))
+        $page->assertSee(__('ui.demo_invite.used_up'))
+            ->assertSee(__('ui.demo_invite.choose_plan'))
             ->assertSee('Kore')
             ->assertSee(__('ui.pack.no_chars_value'))
             ->assertSee('class="usage-hero"  style="display:none"', false)

@@ -1557,6 +1557,25 @@
     .plan-offer-all:hover { background: color-mix(in oklab, var(--brand-accent) 10%, transparent); }
     .plan-showcase-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .9rem 1rem; border: 1px solid var(--brand-accent); border-radius: var(--radius, 12px); background: color-mix(in oklab, var(--brand-accent) 8%, transparent); }
     .plan-showcase-note p { margin: 0; font-weight: 600; }
+    /* The free characters' notices (components/free-note): under the counter and the button, the full width of the text's foot. */
+    .vs-editor-foot .free-note { flex: 1 1 100%; order: 3; }
+    .vs-editor-foot:has(#freeUsedUp:not([hidden])) .editor-counters { display: none; }
+    .vs-editor-foot .char-counter.is-free.danger .char-counter-text b { color: var(--text); }
+    .vs-editor-foot .char-counter.is-free.danger .char-counter-track span { background: var(--warning, #f59e0b); }
+    .vs-editor-foot [hidden] { display: none !important; }
+    #formMessage.is-free { justify-self: stretch; }
+    /* On phones the free voice's counter, button and card share one even margin. */
+    @media (max-width: 720px) { html .vs-editor-foot.vs-editor-foot:has(.is-free) { padding-inline: 1rem; } }
+    .char-counter-over { display: inline-block; margin-inline: .4rem; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in oklab, #F0B04A 18%, var(--surface)); color: #F0B04A; font-size: .78rem; font-weight: 700; }
+    html[data-theme="light"] .char-counter-over { background: #FFF4E0; color: #9A5B00; }
+    /* Waiting for a shorter text: a plain button, not a faded purple one. */
+    .dashboard-generate-btn.is-off, .dashboard-generate-btn.is-off:hover { transform: none; box-shadow: none; cursor: default; background: color-mix(in oklab, var(--text) 9%, var(--surface)); color: var(--muted); }
+    .dashboard-generate-btn.is-off::after { display: none; }
+    #freeDownload { margin-top: .75rem; }
+    /* What the free voice's own address answers (busy, a daily limit, a word it cannot read): the same look, in amber. */
+    #formMessage.is-free .error, #formMessage.is-free .note { display: flex; align-items: center; gap: .75rem; margin: .75rem 0; padding: .7rem .8rem; border-radius: 14px; border: 1px solid color-mix(in oklab, #F0B04A 45%, var(--line)); background: color-mix(in oklab, #F0B04A 9%, var(--surface)); color: var(--text); line-height: 1.6; }
+    #formMessage.is-free .error::before, #formMessage.is-free .note::before { content: "!"; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: color-mix(in oklab, #F0B04A 24%, var(--surface)); color: #F0B04A; font-weight: 800; }
+    html[data-theme="light"] #formMessage.is-free .error::before, html[data-theme="light"] #formMessage.is-free .note::before { color: #9A5B00; }
     .plan-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
     .plan-offer-card { display: flex; flex-direction: column; padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg, 16px); background: var(--surface); }
     .plan-offer-card.is-highlighted { border-color: var(--brand-accent); box-shadow: 0 8px 28px color-mix(in oklab, var(--brand-accent) 18%, transparent); }
@@ -2206,7 +2225,7 @@
 
           {{-- Inside the Listen app nothing is offered for sale: a member out of credits is told so, and that is all. --}}
           @inapp
-            @if((int) ($usageSnapshot['remaining_chars'] ?? 0) <= 0)
+            @if((int) ($usageSnapshot['remaining_chars'] ?? 0) < \App\Support\Credits::PER_SECOND)
               <div class="note" id="inAppNoCredits">{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</div>
               {{-- On the free plan the demo is the free try: the way there, not a way to pay. --}}
               @if(\App\Support\InApp\InApp::studioIsDemo(auth()->user()))
@@ -2217,11 +2236,16 @@
               @endif
             @endif
           @endinapp
+          {{-- Free characters are left: the way to use them comes before the plans. --}}
+          @if(!empty($demoInvite))
+            <x-demo-invite :invite="$demoInvite" />
+          @endif
           @if(!empty($packOffer) && ! \App\Support\InApp\InApp::hidesPlans())
             @php
               $offer = $packOffer;
               $offerBody = match (true) {
                 $offer['state'] === 'has_pack' => __('ui.pack.offer_has_pack_body', ['count' => number_format((int) $usageSnapshot['remaining_chars']), 'date' => $packEndsOn]),
+                ! empty($demoInvite) => __('ui.demo_invite.plans_body'),
                 $offer['state'] === 'no_chars' => __('ui.pack.offer_no_chars_body_plans'),
                 \App\Support\FreeAllowance::freePlanGivesMonthlyChars() => __('ui.pack.offer_free_chars_body_plans'),
                 default => __('ui.pack.offer_gift_left_body', ['count' => number_format((int) $usageSnapshot['remaining_chars'])]),
@@ -2396,27 +2420,31 @@
       </div>
     </section>
 
+    @php
+      // No credits and nothing free left (on the website): the studio's one button leads to the plans.
+      $choosePlan = ($planShowcase ?? false) && empty($demoInvite) && ! \App\Support\InApp\InApp::hidesPlans();
+      // Free voices are heard where they are made and not listed: History says what it keeps.
+      $noJobsYet = (!empty($demoInvite) || $choosePlan) ? __('ui.demo_invite.history_empty') : __('ui.dashboard.no_jobs_yet');
+      $freeUsedUp = $choosePlan && ! \App\Support\InApp\InApp::active() && \App\Support\InApp\InApp::studioIsDemo(auth()->user());
+    @endphp
     <section id="generateVoiceSection" class="dashboard-panel {{ $dashboardStartSection === 'generateVoiceSection' ? 'active' : '' }}" data-dashboard-section>
       <article class="page-card reveal queue-card" id="queueCardSection">
         <h1><span class="grad-text">{{ __('ui.dashboard.generate_new_voice') }}</span></h1>
-        @if($planShowcase ?? false)
+        @if(!empty($demoInvite))
+          <x-demo-invite :invite="$demoInvite" :here="true" />
+        @elseif(($planShowcase ?? false) && \App\Support\InApp\InApp::hidesPlans())
           <div class="plan-showcase-note">
-            @inapp
-              <p>{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</p>
-              @if(\App\Support\InApp\InApp::studioIsDemo(auth()->user()))
-                <a class="btn btn-primary" href="{{ route('demo.page') }}">{{ __('app.try_demo') }}</a>
-              @endif
-            @else
-            <p>{{ __('ui.pack.showcase_note') }}</p>
-            <a class="btn btn-primary" href="{{ route('pricing') }}">{{ __('ui.pack.offer_choose_title') }}</a>
-            @endinapp
+            <p>{{ \App\Support\InApp\InApp::noCreditsLine(auth()->id()) }}</p>
+            @if(\App\Support\InApp\InApp::studioIsDemo(auth()->user()))
+              <a class="btn btn-primary" href="{{ route('demo.page') }}">{{ __('app.try_demo') }}</a>
+            @endif
           </div>
         @endif
         @if(session('ok'))<div class="note">{{ session('ok') }}</div>@endif
         @if(session('error'))<div class="error">{{ session('error') }}</div>@endif
         @if($errors->any())<div class="error">{{ $errors->first() }}</div>@endif
         {{-- Free credits wait for a confirmed email: what to do, with a button for a new link. --}}
-        @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => __('ui.verify_email.studio_notice_title')])
+        @include('components.verify-email-notice', ['verifyEmail' => $verifyEmail ?? null, 'verifyEmailTitle' => empty($demoInvite) ? __('ui.verify_email.studio_notice_title') : __('ui.demo_invite.confirm_title')])
         @php
           $prefillValue = fn (string $key, mixed $default = null) => old($key, data_get($reusePreset ?? [], $key, $default));
           $prefillTranslate = (string) old('translate', data_get($reusePreset ?? [], 'translate') ? '1' : '0');
@@ -2462,18 +2490,20 @@
                 <div class="tag-editor-backdrop" id="tagEditorBackdrop" data-vs-backdrop aria-hidden="true" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}"></div>
                 <textarea name="content" id="contentTextarea" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" rows="8" required placeholder="{{ __('ui.dashboard.paste_text') }}" aria-label="{{ __('ui.dashboard.text_box_label') }}">{{ $prefillValue('content') }}</textarea>
               </div>
-              {{-- Left empty, the history names the voice from its first words. --}}
-              <div class="vs-name-row">
+              {{-- Left empty, the history names the voice from its first words. A free voice is not listed there, so it needs none. --}}
+              <div class="vs-name-row" @if(!empty($demoInvite)) style="display:none" @endif>
                 <label for="voiceTitle">{{ __('ui.dashboard.title_optional') }}</label>
                 <input name="title" id="voiceTitle" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'auto' }}" value="{{ $prefillValue('title') }}" placeholder="{{ __('ui.dashboard.notification_summary') }}" maxlength="255" />
               </div>
               <div class="vs-editor-foot">
             <div class="editor-counters">
-              <div class="char-counter" id="charCounter">
-                <div class="char-counter-text"><b id="charCount">0</b><span class="char-counter-sep">/</span><span id="charLimit">{{ number_format($maxCharsPerRequest) }}</span> <span class="char-counter-unit">{{ __('ui.dashboard.characters') }}</span></div>
+              <div class="char-counter {{ empty($demoInvite) ? '' : 'is-free' }}" id="charCounter" @if($choosePlan) hidden @endif>
+                <div class="char-counter-text"><b id="charCount">0</b><span class="char-counter-sep">/</span><span id="charLimit">{{ number_format($maxCharsPerRequest) }}</span> <span class="char-counter-unit">{{ empty($demoInvite) ? __('ui.dashboard.characters') : __('ui.demo_invite.unit') }}</span>@if(!empty($demoInvite))<span class="char-counter-over" id="freeOver" dir="ltr" hidden></span>@endif</div>
                 <div class="char-counter-track" aria-hidden="true"><span id="charCounterFill"></span></div>
                 <span class="char-counter-est" id="audioEstimate" aria-live="polite"></span>
               </div>
+              {{-- No credits, but free characters: the counter above counts those, and "0 credits" would only confuse. --}}
+              @if(empty($demoInvite) && ! $choosePlan)
               <div class="credit-live" id="creditLive" data-remaining="{{ (int) ($usageSnapshot['remaining_chars'] ?? 0) }}" title="{{ __('ui.pricing.credits_hint') }}" aria-live="polite">
                 <x-credit-icon />
                 <div class="credit-live-text">
@@ -2493,16 +2523,28 @@
                   <button type="button" class="credit-live-add" id="creditAddBtn" data-extra-credits-open @if((int) ($usageSnapshot['remaining_chars'] ?? 0) > 0 || $extraPending) hidden @endif>{{ __('ui.extra_credits.open') }}</button>
                 @endif
               </div>
+              @endif
             </div>
-                <button class="dashboard-generate-btn" id="generateBtn" type="submit">
+                @if(!empty($demoInvite))
+                  <x-free-note id="freeTooLong" icon="cut" :title="__('ui.demo_invite.too_long')" :text="__('ui.demo_invite.too_long_text')" hidden>
+                    <a class="free-note-go" href="{{ route('pricing') }}">{{ __('ui.demo_invite.too_long_plans') }}</a>
+                  </x-free-note>
+                @endif
+                @if(!empty($demoInvite) || $choosePlan)
+                  @php $saysUsedUp = $freeUsedUp || ! $choosePlan; @endphp
+                  <x-free-note id="freeUsedUp" :title="$saysUsedUp ? __('ui.demo_invite.used_up') : null" :text="$saysUsedUp ? __('ui.demo_invite.used_up_next') : __('ui.pack.showcase_note')" :hidden="! $choosePlan">
+                    <a class="free-note-go is-main" id="choosePlanBtn" href="{{ route('pricing') }}">{{ __('ui.demo_invite.choose_plan') }}</a>
+                  </x-free-note>
+                @endif
+                <button class="dashboard-generate-btn" id="generateBtn" type="submit" @if($choosePlan) hidden @endif>
             <span>
               <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              {{ __('ui.dashboard.generate_voice_now') }}
+              {{ empty($demoInvite) ? __('ui.dashboard.generate_voice_now') : __('ui.demo_invite.generate_button') }}
             </span>
           </button>
               </div>
             </div>
-            <div id="formMessage" role="status"></div>
+            <div id="formMessage" role="status" @if(!empty($demoInvite)) class="is-free" @endif></div>
           </div>
 
           <aside class="vs-side">
@@ -2550,6 +2592,12 @@
             <div class="rt-slot" id="generatedAudioRating"></div>
           </div>
           <audio id="generatedPreviewAudio" controls preload="none"></audio>
+          @if(!empty($demoInvite))
+            {{-- As on the demo page: downloading needs a plan, and pressing it says so here. --}}
+            <x-free-note id="freeDownload" icon="download" tabindex="-1" :title="__('ui.demo.download_title')" :text="__('ui.demo.download_text')" hidden>
+              <a class="free-note-go is-main" href="{{ route('pricing') }}">{{ __('ui.demo.download_button') }}</a>
+            </x-free-note>
+          @endif
           {{-- A word said wrong? Opens the «النطق» panel on the text. Only while the panel is on for this member; the studio script shows it. --}}
           @if($studioPronunciations)
             <button type="button" class="vs-pron-fix" data-vs-pron-fix hidden>{{ __('ui.dashboard.pron.fix') }}</button>
@@ -2593,7 +2641,11 @@
         @endphp
         <div class="info-list">
           <div class="info-row"><span class="info-label">{{ __('ui.dashboard.current_plan') }}</span><span class="info-value"><span class="status done">{{ $activePlanDisplayName }}</span></span></div>
-          <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
+          @if(!empty($demoInvite))
+            <div class="info-row"><span class="info-label">{{ __('ui.demo_invite.left') }}</span><span class="info-value" dir="ltr" data-free-left>{{ number_format($demoInvite['left']) }}</span></div>
+          @else
+            <div class="info-row"><span class="info-label">{{ __('ui.pack.chars_label') }}</span><span class="info-value">{{ $charsValue }}</span></div>
+          @endif
           @if($packMode && $packEndsOn)
             <div class="info-row"><span class="info-label">{{ __('ui.pack.ends_label') }}</span><span class="info-value">{{ $packEndsOn }}</span></div>
           @endif
@@ -2770,7 +2822,7 @@
                   @endif
                 </li>
               @empty
-                <li id="jobsEmptyRow" class="hx-empty">{{ __('ui.dashboard.no_jobs_yet') }}</li>
+                <li id="jobsEmptyRow" class="hx-empty">{{ $noJobsYet }}</li>
               @endforelse
         </ul>
         <div class="pagination" id="jobsPagination"></div>
@@ -3197,7 +3249,7 @@
       'generation_failed' => __('ui.dashboard.generation_failed'),
       'processing_ellipsis' => __('ui.dashboard.processing_ellipsis'),
       'delete' => __('ui.dashboard.delete'),
-      'no_jobs_yet' => __('ui.dashboard.no_jobs_yet'),
+      'no_jobs_yet' => $noJobsYet,
       'showing_zero' => __('ui.dashboard.showing_zero'),
       'showing_range' => __('ui.dashboard.showing_range'),
       'voices' => __('ui.dashboard.voices'),
@@ -3233,7 +3285,7 @@
       'unable_delete_voice' => __('ui.dashboard.unable_delete_voice'),
       'voice_generation_failed' => __('ui.dashboard.voice_generation_failed'),
       'server_overload' => __('ui.dashboard.server_overload'),
-      'generate_voice_now' => __('ui.dashboard.generate_voice_now'),
+      'generate_voice_now' => empty($demoInvite) ? __('ui.dashboard.generate_voice_now') : __('ui.demo_invite.generate_button'),
       'generating' => __('ui.dashboard.generating'),
       'voice_generated_success' => __('ui.dashboard.voice_generated_success'),
       'instant_preview' => __('ui.dashboard.instant_preview'),
@@ -3258,6 +3310,8 @@
   <x-voice-share />
   @include('components.listen-rating')
   <script src="{{ asset('js/dialogue-mode.js') }}?v={{ filemtime(public_path('js/dialogue-mode.js')) }}"></script>
+  @if(!empty($demoInvite))<script src="{{ asset('js/demo-device.js') }}?v={{ filemtime(public_path('js/demo-device.js')) }}"></script>@endif
+
   <script src="{{ asset('js/audio-estimate.js') }}?v={{ filemtime(public_path('js/audio-estimate.js')) }}"></script>
   <script>
     window.ListenAudioEstimate?.configure(@json(\App\Support\UsageEstimator::clientConfig()));
@@ -3312,7 +3366,7 @@
     const contentInput = document.getElementById('contentTextarea');
     const charCounter = document.getElementById('charCounter');
     const charCountEl = document.getElementById('charCount');
-    const maxCharsPerRequest = {{ $maxCharsPerRequest }};
+    let maxCharsPerRequest = {{ $maxCharsPerRequest }};
     const translateSelect = document.getElementById('translateSelect');
     const translateToggle = document.getElementById('translateToggle');
     // "Keep my words exactly" (App\Support\KeepWords), under the settings on the text box.
@@ -3747,8 +3801,8 @@
       if (dockRatingHeard) generatedPreviewAudio.removeEventListener('ended', dockRatingHeard);
       dockRatingHeard = null;
       const id = Number(job?.id || 0);
-      if (!id || isDemoHistoryJob(job)) { dockRating.innerHTML = ''; return; }
-      window.ListenRating.mount(dockRating, { kind: 'audio', id: id, rating: job?.rating || null });
+      if (!id || (isDemoHistoryJob(job) && !job.just_made)) { dockRating.innerHTML = ''; return; }
+      window.ListenRating.mount(dockRating, { kind: isDemoHistoryJob(job) ? 'demo' : 'audio', id: id, rating: job?.rating || null });
       dockRatingHeard = function(event) {
         if (event.type !== 'ended' && generatedPreviewAudio.currentTime < 3) return;
         generatedPreviewAudio.removeEventListener('timeupdate', dockRatingHeard);
@@ -3777,6 +3831,11 @@
       generatedPreviewAudio.dataset.downloadText = String(job?.text_excerpt || job?.title || '').slice(0, 42);
       generatedPreviewAudio.dataset.downloadSpeaker = voiceLabel;
       generatedPreviewAudio.dataset.downloadQuality = voiceTier;
+      // A free voice is downloaded with a plan: pressing Download says so (components/scripts).
+      const freeDownload = document.getElementById('freeDownload');
+      if (freeDownload) freeDownload.hidden = true;
+      if (freeDownload && job?.just_made) generatedPreviewAudio.dataset.downloadNotice = 'freeDownload';
+      else delete generatedPreviewAudio.dataset.downloadNotice;
       generatedPreviewAudio.src = audioUrl;
       generatedPreviewAudio.load();
       mountDockRating(job);
@@ -4051,20 +4110,20 @@
       const box = document.getElementById('creditLive');
       const valueEl = document.getElementById('creditLiveValue');
       const labelEl = document.getElementById('creditLiveLabel');
-      if (!box || !valueEl || !labelEl) return;
       const input = document.getElementById('contentTextarea');
-      const remaining = Number(box.dataset.remaining || 0);
       const cost = estimateCreditsFor(input ? input.value : '');
-      const after = remaining - cost;
       const estimateEl = document.getElementById('audioEstimate');
       if (estimateEl) {
         // 15 credits buy a second of audio (900 a minute).
         const seconds = Math.round(cost / ({{ \App\Support\Credits::PER_MINUTE }} / 60));
-        estimateEl.textContent = cost <= 0 ? '' : formatQuotaText(@json(__('ui.dashboard.estimate_line')), {
+        estimateEl.textContent = cost <= 0 ? '' : formatQuotaText(@json(empty($demoInvite) ? __('ui.dashboard.estimate_line') : __('ui.demo_invite.estimate')), {
           duration: Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'),
           credits: formatNumber(cost),
         });
       }
+      if (!box || !valueEl || !labelEl) return;
+      const remaining = Number(box.dataset.remaining || 0);
+      const after = remaining - cost;
       box.classList.toggle('is-spending', cost > 0 && after >= 0);
       box.classList.toggle('is-short', cost > 0 && after < 0);
       // "Add credits" beside the balance while there are none, or not enough for this text.
@@ -5342,10 +5401,151 @@
       return message || fallback;
     }
 
+    @if(!empty($demoInvite))
+    // ---------- A voice from the free characters (App\Support\DemoInvite) ----------
+    // The same characters, rules and one-person count as on the demo page: that page's own address makes it.
+    const freeText = {{ \Illuminate\Support\Js::from([
+      'required' => __('ui.demo.text_required'),
+      'title_started' => __('ui.demo_invite.title_started'),
+      'confirm_email' => __('ui.demo_invite.confirm_email'),
+    ]) }};
+    let freeCharsLeft = {{ (int) $demoInvite['left'] }};
+
+    async function askFreeVoice(url, body) {
+      const device = (await window.ListenDemoDevice?.headers()) || {};
+      const response = await listenFetchWithFreshCsrf(url, {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...device },
+        body: body,
+      });
+      return { status: response.status, data: await response.json().catch(() => null) };
+    }
+
+    // What is really left, by the server's count: on the card, in the counter, and in how long a text may be.
+    function showFreeQuota(quota) {
+      if (!quota || typeof quota !== 'object') return;
+      const left = Math.max(0, Number(quota.total_remaining_chars) || 0);
+      const limit = Math.max(1, Number(quota.limit_chars) || 1);
+      freeCharsLeft = left >= {{ \App\Support\DemoInvite::LEAST_CHARS }} ? left : 0;
+      document.querySelectorAll('[data-demo-invite]').forEach((card) => {
+        card.hidden = freeCharsLeft === 0;
+        card.querySelector('[data-free-bar]').style.width = Math.min(100, Math.round((left / limit) * 100)) + '%';
+      });
+      document.querySelectorAll('[data-free-left]').forEach((el) => { el.textContent = formatNumber(left); });
+      if (freeCharsLeft === 0) {
+        // Nothing free left: the one button now leads to the plans.
+        if (charCounter) charCounter.hidden = true;
+        generateBtn.hidden = true;
+        showFreeTooLong(false);
+        document.getElementById('freeUsedUp').hidden = false;
+        return;
+      }
+      maxCharsPerRequest = Math.min(left, limit);
+      const limitEl = document.getElementById('charLimit');
+      if (limitEl) limitEl.textContent = formatNumber(maxCharsPerRequest);
+      updateCharCounter();
+      checkFreeLength();
+    }
+
+    // Longer than what is free now: the notice under the counter while it is, and nothing is sent.
+    function showFreeTooLong(tooLong) {
+      const line = document.getElementById('freeTooLong');
+      if (line.hidden === tooLong) line.hidden = !tooLong;
+      generateBtn.classList.toggle('is-off', tooLong);
+      generateBtn.setAttribute('aria-disabled', tooLong ? 'true' : 'false');
+    }
+    function checkFreeLength() {
+      const over = Array.from(String(contentInput?.value || '').trim()).length - maxCharsPerRequest;
+      showFreeTooLong(freeCharsLeft > 0 && over > 0);
+      const overEl = document.getElementById('freeOver'); // by how much, beside the count
+      overEl.hidden = !(freeCharsLeft > 0 && over > 0);
+      overEl.textContent = '+' + formatNumber(Math.max(0, over));
+    }
+
+    async function submitFreeVoice() {
+      if (getRemainingCooldown() > 0) return;
+      if (translateToggle && translateSelect) translateSelect.value = translateToggle.checked ? '1' : '0';
+      if (!isTranslateEnabled()) syncLanguageToCurrentTextWhenTranslationOff();
+      syncKeepWords();
+      dialogueMode?.settle();
+      const text = String(contentInput?.value || '').trim();
+      if (!text) { showFormMessage('error', freeText.required); contentInput?.focus(); return; }
+      checkFreeLength();
+      if (Array.from(text).length > maxCharsPerRequest) { contentInput?.focus(); return; }
+      const body = new FormData(voiceForm);
+      ['content', 'title'].forEach((name) => body.delete(name));
+      body.set('text', text);
+      body.set('voice_tier', 'hd');
+      const speakers = body.get('is_dialogue') === '1'
+        ? [0, 1].map((i) => String(body.get(`dialogue_speakers[${i}][name]`) || '').trim()).filter(Boolean).join(' + ')
+        : '';
+      showFormMessage(null, '');
+      document.getElementById('freeDownload').hidden = true;
+      generateInFlight = true;
+      generateBtn.disabled = true;
+      renderGenerateButtonContent(i18n.generating, true);
+      let wait = 0;
+      try {
+        const { status, data } = await askFreeVoice(@json(route('demo.preview')), body);
+        showFreeQuota(data?.quota);
+        if (status === 419) { showPageExpired(formMessage); return; }
+        if (data?.email_verification_required) {
+          showFormMessage('note', freeText.confirm_email);
+          return;
+        }
+        if (status >= 400 || !data?.ok || !data.audio_url) {
+          // Too many tries in a row, refused before our own words: the framework's are English only.
+          const message = status === 429 && data?.ok === undefined ? i18n.server_overload : extractErrorMessage(data, i18n.voice_generation_failed, status);
+          // Refused for its length (some were used elsewhere): the notice under the counter already says so.
+          if (freeCharsLeft > 0 && document.getElementById('freeTooLong').hidden) showFormMessage('error', message);
+          wait = parseInt(message.match(/(\d+)\s*(second|ثانية|ثواني)/i)?.[1] || '0', 10);
+          return;
+        }
+        showGeneratedPreview({
+          id: data.rating_id,
+          is_demo_history: true,
+          just_made: true,
+          audio_url: data.audio_url,
+          // A dialogue is named by its two speakers, as in the studio's own voices.
+          voice_label: speakers || (@json(app()->getLocale()) === 'ar' && data.voice?.label_ar) || data.voice?.label,
+          voice_tier: data.voice_tier_label,
+          target_language: data.target_language,
+          text_excerpt: text,
+        });
+        document.querySelectorAll('[data-demo-invite] h2').forEach((title) => { title.textContent = freeText.title_started; });
+        wait = COOLDOWN_SECONDS;
+      } catch (error) {
+        // No reply at all: never the browser's own words.
+        showFormMessage('error', i18n.server_overload);
+      } finally {
+        generateInFlight = false;
+        generateBtn.disabled = false;
+        renderGenerateButtonContent(i18n.generate_voice_now);
+        if (wait > 0) startCooldownCountdown(wait);
+      }
+    }
+
+    contentInput?.addEventListener('input', checkFreeLength);
+    checkFreeLength();
+    // Another account of theirs may have used some: the true number is asked for as the page opens, as on the demo page.
+    (async () => {
+      try { showFreeQuota((await askFreeVoice(@json(route('demo.quota')), new FormData())).data?.quota); } catch (error) { /* the voice asks again */ }
+    })();
+    // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).
+    document.querySelector('.verify-email-form')?.addEventListener('submit', () => {
+      try { if (contentInput?.value.trim()) sessionStorage.setItem(studioDraftKey, JSON.stringify({ content: contentInput.value, title: '' })); } catch (error) {}
+    });
+    @endif
+
     async function submitVoiceForm(event) {
       event.preventDefault();
       if (!voiceForm || !generateBtn) return;
       if (generateInFlight) return;
+      @if(!empty($demoInvite))
+      // No credits, but free characters left: the voice is made here with those.
+      return freeCharsLeft ? submitFreeVoice() : undefined;
+      @endif
+      if (@json($choosePlan)) return; // the button here is the one to the plans
       // No plan and no characters: the options are shown, generating needs a plan.
       if (@json((bool) ($planShowcase ?? false))) {
         showFormMessage('error', @json(\App\Support\InApp\InApp::hidesPlans() ? \App\Support\InApp\InApp::noCreditsLine(auth()->id()) : __('ui.pack.showcase_note')));
@@ -5602,6 +5802,7 @@
       contentInput.value = String(draft.content);
       const titleInput = document.getElementById('voiceTitle');
       if (titleInput && !titleInput.value && draft.title) titleInput.value = String(draft.title);
+      @if(!empty($demoInvite)) checkFreeLength(); @endif
     })();
 
     // Dialogue mode (js/dialogue-mode.js): two speakers, each with a premium voice
