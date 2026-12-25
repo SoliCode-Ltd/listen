@@ -135,7 +135,7 @@ class PayLinkNotMigratedTest extends TestCase
         $this->flushSession();
         $this->openSignUp('')->assertOk();
         $this->assertNull(session('url.intended'));
-        $this->signUp('plain@example.test')->assertRedirect(route('demo.page'));
+        $this->signUp('plain@example.test')->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs(User::query()->where('email', 'plain@example.test')->sole());
     }
 

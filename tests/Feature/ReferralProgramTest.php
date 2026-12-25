@@ -7,6 +7,7 @@ use App\Models\DemoRewardTransaction;
 use App\Models\Plan;
 use App\Models\ReferralCampaign;
 use App\Models\ReferralConversion;
+use App\Models\ReferralVisit;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\UserReferralProfile;
@@ -15,11 +16,20 @@ use App\Services\Referral\DemoRewardLedgerService;
 use App\Services\Referral\ReferralService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Testing\TestResponse;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
+use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath;
+use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ReferralProgramTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** Tests have no pages under /en or /ar for them to lead to (TestCase). */
+    private const LANGUAGE_REDIRECTS = [LocaleSessionRedirect::class, LaravelLocalizationRedirectFilter::class, LaravelLocalizationViewPath::class];
 
     public function test_ensure_profile_assigns_unique_referral_code(): void
     {
@@ -243,7 +253,68 @@ class ReferralProgramTest extends TestCase
             ->assertSee(str_replace('{reward_amount}', '2,500', __('ui.referral.popup_description_signup', [], 'ar')));
     }
 
-    public function test_with_a_signup_campaign_signing_up_through_a_referral_link_rewards_the_referrer(): void
+    public function test_an_invitation_is_a_sign_up_link_in_either_language(): void
+    {
+        $member = User::factory()->create();
+        $service = app(ReferralService::class);
+        $code = $service->profileFor($member)->referral_code;
+
+        $this->assertSame(url('/ar/register').'?ref='.$code, $service->buildReferralLink($member, 'ar'));
+        $this->assertSame(url('/en/register').'?ref='.$code, $service->buildReferralLink($member, 'en'));
+    }
+
+    public function test_an_old_invitation_is_one_visit_although_it_passes_two_addresses(): void
+    {
+        $this->seedCampaign(ReferralCampaign::QUALIFICATION_SIGNUP);
+        $code = app(ReferralService::class)->ensureProfile(User::factory()->create())->referral_code;
+
+        $first = $this->get('/demo?ref='.$code)->assertRedirect(url('/en/register').'?ref='.$code);
+        // The same browser goes on to sign-up, in the same visit. (Tests keep the last answer's cookies waiting.)
+        Cookie::flushQueuedCookies();
+        $this->withCookie((string) config('session.cookie'), (string) $first->getCookie((string) config('session.cookie'))?->getValue());
+        $second = $this->invitationPage('register', $code)->assertOk();
+
+        $this->assertNotNull($first->getCookie(CaptureReferralVisit::COOKIE_NAME));
+        $this->assertNotNull($second->getCookie(CaptureReferralVisit::COOKIE_NAME));
+        $this->assertSame(1, ReferralVisit::query()->where('referral_code', $code)->count());
+    }
+
+    public function test_a_member_who_opens_a_friends_invitation_is_counted_and_goes_to_the_dashboard(): void
+    {
+        $this->seedCampaign(ReferralCampaign::QUALIFICATION_SIGNUP);
+        $friend = User::factory()->create();
+        $code = app(ReferralService::class)->ensureProfile($friend)->referral_code;
+
+        // Their own link is not a visit.
+        $this->actingAs($friend);
+        $this->invitationPage('register', $code)->assertRedirect(route('dashboard'));
+        $this->assertSame(0, ReferralVisit::query()->count());
+
+        // The sign-up page is closed to a member, but the visit is recorded before that is decided.
+        $this->actingAs(User::factory()->create());
+        $this->invitationPage('register', $code)->assertRedirect(route('dashboard'));
+        $this->assertSame(1, ReferralVisit::query()->count());
+    }
+
+    public function test_the_sign_up_page_opens_whatever_the_invitation_carries(): void
+    {
+        $this->seedCampaign(ReferralCampaign::QUALIFICATION_SIGNUP);
+
+        foreach (['?ref=NOBODY99', '?ref=', '?ref[]=x', '?ref='.str_repeat('A', 200), ''] as $query) {
+            $page = $this->withoutMiddleware(self::LANGUAGE_REDIRECTS)->get($this->localizedRoute('register').$query)->assertOk();
+            $this->assertNull($page->getCookie(CaptureReferralVisit::COOKIE_NAME), $query);
+        }
+        $this->assertSame(0, ReferralVisit::query()->count());
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function invitationPages(): array
+    {
+        return ['sign-up, where invitations lead' => ['register'], 'the old demo address, where they led before' => ['demo.page']];
+    }
+
+    #[DataProvider('invitationPages')]
+    public function test_with_a_signup_campaign_signing_up_through_a_referral_link_rewards_the_referrer(string $route): void
     {
         $campaign = $this->seedCampaign(ReferralCampaign::QUALIFICATION_SIGNUP);
         $this->seedFreePlan();
@@ -251,13 +322,8 @@ class ReferralProgramTest extends TestCase
         $referrer = User::factory()->create(['created_at' => now()->subDays(2)]);
         $code = app(ReferralService::class)->ensureProfile($referrer)->referral_code;
 
-        // The friend opens the link (the demo asks them to sign up first), then signs up.
-        $visit = $this->withoutMiddleware([
-            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
-            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationViewPath::class,
-        ])->get($this->localizedRoute('demo.page').'?ref='.$code);
-        $cookie = $visit->getCookie(CaptureReferralVisit::COOKIE_NAME);
+        // The friend opens the link, then signs up.
+        $cookie = $this->invitationPage($route, $code)->getCookie(CaptureReferralVisit::COOKIE_NAME);
         $this->assertNotNull($cookie);
 
         $this->withCookie(CaptureReferralVisit::COOKIE_NAME, (string) $cookie->getValue())
@@ -329,5 +395,10 @@ class ReferralProgramTest extends TestCase
                 'is_active' => true,
             ]
         );
+    }
+
+    private function invitationPage(string $route, string $code): TestResponse
+    {
+        return $this->withoutMiddleware(self::LANGUAGE_REDIRECTS)->get($this->localizedRoute($route).'?ref='.$code);
     }
 }

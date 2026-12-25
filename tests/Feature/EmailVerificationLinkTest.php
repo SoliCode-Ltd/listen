@@ -62,7 +62,7 @@ class EmailVerificationLinkTest extends TestCase
 
     public function test_sign_up_sends_one_email_in_english_with_a_link(): void
     {
-        $this->signUp('member@example.com', 'Sara Ahmed')->assertRedirect(route('demo.page'));
+        $this->signUp('member@example.com', 'Sara Ahmed')->assertRedirect(route('dashboard'));
 
         $member = User::query()->where('email', 'member@example.com')->firstOrFail();
         $this->assertNull($member->email_verified_at, 'signing up does not confirm the address');
@@ -131,7 +131,7 @@ class EmailVerificationLinkTest extends TestCase
         });
         Log::spy();
 
-        $this->signUp('member@example.com')->assertRedirect(route('demo.page'));
+        $this->signUp('member@example.com')->assertRedirect(route('dashboard'));
 
         $member = User::query()->where('email', 'member@example.com')->firstOrFail();
         $this->assertAuthenticatedAs($member);
@@ -182,13 +182,13 @@ class EmailVerificationLinkTest extends TestCase
     //  The link
     // ──────────────────────────────────────────────────────────────────
 
-    public function test_the_link_confirms_the_signed_in_member_and_opens_the_demo(): void
+    public function test_the_link_confirms_the_signed_in_member_and_opens_the_dashboard(): void
     {
         $this->signUp('member@example.com');
         $member = User::query()->where('email', 'member@example.com')->firstOrFail();
 
         $this->openLink($this->linkIn($this->onlyEmail()))
-            ->assertRedirect(route('demo.page'))
+            ->assertRedirect(route('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'Thanks, your email is confirmed. You can use your free characters now.']);
 
         $this->assertNotNull($member->fresh()->email_verified_at);
@@ -228,7 +228,7 @@ class EmailVerificationLinkTest extends TestCase
 
         $this->actingAs($other);
         $this->openLink(app(EmailVerificationMailer::class)->verificationUrl($owner))
-            ->assertRedirect(route('demo.page'))
+            ->assertRedirect(route('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'That email address is now confirmed. You are signed in with a different account.']);
 
         $this->assertNotNull($owner->fresh()->email_verified_at);
@@ -261,7 +261,7 @@ class EmailVerificationLinkTest extends TestCase
         // Signed in, the demo page says so above the button for a new link.
         $this->actingAs($member);
         $this->openLink($changed['the signature'])
-            ->assertRedirect(route('demo.page'))
+            ->assertRedirect(route('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'error', 'message' => 'This confirmation link is not valid.']);
         $this->getLocalizedRoute('demo.page')->assertSee('This confirmation link is not valid.')->assertSee('Send me a confirmation link');
         $this->assertNull($member->fresh()->email_verified_at);
@@ -299,7 +299,7 @@ class EmailVerificationLinkTest extends TestCase
         app()->setLocale('ar');
         $this->actingAs($late);
         $this->openLink($lateLink)
-            ->assertRedirect(route('demo.page'))
+            ->assertRedirect(route('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'error', 'message' => 'انتهت صلاحية رابط التأكيد هذا.']);
         $this->assertNull($late->fresh()->email_verified_at);
     }
@@ -368,7 +368,7 @@ class EmailVerificationLinkTest extends TestCase
         $this->assertSame('أكّد بريدك الإلكتروني في إسمع', $arabic->getSubject());
 
         // The newest link confirms the account.
-        $this->openLink($this->linkIn($arabic))->assertRedirect(route('demo.page'));
+        $this->openLink($this->linkIn($arabic))->assertRedirect(route('dashboard'));
         $this->assertNotNull($member->fresh()->email_verified_at);
     }
 
@@ -381,8 +381,8 @@ class EmailVerificationLinkTest extends TestCase
             ->assertSee('Send me a confirmation link')
             ->assertDontSee('We sent a confirmation link');
 
-        $this->actingAs($member)->from($this->localizedRoute('demo.page'))->postLocalizedRoute('verification.send')
-            ->assertRedirect($this->localizedRoute('demo.page'))
+        $this->actingAs($member)->from($this->localizedRoute('dashboard'))->postLocalizedRoute('verification.send')
+            ->assertRedirect($this->localizedRoute('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'success', 'message' => 'We sent a confirmation link to member@example.com. It works for 3 days.']);
 
         $this->getLocalizedRoute('demo.page')->assertOk()
@@ -412,8 +412,8 @@ class EmailVerificationLinkTest extends TestCase
         app()->setLocale('en');
 
         // The page's button gets the same answer, shown above it.
-        $this->actingAs($member)->from($this->localizedRoute('demo.page'))->postLocalizedRoute('verification.send')
-            ->assertRedirect($this->localizedRoute('demo.page'))
+        $this->actingAs($member)->from($this->localizedRoute('dashboard'))->postLocalizedRoute('verification.send')
+            ->assertRedirect($this->localizedRoute('dashboard'))
             ->assertSessionHas('verify_email_notice', ['type' => 'error', 'message' => 'You asked for several new links. Please wait 60 minutes, then try again.']);
 
         $this->assertCount(3, $this->sentEmails());
@@ -421,6 +421,25 @@ class EmailVerificationLinkTest extends TestCase
         $this->travel(61)->minutes();
         $this->actingAs($member)->postJsonLocalizedRoute('verification.send')->assertOk();
         $this->assertCount(4, $this->sentEmails());
+    }
+
+    public function test_with_no_page_to_go_back_to_the_button_leads_to_the_dashboard(): void
+    {
+        // A browser that does not say which page the button was on, and a visit with none before it.
+        $member = User::factory()->unverified()->create();
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->flushSession();
+            $this->actingAs($member)->postLocalizedRoute('verification.send')
+                ->assertRedirect(route('dashboard'))
+                ->assertSessionHas('verify_email_notice.type', 'success');
+        }
+
+        // Asked for too often: the same page says so.
+        $this->flushSession();
+        $this->actingAs($member)->postLocalizedRoute('verification.send')
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionHas('verify_email_notice.type', 'error');
     }
 
     public function test_a_new_link_is_limited_for_each_network_address_too(): void

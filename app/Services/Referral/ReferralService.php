@@ -72,16 +72,20 @@ class ReferralService
         return strtoupper(Str::random(10));
     }
 
+    /**
+     * The invitation a member sends: sign-up, with their code. The ones sent before it (/demo?ref=CODE)
+     * lead there too, for ever (App\Http\Controllers\OpenDashboardController).
+     */
     public function buildReferralLink(User $user, string $locale = 'en'): string
     {
         $profile = $this->profileFor($user);
         $locale = $locale === 'ar' ? 'ar' : 'en';
 
-        return url('/'.$locale.'/demo').'?ref='.$profile->referral_code;
+        return url('/'.$locale.'/register').'?ref='.$profile->referral_code;
     }
 
     /**
-     * Track a visit to the demo page carrying a ?ref=CODE query string.
+     * Track a visit through an invitation: an address carrying ?ref=CODE.
      * Idempotent by (code, session_id, day) — won't double-log refresh storms.
      */
     public function trackVisit(Request $request, string $referralCode): ?ReferralVisit
