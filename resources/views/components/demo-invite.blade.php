@@ -37,6 +37,11 @@
     @keyframes demoInviteWave { to { transform: scaleY(1); } }
     .demo-invite-plans { justify-self: center; padding: .1rem .4rem; border-radius: 6px; color: var(--accent-text, var(--a)); font-size: .9rem; font-weight: 600; text-decoration: none; }
     .demo-invite-plans:hover { text-decoration: underline; }
+    /* The characters friends brought, while any are left (they are part of the number above). */
+    .reward-badge { justify-self: start; display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .3rem .7rem; border: 1px solid color-mix(in oklab, var(--a) 35%, var(--line)); border-radius: 999px; background: color-mix(in oklab, var(--a) 9%, transparent); color: var(--accent-text, var(--a)); font-size: .8rem; font-weight: 600; line-height: 1.5; }
+    .reward-badge[hidden] { display: none; }
+    .reward-badge svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .reward-badge strong { font-variant-numeric: tabular-nums; }
     @media (max-width: 1120px) {
       .demo-invite { grid-template-columns: minmax(0, 1fr); padding: 1.15rem; border-radius: 18px; }
       .demo-invite-side { min-width: 0; }
@@ -66,12 +71,20 @@
       <div class="demo-invite-left"><span>{{ __('ui.demo_invite.left') }}</span><strong dir="ltr" data-free-left>{{ number_format($invite['left']) }}</strong></div>
       <div class="demo-invite-track" aria-hidden="true"><i style="width: {{ $invite['percent'] }}%" data-free-bar></i></div>
     </div>
+    @if(($invite['bonus'] ?? 0) > 0)
+      <div class="reward-badge" data-reward-badge>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v9H4v-9"/><path d="M22 7H2v5h20V7z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+        <span>{{ __('ui.referral.reward_badge_prefix') }}</span> <strong dir="ltr" data-reward-left>{{ number_format($invite['bonus']) }}</strong> <span>{{ __('ui.referral.reward_badge_suffix') }}</span>
+      </div>
+    @endif
     @unless($here)
       <a class="demo-invite-go" href="#generateVoiceSection" data-dashboard-go="generateVoiceSection">
         <span class="demo-invite-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         {{ __('ui.demo_invite.button') }}
       </a>
     @endunless
-    <a class="demo-invite-plans" href="{{ route('pricing') }}">{{ __('ui.demo_invite.plans') }}</a>
+    @unless(\App\Support\InApp\InApp::hidesPlans())
+      <a class="demo-invite-plans" href="{{ route('pricing') }}">{{ __('ui.demo_invite.plans') }}</a>
+    @endunless
   </div>
 </section>

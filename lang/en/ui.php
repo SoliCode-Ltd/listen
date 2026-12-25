@@ -1175,6 +1175,9 @@ return [
         'used_up_next' => 'Pick a plan to keep making voices and download them.',
         'choose_plan' => 'Choose your plan',
         'history_empty' => 'Voices you make with any plan are kept here, to play again and download.',
+        'samples' => 'No text yet? Try a ready one:',
+        'sample_ar' => 'Arabic text',
+        'sample_en' => 'English text',
     ],
     'demo' => [
         'hero_title' => 'Choose speaker, voice language, and translation - then preview instantly.',

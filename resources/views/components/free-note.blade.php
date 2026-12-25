@@ -15,8 +15,9 @@
     .free-note-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: color-mix(in oklab, var(--note) 15%, var(--surface)); color: var(--accent-text, var(--note)); }
     .free-note-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
     .free-note-text { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; }
-    .free-note-text b { color: var(--text); font-size: .94rem; font-weight: 700; line-height: 1.5; }
-    .free-note-text span { color: var(--muted); font-size: .84rem; line-height: 1.55; }
+    .free-note-text > b { color: var(--text); font-size: .94rem; font-weight: 700; line-height: 1.5; }
+    .free-note-text > span { color: var(--muted); font-size: .84rem; line-height: 1.55; }
+    .free-note-text > span b { color: var(--text); font-weight: 700; }
     .free-note-go {
       flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 1.1rem; border-radius: 999px;
       border: 1px solid color-mix(in oklab, var(--note) 45%, var(--line)); background: var(--surface); color: var(--accent-text, var(--note));
@@ -26,11 +27,13 @@
     .free-note-go.is-main { border-color: transparent; background: var(--note); color: #fff; }
     .free-note-go.is-main:hover { background: var(--brand-hover, #5B3DF5); }
     .free-note-go:focus-visible { outline: 2px solid var(--note); outline-offset: 2px; }
+    /* Under a voice just made, in the player that stays in view. */
+    .free-note.is-dock { margin-top: .7rem; }
     @media (max-width: 560px) {
       .free-note { flex-wrap: wrap; gap: .75rem; padding: .8rem; }
       .free-note-text { flex: 1 1 calc(100% - 40px - .75rem); }
-      .free-note-text b { font-size: .9rem; text-wrap: balance; }
-      .free-note-text span { text-wrap: pretty; }
+      .free-note-text > b { font-size: .9rem; text-wrap: balance; }
+      .free-note-text > span { text-wrap: pretty; }
       .free-note-go { flex: 1 1 100%; min-height: 44px; border-radius: 12px; font-size: .92rem; }
     }
   </style>
@@ -40,6 +43,7 @@
     <svg viewBox="0 0 24 24">
       @switch($icon)
         @case('cut')<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>@break
+        @case('tag')<path d="M20.6 13.4 12 22 2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.3"/>@break
         @case('download')<path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/>@break
         @default<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zM19 16v4M21 18h-4"/>
       @endswitch

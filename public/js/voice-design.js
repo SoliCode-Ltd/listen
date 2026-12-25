@@ -134,18 +134,18 @@
     });
 
     // ---------- Requests ----------
-    function send(url, method, body, retried) {
+    function send(url, method, body, retried, headers) {
       return fetch(url, {
         method: method,
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+        headers: Object.assign({}, headers, { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' }),
         body: body ? JSON.stringify(body) : undefined
       }).then(function (response) {
         // An old page's form token: fetch a fresh one and send once more.
         if (response.status === 419 && !retried && cfg.csrfUrl) {
           return fetch(cfg.csrfUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
-            .then(function (j) { csrf = j.token || csrf; return send(url, method, body, true); });
+            .then(function (j) { csrf = j.token || csrf; return send(url, method, body, true, headers); });
         }
         return response.json().catch(function () { return {}; }).then(function (json) {
           if (!response.ok || json.ok === false) {
@@ -342,8 +342,8 @@
     function refreshLimits() {
       var kind = '';
       if (studio.demo) {
-        // The demo's one try, once it is used.
-        kind = studio.demo_used ? 'demo' : '';
+        // The free take: once it is had, or with too few free characters left for its line.
+        kind = studio.demo_used ? 'demo' : (Number(studio.free_left || 0) < Number((studio.limits || {}).line_min || 0) ? 'free_chars' : '');
       } else {
         if (!studio.allowed) return;
         var monthly = Number(studio.monthly || 0);
@@ -369,8 +369,11 @@
       if (button) { button.hidden = !!kind; button.disabled = !!kind; }
       var summary = q('[data-vd-summary]');
       if (summary) summary.hidden = !!kind;
+      // With the free take had there is no designing again.
+      var again = q('[data-vd-again]');
+      if (again && studio.demo) again.hidden = !!kind;
       var link = q('[data-vd-limit-link]');
-      if (link) link.hidden = kind !== 'demo' && kind !== 'total';
+      if (link) link.hidden = kind !== 'demo' && kind !== 'free_chars' && kind !== 'total';
     }
     function card(voice, fresh) {
       var el = document.createElement('article');
@@ -587,6 +590,17 @@
       });
     });
 
+    var designing = false;
+    // The free characters are the studio's own: what is left of them after a voice there, or a take here.
+    if (studio.demo) document.addEventListener('listen:demo-quota', function (event) {
+      var left = event.detail && event.detail.total_remaining_chars;
+      if (left === null || left === undefined || isNaN(Number(left))) return;
+      studio.free_left = Math.max(0, Number(left));
+      var line = (root.closest('[data-dashboard-section]') || root).querySelector('[data-vd-free-left]');
+      if (line) line.textContent = String(line.getAttribute('data-pattern') || ':count').replace(':count', studio.free_left.toLocaleString('en-US'));
+      if (!designing) refreshLimits();
+    });
+
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       // A plan without Voice Design: the way to one that designs, instead of a design.
@@ -621,10 +635,13 @@
       };
       if (!auto) body.line = spoken;
 
+      designing = true;
       submit.disabled = true;
       if (submitLabel) submitLabel.textContent = t.designing;
       working(true);
-      send(studio.urls.design, 'POST', body).then(function (res) {
+      // The free take is one for each person: the same signals go with it as with a free voice (js/demo-device.js).
+      var known = studio.demo && window.ListenDemoDevice ? window.ListenDemoDevice.headers().catch(function () { return {}; }) : Promise.resolve({});
+      known.then(function (headers) { return send(studio.urls.design, 'POST', body, false, headers); }).then(function (res) {
         working(false);
         if (progress) progress.style.width = '100%';
         if (res.demo_used) studio.demo_used = true;
@@ -642,6 +659,7 @@
         showAlert(error.message);
         if (error.payload && error.payload.quota) document.dispatchEvent(new CustomEvent('listen:demo-quota', { detail: error.payload.quota }));
       }).then(function () {
+        designing = false;
         submit.disabled = false;
         if (submitLabel) submitLabel.textContent = t.design;
         refreshLimits();

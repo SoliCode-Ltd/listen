@@ -1,6 +1,6 @@
 <?php
 
-// Voice Design: the dashboard's section, the demo's tab, the upgrade card and the voice picker.
+// Voice Design: the dashboard's section (on the free plan with its one free take), the upgrade card and the voice picker.
 return [
     'nav' => 'Voice Design',
     'nav_short' => 'Design',
@@ -65,7 +65,7 @@ return [
     // What a design costs, above its button.
     'summary_cost' => 'From your credits',
     'summary_cost_value' => ':credits credits',
-    'summary_demo_cost' => 'From your demo characters',
+    'summary_demo_cost' => 'From your free characters',
     'summary_demo_cost_value' => ':count characters',
     'summary_takes' => 'You get',
     'summary_takes_value' => ':takes to compare',
@@ -120,9 +120,11 @@ return [
     'limit_total_text' => 'Every voice you keep counts, even after you delete it. Choose a bigger plan to design more.',
     'limit_demo_title' => 'You’ve had your free try',
     'limit_demo_text' => 'Choose a plan with Voice Design to design voices and keep them for the studio.',
+    'limit_free_chars_title' => 'Not enough free characters left',
+    'limit_free_chars_text' => 'A designed voice needs at least :count characters for its line. Choose a plan with Voice Design to design voices and keep them.',
     'limit_cta' => 'See the plans',
-    // The demo: Listen writes the line the voice says.
-    'demo_line_note' => 'Listen writes a line that suits your character, within the demo’s characters.',
+    // The free take: Listen writes the line the voice says.
+    'demo_line_note' => 'Listen writes a line that suits your character, within your free characters.',
     'library_empty' => 'The voices you keep appear here, ready in the studio’s voice list.',
     'use_in_studio' => 'Use in studio',
     'delete' => 'Delete',
@@ -151,16 +153,14 @@ return [
     'upgrade_cta' => 'Upgrade to :plan',
     'upgrade_cta_any' => 'See plans with Voice Design',
 
-    // The demo.
-    'demo_tab' => 'Voice Design',
-    'demo_tab_hint' => 'Describe a voice and hear it',
+    // The free take.
+    'free_chars_left' => ':count free characters left',
     'demo_voice_label' => 'Designed voice',
-    'demo_one_take' => 'The demo makes one take. Plans with Voice Design make up to three and keep them.',
-    'demo_cost_note' => 'The line comes out of your demo characters: :count characters.',
+    'demo_one_take' => 'Your free try makes one take. Plans with Voice Design make up to three and keep them.',
+    'demo_cost_note' => 'The line came out of your free characters: :count characters.',
     'demo_keep_title' => 'Love this voice?',
     'demo_keep_text' => 'Keep it and use it in the studio with a plan that includes Voice Design.',
     'demo_keep_cta' => 'Keep this voice',
-    'demo_open_dashboard' => 'Design it on the dashboard',
 
     // A line for the takes when none could be written.
     'fallback_line' => 'Hello there! This is my voice. Listen closely, because once you have heard it, you will not forget it.',

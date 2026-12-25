@@ -176,10 +176,10 @@ class DialectCountsTest extends TestCase
                 $texts[$page.' description '.$locale] = SeoHelper::description($page, $locale);
             }
         }
-        // The demo, for members, shows the counts too.
+        // A free member's studio shows the counts too.
         $this->actingAs(User::factory()->create());
         foreach (['en', 'ar'] as $locale) {
-            $texts['demo '.$locale] = $this->shownText((string) $this->page($locale, 'demo.page')->assertOk()->getContent());
+            $texts['studio '.$locale] = $this->shownText((string) $this->page($locale, 'dashboard')->assertOk()->getContent());
         }
 
         $found = 0;

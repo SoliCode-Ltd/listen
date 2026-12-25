@@ -217,20 +217,20 @@ class ReferralProgramTest extends TestCase
         $this->assertSame(0, $ledger->balanceFor($referrer));
     }
 
-    public function test_without_a_running_campaign_the_demo_page_promises_no_referral_reward(): void
+    public function test_without_a_running_campaign_the_studio_promises_no_referral_reward(): void
     {
         ReferralCampaign::query()->update(['is_active' => false]);
         ReferralCampaign::forgetCache();
         $member = User::factory()->create();
 
-        $this->actingAs($member)->getLocalizedRoute('demo.page')
+        $this->actingAs($member)->getLocalizedRoute('dashboard')
             ->assertOk()
             ->assertDontSee('id="referralModal"', false)
             ->assertDontSee('id="referralGiftFab"', false);
 
         // With one running, the popup gives its own reward and says what earns it.
         $this->seedCampaign(ReferralCampaign::QUALIFICATION_PAID_PLAN, 2500);
-        $this->actingAs($member)->getLocalizedRoute('demo.page')
+        $this->actingAs($member)->getLocalizedRoute('dashboard')
             ->assertOk()
             ->assertSee('id="referralModal"', false)
             ->assertSee(str_replace('{reward_amount}', '2,500', __('ui.referral.popup_description_paid_plan')))
@@ -238,7 +238,7 @@ class ReferralProgramTest extends TestCase
 
         app()->setLocale('ar');
         $this->seedCampaign(ReferralCampaign::QUALIFICATION_SIGNUP, 2500);
-        $this->actingAs($member)->getLocalizedRoute('demo.page')
+        $this->actingAs($member)->getLocalizedRoute('dashboard')
             ->assertOk()
             ->assertSee(str_replace('{reward_amount}', '2,500', __('ui.referral.popup_description_signup', [], 'ar')));
     }

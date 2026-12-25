@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
+use App\Support\FreeAllowance;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -305,13 +306,14 @@ class DialogueModeTest extends TestCase
         $this->assertSame(0, \App\Models\DemoVoiceGeneration::count());
     }
 
-    public function test_the_demo_page_has_the_dialogue_panel(): void
+    public function test_a_free_members_studio_has_the_dialogue_panel(): void
     {
         $this->freePlan();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $this->actingAs(User::factory()->create());
         app()->setLocale('ar');
 
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('id="dialogueSpeakers"', false)
             ->assertSee('name="dialogue_speakers[1][dialect]"', false)
             ->assertSee('js/dialogue-mode.js', false);

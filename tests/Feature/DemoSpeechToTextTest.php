@@ -11,8 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The demo's Speech to text tab: there once speech to text is open to everyone, as the studio's
- * own tool with its free try, and the free try counted for the person (a second account in the
+ * Speech to text in a free member's dashboard: there once it is open to everyone, with its free try, and the free try counted for the person (a second account in the
  * same browser sees it used).
  */
 class DemoSpeechToTextTest extends TestCase
@@ -26,22 +25,20 @@ class DemoSpeechToTextTest extends TestCase
             'transcription_enabled' => true, 'transcription_minutes_month' => 120, 'transcription_max_file_minutes' => 30]);
     }
 
-    public function test_the_demo_has_the_tab_and_the_tool_once_speech_to_text_is_public(): void
+    public function test_a_free_members_dashboard_has_the_tool_once_speech_to_text_is_public(): void
     {
         $member = User::factory()->create(['email_verified_at' => now()]);
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
-            ->assertDontSee('data-studio-tab="stt"', false);
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertDontSee('href="#transcribeSection"', false)
+            ->assertDontSee('data-tr-studio', false);
 
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
-        $page = $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk();
-        $page->assertSee('data-studio-tab="stt"', false)
-            ->assertSee('class="tr-embed" data-studio-pane="stt"', false)
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertSee('href="#transcribeSection"', false)
+            ->assertSee('data-tr-studio', false)
             ->assertSee('js/transcribe.js', false)
             ->assertSee('css/transcribe.css', false)
-            ->assertSee(__('transcribe.demo.tab'));
-        // One heading for the page: the tool's title is the pane's.
-        $this->assertSame(1, substr_count((string) $page->getContent(), '<h1'));
-        $page->assertSee(__('transcribe.page.free_text', ['length' => '1 min']), false);
+            ->assertSee(__('transcribe.page.free_text', ['length' => '1 min']), false);
     }
 
     public function test_a_second_account_in_the_same_browser_is_told_its_free_try_is_used(): void
@@ -54,7 +51,7 @@ class DemoSpeechToTextTest extends TestCase
         $second = User::factory()->create(['email_verified_at' => now(), 'registration_ip' => '203.0.113.80']);
 
         $this->withCredentials()->withCookies(['listen_demo_device' => 'browser_demo_stt_0123456789abcdefg'])
-            ->actingAs($second)->getLocalizedRoute('demo.page')->assertOk()
+            ->actingAs($second)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee(__('transcribe.page.used_text'), false);
     }
 }

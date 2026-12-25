@@ -168,12 +168,6 @@ class VideoDubStorageTest extends TestCase
         $this->actingAs($member)->get(route('dub.watch', ['code' => $dub->code]))->assertOk();
         $watch = route('dub.watch', ['code' => $dub->code]);
         $this->actingAs($member)->get(route('dashboard'))->assertOk()->assertSee($watch)->assertSee(__('ui.dub.kept_free', ['hours' => 24]));
-        // Never on the demo: there the studio says it is ready on the dashboard.
-        $demo = $this->actingAs($member)->get(route('demo.page'))->assertOk()->assertSee('data-dub-studio', false)->getContent();
-        $this->assertStringNotContainsString($watch, $demo);
-        $this->assertStringNotContainsString('data-dub-history', $demo);
-        $this->assertStringContainsString('"hasVideos":true', $demo);
-        $this->assertStringContainsString('#dubVideoSection', $demo);
 
         $this->travel(25)->hours();
         $this->artisan('dubs:prune')->assertSuccessful();

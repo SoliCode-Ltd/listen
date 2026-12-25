@@ -26,6 +26,8 @@
 .vd-section-head h1 { margin: 0 0 .45rem; }
 .vd-section-head p { margin: 0; max-width: 62ch; color: var(--muted); line-height: 1.7; }
 .vd-section-meta { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* On the free plan: the free characters left for its one take. */
+.vd-free-left { margin: 0; padding: .5rem 1rem; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--a) 28%, var(--line)); background: color-mix(in oklab, var(--a) 7%, var(--surface)); color: var(--accent-text, var(--a)); font-size: .88rem; font-weight: 700; line-height: 1.5; }
 
 /* ---------- Layout ---------- */
 .vd-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 1.25rem; align-items: start; }

@@ -11,8 +11,10 @@ use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\GoogleCloudTtsProvider;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
+use App\Support\SampleTexts;
 use App\Support\StandardVoiceEngine;
 use App\Support\VoiceCatalog;
+use App\Support\VoiceTier;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
@@ -295,10 +297,7 @@ class StandardVoiceEngineTest extends TestCase
 
         $this->actingAs(User::factory()->create());
 
-        // The demo is premium only: no quality picker, always HD.
-        $this->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('id="voice_tier" name="voice_tier" value="hd"', false)
-            ->assertDontSee(__('ui.demo.voice_quality'));
+        // A free voice is premium only: always HD.
         $this->postJsonLocalizedRoute('demo.preview', [
             'text' => 'Hello world',
             'target_language' => 'en',
@@ -325,41 +324,21 @@ class StandardVoiceEngineTest extends TestCase
         $this->assertSame(['en-US-Chirp3-HD-Leda'], $calls['google']);
     }
 
-    public function test_demo_ships_plain_samples_for_standard_quality(): void
+    public function test_the_ready_texts_suit_the_voices_and_can_be_changed_in_the_admin(): void
     {
-        Plan::query()->create([
-            'slug' => 'free', 'name' => 'Free', 'price_cents' => 0, 'monthly_minutes' => 10,
-            'monthly_chars' => 10000, 'monthly_requests' => 60, 'max_chars_per_request' => 1200,
-            'voice_tier' => 'standard', 'tts_provider_policy' => 'google_cloud', 'is_active' => true,
-        ]);
-        $this->actingAs(User::factory()->create());
-
-        $samples = $this->demoSampleScripts($this->getLocalizedRoute('demo.page')->assertOk()->getContent());
-
-        $this->assertIsArray($samples);
-        $this->assertStringContainsString('[', $samples['hd']['ar'], 'HD keeps the directed script');
+        $directed = SampleTexts::for(VoiceTier::HD);
+        $this->assertStringContainsString('[', $directed['ar'], 'a premium voice keeps the directed script');
         foreach (['ar', 'en'] as $lang) {
-            $plain = $samples['standard'][$lang];
+            $plain = SampleTexts::for(VoiceTier::STANDARD)[$lang];
             $this->assertNotSame('', $plain);
-            $this->assertDoesNotMatchRegularExpression('/[\[\]()]|\d/u', $plain, "Standard {$lang} sample must be plain sentences");
+            $this->assertDoesNotMatchRegularExpression('/[\[\]()]|\d/u', $plain, "Standard {$lang} text must be plain sentences");
         }
 
         SiteSetting::set('demo_sample_standard_ar', 'نص عادي من الإدارة.', 'general');
+        SiteSetting::set('demo_sample_en', 'A text from the admin.', 'general');
         Cache::flush();
-        $samples = $this->demoSampleScripts($this->getLocalizedRoute('demo.page')->getContent());
-        $this->assertSame('نص عادي من الإدارة.', $samples['standard']['ar']);
-    }
-
-    /**
-     * The page embeds the samples as JSON.parse('...') via Js::from.
-     */
-    private function demoSampleScripts(string $html): ?array
-    {
-        if (! preg_match("/const sampleScripts = JSON\\.parse\\('(.*?)'\\);/s", $html, $m)) {
-            return null;
-        }
-
-        return json_decode((string) json_decode('"'.$m[1].'"'), true);
+        $this->assertSame('نص عادي من الإدارة.', SampleTexts::for(VoiceTier::STANDARD)['ar']);
+        $this->assertSame('A text from the admin.', SampleTexts::for(VoiceTier::HD)['en']);
     }
 
     public function test_gemini_directions_are_not_read_aloud_by_google_voices(): void

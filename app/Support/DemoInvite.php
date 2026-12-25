@@ -3,35 +3,31 @@
 namespace App\Support;
 
 use App\Models\User;
-use App\Support\InApp\InApp;
 use Illuminate\Http\Request;
 
 /**
- * Free characters used in the studio itself, for a member who has no credits to
- * spend there but still has the demo's free characters. Until 24 December 2026
- * the website's studio only asked them to choose a plan, and never said that
- * their free voice was one page away (the apps already did).
+ * The free characters, for a member on the free plan with no credits to spend: the
+ * studio makes their voices with these, on the website and in the apps. (Until
+ * December 2026 they were used on a page of their own, /demo.)
  *
- * They are the demo's own characters, not more of them: the studio sends the text
- * to the same address as the demo page (HomeController::preview), with the same
- * device (public/js/demo-device.js), so one person's accounts still share one
- * allowance. The device is known once the page has sent it, so the studio asks for
- * the true number as soon as it opens, as the demo page does.
+ * The studio sends the text to HomeController::preview with the device it is sent from
+ * (public/js/demo-device.js), so one person's accounts share one allowance. The device
+ * is known once the page has sent it, so the studio asks for the true number as soon as
+ * it opens.
  */
 final class DemoInvite
 {
-    /** Down to the last character, as on the demo page: while any are left the studio offers them. */
+    /** Down to the last character: while any are left the studio offers them. */
     public const LEAST_CHARS = 1;
 
     /**
      * @param  array<string, mixed>  $voices  the studio's premium voices by language, for the faces on the card
      * @param  bool  $hasVoices  whether they have made a voice in the studio before
-     * @return array{left: int, limit: int, percent: int, longest: int, started: bool, avatars: list<string>}|null null: nothing to offer
+     * @return array{left: int, limit: int, percent: int, longest: int, bonus: int, started: bool, avatars: list<string>}|null null: nothing to offer
      */
     public static function for(?User $user, ?Request $request = null, array $voices = [], bool $hasVoices = false): ?array
     {
-        // Inside the apps the studio has its own line and button (InApp::noCreditsLine).
-        if (! $user || InApp::active($request) || ! InApp::studioIsDemo($user)) {
+        if (! FreeMember::withoutCredits($user)) {
             return null;
         }
 
@@ -46,8 +42,10 @@ final class DemoInvite
             'left' => $quota['total_remaining_chars'],
             'limit' => $limit,
             'percent' => (int) round(100 * $quota['total_remaining_chars'] / $limit),
-            // One demo text is never longer than the allowance itself, invitation characters or not.
+            // One free text is never longer than the allowance itself, invitation characters or not.
             'longest' => min($quota['total_remaining_chars'], $quota['limit_chars']),
+            // Of these, the ones earned by inviting friends.
+            'bonus' => $quota['reward_chars_remaining'],
             'started' => $hasVoices || $quota['used_chars'] > 0,
             'avatars' => self::avatars((array) ($voices[app()->getLocale() === 'ar' ? 'ar' : 'en'] ?? [])),
         ];

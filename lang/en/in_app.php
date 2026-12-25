@@ -17,9 +17,15 @@ return [
     'connect.see_plans' => 'Your plan',
     'developers.keys.upgrade_cta' => 'Your plan',
 
-    'ui.demo.one_time_trial_credit' => 'One-time trial credit.',
-    'ui.demo.trial_exhausted_text' => 'Your trial allowance has been used.',
-    'ui.demo.upgrade_plan' => 'Your plan',
+    // The studio's free characters: how many are left, and that they are used, with no way to pay beside it.
+    'ui.demo_invite.body' => 'Write your text and hear it right away in a premium voice, with every voice, dialect and emotion.',
+    'ui.demo_invite.plans' => 'Your plan',
+    'ui.demo_invite.plans_body' => 'What your plan includes.',
+    'ui.demo_invite.too_long_text' => 'Shorten it a little.',
+    'ui.demo_invite.too_long_plans' => 'Your plan',
+    'ui.demo_invite.used_up_next' => 'They are given once, to try Listen.',
+    'ui.demo_invite.choose_plan' => 'Your plan',
+    'ui.demo_invite.history_empty' => 'Free voices play where you make them and are not kept here.',
 
     'ui.dashboard.upgrade_to_plan' => 'Not part of your current plan',
     'ui.dashboard.upgrade_to_unlock' => 'Not part of your current plan',
@@ -83,7 +89,8 @@ return [
     'voice_design.upgrade_text' => 'Voice Design isn\'t part of your current plan.',
     'voice_design.upgrade_cta' => 'Your plan',
     'voice_design.upgrade_cta_any' => 'Your plan',
-    'voice_design.demo_one_take' => 'The demo makes one take.',
+    'voice_design.limit_free_chars_text' => 'A designed voice needs at least :count characters for its line.',
+    'voice_design.demo_one_take' => 'Your free try makes one take.',
     'voice_design.demo_keep_text' => 'Keeping a voice isn\'t part of your current plan.',
     'voice_design.errors.total_used' => 'You have kept all :max designed voices your plan includes; deleted ones count too.',
     'voice_design.errors.demo_used' => 'You\'ve had your free Voice Design try.',

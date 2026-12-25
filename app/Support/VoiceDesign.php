@@ -137,6 +137,16 @@ final class VoiceDesign
         return self::openTo($user) && ! self::allows($user, $plan) && self::cheapestPlan() !== null;
     }
 
+    /**
+     * The one free take (HomeController::designVoice, one for each person, paid from the
+     * free characters): for a member on the free plan whose pack, if any, has no Voice
+     * Design. The apps offer it too: it is a try, not a sale.
+     */
+    public static function offersFreeTake(?User $user, ?Plan $plan): bool
+    {
+        return self::openTo($user) && ! self::allows($user, $plan) && FreeMember::is($user);
+    }
+
     /** The cheapest plan on sale with Voice Design, for the upgrade button. */
     public static function cheapestPlan(): ?Plan
     {

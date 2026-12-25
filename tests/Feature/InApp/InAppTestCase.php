@@ -31,6 +31,15 @@ abstract class InAppTestCase extends TestCase
     /** The same phone's browser. */
     public const BROWSER_UA = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 
+    /** Where something is sold, in any language. */
+    protected const PURCHASE_PATHS = '#/(pricing|billing|manage-subscription|premium-pack|free-trial)\b#';
+
+    /** A price, a way to pay, or a call to buy, as a member would read it (English and Arabic). */
+    protected const SELLING_WORDS = '/[$€£]\s?\d|\d\s?(EGP|USD|SAR|AED)\b|\b(EGP|USD|SAR|AED)\s?\d|\d\s?(ج\.م|جنيه|ريال|درهم|دولار)'
+        .'|\bupgrad|\bsubscrib|\bcheckout\b|\bbuy\b|\bpurchase|\bpricing\b|\bper month\b|\/mo\b|(choose|pick|get) (a|your) plan|see (the )?plans|compare plans|higher plan|bigger plan'
+        .'|InstaPay|Vodafone|Visa|Mastercard'
+        .'|ترقية|رقِّ|اشترِ|اشترك|الأسعار والخطط|اختر (خطة|باقة|خطتك|باقتك)|(عرض|شاهد) (الخطط|الباقات)|قارن (كل )?(الخطط|الباقات)|إنستا|فودافون|ادفع/iu';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -128,5 +137,30 @@ abstract class InAppTestCase extends TestCase
         $html = (string) preg_replace('#<[^>]+\bhidden\b[^>]*>[^<]*</[a-z]+>#i', ' ', $html);
 
         return html_entity_decode(trim((string) preg_replace('/\s+/u', ' ', strip_tags($html))), ENT_QUOTES);
+    }
+
+    protected function assertNothingSold(string $html, string $where): void
+    {
+        // What a voice reads out in a sample (a story, a dialect line) is not the site selling.
+        $html = (string) preg_replace('#<(textarea|audio)\b.*?</\1>#si', ' ', $html);
+        $html = (string) preg_replace('#<(article|div|section)\b[^>]*class="[^"]*\b(vs-read|vs-card|long-sample|sample-text)[^"]*"[^>]*>.*?</\1>#si', ' ', $html);
+        $html = (string) preg_replace('#<p\b[^>]*\blang="[a-z-]+"[^>]*>.*?</p>#si', ' ', $html);
+        // The one way to a bigger plan: the account page's button, which opens billing in the browser.
+        $html = (string) preg_replace('#<a\b[^>]*data-app-upgrade[^>]*>.*?</a>#si', ' ', $html);
+        $text = $this->visibleText($html);
+        // The example of what a member's own business may tell its agent ("Teeth whitening: 1,500 EGP").
+        $text = (string) preg_replace('/(Teeth whitening|تبييض الأسنان)[^.]*\./u', ' ', $text);
+        // Putting the call button on a member's own shop: "every page of your store, except checkout".
+        if (str_starts_with($where, 'voice-agents.')) {
+            $text = (string) preg_replace('/except checkout|عدا صفحة الدفع|ما عدا الدفع/iu', ' ', $text);
+        }
+        if (str_starts_with($where, 'samples')) {
+            $text = (string) preg_replace('/\b(buy|plan)\b|اشترك|قارن/iu', ' ', $text);
+        }
+
+        if (preg_match(self::SELLING_WORDS, $text, $match, PREG_OFFSET_CAPTURE) === 1) {
+            $this->fail("Something is sold in $where: \"".mb_strcut($text, max(0, $match[0][1] - 80), 220).'"');
+        }
+        $this->assertTrue(true);
     }
 }

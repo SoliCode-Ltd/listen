@@ -17,6 +17,7 @@ use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
 use App\Services\VoiceDesignService;
+use App\Support\FreeAllowance;
 use App\Support\KeepWords;
 use App\Support\Pronunciations;
 use App\Support\VoiceCatalog;
@@ -374,10 +375,11 @@ class KeepWordsTest extends TestCase
         $this->postJsonLocalizedRoute('demo.preview', $demo(['keep_words' => '1', 'translate' => true]))->assertOk()->assertJsonPath('ok', true);
         $this->assertArrayNotHasKey(KeepWords::KEY, (array) DemoVoiceGeneration::query()->latest('id')->firstOrFail()->metadata);
 
-        // The page carries the row in both languages.
+        // Their studio carries the row in both languages.
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         foreach (['en', 'ar'] as $locale) {
             app()->setLocale($locale);
-            $this->getLocalizedRoute('demo.page')->assertOk()
+            $this->getLocalizedRoute('dashboard')->assertOk()
                 ->assertSee('id="keepWordsRow"', false)
                 ->assertSee('name="keep_words" id="keepWordsInput" value="0"', false)
                 ->assertSee(__('ui.dashboard.keep_words.title', [], $locale), false);

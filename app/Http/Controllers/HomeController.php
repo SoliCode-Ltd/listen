@@ -17,7 +17,6 @@ use App\Services\Billing\TrialEligibilityService;
 use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Services\DemoFraudService;
-use App\Services\DemoLinkedAccounts;
 use App\Services\DemoSamePerson;
 use App\Services\GenerationErrorRecorder;
 use App\Services\LocalizedPricingService;
@@ -40,6 +39,7 @@ use App\Support\DialogueSpeakers;
 use App\Support\DiscountTerms;
 use App\Support\EmailVerification;
 use App\Support\FreeAllowance;
+use App\Support\FreeMember;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
@@ -1405,7 +1405,7 @@ class HomeController extends Controller
             $validated = VoiceDesignController::validateDesign($request, min(VoiceDesign::MAX_PREVIEW, $maxChars));
             $left = (int) $this->demoQuotaForClient($request)['total_remaining_chars'];
             if ($left < VoiceDesign::MIN_PREVIEW) {
-                throw ValidationException::withMessages(['line' => $this->demoLimitExceededMessage($request, $maxChars)]);
+                throw ValidationException::withMessages(['line' => __('voice_design.limit_free_chars_text', ['count' => VoiceDesign::MIN_PREVIEW])]);
             }
             @set_time_limit(120);
             // A line written for the character fits in what is left of the demo.
@@ -2153,30 +2153,7 @@ class HomeController extends Controller
             return;
         }
 
-        // Every browser and device the member uses the demo from, so a new account
-        // in an incognito window on the same device shares this one's demo.
-        app(DemoLinkedAccounts::class)->record($user, $request);
-
-        $updates = [];
-        $deviceId = $this->demoDeviceIdFromRequest($request);
-
-        if ($deviceId !== null) {
-            if ((string) $user->last_seen_device_id !== $deviceId) {
-                $updates['last_seen_device_id'] = $deviceId;
-            }
-
-            if (! filled($user->registration_device_id)) {
-                $updates['registration_device_id'] = $deviceId;
-            }
-        }
-
-        if ($updates === []) {
-            return;
-        }
-
-        $user->forceFill($updates)->saveQuietly();
-        Cache::forget("demo:ip_linked_users:{$user->id}");
-        Cache::forget('admin:suspicious_users_count');
+        FreeMember::rememberDevice($user, $request);
     }
 
     /**

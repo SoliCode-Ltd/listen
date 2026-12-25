@@ -183,13 +183,13 @@ class PronunciationsTest extends TestCase
         $this->assertSame(2, Pronunciation::query()->count());
     }
 
-    public function test_the_studio_and_the_demo_show_the_members_words(): void
+    public function test_the_studio_shows_the_members_words(): void
     {
         Plan::factory()->free()->create(['slug' => 'free']);
         $member = User::factory()->create();
         Pronunciation::query()->create(['user_id' => $member->id, 'word' => 'Nguyen', 'word_key' => 'nguyen', 'spoken' => 'Win']);
 
-        foreach (['dashboard', 'demo.page'] as $page) {
+        foreach (['dashboard'] as $page) {
             $html = $this->actingAs($member)->getLocalizedRoute($page)->assertOk()->getContent();
             $this->assertStringContainsString('"pron":{"items":[{"id":', $html, $page);
             $this->assertStringContainsString('"spoken":"Win"', $html, $page);
@@ -366,8 +366,8 @@ class PronunciationsTest extends TestCase
         SiteSetting::set(Pronunciations::SETTING, '0');
         $this->actingAs($member);
 
-        // No «النطق» button in the studio or the demo, and a page left open can't save or delete.
-        foreach (['dashboard', 'demo.page'] as $page) {
+        // No «النطق» button in the studio, and a page left open can't save or delete.
+        foreach (['dashboard'] as $page) {
             $html = $this->getLocalizedRoute($page)->assertOk()->getContent();
             $this->assertStringContainsString('"pron":null', $html, $page);
             $this->assertStringNotContainsString('"spoken":"Win"', $html, $page);

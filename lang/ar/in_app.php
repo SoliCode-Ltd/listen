@@ -17,9 +17,15 @@ return [
     'connect.see_plans' => 'باقتك',
     'developers.keys.upgrade_cta' => 'باقتك',
 
-    'ui.demo.one_time_trial_credit' => 'رصيد تجريبي لمرة واحدة.',
-    'ui.demo.trial_exhausted_text' => 'انتهى رصيدك التجريبي.',
-    'ui.demo.upgrade_plan' => 'باقتك',
+    // الأحرف المجانية في الاستوديو: كم بقي منها، وأنها انتهت، دون طريق إلى الدفع.
+    'ui.demo_invite.body' => 'اكتب نصك واسمعه فورًا بالصوت المتميز، بكل الأصوات واللهجات والمشاعر.',
+    'ui.demo_invite.plans' => 'باقتك',
+    'ui.demo_invite.plans_body' => 'ما تشمله باقتك.',
+    'ui.demo_invite.too_long_text' => 'اختصره قليلًا.',
+    'ui.demo_invite.too_long_plans' => 'باقتك',
+    'ui.demo_invite.used_up_next' => 'تُمنح مرة واحدة لتجربة إسمع.',
+    'ui.demo_invite.choose_plan' => 'باقتك',
+    'ui.demo_invite.history_empty' => 'الأصوات المجانية تسمعها حيث تنشئها، ولا تُحفظ هنا.',
 
     'ui.dashboard.upgrade_to_plan' => 'ليست ضمن باقتك الحالية',
     'ui.dashboard.upgrade_to_unlock' => 'ليست ضمن باقتك الحالية',
@@ -83,7 +89,8 @@ return [
     'voice_design.upgrade_text' => 'تصميم الصوت ليس ضمن باقتك الحالية.',
     'voice_design.upgrade_cta' => 'باقتك',
     'voice_design.upgrade_cta_any' => 'باقتك',
-    'voice_design.demo_one_take' => 'تصنع التجربة نسخة واحدة.',
+    'voice_design.limit_free_chars_text' => 'يحتاج الصوت المصمَّم إلى :count حرفاً على الأقل لجملته.',
+    'voice_design.demo_one_take' => 'تصنع تجربتك المجانية نسخة واحدة.',
     'voice_design.demo_keep_text' => 'الاحتفاظ بالصوت ليس ضمن باقتك الحالية.',
     'voice_design.errors.total_used' => 'استخدمت كل الأصوات المصمّمة في باقتك (:max)، والمحذوفة منها تُحسب أيضاً.',
     'voice_design.errors.demo_used' => 'استخدمت تجربتك المجانية لتصميم الصوت.',
