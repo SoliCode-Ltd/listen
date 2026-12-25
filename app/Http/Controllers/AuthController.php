@@ -81,8 +81,7 @@ class AuthController extends Controller
 
     /**
      * Where a member lands after signing in or up: the page they were heading
-     * to, else the dashboard. A member without a paid plan has no credits
-     * there, so they start on the free demo instead.
+     * to, else the dashboard, whatever their plan.
      */
     private function landingAfterSignIn(Request $request, User $user): string
     {
@@ -92,26 +91,13 @@ class AuthController extends Controller
             $intended = $dashboard;
         }
 
-        if ($this->isDashboardUrl($intended) && ! $user->is_admin && ! $this->hasPaidPlan($user)) {
-            return route('demo.page');
+        // The free demo page's work is done in the dashboard now. A visit that began before that may
+        // still be heading to its address: the dashboard in the same language, in one step.
+        if (preg_match('#^(?:/(ar|en))?/demo/?$#', (string) parse_url($intended, PHP_URL_PATH), $old) === 1) {
+            return isset($old[1]) ? AppShellController::localized('dashboard', $old[1]) : $dashboard;
         }
 
         return $intended;
-    }
-
-    private function isDashboardUrl(string $url): bool
-    {
-        $path = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
-        $path = (string) preg_replace('#^/[a-z]{2}(?=/|$)#', '', $path);
-
-        return $path === '/dashboard';
-    }
-
-    private function hasPaidPlan(User $user): bool
-    {
-        $plan = $this->planAccessService->resolveAccessPlanForUserId((int) $user->id);
-
-        return $plan !== null && ($plan->isPack() || (int) $plan->price_cents > 0);
     }
 
     public function showLogin()

@@ -95,14 +95,14 @@ class EmailVerificationController extends Controller
             return $this->toMemberPage($viewer, 'success', __('ui.verify_email.verified_other_account'));
         }
 
-        $demo = $this->usesTheDemo($viewer);
+        $free = $this->onTheFreePlan($viewer);
         $message = match (true) {
             $already => __('ui.verify_email.already_verified'),
-            $demo => __('ui.verify_email.verified'),
+            $free => __('ui.verify_email.verified'),
             default => __('ui.verify_email.verified_plain'),
         };
 
-        return $this->toMemberPage($viewer, 'success', $message, $demo);
+        return $this->toMemberPage($viewer, 'success', $message, $free);
     }
 
     private function refused(Request $request, string $messageKey): RedirectResponse
@@ -118,20 +118,20 @@ class EmailVerificationController extends Controller
     }
 
     /**
-     * The demo page, where a member who still has to confirm finds the button
-     * for a new link; members with a plan, who never use the demo, the dashboard.
+     * The dashboard. On the free plan the message goes with the notice there, where a member
+     * who still has to confirm finds the button for a new link.
      */
-    private function toMemberPage(User $viewer, string $type, string $message, ?bool $demo = null): RedirectResponse
+    private function toMemberPage(User $viewer, string $type, string $message, ?bool $free = null): RedirectResponse
     {
-        if ($demo ?? $this->usesTheDemo($viewer)) {
-            return redirect()->route('demo.page')->with('verify_email_notice', ['type' => $type, 'message' => $message]);
+        if ($free ?? $this->onTheFreePlan($viewer)) {
+            return redirect()->route('dashboard')->with('verify_email_notice', ['type' => $type, 'message' => $message]);
         }
 
         return redirect()->route('dashboard')->with($type === 'error' ? 'error' : 'ok', $message);
     }
 
-    /** The demo.free rule: the demo is for members on the free plan. */
-    private function usesTheDemo(User $user): bool
+    /** The demo.free rule: the free tries are for members on the free plan. */
+    private function onTheFreePlan(User $user): bool
     {
         $plan = $this->planAccessService->resolveActivePlanForUserId((int) $user->id);
 
@@ -144,7 +144,7 @@ class EmailVerificationController extends Controller
             return response()->json(['ok' => $ok, 'message' => $message], $ok ? 200 : 503);
         }
 
-        return redirect()->back(fallback: route('demo.page'))
+        return redirect()->back(fallback: route('dashboard'))
             ->with('verify_email_notice', ['type' => $ok ? 'success' : 'error', 'message' => $message]);
     }
 

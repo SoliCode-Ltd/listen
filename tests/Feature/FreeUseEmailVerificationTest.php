@@ -99,12 +99,12 @@ class FreeUseEmailVerificationTest extends TestCase
         $this->assertNothingSpentOnTheDemo($member);
     }
 
-    public function test_a_form_post_to_the_demo_is_sent_back_to_the_demo_page(): void
+    public function test_a_form_post_to_the_free_tries_is_sent_to_the_dashboard(): void
     {
         $member = $this->unconfirmed('member@example.com');
 
         $this->actingAs($member)->postLocalizedRoute('demo.preview', $this->demoText())
-            ->assertRedirect(route('demo.page'))
+            ->assertRedirect(route('dashboard'))
             ->assertSessionHas('verify_email_notice.type', 'error');
 
         $this->assertNothingSpentOnTheDemo($member);
@@ -132,11 +132,11 @@ class FreeUseEmailVerificationTest extends TestCase
         $this->assertSame(1, DemoVoiceGeneration::query()->where('user_id', $member->id)->count());
     }
 
-    public function test_signing_up_then_confirming_opens_the_demo(): void
+    public function test_signing_up_then_confirming_opens_the_dashboard(): void
     {
         $this->postLocalizedRoute('register.submit', [
             'name' => 'New Member', 'email' => 'new@example.com', 'password' => 'password123', 'password_confirmation' => 'password123',
-        ])->assertRedirect(route('demo.page'));
+        ])->assertRedirect(route('dashboard'));
         $member = User::query()->where('email', 'new@example.com')->firstOrFail();
 
         $this->postJsonLocalizedRoute('demo.preview', $this->demoText())->assertForbidden();
@@ -144,7 +144,7 @@ class FreeUseEmailVerificationTest extends TestCase
 
         $body = (string) app('mailer')->getSymfonyTransport()->messages()->sole()->getOriginalMessage()->getTextBody();
         $this->assertSame(1, preg_match('#https?://\S+/email/verify/\S+#', $body, $link));
-        $this->withoutLocaleRedirects()->get($link[0])->assertRedirect(route('demo.page'));
+        $this->withoutLocaleRedirects()->get($link[0])->assertRedirect(route('dashboard'));
 
         // The next request loads the member afresh, as every request does.
         $this->actingAs($member->fresh())->postJsonLocalizedRoute('demo.preview', $this->demoText())->assertOk()->assertJsonPath('ok', true);
@@ -162,7 +162,7 @@ class FreeUseEmailVerificationTest extends TestCase
         $provider = Mockery::mock(GoogleProvider::class);
         $provider->shouldReceive('user')->andReturn($googleUser);
         Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
-        $this->getLocalizedRoute('auth.social.callback')->assertRedirect(route('demo.page'));
+        $this->getLocalizedRoute('auth.social.callback')->assertRedirect(route('dashboard'));
         $this->postJsonLocalizedRoute('demo.run', $this->demoText())->assertOk();
 
         // A phone number confirmed by its code counts as much as a mailbox (on another browser: one
@@ -387,7 +387,7 @@ class FreeUseEmailVerificationTest extends TestCase
             $this->assertContains('demo.verified', $route->gatherMiddleware(), $uri);
             $this->assertContains('demo.free', $route->gatherMiddleware(), $uri);
         }
-        $page = $router->getRoutes()->match(Request::create('/demo', 'GET'));
+        $page = $router->getRoutes()->match(Request::create('/dashboard', 'GET'));
         $this->assertNotContains('demo.verified', $page->gatherMiddleware(), 'the page itself opens, to show the notice');
 
         $send = $router->getRoutes()->getByName('verification.send');

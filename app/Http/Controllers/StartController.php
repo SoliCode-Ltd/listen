@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\PlanAccessService;
-use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
@@ -13,14 +11,11 @@ use Illuminate\View\View;
  */
 class StartController extends Controller
 {
-    public function __invoke(Request $request, PlanAccessService $plans): View
+    public function __invoke(): View
     {
-        $plan = $plans->resolveAccessPlanForUserId((int) $request->user()->id);
-        $paid = $plan !== null && ($plan->isPack() || (int) $plan->price_cents > 0);
-
         return view('agents.start', [
-            // Free members start the studio on the demo, as after any sign-in.
-            'studioUrl' => $paid || $request->user()->is_admin ? route('dashboard') : route('demo.page'),
+            // The dashboard for everyone, as after any sign-in: a free member has their free tries there.
+            'studioUrl' => route('dashboard'),
             'agentsUrl' => route('voice-agents.create'),
         ]);
     }

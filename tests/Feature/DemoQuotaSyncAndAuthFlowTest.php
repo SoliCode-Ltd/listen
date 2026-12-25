@@ -50,7 +50,7 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
         $quota->assertJsonPath('quota.requires_client_sync', false);
     }
 
-    public function test_login_redirects_back_to_demo_after_guest_is_sent_to_login(): void
+    public function test_a_guest_at_the_old_demo_address_signs_in_and_lands_on_the_dashboard(): void
     {
         $this->seedFreePlan();
 
@@ -59,16 +59,12 @@ class DemoQuotaSyncAndAuthFlowTest extends TestCase
             'password' => Hash::make($password),
         ]);
 
-        $guestResponse = $this->getLocalizedRoute('demo.page');
+        $this->getLocalizedRoute('demo.page')->assertRedirect(url('/en/login'));
 
-        $guestResponse->assertRedirect($this->localizedRoute('login'));
-
-        $loginResponse = $this->postLocalizedRoute('login.submit', [
+        $this->postLocalizedRoute('login.submit', [
             'email' => $user->email,
             'password' => $password,
-        ]);
-
-        $loginResponse->assertRedirect($this->localizedRoute('demo.page'));
+        ])->assertRedirect(url('/en/dashboard'));
     }
 
     private function seedFreePlan(): Plan
