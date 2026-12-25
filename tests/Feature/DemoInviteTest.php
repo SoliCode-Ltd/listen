@@ -87,7 +87,7 @@ class DemoInviteTest extends TestCase
             ->assertDontSee('js/demo-device.js', false)
             // One line and one button, to the plans: no "0 credits", and no second button that only refuses.
             ->assertSee(__('ui.demo_invite.used_up'))
-            ->assertSee('id="choosePlanBtn" href="'.route('pricing').'" >', false)
+            ->assertSee('id="choosePlanBtn" href="'.route('pricing').'">', false)
             ->assertSee('id="generateBtn" type="submit"  hidden', false)
             ->assertDontSee('id="creditLive"', false)
             ->assertDontSee('class="plan-showcase-note"', false);
@@ -136,7 +136,7 @@ class DemoInviteTest extends TestCase
     {
         $this->app->bind(DemoRewardLedgerService::class, fn () => throw new \RuntimeException('It cannot be read.'));
 
-        $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('id="choosePlanBtn" href="'.route('pricing').'" >', false);
+        $this->studio($this->member())->assertDontSee(self::CARD, false)->assertSee('id="choosePlanBtn" href="'.route('pricing').'">', false);
     }
 
     public function test_the_studio_and_the_demo_page_send_the_same_device_and_fields(): void

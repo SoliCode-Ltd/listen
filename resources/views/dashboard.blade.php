@@ -1557,22 +1557,22 @@
     .plan-offer-all:hover { background: color-mix(in oklab, var(--brand-accent) 10%, transparent); }
     .plan-showcase-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .9rem 1rem; border: 1px solid var(--brand-accent); border-radius: var(--radius, 12px); background: color-mix(in oklab, var(--brand-accent) 8%, transparent); }
     .plan-showcase-note p { margin: 0; font-weight: 600; }
-    /* The next step stays in one place, under the text: a quiet line and one button, never a box. */
-    .vs-editor-foot .editor-counters:has(.free-line:not([hidden])) { flex: 1 1 18rem; min-width: 0; }
-    .free-line { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.6; }
-    .free-line b { color: var(--text); font-weight: 700; }
-    .free-line a { color: var(--accent-text, var(--brand-accent)); font-weight: 700; text-decoration: none; display: inline-block; }
-    .free-line a:hover { text-decoration: underline; }
+    /* The free characters' notices (components/free-note): under the counter and the button, the full width of the text's foot. */
+    .vs-editor-foot .free-note { flex: 1 1 100%; order: 3; }
+    .vs-editor-foot:has(#freeUsedUp:not([hidden])) .editor-counters { display: none; }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-text b { color: var(--text); }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-track span { background: var(--warning, #f59e0b); }
     .vs-editor-foot [hidden] { display: none !important; }
-    .dashboard-generate-btn.is-off { opacity: .45; box-shadow: none; cursor: default; }
-    a.dashboard-generate-btn { text-decoration: none; text-align: center; }
-    .free-download { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem 1rem; margin-top: .6rem; }
-    .free-download[hidden] { display: none; }
-    .free-download:focus { outline: none; }
-    .free-download p { flex: 1 1 14rem; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.6; }
-    .free-download strong { color: var(--text); }
+    .char-counter-over { display: inline-block; margin-inline: .4rem; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in oklab, #F0B04A 18%, var(--surface)); color: #F0B04A; font-size: .78rem; font-weight: 700; }
+    html[data-theme="light"] .char-counter-over { background: #FFF4E0; color: #9A5B00; }
+    /* Waiting for a shorter text: a plain button, not a faded purple one. */
+    .dashboard-generate-btn.is-off, .dashboard-generate-btn.is-off:hover { transform: none; box-shadow: none; cursor: default; background: color-mix(in oklab, var(--text) 9%, var(--surface)); color: var(--muted); }
+    .dashboard-generate-btn.is-off::after { display: none; }
+    #freeDownload { margin-top: .75rem; }
+    /* What the free voice's own address answers (busy, a daily limit, a word it cannot read): the same look, in amber. */
+    #formMessage.is-free .error, #formMessage.is-free .note { display: flex; align-items: center; gap: .75rem; margin: .75rem 0; padding: .7rem .8rem; border-radius: 14px; border: 1px solid color-mix(in oklab, #F0B04A 45%, var(--line)); background: color-mix(in oklab, #F0B04A 9%, var(--surface)); color: var(--text); line-height: 1.6; }
+    #formMessage.is-free .error::before, #formMessage.is-free .note::before { content: "!"; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: color-mix(in oklab, #F0B04A 24%, var(--surface)); color: #F0B04A; font-weight: 800; }
+    html[data-theme="light"] #formMessage.is-free .error::before, html[data-theme="light"] #formMessage.is-free .note::before { color: #9A5B00; }
     .plan-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
     .plan-offer-card { display: flex; flex-direction: column; padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg, 16px); background: var(--surface); }
     .plan-offer-card.is-highlighted { border-color: var(--brand-accent); box-shadow: 0 8px 28px color-mix(in oklab, var(--brand-accent) 18%, transparent); }
@@ -2495,7 +2495,7 @@
               <div class="vs-editor-foot">
             <div class="editor-counters">
               <div class="char-counter {{ empty($demoInvite) ? '' : 'is-free' }}" id="charCounter" @if($choosePlan) hidden @endif>
-                <div class="char-counter-text"><b id="charCount">0</b><span class="char-counter-sep">/</span><span id="charLimit">{{ number_format($maxCharsPerRequest) }}</span> <span class="char-counter-unit">{{ empty($demoInvite) ? __('ui.dashboard.characters') : __('ui.demo_invite.unit') }}</span></div>
+                <div class="char-counter-text"><b id="charCount">0</b><span class="char-counter-sep">/</span><span id="charLimit">{{ number_format($maxCharsPerRequest) }}</span> <span class="char-counter-unit">{{ empty($demoInvite) ? __('ui.dashboard.characters') : __('ui.demo_invite.unit') }}</span>@if(!empty($demoInvite))<span class="char-counter-over" id="freeOver" dir="ltr" hidden></span>@endif</div>
                 <div class="char-counter-track" aria-hidden="true"><span id="charCounterFill"></span></div>
                 <span class="char-counter-est" id="audioEstimate" aria-live="polite"></span>
               </div>
@@ -2521,15 +2521,17 @@
                 @endif
               </div>
               @endif
-              @if(!empty($demoInvite))
-                <p class="free-line" id="freeTooLong" role="status" hidden>{{ __('ui.demo_invite.too_long') }} <a href="{{ route('pricing') }}">{{ __('ui.demo_invite.too_long_plans') }}</a></p>
-              @endif
-              @if(!empty($demoInvite) || $choosePlan)
-                <p class="free-line" id="freeUsedUp" role="status" @unless($choosePlan) hidden @endunless>@if($freeUsedUp || ! $choosePlan)<b>{{ __('ui.demo_invite.used_up') }}</b> {{ __('ui.demo_invite.used_up_next') }}@else{{ __('ui.pack.showcase_note') }}@endif</p>
-              @endif
             </div>
+                @if(!empty($demoInvite))
+                  <x-free-note id="freeTooLong" icon="cut" :title="__('ui.demo_invite.too_long')" :text="__('ui.demo_invite.too_long_text')" hidden>
+                    <a class="free-note-go" href="{{ route('pricing') }}">{{ __('ui.demo_invite.too_long_plans') }}</a>
+                  </x-free-note>
+                @endif
                 @if(!empty($demoInvite) || $choosePlan)
-                  <a class="dashboard-generate-btn" id="choosePlanBtn" href="{{ route('pricing') }}" @unless($choosePlan) hidden @endunless><span>{{ __('ui.demo_invite.choose_plan') }}</span></a>
+                  @php $saysUsedUp = $freeUsedUp || ! $choosePlan; @endphp
+                  <x-free-note id="freeUsedUp" :title="$saysUsedUp ? __('ui.demo_invite.used_up') : null" :text="$saysUsedUp ? __('ui.demo_invite.used_up_next') : __('ui.pack.showcase_note')" :hidden="! $choosePlan">
+                    <a class="free-note-go is-main" id="choosePlanBtn" href="{{ route('pricing') }}">{{ __('ui.demo_invite.choose_plan') }}</a>
+                  </x-free-note>
                 @endif
                 <button class="dashboard-generate-btn" id="generateBtn" type="submit" @if($choosePlan) hidden @endif>
             <span>
@@ -2539,7 +2541,7 @@
           </button>
               </div>
             </div>
-            <div id="formMessage" role="status"></div>
+            <div id="formMessage" role="status" @if(!empty($demoInvite)) class="is-free" @endif></div>
           </div>
 
           <aside class="vs-side">
@@ -2589,10 +2591,9 @@
           <audio id="generatedPreviewAudio" controls preload="none"></audio>
           @if(!empty($demoInvite))
             {{-- As on the demo page: downloading needs a plan, and pressing it says so here. --}}
-            <div class="free-download" id="freeDownload" tabindex="-1" role="status" hidden>
-              <p><strong>{{ __('ui.demo.download_title') }}</strong> {{ __('ui.demo.download_text') }}</p>
-              <a class="btn btn-primary" href="{{ route('pricing') }}">{{ __('ui.demo.download_button') }}</a>
-            </div>
+            <x-free-note id="freeDownload" icon="download" tabindex="-1" :title="__('ui.demo.download_title')" :text="__('ui.demo.download_text')" hidden>
+              <a class="free-note-go is-main" href="{{ route('pricing') }}">{{ __('ui.demo.download_button') }}</a>
+            </x-free-note>
           @endif
           {{-- A word said wrong? Opens the «النطق» panel on the text. Only while the panel is on for this member; the studio script shows it. --}}
           @if($studioPronunciations)
@@ -5434,7 +5435,7 @@
         if (charCounter) charCounter.hidden = true;
         generateBtn.hidden = true;
         showFreeTooLong(false);
-        ['freeUsedUp', 'choosePlanBtn'].forEach((id) => { document.getElementById(id).hidden = false; });
+        document.getElementById('freeUsedUp').hidden = false;
         return;
       }
       maxCharsPerRequest = Math.min(left, limit);
@@ -5444,7 +5445,7 @@
       checkFreeLength();
     }
 
-    // Longer than what is free now: a line under the counter while it is, and nothing is sent.
+    // Longer than what is free now: the notice under the counter while it is, and nothing is sent.
     function showFreeTooLong(tooLong) {
       const line = document.getElementById('freeTooLong');
       if (line.hidden === tooLong) line.hidden = !tooLong;
@@ -5452,7 +5453,11 @@
       generateBtn.setAttribute('aria-disabled', tooLong ? 'true' : 'false');
     }
     function checkFreeLength() {
-      showFreeTooLong(freeCharsLeft > 0 && Array.from(String(contentInput?.value || '').trim()).length > maxCharsPerRequest);
+      const over = Array.from(String(contentInput?.value || '').trim()).length - maxCharsPerRequest;
+      showFreeTooLong(freeCharsLeft > 0 && over > 0);
+      const overEl = document.getElementById('freeOver'); // by how much, beside the count
+      overEl.hidden = !(freeCharsLeft > 0 && over > 0);
+      overEl.textContent = '+' + formatNumber(Math.max(0, over));
     }
 
     async function submitFreeVoice() {
@@ -5489,7 +5494,7 @@
         if (status >= 400 || !data?.ok || !data.audio_url) {
           // Too many tries in a row, refused before our own words: the framework's are English only.
           const message = status === 429 && data?.ok === undefined ? i18n.server_overload : extractErrorMessage(data, i18n.voice_generation_failed, status);
-          // Refused for its length (some were used elsewhere): the line under the counter already says so.
+          // Refused for its length (some were used elsewhere): the notice under the counter already says so.
           if (freeCharsLeft > 0 && document.getElementById('freeTooLong').hidden) showFormMessage('error', message);
           wait = parseInt(message.match(/(\d+)\s*(second|ثانية|ثواني)/i)?.[1] || '0', 10);
           return;
