@@ -5797,6 +5797,7 @@
       contentInput.value = String(draft.content);
       const titleInput = document.getElementById('voiceTitle');
       if (titleInput && !titleInput.value && draft.title) titleInput.value = String(draft.title);
+      @if(!empty($demoInvite)) checkFreeLength(); @endif
     })();
 
     // Dialogue mode (js/dialogue-mode.js): two speakers, each with a premium voice

@@ -1168,7 +1168,7 @@ return [
         'confirm_title' => 'Confirm your email to use your free characters',
         'confirm_email' => 'Confirm your email first: open the confirmation link we sent you, then press the button again. No email? Send yourself a link at the top of the page.',
         'generate_button' => 'Make it for free',
-        'too_long' => 'This text is longer than your free characters. Shorten it a little, or',
+        'too_long' => 'This text is over the free limit. Shorten it a little, or',
         'too_long_plans' => 'pick a plan for the full text',
         'used_up' => 'You have used all your free characters.',
         'used_up_next' => 'Pick a plan to keep making voices and download them.',

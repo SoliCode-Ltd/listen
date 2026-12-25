@@ -268,9 +268,9 @@ class DashboardController extends Controller
             // With credits kept from before the plan was lowered, its minutes are theirs.
             'planLines' => array_values(array_filter(
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
-                // The free characters are a row of their own there, with what is really left of them.
+                // The free characters are a row of their own there, with what is really left of them (not in the apps).
                 fn (array $line): bool => ! in_array($line['label'], [
-                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase ? [__('ui.pricing.lines.label_demo')] : []),
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase && ! InApp::active($request) ? [__('ui.pricing.lines.label_demo')] : []),
                 ], true),
             )),
             'jobs' => $jobs,

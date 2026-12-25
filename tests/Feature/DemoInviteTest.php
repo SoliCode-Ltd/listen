@@ -244,7 +244,8 @@ class DemoInviteTest extends TestCase
         $this->actingAs($user)->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 14) ListenApp/1.4.0 (Android)')
             ->getLocalizedRoute('dashboard')->assertOk()
             ->assertDontSee(self::CARD, false)
-            ->assertSee('id="inAppTryDemo"', false);
+            ->assertSee('id="inAppTryDemo"', false)
+            ->assertSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false);
 
         $iPhone = Request::create('/en/dashboard', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone) ListenApp/1.2.0 (iOS)']);
         $this->assertNull(DemoInvite::for($user, $iPhone));
