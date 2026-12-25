@@ -100,7 +100,7 @@ html[dir="rtl"] .ag-first-copy h1 { letter-spacing: 0; line-height: 1.45; }
 .ag-first-how li b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ag-soft); color: var(--accent-text, var(--a)); font-size: .92rem; font-weight: 800; }
 .ag-first-how strong, .ag-first-how small { display: block; }
 .ag-first-how strong { font-size: .98rem; font-weight: 700; line-height: 1.5; }
-.ag-first-how small { color: var(--muted); font-size: .92rem; line-height: 1.6; text-wrap: pretty; }
+.ag-first-how small { color: var(--muted); font-size: .92rem; line-height: 1.6; text-wrap: balance; text-wrap: pretty; }
 .ag-first-call { grid-area: call; min-width: 0; }
 .ag-first-call .agl-real { gap: .8rem; box-shadow: none; }
 .ag-first-call .agl-real.is-hero .agl-real-orb { --orb-size: 104px; }
