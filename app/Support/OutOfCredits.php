@@ -19,6 +19,9 @@ class OutOfCredits extends ValidationException
 
     public int $needed = 0;
 
+    /** The member's free characters can make it (App\Support\StudioHandOver): the studio opens again for those. */
+    public bool $freeCharacters = false;
+
     public static function make(string $message, int $remaining, int $needed): self
     {
         /** @var self $exception */
@@ -41,6 +44,6 @@ class OutOfCredits extends ValidationException
             'errors' => $this->errors(),
             'out_of_credits' => true,
             'credits' => ['remaining' => $this->remaining, 'needed' => $this->needed],
-        ], $this->status);
+        ] + ($this->freeCharacters ? ['free_characters' => true] : []), $this->status);
     }
 }

@@ -1575,7 +1575,7 @@
     .vs-editor-foot .char-counter.is-free.danger .char-counter-text b { color: var(--text); }
     .vs-editor-foot .char-counter.is-free.danger .char-counter-track span { background: var(--warning, #f59e0b); }
     .vs-editor-foot [hidden] { display: none !important; }
-    #formMessage.is-free { justify-self: stretch; }
+    #formMessage.is-free, #formMessage:has(#handOverNote) { justify-self: stretch; }
     /* On phones the free voice's counter, button and card share one even margin. */
     @media (max-width: 720px) { html .vs-editor-foot.vs-editor-foot:has(.is-free) { padding-inline: 1rem; } }
     .char-counter-over { display: inline-block; margin-inline: .4rem; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in oklab, #F0B04A 18%, var(--surface)); color: #F0B04A; font-size: .78rem; font-weight: 700; }
@@ -2472,7 +2472,7 @@
           // unless a reused voice or a form sent back says otherwise.
           $startLanguage = (string) $prefillValue('target_language', app()->getLocale() === 'ar' ? 'ar' : 'en');
         @endphp
-        @if($reusePreset)
+        @if($reusePreset && empty($handOver))
           <div class="note">{{ __('ui.dashboard.reusing_settings_notice', ['number' => $reusePreset['display_number'] ?? $reusePreset['job_id']]) }}@if($reusePreset['plan_left_out'] ?? false) {{ __('ui.dashboard.reusing_settings_plan_note') }}@endif</div>
         @endif
 
@@ -2554,9 +2554,16 @@
                   </x-free-note>
                 @endif
                 @if(!empty($demoInvite) || $noVoiceNow)
-                  @php $saysUsedUp = $freeUsedUp || ! $noVoiceNow; @endphp
-                  <x-free-note id="freeUsedUp" :title="$saysUsedUp ? __('ui.demo_invite.used_up') : null" :text="$saysUsedUp ? __('ui.demo_invite.used_up_next') : __('ui.pack.showcase_note')" :hidden="! $noVoiceNow">
-                    @if($sellsHere)
+                  @php
+                    $saysUsedUp = $freeUsedUp || ! $noVoiceNow;
+                    // Gift credits waited for the free characters to be used: they come next (App\Support\StudioHandOver).
+                    $creditsWait = ! empty($demoInvite) ? (int) ($usageSnapshot['remaining_chars'] ?? 0) : 0;
+                    $creditsWait = $creditsWait >= \App\Support\Credits::PER_SECOND ? $creditsWait : 0;
+                  @endphp
+                  <x-free-note id="freeUsedUp" :title="$saysUsedUp ? __('ui.demo_invite.used_up') : null" :text="$creditsWait ? __('ui.demo_invite.used_up_credits', ['count' => number_format($creditsWait)]) : ($saysUsedUp ? __('ui.demo_invite.used_up_next') : __('ui.pack.showcase_note'))" :hidden="! $noVoiceNow">
+                    @if($creditsWait)
+                      <button type="button" class="free-note-go is-main" id="useCreditsBtn">{{ __('ui.demo_invite.use_credits') }}</button>
+                    @elseif($sellsHere)
                       <a class="free-note-go is-main" id="choosePlanBtn" href="{{ route('pricing') }}">{{ __('ui.demo_invite.choose_plan') }}</a>
                     @elseif(\App\Support\InApp\InApp::offersUpgradeOnWeb())
                       <a class="free-note-go is-main" href="{{ route('app.upgrade', ['plan' => $upgradePlanSlug ?? 'starter']) }}" data-app-upgrade data-no-prefetch>{{ __('app.plan.upgrade') }}</a>
@@ -2571,7 +2578,16 @@
           </button>
               </div>
             </div>
-            <div id="formMessage" role="status" @if(!empty($demoInvite)) class="is-free" @endif></div>
+            <div id="formMessage" role="status" @if(!empty($demoInvite)) class="is-free" @endif>
+              @if(!empty($handOver))
+                {{-- Opened again for the free characters, or for the credits: why, and that all is as it was. --}}
+                @php
+                  $handedTo = $demoInvite ? 'free' : 'credits';
+                  $handedNote = __('ui.demo_invite.to_'.$handedTo.'_text').(($reusePreset['plan_left_out'] ?? false) ? ' '.__($demoInvite ? 'ui.demo_invite.to_free_voice' : 'ui.dashboard.reusing_settings_plan_note') : '');
+                @endphp
+                <x-free-note id="handOverNote" :title="__('ui.demo_invite.to_'.$handedTo)" :text="$handedNote" style="margin: .75rem 0" />
+              @endif
+            </div>
           </div>
 
           <aside class="vs-side">
@@ -3779,14 +3795,17 @@
 
     // The text being written is kept for the reloaded page (this tab only).
     const studioDraftKey = 'listen_studio_draft';
-    document.addEventListener('click', function(event) {
-      if (!event.target.closest('[data-action="reload-page"]')) return;
+    function keepStudioDraft() {
       try {
         const content = String(contentInput?.value || '');
         if (content.trim()) {
           sessionStorage.setItem(studioDraftKey, JSON.stringify({ content, title: String(document.getElementById('voiceTitle')?.value || '') }));
         }
       } catch (error) {}
+    }
+    document.addEventListener('click', function(event) {
+      if (!event.target.closest('[data-action="reload-page"]')) return;
+      keepStudioDraft();
       window.location.reload();
     });
 
@@ -3807,15 +3826,17 @@
       feedbackScrollFrame = requestAnimationFrame(() => {
         feedbackScrollFrame = null;
         const rect = element.getBoundingClientRect();
-        const topOffset = 108;
-        const bottomOffset = 24;
-        const isVisible = rect.top >= topOffset && rect.bottom <= (window.innerHeight - bottomOffset);
-        if (isVisible) return;
+        const top = 108;
+        // The player and the phone apps' own bar float over the foot of the page: it stays clear of them too.
+        const bottom = ['.app-tabs', '#generatedAudioWrap'].reduce((limit, selector) => {
+          const height = document.querySelector(selector)?.getBoundingClientRect().height || 0;
+          return height > 0 ? limit - height - 16 : limit;
+        }, window.innerHeight - 12);
+        if (rect.top >= top && rect.bottom <= bottom) return;
         const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        element.scrollIntoView({
+        window.scrollBy({
+          top: rect.top < top ? rect.top - top : Math.min(rect.bottom - bottom, rect.top - top),
           behavior: reduceMotion ? 'auto' : 'smooth',
-          block: 'nearest',
-          inline: 'nearest',
         });
       });
     }
@@ -5494,6 +5515,34 @@
     }
     @endif
 
+    @if($freeMember ?? false)
+    // From the free characters to the credits, or back (App\Support\StudioHandOver): the studio opens
+    // again for the other, with the text, the voice and every choice as they are. True: it is opening.
+    async function handOver(to) {
+      if (translateToggle && translateSelect) translateSelect.value = translateToggle.checked ? '1' : '0';
+      syncKeepWords();
+      dialogueMode?.settle();
+      const body = new FormData(voiceForm);
+      body.set('to', to);
+      try {
+        const response = await listenFetchWithFreshCsrf(@json(route('dashboard.hand-over')), {
+          method: 'POST',
+          headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: body,
+        });
+        if (response.status === 419) { showPageExpired(formMessage); return false; }
+        if (!response.ok) throw new Error();
+      } catch (error) {
+        showFormMessage('error', i18n.server_overload);
+        return false;
+      }
+      keepStudioDraft();
+      history.replaceState(null, '', @json(route('dashboard')) + '#generateVoiceSection');
+      window.location.reload();
+      return true;
+    }
+    @endif
+
     @if(!empty($demoInvite))
     // ---------- A voice from the free characters (App\Support\DemoInvite) ----------
     const freeText = {{ \Illuminate\Support\Js::from([
@@ -5646,10 +5695,19 @@
         generateBtn.disabled = false;
         renderGenerateButtonContent(i18n.generate_voice_now);
         if (wait > 0) startCooldownCountdown(wait);
-        if (freeCharsLeft === 0) inviteFriend('quota_exhausted');
+        if (freeCharsLeft === 0) {
+          // What comes next is on screen, above the player; the invitation does not cover credits still to use.
+          scrollFeedbackIntoView(document.getElementById('freeUsedUp'));
+          if (!document.getElementById('useCreditsBtn')) inviteFriend('quota_exhausted');
+        }
       }
     }
 
+    document.getElementById('useCreditsBtn')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      if (!(await handOver('credits'))) button.disabled = false;
+    });
     contentInput?.addEventListener('input', () => { freeTextRead = false; checkFreeLength(); });
     checkFreeLength();
     // A new confirmation link reloads the page: the text comes back after it (restoreStudioDraft).
@@ -5756,6 +5814,10 @@
         if (data?.job) upsertJobRow(data.job);
         if (data?.usage) updateUsagePanel(data.usage);
         if (data?.stats) updateStats(data.stats);
+        @if($freeMember ?? false)
+        // Not enough credits, but the free characters can make it: the studio opens again for those.
+        if (data?.free_characters && await handOver('free')) return;
+        @endif
         // The credits ran out: a paid plan is offered extra credits, with the same words
         // under the text once the dialog is closed without buying them.
         if (!response.ok && data?.out_of_credits && window.ListenExtraCredits) {
@@ -6158,7 +6220,10 @@
       if (!match) return;
       window.openClonedVoiceInGenerator(match);
     })();
-    @if($reusePreset)
+    @if(!empty($handOver))
+      // Opened again for the free characters or the credits: what is said of it, by the button, is on screen.
+      window.addEventListener('load', function () { setTimeout(function () { scrollFeedbackIntoView(formMessage); }, 60); });
+    @elseif($reusePreset)
       // "Reuse" on a past generation: its speaker's card shown too, once the library has drawn it.
       window.addEventListener('load', function () { setTimeout(showPickedSpeaker, 60); });
     @endif

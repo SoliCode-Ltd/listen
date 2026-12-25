@@ -695,6 +695,7 @@ Route::group([
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+        Route::post('/dashboard/hand-over', [DashboardController::class, 'handOver'])->middleware('throttle:studio-generate')->name('dashboard.hand-over');
         Route::post('/dashboard/queue', [DashboardController::class, 'queue'])->middleware('throttle:studio-generate')->name('dashboard.queue');
         // The member's pronunciations, from the studio's panel.
         Route::post('/dashboard/pronunciations', [PronunciationController::class, 'store'])->middleware('throttle:60,1')->name('dashboard.pronunciations.save');

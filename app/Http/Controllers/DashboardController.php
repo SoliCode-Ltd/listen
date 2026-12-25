@@ -46,10 +46,12 @@ use App\Support\GenerationSource;
 use App\Support\HiddenAudio;
 use App\Support\InApp\InApp;
 use App\Support\KeepWords;
+use App\Support\OutOfCredits;
 use App\Support\PlanFeatures;
 use App\Support\PlanPricingLines;
 use App\Support\PlanUsageGuard;
 use App\Support\SpeechLanguages;
+use App\Support\StudioHandOver;
 use App\Support\Transcription\TranscriptionAccess;
 use App\Support\Transcription\TranscriptionPresenter;
 use App\Support\TtsStudioConfig;
@@ -146,6 +148,10 @@ class DashboardController extends Controller
             }
         }
 
+        // From the free characters to the credits or back: the form as it was left (StudioHandOver).
+        $handOver = $freeMember ? StudioHandOver::take($request) : null;
+        $reusePreset = $handOver['preset'] ?? $reusePreset;
+
         $stats = [
             'processing' => (clone $baseQuery)->whereIn('status', ['queued', 'processing'])->count(),
             'done' => (clone $baseQuery)->where('status', 'done')->count(),
@@ -166,8 +172,9 @@ class DashboardController extends Controller
         // The free characters, while any are left: the studio makes a voice with them before it speaks of
         // plans, and with every premium option too, whether or not a plan is on sale now.
         $premiumProvider = VoiceCatalog::preferredProviderForTier(VoiceTier::HD);
-        $demoInvite = $freeMember && FreeMember::hasFewCredits($usageSnapshot)
-            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0), null)
+        $toFree = ($handOver['to'] ?? null) === StudioHandOver::FREE;
+        $demoInvite = $freeMember && ($toFree || FreeMember::hasFewCredits($usageSnapshot))
+            ? rescue(fn (): ?array => DemoInvite::for($request->user(), $request, $catalogByTier[VoiceTier::HD] ?? VoiceCatalog::publicCatalog(VoiceTier::HD, $premiumProvider), $stats['total'] > 0, $toFree), null)
             : null;
         $planShowcase = $planShowcase || $demoInvite !== null;
         if ($planShowcase) {
@@ -296,6 +303,7 @@ class DashboardController extends Controller
             'planShowcase' => $planShowcase,
             'freeMember' => $freeMember,
             'demoInvite' => $demoInvite,
+            'handOver' => $handOver['to'] ?? null,
             'demoAgent' => $demoAgent,
             // Under a free voice: the plan offer running now, if any, and the plan its buttons lead to.
             'demoOffer' => $freeMember ? rescue(fn (): ?array => DemoOffer::current(), null) : null,
@@ -387,6 +395,31 @@ class DashboardController extends Controller
 
         // A browser without an id gets one: the free allowance is one for each person (FreeMember).
         return DeviceCookie::attach($request, $response);
+    }
+
+    /** The studio is about to open again for the free characters, or for the credits: its form waits for it (StudioHandOver). */
+    public function handOver(Request $request)
+    {
+        $choices = $request->validate([
+            'to' => ['required', 'in:'.StudioHandOver::FREE.','.StudioHandOver::CREDITS],
+            'content' => ['nullable', 'string', 'max:50000'],
+            'title' => ['nullable', 'string', 'max:255'],
+            'target_language' => ['nullable', 'in:'.implode(',', SpeechLanguages::codes())],
+            'voice_key' => ['nullable', 'string', 'max:60'],
+            'dialect' => ['nullable', 'string', 'max:10'],
+            'performance_style' => ['nullable', 'string', 'max:60'],
+            'style_prompt' => ['nullable', 'string', 'max:2000'],
+            'emotion' => ['nullable', 'string', 'max:60'],
+            'speed' => ['nullable', 'numeric'],
+            'pitch' => ['nullable', 'numeric'],
+            'audio_effect' => ['nullable', 'string', 'max:60'],
+            'translate' => ['nullable', 'boolean'],
+            KeepWords::KEY => ['nullable', 'boolean'],
+        ] + DialogueSpeakers::rules());
+
+        StudioHandOver::keep($request, $choices['to'], array_diff_key($choices, ['to' => true]));
+
+        return response()->json(['ok' => true]);
     }
 
     public function queue(Request $request)
@@ -534,52 +567,57 @@ class DashboardController extends Controller
         // The limits are checked and the credits reserved in one locked step, with the
         // generation saved inside it: two requests at once cannot both spend the last
         // credits. GenerateAudioJob reconciles them on success, or gives them back.
-        $recorded = app(MemberUsageMeter::class)->reserve($userId, $quotaPlan, $estimate, fn (array $reservation): array => $this->audioGenerationRecorder->createForUser(
-            $userId,
-            [
-                'source_type' => GenerationSource::studio(),
-                'title' => $validated['title'] ?? null,
-                'content' => $text,
-                'language' => $sourceLanguage,
-                'status' => 'processing',
-                'received_at' => now(),
-            ],
-            [
-                'input_text' => $text,
-                'source_language' => $sourceLanguage,
-                'target_language' => $validated['target_language'],
-                'voice_tier' => $requestedTier,
-                'voice_name' => $voiceName,
-                'tts_provider' => $voiceProvider,
-                'translate' => (bool) ($validated['translate'] ?? false),
-                'duration_seconds' => $estimate['seconds'],
-                'status' => 'processing',
-                'dialect' => $studioOptions['dialect'],
-                'performance_style' => $studioOptions['performance_style'],
-                'style_prompt' => $studioOptions['style_prompt'],
-                'emotion' => $studioOptions['emotion'],
-                'on_default' => $onDefault,
-                // Not with "Translate before speaking": a translation is never the member's own words.
-                'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier) && ! ($validated['translate'] ?? false),
-                'speed' => $studioOptions['speed'],
-                'pitch' => $studioOptions['pitch'],
-                // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.
-                'audio_effect' => PlanFeatures::userHas($request->user(), $activePlan, PlanFeatures::EFFECTS) && AudioEffects::available()
-                    ? ($validated['audio_effect'] ?? null)
-                    : null,
-                'is_dialogue' => $dialogueEnabled
-                    && $requestedTier !== VoiceTier::STANDARD
-                    && ($validated['is_dialogue'] ?? false),
-                'dialogue_metadata' => ($dialogueEnabled
-                    && $requestedTier !== VoiceTier::STANDARD
-                    && ($validated['is_dialogue'] ?? false)
-                    && ! empty($validated['dialogue_speakers']))
-                    ? ['speakers' => $validated['dialogue_speakers']]
-                    : null,
-                'billed_to_pack' => $reservation['billed_to_pack'],
-                'usage_period' => $reservation['period'],
-            ],
-        ));
+        try {
+            $recorded = app(MemberUsageMeter::class)->reserve($userId, $quotaPlan, $estimate, fn (array $reservation): array => $this->audioGenerationRecorder->createForUser(
+                $userId,
+                [
+                    'source_type' => GenerationSource::studio(),
+                    'title' => $validated['title'] ?? null,
+                    'content' => $text,
+                    'language' => $sourceLanguage,
+                    'status' => 'processing',
+                    'received_at' => now(),
+                ],
+                [
+                    'input_text' => $text,
+                    'source_language' => $sourceLanguage,
+                    'target_language' => $validated['target_language'],
+                    'voice_tier' => $requestedTier,
+                    'voice_name' => $voiceName,
+                    'tts_provider' => $voiceProvider,
+                    'translate' => (bool) ($validated['translate'] ?? false),
+                    'duration_seconds' => $estimate['seconds'],
+                    'status' => 'processing',
+                    'dialect' => $studioOptions['dialect'],
+                    'performance_style' => $studioOptions['performance_style'],
+                    'style_prompt' => $studioOptions['style_prompt'],
+                    'emotion' => $studioOptions['emotion'],
+                    'on_default' => $onDefault,
+                    // Not with "Translate before speaking": a translation is never the member's own words.
+                    'keep_words' => KeepWords::asked($validated['keep_words'] ?? null, $requestedTier) && ! ($validated['translate'] ?? false),
+                    'speed' => $studioOptions['speed'],
+                    'pitch' => $studioOptions['pitch'],
+                    // Only on plans with sound environments (or a member given them for a while), and only when this server can add them.
+                    'audio_effect' => PlanFeatures::userHas($request->user(), $activePlan, PlanFeatures::EFFECTS) && AudioEffects::available()
+                        ? ($validated['audio_effect'] ?? null)
+                        : null,
+                    'is_dialogue' => $dialogueEnabled
+                        && $requestedTier !== VoiceTier::STANDARD
+                        && ($validated['is_dialogue'] ?? false),
+                    'dialogue_metadata' => ($dialogueEnabled
+                        && $requestedTier !== VoiceTier::STANDARD
+                        && ($validated['is_dialogue'] ?? false)
+                        && ! empty($validated['dialogue_speakers']))
+                        ? ['speakers' => $validated['dialogue_speakers']]
+                        : null,
+                    'billed_to_pack' => $reservation['billed_to_pack'],
+                    'usage_period' => $reservation['period'],
+                ],
+            ));
+        } catch (OutOfCredits $refused) {
+            $refused->freeCharacters = (bool) rescue(fn (): bool => StudioHandOver::freeCanMake($request->user(), $request, $text), false);
+            throw $refused;
+        }
 
         $job = $recorded['job'];
 
