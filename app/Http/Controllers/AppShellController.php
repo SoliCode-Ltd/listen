@@ -9,6 +9,9 @@ use App\Services\BlockedUserService;
 use App\Services\PlanAccessService;
 use App\Support\Auth\DeviceCookie;
 use App\Support\CreditPeriod;
+use App\Support\Credits;
+use App\Support\DemoAllowance;
+use App\Support\FreeMember;
 use App\Support\InApp\InApp;
 use App\Support\UsageSnapshot;
 use Illuminate\Http\JsonResponse;
@@ -79,14 +82,53 @@ class AppShellController extends Controller
         $plan = $this->plans->resolveAccessPlanForUserId((int) $user->id);
         $quotaPlan = $this->plans->resolveQuotaPlanForUserId((int) $user->id, $plan);
         $usage = UsageSnapshot::for((int) $user->id, $quotaPlan, CreditPeriod::counter((int) $user->id));
+        $noMonthlyCredits = ! empty($usage['no_free_chars']);
+        $free = $this->freeCharacters($request, $usage);
 
         return view('app.plan', [
             'plan' => $plan,
             'usage' => $usage,
+            'free' => $free,
+            // Beside credits (a gift, a pack): the free characters still waiting, as on the studio's Plan and settings.
+            'freeWaiting' => $free === null && FreeMember::is($user)
+                ? (int) rescue(fn (): int => DemoAllowance::quota($user, $request)['total_remaining_chars'], 0) : 0,
             'studioUrl' => $this->memberHome(app()->getLocale()),
-            // A plan that gives no credits each month has none coming on any day: no "renew" line.
-            'renewsOn' => InApp::planGivesNoCredits((int) $user->id) ? null : InApp::renewsOn((int) $user->id),
+            // A plan that gives no credits each month has none coming on any day, gift credits or not: no "renew" line.
+            'renewsOn' => $noMonthlyCredits ? null : InApp::renewsOn((int) $user->id),
+            // Gift credits are for the month they were given in: their last day, in place of a renewal.
+            'giftUntil' => $noMonthlyCredits && (int) $usage['gift_chars'] > 0 && (int) $usage['extra_chars'] <= 0 && (int) $usage['remaining_chars'] >= Credits::PER_SECOND
+                ? InApp::lastCreditDay((int) $user->id) : null,
         ]);
+    }
+
+    /**
+     * What a member on the free plan has to make voices with when they have no credits to speak of: the
+     * free characters, the same number as the studio's own card (App\Support\DemoInvite). Null: the page
+     * shows the credits, which are what they use, or which come back on a day when these are used up.
+     *
+     * @param  array<string, mixed>  $usage  UsageSnapshot::for
+     * @return array{left: int, limit: int, credits: int}|null
+     */
+    private function freeCharacters(Request $request, array $usage): ?array
+    {
+        $user = $request->user();
+        if (! FreeMember::is($user) || ! FreeMember::hasFewCredits($usage)) {
+            return null;
+        }
+        $quota = rescue(fn (): array => DemoAllowance::quota($user, $request), null);
+        $left = (int) ($quota['total_remaining_chars'] ?? 0);
+        $credits = (int) $usage['remaining_chars'];
+        // Used up, and there are credits to use, now or when the month's come back: the credits are what counts.
+        if ($quota === null || ($left <= 0 && (empty($usage['no_free_chars']) || $credits >= Credits::PER_SECOND))) {
+            return null;
+        }
+
+        return [
+            'left' => $left,
+            'limit' => max(1, (int) $quota['limit_chars'] + (int) $quota['reward_chars_earned'], $left),
+            // A few gift credits wait until these are used.
+            'credits' => $credits >= Credits::PER_SECOND ? $credits : 0,
+        ];
     }
 
     /**

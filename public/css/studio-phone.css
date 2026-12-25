@@ -28,7 +28,6 @@
   [data-dashboard-section] .dub-section-lead,
   [data-dashboard-section] .vd-section-head p,
   [data-dashboard-section] .vc-intro-text p,
-  [data-dashboard-section] .vc-upgrade > p,
   [data-dashboard-section] .dub-lock > p { font-size: .9rem; line-height: 1.6; }
   [data-dashboard-section] .dub-rule-title { font-size: .95rem; }
   [data-dashboard-section] .dub-rule p { font-size: .86rem; line-height: 1.6; }
@@ -71,7 +70,6 @@
   [data-dashboard-section] .dub-go,
   [data-dashboard-section] .usage-hero-cta,
   [data-dashboard-section] .vd-actions .btn-primary,
-  [data-dashboard-section] .vc-upgrade .btn-primary,
   [data-dashboard-section] .dub-lock-actions .btn-primary { height: 44px; min-height: 44px; font-size: .95rem; font-weight: 700; }
   [data-dashboard-section] .dashboard-generate-btn span,
   [data-dashboard-section] .dub-go span,

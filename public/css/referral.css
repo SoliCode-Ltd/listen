@@ -251,36 +251,6 @@
   .ref-modal__hero, .ref-modal__hero-burst { animation: none; }
 }
 
-.ref-modal__chips {
-  list-style: none;
-  margin: 1.2rem 0 0;
-  padding: 0;
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .5rem;
-}
-.ref-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  padding: .42rem .85rem;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--a) 10%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--a) 25%, var(--line));
-  color: color-mix(in oklab, var(--a) 75%, var(--text));
-  font-size: .8rem;
-  font-weight: 600;
-  letter-spacing: .005em;
-}
-.ref-chip svg {
-  stroke: color-mix(in oklab, var(--a) 85%, var(--text));
-  fill: none;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .ref-modal__share-label {
   margin: 1.75rem 0 .85rem;
   font-size: .72rem;
@@ -313,6 +283,7 @@
 }
 .ref-modal__badge svg { stroke: currentColor; fill: color-mix(in oklab, var(--a) 30%, transparent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .ref-modal__title {
+  text-wrap: balance;
   font-size: clamp(1.35rem, 2.8vw, 1.65rem);
   line-height: 1.2;
   letter-spacing: -.02em;
@@ -333,6 +304,7 @@
   color: var(--muted);
   margin: 0 auto;
   max-width: 460px;
+  text-wrap: balance;
 }
 
 .ref-modal__body { position: relative; }
@@ -478,16 +450,6 @@
     line-height: 1.55;
     padding: 0 .25rem;
   }
-  .ref-modal__chips {
-    margin-top: .9rem;
-    gap: .35rem;
-  }
-  .ref-chip {
-    font-size: .72rem;
-    padding: .32rem .65rem;
-  }
-  .ref-chip svg { width: 11px; height: 11px; }
-
   .ref-modal__label { margin: 1rem 0 .5rem; font-size: .72rem; }
   .ref-link-row {
     flex-wrap: wrap;

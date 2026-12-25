@@ -66,6 +66,40 @@ class ManageSubscriptionPageTest extends TestCase
         return $this->starter->getLocalizedName('en') ?: 'Starter';
     }
 
+    public function test_a_member_who_never_bought_anything_sees_one_card(): void
+    {
+        $user = User::factory()->create();
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+            $this->actingAs($user)->getLocalizedRoute('manage-subscription.page')
+                ->assertOk()
+                ->assertViewIs('manage-subscription-free')
+                ->assertSee(__('ui.manage_subscription.free_title'))
+                ->assertSee('class="pi-btn" href="'.route('pricing').'"', false)
+                ->assertDontSee(__('ui.manage_subscription.status_no_subscription'));
+        }
+    }
+
+    public function test_whoever_ever_paid_or_asked_to_keeps_the_whole_page(): void
+    {
+        // Paid by hand long ago, given a plan by the team, back on the free plan since, or a payment still waiting.
+        $returned = $this->manualMember(now()->subYear());
+        Subscription::query()->where('user_id', $returned->id)->update(['status' => 'canceled']);
+        Subscription::create(['user_id' => $returned->id, 'plan_id' => $this->free->id, 'status' => 'active']);
+        $members = [$returned, $this->manualMember(now()->subYear()), $this->manualMember(now()->subDay(), false), $this->manualMember(now()->addMonth(), false)];
+        $members[] = $waiting = User::factory()->create();
+        ManualPaymentRequest::create([
+            'user_id' => $waiting->id, 'plan_id' => $this->starter->id, 'billing_cycle' => 'monthly',
+            'payment_method' => 'instapay', 'expected_amount_minor' => 47400, 'currency' => 'EGP',
+            'status' => ManualPaymentRequest::STATUS_PENDING, 'submitted_at' => now(),
+        ]);
+
+        foreach ($members as $i => $user) {
+            $this->actingAs($user)->getLocalizedRoute('manage-subscription.page')->assertOk()->assertViewIs('manage-subscription', "member $i");
+        }
+    }
+
     public function test_a_member_who_paid_manually_sees_their_plan_and_end_date(): void
     {
         $user = $this->manualMember(now()->addDays(20));

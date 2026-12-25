@@ -12,7 +12,7 @@
         <p>{{ __('voice_design.subtitle') }}</p>
       </div>
       @if($studio['demo'])
-        <p class="vd-free-left"><bdi data-vd-free-left data-pattern="{{ __('voice_design.free_chars_left', ['count' => ':count']) }}">{{ __('voice_design.free_chars_left', ['count' => number_format((int) ($studio['free_left'] ?? 0))]) }}</bdi></p>
+        <p class="vd-free-left" @if((int) ($studio['free_left'] ?? 0) <= 0) hidden @endif><bdi data-vd-free-left data-pattern="{{ __('voice_design.free_chars_left', ['count' => ':count']) }}">{{ __('voice_design.free_chars_left', ['count' => number_format((int) ($studio['free_left'] ?? 0))]) }}</bdi></p>
       @elseif($studio['allowed'] && $studio['unlimited'])
         <div class="vd-section-meta">
           <x-quota-meter :value="__('voice_design.month_unlimited')" :caption="__('voice_design.month_unlimited_caption')" />

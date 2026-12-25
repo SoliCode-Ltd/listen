@@ -267,11 +267,65 @@ class DemoInviteTest extends TestCase
         // Plan and settings: what is left, not "none" beside a number that never moves.
         $this->studio($user)
             ->assertSee('<span class="info-value" dir="ltr" data-free-left>240</span>', false)
-            ->assertDontSee(__('ui.pack.no_chars_value'))
             ->assertDontSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false)
             // History: free voices are not listed there, so it never says that none was made.
             ->assertSee(__('ui.demo_invite.history_empty'))
+            ->assertSee(__('ui.demo_invite.history_plans'))
+            ->assertSee('id="historyPlans"', false)
             ->assertDontSee(__('ui.dashboard.no_jobs_yet'));
+    }
+
+    public function test_with_nothing_left_the_pages_say_so_plainly(): void
+    {
+        config(['services.gemini_tts.api_key' => 'test-key']);
+        SiteSetting::set('voice_design_audience', 'everyone');
+        Plan::query()->where('slug', 'starter')->update(['voice_design_enabled' => true, 'voice_design_max_voices' => 5]);
+        $user = $this->member();
+        $this->used($user, 300);
+
+        $html = $this->studio($user)->getContent();
+        // Plan and settings: a number, and one button to the plans, not two to the same page.
+        $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
+        $this->assertStringContainsString('<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr">0</span>', $settings[0]);
+        $this->assertSame(1, substr_count($settings[0], 'href="'.route('pricing').'"'));
+        // Voice Design: they are used, not "not enough"; and no line about writing "within" them, no "0 left" beside it.
+        $this->assertSame(1, preg_match('#<section id="voiceDesignSection".*#s', $html, $design));
+        $this->assertStringContainsString('<strong data-vd-limit-title>'.__('ui.demo_invite.used_up').'</strong>', $design[0]);
+        $this->assertMatchesRegularExpression('#<p class="vd-line-note" data-vd-line-note\s+hidden#', $design[0]);
+        $this->assertMatchesRegularExpression('#<p class="vd-free-left"\s+hidden#', $design[0]);
+    }
+
+    public function test_a_gift_is_told_in_credits_never_as_no_minutes_or_as_monthly(): void
+    {
+        // Under a minute from the start; and a little over one, with less than a minute left.
+        foreach ([[200, 0, '200', '200'], [1000, 150, '850', '1,000']] as [$gift, $used, $left, $total]) {
+            $user = $this->member();
+            $this->used($user, 60);
+            UsageCounter::query()->create(['user_id' => $user->id, 'period_ym' => now()->format('Y-m'), 'bonus_chars' => $gift, 'total_chars' => $used]);
+            $html = $this->studio($user)
+                ->assertSee('<strong id="usageCreditsLeft">'.$left.'</strong>', false)
+                ->assertSee(__('ui.dashboard.credits_left_of', ['total' => $total]))
+                ->assertDontSee('id="usageMinutesLeft"', false)
+                ->getContent();
+            $this->assertSame(1, substr_count($html, 'id="usageCreditsLeft"'));
+            // Beside the plans too, where the page fills it in again after a voice.
+            if ($left === '850') {
+                $this->assertStringContainsString('data-credits-line="'.e(__('ui.pack.offer_gift_left_body')).'"', $html);
+                $this->assertStringContainsString(e(__('ui.pack.offer_gift_left_body', ['count' => $left])).'</p>', $html);
+            }
+
+            // Plan and settings: what is left of it, not so many credits every month.
+            $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $html, $settings));
+            $this->assertStringContainsString('<span class="info-value" dir="ltr" data-credits-line=":count">'.$left.'</span>', $settings[0]);
+            $this->assertStringNotContainsString(__('ui.pricing.characters_per_month'), $settings[0]);
+            // And the free characters still waiting, as many as are really left; no row once they are used.
+            $free = fn (string $left): string => '<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr" data-free-left>'.$left.'</span>';
+            $this->assertStringContainsString($free('240'), $settings[0]);
+            $this->assertStringNotContainsString(__('ui.pricing.lines.label_demo'), $settings[0]);
+            $this->used($user, 240);
+            $this->assertSame(1, preg_match('#<section id="planDefaultsSection".*?</section>#s', $this->studio($user)->getContent(), $settings));
+            $this->assertStringNotContainsString(__('ui.demo_invite.left'), $settings[0]);
+        }
     }
 
     public function test_a_dialogue_from_the_studios_form_is_made_with_the_free_characters_too(): void

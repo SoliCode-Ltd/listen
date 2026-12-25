@@ -84,8 +84,7 @@ class VoiceCloningTest extends TestCase
         $page->assertOk();
         $page->assertSee(__('ui.nav.voice_cloning'), false);
         $page->assertSee(__('ui.voice_cloning.upgrade_title'), false);
-        $page->assertSee(__('ui.voice_cloning.upgrade_cta'), false);
-        $page->assertSee(route('billing.page'), false);
+        $this->assertStringContainsString('<a class="pi-btn" href="'.route('pricing').'">', $this->upgradeCardHtml($page->getContent()));
         $page->assertDontSee(__('ui.voice_cloning.create_title'), false);
         $page->assertDontSee(__('ui.voice_cloning.preview_badge'), false);
         $page->assertDontSee(VoiceCloningService::CONSENT_SCRIPTS['en'], false);
@@ -94,7 +93,7 @@ class VoiceCloningTest extends TestCase
         $arabic = $this->actingAs($this->freeUser)->getLocalizedRoute('dashboard');
         $arabic->assertOk();
         $arabic->assertSee(__('ui.voice_cloning.upgrade_title'), false);
-        $arabic->assertSee(__('ui.voice_cloning.upgrade_cta'), false);
+        $this->assertStringContainsString('class="pi-btn"', $this->upgradeCardHtml($arabic->getContent()));
         app()->setLocale('en');
     }
 
@@ -1355,8 +1354,7 @@ class VoiceCloningTest extends TestCase
         $plainPage->assertOk();
         $plainPage->assertSee(__('ui.voice_cloning.upgrade_title'), false);
         $plainPage->assertDontSee(__('ui.voice_cloning.create_title'), false);
-        $upgradeCard = $this->upgradeCardHtml($plainPage->getContent());
-        $this->assertMatchesRegularExpression('/<ul class="features-list">[\s\S]*<\/ul>\s*<a class="btn btn-primary"/', $upgradeCard);
+        $this->assertStringContainsString('class="pi-btn"', $this->upgradeCardHtml($plainPage->getContent()));
         $this->actingAs($plainUser)
             ->postJsonLocalizedRoute('voice-cloning.store', $this->clonePayload('Plain Voice'))
             ->assertNotFound();
@@ -1365,10 +1363,7 @@ class VoiceCloningTest extends TestCase
         $plainArabic = $this->actingAs($this->freeUser)->getLocalizedRoute('dashboard');
         $plainArabic->assertSee(__('ui.voice_cloning.upgrade_title'), false);
         $plainArabic->assertDontSee(__('ui.voice_cloning.create_title'), false);
-        $this->assertMatchesRegularExpression(
-            '/<ul class="features-list">[\s\S]*<\/ul>\s*<a class="btn btn-primary"/',
-            $this->upgradeCardHtml($plainArabic->getContent()),
-        );
+        $this->assertStringContainsString('class="pi-btn"', $this->upgradeCardHtml($plainArabic->getContent()));
         app()->setLocale('en');
 
         $this->actingAs($this->freeUser)
@@ -1734,7 +1729,7 @@ class VoiceCloningTest extends TestCase
 
     private function upgradeCardHtml(string $html): string
     {
-        $matched = preg_match('/<section class="vc-upgrade"[\s\S]*?<\/section>/', $html, $matches);
+        $matched = preg_match('/<section class="pi-card is-strong vc-plans"[\s\S]*?<\/section>/', $html, $matches);
         $this->assertSame(1, $matched);
 
         return $matches[0];

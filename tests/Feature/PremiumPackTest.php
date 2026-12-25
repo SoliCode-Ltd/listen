@@ -629,7 +629,10 @@ class PremiumPackTest extends TestCase
             ->assertOk()
             ->assertSee('plan-offer--has_pack', false)
             ->assertSee(__('ui.pack.meter_label'))
-            ->assertSee('18,000 / 20,000', false);
+            ->assertSee('18,000 / 20,000', false)
+            // Plan and settings: the free characters still waiting beside the pack, by the number really left.
+            ->assertSee('<span class="info-label">'.__('ui.demo_invite.left').'</span><span class="info-value" dir="ltr" data-free-left>300</span>', false)
+            ->assertDontSee('<span class="info-label">'.__('ui.pricing.lines.label_demo').'</span>', false);
     }
 
     public function test_plan_members_get_no_pack_offer(): void
@@ -694,7 +697,6 @@ class PremiumPackTest extends TestCase
         $page->assertSee(__('ui.demo_invite.used_up'))
             ->assertSee(__('ui.demo_invite.choose_plan'))
             ->assertSee('Kore')
-            ->assertSee(__('ui.pack.no_chars_value'))
             ->assertSee('class="usage-hero"  style="display:none"', false)
             ->assertSee('class="usage-health"  style="display:none"', false);
     }

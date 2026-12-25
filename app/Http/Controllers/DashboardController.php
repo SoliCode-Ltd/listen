@@ -271,7 +271,7 @@ class DashboardController extends Controller
         ], $voiceDesign['voices'] ?? []);
 
         // Options the plan lacks stay visible, dimmed, with an upgrade button.
-        $featureLocks = $this->featureLocks($activePlan, $planTier, $planShowcase, $dialogueEnabled);
+        $featureLocks = $this->featureLocks($activePlan, $planTier, $planShowcase, $dialogueEnabled, $freeMember);
         if ($reusePreset !== null) {
             $clonedKeys = $voiceCloningVoices->filter(fn (ClonedVoice $v) => $v->isReady())->map(fn (ClonedVoice $v) => 'cloned_'.$v->id)->values()->all();
             $clonedKeys = [...$clonedKeys, ...array_column($designedVoices, 'key')];
@@ -319,9 +319,12 @@ class DashboardController extends Controller
                 PlanPricingLines::forPlan(($quotaPlan?->getAttribute('kept_credits') ? $quotaPlan : $activePlan) ?? new Plan, app()->getLocale()),
                 // The free characters are a row of their own there, with what is really left of them.
                 fn (array $line): bool => ! in_array($line['label'], [
-                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase ? [__('ui.pricing.lines.label_demo')] : []),
+                    __('ui.pricing.lines.label_card_needed'), ...($planShowcase || $freeMember ? [__('ui.pricing.lines.label_demo')] : []),
                 ], true),
             )),
+            // Beside credits (a gift, a pack): the free characters still waiting for this member, if any.
+            'freeCharsLeft' => $freeMember && $demoInvite === null
+                ? (int) rescue(fn (): int => DemoAllowance::quota($request->user(), $request)['total_remaining_chars'], 0) : 0,
             'jobs' => $jobs,
             'jobRatings' => $jobRatings,
             // Where "Show older voices" goes on from, while there are older ones.
@@ -1256,18 +1259,31 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return array<string, array{url: string, plan: ?string}|null>
+     * The options the member's plan leaves out. On a plan each button names the plan that has the
+     * option; on the free plan every plan is a step up, so one line says it for all the options of a
+     * card ('quiet', components/voice-studio/plan-line).
+     *
+     * @return array<string, array{url: string, plan: ?string, none?: bool, quiet?: bool, higher?: bool}|null>
      */
-    private function featureLocks(?Plan $plan, string $planTier, bool $showcase, bool $dialogueEnabled): array
+    private function featureLocks(?Plan $plan, string $planTier, bool $showcase, bool $dialogueEnabled, bool $free): array
     {
         $arabic = app()->getLocale() === 'ar';
         $premium = $planTier === VoiceTier::HD;
-
-        return [
+        $locks = [
             PlanFeatures::STUDIO => PlanFeatures::lock(PlanFeatures::STUDIO, $premium, $arabic),
             PlanFeatures::EFFECTS => PlanFeatures::lock(PlanFeatures::EFFECTS, $showcase || PlanFeatures::userHas(auth()->user(), $plan, PlanFeatures::EFFECTS), $arabic),
             PlanFeatures::DIALOGUE => PlanFeatures::lock(PlanFeatures::DIALOGUE, $premium && $dialogueEnabled, $arabic),
         ];
+
+        if ($free) {
+            foreach ($locks as $feature => $lock) {
+                if ($lock && empty($lock['none'])) {
+                    $locks[$feature] = ['url' => route('pricing'), 'plan' => null, 'quiet' => true, 'higher' => PlanFeatures::onlyOnHigherPlans($feature)];
+                }
+            }
+        }
+
+        return $locks;
     }
 
     /**

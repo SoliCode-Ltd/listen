@@ -9,6 +9,7 @@
 @php
   $vsAr = app()->getLocale() === 'ar';
   // Locked tags still show (dimmed, with an upgrade button) unless no plan on sale has them.
+  $vsDialects = ! $tagsLock; // the dialects are among the locked options
   $showTags = $showTags && ! ($tagsLock['none'] ?? false);
   $tagsLock = $showTags ? $tagsLock : null;
   $vsTagMenus = [];
@@ -65,7 +66,7 @@
     <span class="vs-panel-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10v4M7.5 7v10M12 4v16M16.5 7v10M21 10v4"/></svg></span>
     <div>
       <strong>{{ __('ui.dashboard.library.title') }}</strong>
-      <small>{{ __('ui.dashboard.library.hint') }}</small>
+      @if($vsDialects)<small>{{ __('ui.dashboard.library.hint') }}</small>@endif
     </div>
   </header>
 

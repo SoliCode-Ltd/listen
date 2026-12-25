@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserFeatureGrant;
+use Illuminate\Support\Collection;
 use Throwable;
 
 /**
@@ -91,18 +92,36 @@ final class PlanFeatures
      */
     public static function cheapestWith(string $feature): ?Plan
     {
+        return self::onSale()->first(fn (Plan $plan): bool => self::planOffers($plan, $feature));
+    }
+
+    /**
+     * Whether the cheapest plan on sale lacks the feature, so "comes with our plans" would promise too much.
+     */
+    public static function onlyOnHigherPlans(string $feature): bool
+    {
+        $first = self::onSale()->first();
+
+        return $first !== null && ! self::planOffers($first, $feature);
+    }
+
+    /**
+     * The paid plans on sale, the cheapest first.
+     *
+     * @return Collection<int, Plan>
+     */
+    private static function onSale(): Collection
+    {
         try {
-            $plans = once(fn () => Plan::query()
+            return once(fn () => Plan::query()
                 ->subscriptionPlans()
                 ->where('is_active', true)
                 ->where('price_cents', '>', 0)
                 ->orderBy('price_cents')
                 ->get());
         } catch (Throwable) {
-            return null;
+            return new Collection;
         }
-
-        return $plans->first(fn (Plan $plan): bool => self::planOffers($plan, $feature));
     }
 
     /**

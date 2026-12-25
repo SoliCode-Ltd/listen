@@ -22,6 +22,10 @@ return [
         'hello' => 'Hello, :name',
         'used' => ':used of :total credits used',
         'renews' => 'Credits renew on',
+        // The free plan: the free characters, and the last day of gift credits.
+        'free_left' => 'Free characters left',
+        'free_used' => ':used of :total free characters used',
+        'gift_until' => 'Gift valid until',
         'current' => 'Current plan',
         'credits_left' => 'Credits left',
         'ends' => 'Ends on',

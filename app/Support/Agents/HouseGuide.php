@@ -129,7 +129,7 @@ final class HouseGuide
                 - [[ui.dashboard.translate_before_speaking]]: في كل الباقات. يترجم النص إلى لغة الصوت ثم ينطقه.
                 - [[ui.dashboard.dialogue_mode]]: متحدثان في تسجيل واحد بالأصوات المميزة، في الباقات التي تشمله. لكل متحدث اسم وصوت ولهجة، ويُقرأ كل سطر بصوت صاحبه وبلهجته (مثل سعودي ومصرية في حوار واحد).{$ownSpeakers} يبدأ كل سطر باسم المتحدث ثم نقطتين. مع لهجتين مختلفتين أو صوت خاص بالعضو يتسع التسجيل لما يصل إلى {$turns} دورًا (وتغيّر الشعور داخل السطر يُحسب دورًا آخر)، والأطول يُقسم. زر [[ui.dashboard.dialogue_example_btn]] يكتب مثالًا.
                 - [[ui.dashboard.audio_effect]]: يضع الصوت في مكان أو جهاز أو يحسّنه، في الباقات التي تشمله.
-                - الخيار غير المشمول في الباقة يظهر باهتًا مع زر يوضح الباقة التي فيها.
+                - الخيار غير المشمول في الباقة يظهر باهتًا: في الباقات المدفوعة مع زر يوضح الباقة التي فيها، وفي الباقة المجانية مع سطر يقود إلى صفحة الأسعار.
                 - حد النص: لكل باقة أطول نص يُرسل مرة واحدة (المسافات والوسوم تُحسب). النص الأطول يُقسم على أكثر من صوت. النص الطويل يُصنع في الخلفية ويظهر في السجل حين يجهز، والصوت الذي يتعطل يتوقف دون أخذ رصيد.
                 - الرصيد: {$second} نقطة رصيد لكل ثانية صوت، أي {$minute} للدقيقة، حسب المدة الحقيقية للصوت الناتج. الصوت الذي يفشل لا يُحتسب. [[ui.dashboard.credits_left_label]] بجانب زر الإنشاء، والتفاصيل في [[ui.dashboard.command_center]].
                 - عند نفاد الرصيد يقول الاستوديو ذلك: يُقصَّر النص، أو تُنتظر بداية الشهر الجديد للباقة، أو تُرقّى الباقة. لا تُحسب أي رسوم زائدة أبدًا.
@@ -266,7 +266,7 @@ final class HouseGuide
             - [[ui.dashboard.translate_before_speaking]]: on every plan. It translates the text into the voice's language, then speaks it.
             - [[ui.dashboard.dialogue_mode]]: two speakers in one recording, with premium voices, on plans that include it. Each speaker has a name, a voice and a dialect, and every line is read in its speaker's own voice and dialect (a Saudi and an Egyptian speaker in one dialogue, for example).{$ownSpeakers} Each line starts with the speaker's name and a colon. With two different dialects or a voice of the member's own, one recording holds up to {$turns} turns (a change of mood inside a line counts as another turn); split a longer one. [[ui.dashboard.dialogue_example_btn]] writes a sample.
             - [[ui.dashboard.audio_effect]]: places the voice in a room or a device, or polishes it, on plans that include it.
-            - An option the plan does not include shows dimmed, with a button naming the plan that has it.
+            - An option the plan does not include shows dimmed: on a paid plan with a button naming the plan that has it, on the free plan with one line that leads to the pricing page.
             - Text limit: each plan has a longest text per voice (spaces and tags count). Longer scripts are split across several voices. A long text is made in the background and appears in History when ready; a voice that gets stuck stops without taking credits.
             - Credits: {$second} credits a second of audio, {$minute} a minute, by the real length of the finished audio. A voice that fails is not charged. [[ui.dashboard.credits_left_label]] is beside the Generate button; the details are in [[ui.dashboard.command_center]].
             - When credits run out the studio says so: shorten the text, wait for the plan's new month, or upgrade. Nothing extra is ever charged.

@@ -262,15 +262,28 @@ class VideoDubPageTest extends TestCase
         $member = $this->member(dubbing: false);
 
         // No dub made yet: one to try, never "your free dub is below".
-        $this->actingAs($member)->get(route('dashboard'))->assertOk()
-            ->assertSee('data-plan-invite', false)->assertSee(__('ui.dub.free_title'))->assertSee(__('ui.dub.free_text'))
-            // No plan with dubbing is on sale here: the card leads to none.
-            ->assertDontSee('class="pi-btn"', false);
+        $section = $this->dubSection($member);
+        $this->assertStringContainsString('data-plan-invite', $section);
+        $this->assertStringContainsString(e(__('ui.dub.free_title')), $section);
+        $this->assertStringContainsString(e(__('ui.dub.free_text')), $section);
+        // No plan with dubbing is on sale here: the card leads to none.
+        $this->assertStringNotContainsString('class="pi-btn"', $section);
 
         VideoDub::query()->create(['user_id' => $member->id, 'status' => VideoDub::READY, 'is_free' => true, 'dialect' => 'ar-EG', 'voice' => 'Kore', 'video_seconds' => 20]);
-        $this->actingAs($member)->get(route('dashboard'))->assertOk()
-            // Made: the studio's own panel says so, once.
-            ->assertSee('"state":"used"', false)->assertDontSee('data-plan-invite', false)->assertDontSee(__('ui.dub.free_text'));
+        // Made: the studio's own panel says so, once.
+        $section = $this->dubSection($member);
+        $this->assertStringContainsString('"state":"used"', $section);
+        $this->assertStringNotContainsString('data-plan-invite', $section);
+        $this->assertStringNotContainsString(e(__('ui.dub.free_text')), $section);
+    }
+
+    /** The dashboard's dubbing section alone: other sections have cards of the same kind. */
+    private function dubSection(User $member): string
+    {
+        $html = (string) $this->actingAs($member)->get(route('dashboard'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('#<section id="dubVideoSection".*?(?=<section id="(?!dubVideoSection)[A-Za-z]+Section"|</main>)#s', $html, $match));
+
+        return $match[0];
     }
 
     public function test_a_paid_plan_without_dubbing_has_no_free_dub_only_the_way_to_a_plan_with_it(): void
