@@ -41,9 +41,12 @@ class LegalPagesTest extends TestCase
             ->assertSee('To access or update your personal information, or for anything else, contact us at')
             ->assertDontSee('not stored permanently')
             ->assertDontSee('according to your plan settings')
+            // The iPhone app asks nothing before a first voice any more.
+            ->assertDontSee('asked for your agreement')
             ->assertDontSee('through your dashboard');
 
         $this->page('ar', 'legal.privacy')
+            ->assertDontSee('موافقتك قبل أول صوت')
             ->assertSee('تاريخ السريان: 25 ديسمبر 2026')
             ->assertSee('ولا نحفظ الصورة أو التسجيل نفسه أبدًا. أما الفيديو والملفات والملفات الصوتية الأخرى فتبقى على واتساب.')
             ->assertSee('أحدُ مزوّدي المعالجة بالذكاء الاصطناعي لدينا مرة واحدة')
