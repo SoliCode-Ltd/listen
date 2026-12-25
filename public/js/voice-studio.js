@@ -1928,9 +1928,19 @@
         at = e;
         count++;
       });
-      pickBox.innerHTML = html + esc(text.slice(at));
+      html += esc(text.slice(at));
+      var pageWay = window.getComputedStyle(textarea).direction === 'rtl' ? 'rtl' : 'ltr';
+      if (textarea.dir === 'auto') { // lines in both languages: each runs its own way, as in the text box
+        html = html.split('\n').map(function (line) {
+          var words = document.createElement('div');
+          words.innerHTML = line;
+          var way = textDir(words.textContent, pageWay);
+          return '<div dir="' + (way === 'auto' ? pageWay : way) + '">' + (line || '\n') + '</div>';
+        }).join('');
+      }
+      pickBox.innerHTML = html;
       pickBox.hidden = !count;
-      pickBox.setAttribute('dir', window.getComputedStyle(textarea).direction === 'rtl' ? 'rtl' : 'ltr');
+      pickBox.setAttribute('dir', pageWay);
       otherIn.placeholder = tr(count ? 'other_placeholder' : 'other_label');
     }
     function toPick(quiet) {
@@ -1958,7 +1968,7 @@
       if (!here) return;
       var all = Array.prototype.slice.call(pickBox.querySelectorAll('.vs-pron-w'));
       var at = all.indexOf(here);
-      var forward = pickBox.getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      var forward = here.closest('[dir]').getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
       var backward = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
       if (e.key === forward || e.key === 'ArrowDown') at++;
       else if (e.key === backward || e.key === 'ArrowUp') at--;

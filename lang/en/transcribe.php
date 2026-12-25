@@ -70,6 +70,8 @@ return [
         'free_title' => 'Try it free',
         'free_text' => 'Turn one recording into text, up to :length.',
         'used_title' => 'You have used your free try',
+        'day_full_title' => 'Today\'s free tries are all taken',
+        'day_full_text' => 'Yours is still waiting for you. Try again tomorrow.',
         'used_text' => 'Choose a plan to keep turning your recordings into text.',
         'drop_title' => 'Add a recording',
         'drop_text' => 'Drop a file here, or choose one of the options below',

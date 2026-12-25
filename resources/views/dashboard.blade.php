@@ -2498,7 +2498,7 @@
                   </select>
                 </div>
               </x-voice-studio.setbar>
-              <p class="vs-lang-note" id="languageNote" role="status" data-pattern="{{ __('ui.dashboard.language_follows_text', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" hidden></p>
+              <p class="vs-lang-note" id="languageNote" role="status" data-pattern="{{ __('ui.dashboard.language_follows_text', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" data-pattern-few="{{ __('ui.dashboard.language_follows_few_words', ['translate' => __('ui.dashboard.translate_before_speaking')]) }}" hidden></p>
               {{-- "Keep my words exactly" (components/voice-studio/keep-words): under the dialect. --}}
               @unless($featureLocks['studio'] ?? null)
                 <x-voice-studio.keep-words :checked="$prefillKeepWords" />
@@ -3448,7 +3448,11 @@
     const pageLocale = document.documentElement.lang || 'en';
 
     let preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value);
+    let translateLanguageChosen = false;
     const preferredVoiceKeyByLanguage = { ar: '', en: '' };
+    // The dialect chosen in each language, as its voice: both come back when the language does.
+    const dialectByLanguage = {};
+    let dialectsShownFor = '';
     const dialectSelect = document.getElementById('dialect');
     const performanceStyleSelect = document.getElementById('performance_style');
     const emotionSelect = document.getElementById('emotion');
@@ -3523,6 +3527,8 @@
     function renderDialectOptions() {
       if (!dialectSelect || !targetLanguage) return;
       const lang = normalizeLanguage(targetLanguage.value);
+      if (dialectsShownFor) dialectByLanguage[dialectsShownFor] = dialectSelect.value;
+      dialectsShownFor = lang;
       const dialects = dialectsByLanguage[lang] || [{ value: '', label: autoDialectLabel }];
       // Only Arabic and English have dialects and accents to choose.
       const dialectField = dialectSelect.closest('[data-vs-dialect-field]');
@@ -3534,6 +3540,7 @@
         opt.textContent = d.label;
         dialectSelect.appendChild(opt);
       }
+      setSelectValueIfAvailable(dialectSelect, dialectByLanguage[lang]);
     }
 
 
@@ -3562,7 +3569,7 @@
 
       // Style and emotion stay on "Default" until the member picks one;
       // the server fills in the site defaults for the language.
-      if (dialectSelect && !keepAutoDialect && !String(dialectSelect.value || '').trim()) {
+      if (dialectSelect && !keepAutoDialect && !(lang in dialectByLanguage) && !String(dialectSelect.value || '').trim()) {
         setSelectValueIfAvailable(dialectSelect, defaults.dialect || '');
       }
       syncKeepWords();
@@ -4088,11 +4095,19 @@
       preferredVoiceKeyByLanguage[lang] = String(voiceSelect.value || '').trim();
     }
 
-    // The language of what is said: tags such as [whispering] or <ضحكة> are directions, not words.
+    // What is said: tags such as [whispering] or <ضحكة> are directions, not words.
+    function saidIn(value) {
+      return String(window.ListenDialogue?.words(value) ?? value).replace(/<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]/g, ' ');
+    }
+    // Its language; none ('') while there is no word yet (a number, an emoji, only a tag): what is chosen stays.
     function textLanguage(value) {
-      const text = String(window.ListenDialogue?.words(value) ?? value);
-      const said = text.replace(/<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]/g, ' ');
-      return detectSourceLanguage(/\p{L}/u.test(said) ? said : text);
+      const said = saidIn(value);
+      return /\p{L}/u.test(said) ? detectSourceLanguage(said) : '';
+    }
+    // Whether the studio speaks it on this plan; without translation the voice follows the text only then.
+    function speaksLanguage(language) {
+      const option = Array.from(targetLanguage?.options || []).find((opt) => opt.value === language);
+      return Boolean(option) && !option.disabled;
     }
 
     // Without translation the voices follow the text as it comes, so nothing changes any more when the
@@ -4109,6 +4124,7 @@
     }
     contentInput?.addEventListener('input', function(event) {
       clearTimeout(followTextTimer);
+      if (languageNote && !contentInput.value.trim()) languageNote.hidden = true;
       const typing = /^(insertText|insertCompositionText|insertLineBreak|insertReplacementText|delete|history)/.test(String(event.inputType || ''));
       if (!typing) { followText(); return; }
       followTextTimer = setTimeout(function() {
@@ -4116,7 +4132,16 @@
         if (words.length >= 3 || textLanguage(contentInput.value) === 'ar') followText();
       }, 600);
     });
-    contentInput?.addEventListener('change', followText);
+    // Left by a press on something else, such as Generate: the page moves only once the press is over,
+    // or the button would slip away from under it.
+    let pressing = false;
+    document.addEventListener('mousedown', function() { pressing = true; }, true);
+    ['mouseup', 'dragend'].forEach((type) => document.addEventListener(type, function() { pressing = false; }, true));
+    contentInput?.addEventListener('change', function() {
+      clearTimeout(followTextTimer);
+      if (!pressing) { followText(); return; }
+      document.addEventListener('mouseup', () => setTimeout(followText, 0), { capture: true, once: true });
+    });
     // Another language chosen for a text that will not be translated: said here, before the button is pressed.
     function noteOtherLanguage() {
       clearTimeout(followTextTimer); // their choice stands until they write again
@@ -4124,9 +4149,12 @@
       const text = String(contentInput?.value || '').trim();
       const written = textLanguage(text);
       const chosen = normalizeLanguage(targetLanguage?.value);
-      languageNote.hidden = !text || isTranslateEnabled() || textFitsLanguage(written, chosen);
+      languageNote.hidden = !written || isTranslateEnabled() || textFitsLanguage(written, chosen) || !speaksLanguage(written);
       if (!languageNote.hidden) {
-        languageNote.textContent = languageNote.dataset.pattern.replaceAll(':written', languageLabel(written)).replaceAll(':chosen', languageLabel(chosen));
+        // A few Arabic words in an English text are enough for an Arabic voice: said as it is.
+        const letters = saidIn(text).match(/\p{L}/gu) || [];
+        const few = letters.filter((letter) => detectSourceLanguage(letter) === written).length * 2 < letters.length;
+        languageNote.textContent = languageNote.dataset[few ? 'patternFew' : 'pattern'].replaceAll(':written', languageLabel(written)).replaceAll(':chosen', languageLabel(chosen));
       }
     }
 
@@ -4148,11 +4176,9 @@
       }
       const sourceLanguage = textLanguage(text);
       const currentLanguage = normalizeLanguage(targetLanguage.value);
-      if (textFitsLanguage(sourceLanguage, currentLanguage)) return false;
       // Without translation the voice reads the text as written: follow its language
       // when the plan can speak it.
-      const sourceOption = Array.from(targetLanguage.options || []).find((opt) => opt.value === sourceLanguage);
-      if (!sourceOption || sourceOption.disabled) return false;
+      if (!sourceLanguage || textFitsLanguage(sourceLanguage, currentLanguage) || !speaksLanguage(sourceLanguage)) return false;
       rememberCurrentVoiceSelection(currentLanguage);
       keepOwnVoice(sourceLanguage);
       targetLanguage.value = sourceLanguage;
@@ -4165,7 +4191,9 @@
     function restorePreferredTranslationLanguage() {
       if (!targetLanguage || !isTranslateEnabled()) return false;
       const currentLanguage = normalizeLanguage(targetLanguage.value);
-      const desiredLanguage = normalizeLanguage(preferredTranslateLanguage);
+      let desiredLanguage = normalizeLanguage(preferredTranslateLanguage);
+      // No language chosen yet: never the one the text is already in.
+      if (!translateLanguageChosen && desiredLanguage === textLanguage(contentInput?.value || '')) desiredLanguage = oppositeLanguage(desiredLanguage);
       if (currentLanguage === desiredLanguage) return false;
       rememberCurrentVoiceSelection(currentLanguage);
       keepOwnVoice(desiredLanguage);
@@ -5853,14 +5881,16 @@
     }
 
     targetLanguage?.addEventListener('change', function() {
-      if (isTranslateEnabled()) {
-        preferredTranslateLanguage = normalizeLanguage(targetLanguage.value);
-      }
       renderVoiceOptions();
       renderDialectOptions();
       applyStudioDefaults();
       refreshCreditLive();
       noteOtherLanguage();
+      // Chosen for the translation, or for a text that needs one: the note says to turn it on.
+      if (isTranslateEnabled() || (languageNote && !languageNote.hidden)) {
+        preferredTranslateLanguage = normalizeLanguage(targetLanguage.value);
+        translateLanguageChosen = true;
+      }
     });
     voiceSelect?.addEventListener('change', function() {
       rememberCurrentVoiceSelection();
@@ -5880,6 +5910,7 @@
         restorePreferredTranslationLanguage();
       } else {
         preferredTranslateLanguage = normalizeLanguage(targetLanguage?.value);
+        translateLanguageChosen = true;
         syncLanguageToCurrentTextWhenTranslationOff(oppositeLanguage(preferredTranslateLanguage));
       }
       dialogueMode?.settle();

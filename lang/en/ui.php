@@ -1268,6 +1268,7 @@ return [
         'upgrade_to_unlock' => 'Available on higher plans',
         'speaker' => 'Speaker',
         'language_follows_text' => 'Your text is in :written, so it will be read in :written. To hear it in :chosen, turn on “:translate”.',
+        'language_follows_few_words' => 'Your text has some :written in it, so it will be read in :written. To hear it in :chosen, turn on “:translate”.',
         'translate_before_speaking' => 'Translate before speaking',
         'translate_enabled_hint' => 'Text will be auto-translated to the selected voice language.',
         'translate_disabled_hint' => 'Text will be spoken as-is in the selected voice language.',

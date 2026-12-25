@@ -19,13 +19,15 @@ class StudioTextLanguageTest extends TestCase
         $this->actingAs(User::factory()->create(['email_verified_at' => now()]));
 
         foreach (['ar', 'en'] as $locale) {
-            $note = __('ui.dashboard.language_follows_text', ['translate' => __('ui.dashboard.translate_before_speaking', [], $locale)], $locale);
-            $this->assertStringContainsString(':written', $note);
-            $this->assertStringContainsString(':chosen', $note);
             app()->setLocale($locale);
-            $this->getLocalizedRoute('dashboard')->assertOk()
-                ->assertSee('id="languageNote"', false)
-                ->assertSee('data-pattern="'.e($note).'"', false);
+            $page = $this->getLocalizedRoute('dashboard')->assertOk()->assertSee('id="languageNote"', false);
+            // A text in the other language, and one with only a few words of it.
+            foreach (['data-pattern' => 'language_follows_text', 'data-pattern-few' => 'language_follows_few_words'] as $attribute => $key) {
+                $note = __('ui.dashboard.'.$key, ['translate' => __('ui.dashboard.translate_before_speaking', [], $locale)], $locale);
+                $this->assertStringContainsString(':written', $note);
+                $this->assertStringContainsString(':chosen', $note);
+                $page->assertSee($attribute.'="'.e($note).'"', false);
+            }
         }
     }
 

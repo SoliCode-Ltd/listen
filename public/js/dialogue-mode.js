@@ -57,10 +57,10 @@
     }
 
     // Each speaker can speak their own dialect or accent; empty keeps the main setting.
-    function renderDialects() {
+    function renderDialects(back) {
       var dialects = (opts.dialects(opts.language()) || []).filter(function (d) { return d.value; });
-      dialectSelects.forEach(function (select) {
-        var previous = String(select.value || select.dataset.initial || '').trim();
+      dialectSelects.forEach(function (select, i) {
+        var previous = back ? back.dialects[i] : String(select.value || select.dataset.initial || '').trim();
         select.innerHTML = '';
         var same = document.createElement('option');
         same.value = '';
@@ -208,14 +208,26 @@
       notice.hidden = said === '';
     }
 
+    // The speakers' voices and dialects in each language: they come back when the text's language does.
+    var chosen = {};
     var shownLanguage = null;
+    function valuesOf(selects) {
+      return Array.prototype.map.call(selects, function (select) { return String(select.value || '').trim(); });
+    }
     function renderVoices() {
+      var back = null;
+      if (shownLanguage && shownLanguage !== opts.language()) {
+        chosen[shownLanguage] = { voices: valuesOf(voiceSelects), dialects: valuesOf(dialectSelects) };
+        back = chosen[opts.language()] || null;
+      }
       shownLanguage = opts.language();
       var voices = opts.voices(opts.language()) || [];
       var groups = ((opts.own ? opts.own() : []) || []).filter(function (group) { return group.voices.length; });
       var own = groups.reduce(function (all, group) { return all.concat(group.voices); }, []);
       voiceSelects.forEach(function (select, i) {
         var previous = String(select.value || select.dataset.initial || '').trim();
+        // The member's own voice speaks every language and stays; a studio voice gives way to this language's.
+        if (back && !own.some(function (v) { return v.key === previous; })) previous = back.voices[i];
         select.innerHTML = '';
         // The member's own voices first, as in the voice library.
         var studio = select;
@@ -260,7 +272,7 @@
         }
         select.dataset.initial = '';
       });
-      renderDialects();
+      renderDialects(back);
       syncNames();
     }
 

@@ -123,6 +123,8 @@ final class TranscriptionPresenter
             'resets' => $b['resets_at']->copy()->locale($locale)->isoFormat('D MMMM'),
             'max_file_seconds' => $b['included'] ? TranscriptionAccess::maxFileMinutes($plan) * 60 : TranscriptionSettings::freeTrySeconds(),
             'free_try' => ! $b['included'] && TranscriptionAccess::freeTryLeft($user),
+            // Theirs is still there, the site's free tries for today are not.
+            'free_day_full' => ! $b['included'] && TranscriptionSettings::freeTrySeconds() > 0 && TranscriptionAccess::freeDayFull() && ! TranscriptionAccess::freeTryUsed($user, request()),
             'free_try_seconds' => TranscriptionSettings::freeTrySeconds(),
             'upgrade' => TranscriptionAccess::upgrade($b['included'] ? $next : TranscriptionAccess::nextPlanThatFits($plan, 60, 0), $arabic),
         ];

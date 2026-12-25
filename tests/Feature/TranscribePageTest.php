@@ -244,6 +244,18 @@ class TranscribePageTest extends TestCase
         app()->setLocale('en');
     }
 
+    public function test_a_free_try_not_had_yet_is_not_called_used_when_the_sites_are_all_taken_today(): void
+    {
+        $this->plan('starter', 900, 120, 30);
+        SiteSetting::set('transcription_free_per_day', '0', TranscriptionSettings::GROUP);
+        $this->actingAs($this->member(0));
+
+        $this->get(route('dashboard'))->assertOk()
+            ->assertSee('<h2>'.e(__('transcribe.page.day_full_title')).'</h2>', false)
+            ->assertSee(__('transcribe.page.day_full_text'))
+            ->assertDontSee('<h2>'.__('transcribe.page.used_title').'</h2>', false);
+    }
+
     public function test_no_plan_is_promised_when_none_on_sale_has_it(): void
     {
         $this->actingAs($this->member(0));

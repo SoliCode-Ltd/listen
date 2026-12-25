@@ -105,9 +105,13 @@
         $plans = \App\Support\Transcription\TranscriptionAccess::onSale();
         $inWords = fn (int $seconds): string => \App\Support\Transcription\Minutes::words($seconds);
       @endphp
-      <x-plan-invite :title="__($account['free_try'] ? 'transcribe.page.free_title' : 'transcribe.page.used_title')"
-        :text="$account['free_try'] ? __('transcribe.page.free_text', ['length' => $inWords((int) $account['free_try_seconds'])]) : ($plans ? __('transcribe.page.used_text') : null)"
-        :url="$plans ? route('pricing') : null" :strong="! $account['free_try']"
+      <x-plan-invite :title="__('transcribe.page.'.match (true) { $account['free_try'] => 'free_title', $account['free_day_full'] => 'day_full_title', default => 'used_title' })"
+        :text="match (true) {
+          $account['free_try'] => __('transcribe.page.free_text', ['length' => $inWords((int) $account['free_try_seconds'])]),
+          $account['free_day_full'] => __('transcribe.page.day_full_text'),
+          default => $plans ? __('transcribe.page.used_text') : null,
+        }"
+        :url="$plans ? route('pricing') : null" :strong="! $account['free_try'] && ! $account['free_day_full']"
         :used="$account['free_try'] ? ['title' => __('transcribe.page.used_title'), 'text' => $plans ? __('transcribe.page.used_text') : null] : null">
         <svg viewBox="0 0 24 24"><path d="M4 10v4M7.5 7v10M11 4.5v15M14.5 9H20M14.5 12.5H20M14.5 16H18"/></svg>
       </x-plan-invite>
