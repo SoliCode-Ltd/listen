@@ -36,11 +36,19 @@ foreach (glob('storage/logs/*.log') ?: [] as $file) {
     if (filemtime($file) < $deployed - 86400) {
         continue;
     }
-    $read[basename($file)] = ['lines' => 0, 'entries' => 0, 'last' => gmdate('Y-m-d H:i', filemtime($file))];
+    $read[basename($file)] = ['lines' => 0, 'entries' => 0, 'errors' => 0, 'newest' => 'never', 'levels' => [], 'last' => gmdate('Y-m-d H:i', filemtime($file))];
     $handle = fopen($file, 'r');
     while ($handle && ($line = fgets($handle)) !== false) {
         $read[basename($file)]['lines']++;
-        $read[basename($file)]['entries'] += (int) preg_match('/^\[\d{4}-\d\d-\d\d[ T]/', $line);
+        // Every entry counted by its level, whatever its date: shows that errors are recognised when there are any.
+        if (preg_match('/^\[(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)[^\]]*\] \w+\.([A-Z]+): /', $line, $entry)) {
+            $read[basename($file)]['entries']++;
+            $read[basename($file)]['levels'][$entry[3]] = ($read[basename($file)]['levels'][$entry[3]] ?? 0) + 1;
+            if (in_array($entry[3], ['ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY'], true)) {
+                $read[basename($file)]['errors']++;
+                $read[basename($file)]['newest'] = $entry[1].' '.$entry[2];
+            }
+        }
         if (! preg_match('/^\[(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)[^\]]*\] \w+\.(ERROR|CRITICAL|ALERT|EMERGENCY): /', $line, $m) || ($when = $m[1].' '.$m[2]) < $from) {
             continue;
         }
@@ -72,7 +80,7 @@ echo $kinds === [] ? "  none\n" : sprintf("  in all: %d | %d | %d\n", ...array_m
 
 echo "== Log files read (log level: ", (string) config('logging.channels.'.config('logging.default').'.level', 'not set'), ", time zone: ", date_default_timezone_get(), ") ==\n";
 foreach ($read as $name => $about) {
-    printf("  %s: %d lines, %d entries, last written %s UTC\n", $name, $about['lines'], $about['entries'], $about['last']);
+    printf("  %s: %d lines, %d entries, last written %s UTC; errors in the whole file: %d, the newest %s; by level: %s\n", $name, $about['lines'], $about['entries'], $about['last'], $about['errors'], $about['newest'], http_build_query($about['levels'], '', ', '));
 }
 echo $read === [] ? "  none: this check saw no log at all\n" : '';
 
