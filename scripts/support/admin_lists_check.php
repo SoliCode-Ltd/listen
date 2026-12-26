@@ -19,6 +19,9 @@
  *      earlier day: whether it opens and how long it took, never its figures.
  *      And Billing → Spending with its "Your ads" boxes, worked out for each
  *      period: whether they open and how long each took, never their figures.
+ *      And Facebook's ad cost that arrives by itself: whether a key is kept,
+ *      when Facebook last answered and for how many campaign days, and that no
+ *      cost typed in by hand sits beside its own. Facebook is not asked.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -512,6 +515,30 @@ if (class_exists(App\Support\Billing\AdsAtAGlance::class)) {
     }
 } else {
     echo "  --    this site does not have the \"Your ads\" boxes yet\n";
+}
+
+echo "\n== Facebook's ad cost arriving by itself ==\n";
+if (class_exists(App\Support\Billing\MetaAdSpend::class)) {
+    // What the site keeps between its askings: Facebook itself is not asked here. Times and counts only, never an amount or the key.
+    $facebook = App\Support\Billing\MetaAdSpend::class;
+    $answered = $facebook::lastReceived();
+    $wrong = $facebook::failure();
+    printf("  --    a key is kept: %s; an ad account number: %s\n", $facebook::key() !== null ? 'yes' : 'no', $facebook::account() !== null ? 'yes' : 'no');
+    printf("  --    last answered: %s\n", $answered === null ? 'never' : $answered['at'].', for '.$answered['from'].' to '.$answered['to'].', '.(int) $answered['rows'].' campaign day(s) with a cost');
+    printf("  --    since then: %s\n", $wrong === null ? 'nothing went wrong' : 'not read at '.$wrong['at'].' ('.$wrong['kind'].')');
+    $its = App\Models\Expense::query()->where('source', App\Models\Expense::SOURCE_META_ADS);
+    printf("  --    spending lines from it: %s%s\n", number_format((clone $its)->count()),
+        (clone $its)->exists() ? ', days '.substr((string) (clone $its)->min('spent_on'), 0, 10).' to '.substr((string) (clone $its)->max('spent_on'), 0, 10) : '');
+    if ($facebook::key() !== null) {
+        printf("  --    its cost counts as arriving now: %s\n", $facebook::arriving() ? 'yes' : 'NO (the Spending page says why)');
+    }
+    // Never counted twice: no cost typed in by hand for a day Facebook's own figures stand for.
+    $twice = App\Models\Expense::query()->where('category', App\Models\Expense::ADS)->where('source', App\Models\Expense::SOURCE_MANUAL)->get()
+        ->filter(fn (App\Models\Expense $line): bool => ($line->meta[App\Support\Billing\AdsAtAGlance::NETWORK] ?? null) === App\Support\Acquisition\Channels::META_ADS
+            && $facebook::covers($line->spent_on->format('Y-m-d'), App\Support\Billing\AdsAtAGlance::lastDayOf($line)))->count();
+    $check($twice === 0, 'no Facebook cost typed in by hand for days its own figures stand for ('.$twice.' found)');
+} else {
+    echo "  --    this site does not ask Facebook for its ad cost yet\n";
 }
 
 echo "\n== Never email page ==\n";

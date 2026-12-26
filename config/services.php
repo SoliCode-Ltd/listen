@@ -231,6 +231,13 @@ return [
     // Agents on WhatsApp (App\Services\WhatsApp): Meta's webhook at /api/whatsapp/webhook signs
     // every delivery with the app's secret and is set up with the verify token; the token sends
     // the replies (a system user's, that does not expire). Set in the admin's System → Environment Editor.
+    // Facebook and Instagram ad cost that arrives by itself (App\Support\Billing\MetaAdSpend): where
+    // the ad account is asked. The key itself is kept by Billing → Spending, never here.
+    'meta_ads' => [
+        'graph_url' => env('META_ADS_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('META_ADS_GRAPH_VERSION', 'v27.0'),
+    ],
+
     'whatsapp' => [
         'app_secret' => env('WHATSAPP_APP_SECRET'),
         'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),

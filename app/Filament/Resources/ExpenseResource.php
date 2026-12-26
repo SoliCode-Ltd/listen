@@ -8,6 +8,7 @@ use App\Filament\Resources\ExpenseResource\Pages\ListExpenses;
 use App\Models\Expense;
 use App\Support\Acquisition\Channels;
 use App\Support\Billing\AdsAtAGlance;
+use App\Support\Billing\MetaAdSpend;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -31,7 +32,8 @@ use Illuminate\Support\Carbon;
  * Billing → Spending: what the business paid for, so that each month's profit can
  * be worked out (App\Support\Billing\MonthlyProfit). Kept by hand, apart from the
  * advertising cost the Google Ads account sends by itself
- * (App\Support\Billing\AdSpendFeed), which can be removed here but not rewritten.
+ * (App\Support\Billing\AdSpendFeed) and the Facebook ad account is asked for
+ * (App\Support\Billing\MetaAdSpend), which can be removed here but not rewritten.
  */
 class ExpenseResource extends Resource
 {
@@ -78,11 +80,23 @@ class ExpenseResource extends Resource
                         : null),
                 Select::make('ad_network')
                     ->label('Ad network')
-                    ->options(AdsAtAGlance::typedNetworks())
+                    ->options(fn (?Expense $record): array => self::networksToType($record))
                     ->placeholder('Not an ad network\'s cost')
                     ->live()
                     ->visible(fn ($get): bool => $get('category') === Expense::ADS)
-                    ->helperText('Choose it for what an ad network charged, so its cost shows in "Your ads" on the Spending page. Google Ads is not here: its cost arrives by itself, and typing it too would count it twice.'),
+                    // Facebook's own figures stand for the days it is asked for: a cost typed in for them too would count twice.
+                    ->rule(fn ($get): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                        if ($value !== Channels::META_ADS || blank($get('spent_on'))) {
+                            return;
+                        }
+                        $first = Carbon::parse((string) $get('spent_on'))->format('Y-m-d');
+                        $last = filled($get('ad_until')) ? max($first, Carbon::parse((string) $get('ad_until'))->format('Y-m-d')) : $first;
+                        if (MetaAdSpend::covers($first, $last)) {
+                            $fail('Facebook\'s cost for these days arrives by itself: typing it too would count it twice. For a tax or a fee on its invoice, leave "Ad network" empty.');
+                        }
+                    })
+                    ->helperText(fn (): string => 'Choose it for what an ad network charged, so its cost shows in "Your ads" on the Spending page. Google Ads is not here: its cost arrives by itself, and typing it too would count it twice.'
+                        .(MetaAdSpend::connected() ? ' Facebook\'s arrives by itself too.' : '')),
                 TextInput::make('label')
                     ->label('Name')
                     ->placeholder('What was paid for')
@@ -133,6 +147,23 @@ class ExpenseResource extends Resource
                     ->maxLength(2000)
                     ->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * The networks a cost can be typed in for. Once Facebook's arrives by itself it is not offered
+     * for a new line; a line that already names it keeps it (for days before Facebook was asked).
+     *
+     * @return array<string, string>
+     */
+    public static function networksToType(?Expense $editing = null): array
+    {
+        $networks = AdsAtAGlance::typedNetworks();
+        $keeps = $editing !== null && ! $editing->isAutomatic() && ($editing->meta[AdsAtAGlance::NETWORK] ?? null) === Channels::META_ADS;
+        if (MetaAdSpend::connected() && ! $keeps) {
+            unset($networks[Channels::META_ADS]);
+        }
+
+        return $networks;
     }
 
     /** Whether the form is being filled for what an ad network charged. */
@@ -187,6 +218,7 @@ class ExpenseResource extends Resource
                 SelectFilter::make('source')->label('Kept')->options([
                     Expense::SOURCE_MANUAL => 'By hand',
                     Expense::SOURCE_GOOGLE_ADS => 'By itself (advertising)',
+                    Expense::SOURCE_META_ADS => 'By itself (Facebook ads)',
                 ]),
             ])
             ->recordActions([

@@ -5,9 +5,11 @@ namespace App\Filament\Resources\ExpenseResource\Pages;
 use App\Filament\Pages\Profit;
 use App\Filament\Resources\ExpenseResource;
 use App\Filament\Widgets\YourAds;
+use App\Support\Billing\AdsAtAGlance;
 use App\Support\Billing\AdsConversionsLink;
 use App\Support\Billing\AdSpendFeed;
 use App\Support\Billing\GoogleCloudBilling;
+use App\Support\Billing\MetaAdSpend;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\FileUpload;
@@ -35,7 +37,11 @@ class ListExpenses extends ListRecords
             ? 'Advertising cost is not arriving by itself yet: "Automatic Google Ads spend" sets it up.'
             : 'Advertising cost last arrived by itself '.Carbon::parse($last['at'])->diffForHumans().', up to '.Carbon::parse($last['to'])->format('j F Y').'.';
 
-        return 'Everything the business pays for, so each month\'s profit can be worked out. '.$ads;
+        // Facebook's, once a key was ever kept for it: when it last answered, or that it stopped.
+        $facebook = MetaAdSpend::standing();
+
+        return 'Everything the business pays for, so each month\'s profit can be worked out. '.$ads
+            .($facebook === null ? '' : ' Facebook ads: '.lcfirst($facebook));
     }
 
     protected function getHeaderWidgets(): array
@@ -85,6 +91,86 @@ class ListExpenses extends ListRecords
                         ->action(function (): void {
                             AdSpendFeed::renewToken();
                             Notification::make()->title('A new secret was made. Open this again and paste the new script into Google Ads.')->success()->send();
+                        })
+                        ->cancelParentActions(),
+                ]),
+            Action::make('metaAdSpend')
+                ->label('Automatic Facebook ads spend')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->modalHeading('Automatic Facebook ads spend')
+                ->modalDescription('The site can ask Facebook for the ad account\'s cost by itself, a day and a campaign at a time, with a key that may only read it. It asks every three hours and changes nothing in the ad account. The cost is what Facebook reports for running the ads on Facebook and Instagram; a tax or a fee added on its invoice is not in it.')
+                ->modalWidth('3xl')
+                // Only what is kept here is shown: Facebook is not asked until "Save and look" is pressed, and the key is never filled in.
+                ->fillForm(fn (): array => ['account' => MetaAdSpend::account() ?? ''])
+                ->schema([
+                    Placeholder::make('kept')
+                        ->label('Key kept here')
+                        ->content(fn (): string => MetaAdSpend::key() !== null
+                            ? 'One is kept'.(MetaAdSpend::account() !== null ? ' for ad account '.MetaAdSpend::account() : '').'. It is kept encrypted and is never shown.'
+                            : 'None yet.'),
+                    TextInput::make('key')
+                        ->label(fn (): string => MetaAdSpend::key() !== null ? 'A new key, to replace it' : 'Key')
+                        ->password()
+                        ->autocomplete('off')
+                        ->required(fn (): bool => MetaAdSpend::key() === null)
+                        ->maxLength(1000)
+                        ->extraInputAttributes(['dir' => 'ltr'])
+                        ->helperText('The access token Facebook makes for a system user (Business settings, Users, System users, Generate token), with the permission ads_read only. Give that system user "View performance" on the ad account and nothing more. Paste it here yourself and send it to no one.'),
+                    TextInput::make('account')
+                        ->label('Ad account number')
+                        ->placeholder('1234567890123456')
+                        ->required()
+                        ->maxLength(40)
+                        ->extraInputAttributes(['dir' => 'ltr', 'inputmode' => 'numeric'])
+                        ->helperText('The ad account\'s ID, as Ads Manager shows it: digits only.'),
+                    Placeholder::make('typed')
+                        ->label('Typed in by hand for the same days')
+                        ->visible(fn (): bool => self::typedForFacebook() !== null)
+                        ->content(fn (): HtmlString => new HtmlString((string) self::typedForFacebook())),
+                    Placeholder::make('last_look')
+                        ->label('What the last look found')
+                        ->content(fn (): HtmlString => new HtmlString(self::lastFacebookLook())),
+                ])
+                ->modalSubmitActionLabel('Save and look')
+                ->action(function (array $data): void {
+                    try {
+                        MetaAdSpend::keep((string) ($data['key'] ?? ''), (string) ($data['account'] ?? ''));
+                    } catch (InvalidArgumentException $refused) {
+                        Notification::make()->title('Not saved')->body($refused->getMessage())->danger()->persistent()->send();
+
+                        return;
+                    }
+                    // The boxes above the list show the network's cost: worked out again, whatever Facebook said.
+                    $this->dispatch(YourAds::CHANGED);
+                    try {
+                        $found = app(MetaAdSpend::class)->fetch(true);
+                    } catch (RuntimeException $failed) {
+                        Notification::make()->title('Saved, but Facebook could not be read')->body($failed->getMessage())->danger()->persistent()->send();
+
+                        return;
+                    }
+                    Notification::make()
+                        ->title('Saved. Facebook answered for '.($found['account']['name'] !== '' ? $found['account']['name'] : 'the ad account'))
+                        ->body(($found['kept'] > 0
+                            ? 'Its cost since '.Carbon::parse($found['from'])->format('j F Y').': '.AdsAtAGlance::amount($found['total_minor'] / 100, $found['currency']).', on '.$found['days'].' '.($found['days'] === 1 ? 'day' : 'days').'.'
+                            : 'No cost since '.Carbon::parse($found['from'])->format('j F Y').'.')
+                            .($found['typed_removed'] > 0 ? ' Removed, because Facebook\'s own figures now stand for those days: '.$found['typed_removed_as'].' typed in by hand.' : ''))
+                        ->success()
+                        ->persistent()
+                        ->send();
+                })
+                ->extraModalFooterActions([
+                    Action::make('forgetFacebookKey')
+                        ->label('Throw the key away')
+                        ->color('danger')
+                        ->visible(fn (): bool => MetaAdSpend::key() !== null)
+                        ->requiresConfirmation()
+                        ->modalDescription('Facebook\'s cost stops arriving. What already arrived stays. The key itself stays valid at Facebook until it is revoked there.')
+                        ->action(function (): void {
+                            MetaAdSpend::forget();
+                            $this->dispatch(YourAds::CHANGED);
+                            Notification::make()->title('The key was thrown away.')->success()->send();
                         })
                         ->cancelParentActions(),
                 ]),
@@ -216,6 +302,51 @@ class ListExpenses extends ListRecords
         return $at === null
             ? 'Not fetched yet.'
             : 'Last fetched '.Carbon::parse($at)->diffForHumans().' ('.Carbon::parse($at)->utc()->format('j F Y, H:i').' UTC).';
+    }
+
+    /**
+     * What was typed in by hand for Facebook and would give way to its own figures on "Save and
+     * look", said before the button is pressed; null when there is nothing to say.
+     */
+    private static function typedForFacebook(): ?string
+    {
+        $typed = MetaAdSpend::typedOver();
+        $lines = [];
+        if ($typed['replaced']->isNotEmpty()) {
+            $lines[] = e(MetaAdSpend::described($typed['replaced']).'. "Save and look" removes '.($typed['replaced']->count() === 1 ? 'it' : 'them')
+                .' once Facebook has answered, so nothing is counted twice: its own figures take '.($typed['replaced']->count() === 1 ? 'its' : 'their').' place.');
+        }
+        if ($typed['left']->isNotEmpty()) {
+            $lines[] = e('Left as it is, because it begins before the days Facebook is asked for: '.MetaAdSpend::described($typed['left']).'. Shorten it by hand if it reaches into them.');
+        }
+
+        return $lines === [] ? null : implode('<br>', $lines);
+    }
+
+    /** The last answer from Facebook's ad account, and what went wrong since if anything did. */
+    private static function lastFacebookLook(): string
+    {
+        $state = MetaAdSpend::state();
+        $last = MetaAdSpend::lastReceived();
+        $failed = MetaAdSpend::failure();
+        if ($last === null && $failed === null) {
+            return 'Nothing yet.';
+        }
+        $lines = [];
+        if ($last !== null) {
+            $about = (array) ($state['account'] ?? []);
+            $lines[] = e(Carbon::parse($last['at'])->utc()->format('j F Y, H:i').' UTC: '
+                .(($about['name'] ?? '') !== '' ? $about['name'].', ' : '').'charged in '.$last['currency']
+                .(($about['zone'] ?? '') !== '' ? ', days counted in '.$about['zone'].' time' : '').'.');
+            $lines[] = e('From '.Carbon::parse($last['from'])->format('j F Y').' to '.Carbon::parse($last['to'])->format('j F Y').': '
+                .($last['rows'] > 0 ? AdsAtAGlance::amount($last['total_minor'] / 100, $last['currency']).' in '.number_format((int) $last['rows']).' campaign '.((int) $last['rows'] === 1 ? 'day' : 'days') : 'no cost').'.'
+                .(MetaAdSpend::coveredFrom() !== null ? ' Facebook\'s own figures stand from '.Carbon::parse(MetaAdSpend::coveredFrom())->format('j F Y').' on.' : ''));
+        }
+        if ($failed !== null) {
+            $lines[] = e('Not read on '.Carbon::parse($failed['at'])->utc()->format('j F Y, H:i').' UTC: '.$failed['message']);
+        }
+
+        return implode('<br>', $lines);
     }
 
     /** The last look at Google Cloud's table, a line for each invoice month. */
