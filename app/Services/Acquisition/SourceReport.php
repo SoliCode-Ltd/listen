@@ -106,6 +106,81 @@ final class SourceReport
         ];
     }
 
+    /**
+     * The period's new members, counted by how they found the site (the same placing as build()).
+     *
+     * @param  list<int>  $without  accounts left out beside the admins' (the team's test members)
+     * @return array<string, int> a channel's key to its new members
+     */
+    public function signUps(CarbonInterface $from, CarbonInterface $to, array $without = []): array
+    {
+        $counts = [];
+        $this->members($from, $to)->when($without !== [], fn ($q) => $q->whereNotIn('u.id', $without))->chunkById(self::CHUNK, function (Collection $rows) use (&$counts): void {
+            $older = $this->olderTraces($rows->whereNull('source_id'));
+            foreach ($rows as $row) {
+                $channel = $this->place($row, $older)['channel'];
+                $counts[$channel] = ($counts[$channel] ?? 0) + 1;
+            }
+        }, 'u.id', 'id');
+
+        return $counts;
+    }
+
+    /**
+     * The members whose first payment ever was made in the period, by how they found the site, and
+     * what that first payment was (a refund taken off; one given back in full is not a sale). A
+     * renewal or a second purchase is not counted: this is the number of new paying members.
+     *
+     * @param  list<int>  $without  accounts left out beside the admins' (the team's test members)
+     * @return array<string, array{sales: int, money: array<string, int>}> by channel key
+     */
+    public function firstPayments(CarbonInterface $from, CarbonInterface $to, array $without = []): array
+    {
+        $kept = 'amount_minor > coalesce(refunded_minor, 0)';
+        $firsts = DB::table('payments')
+            ->whereNotNull('user_id')
+            ->when($without !== [], fn ($q) => $q->whereNotIn('user_id', $without))
+            ->where('paid_at', '<', $to)
+            ->whereRaw($kept)
+            ->groupBy('user_id')
+            ->havingRaw('min(paid_at) >= ?', [$from->format('Y-m-d H:i:s')])
+            ->selectRaw('user_id, min(paid_at) as first_paid_at')
+            ->get()
+            ->mapWithKeys(fn ($row) => [(int) $row->user_id => (string) $row->first_paid_at]);
+        if ($firsts->isEmpty()) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($firsts->keys()->chunk(self::CHUNK) as $ids) {
+            $payers = DB::table('users as u')
+                ->leftJoin('member_sources as ms', 'ms.user_id', '=', 'u.id')
+                ->whereIn('u.id', $ids->all())
+                ->where(fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
+                ->get(['u.id', 'u.created_at', 'u.ads_click_id', 'ms.id as source_id', 'ms.channel', 'ms.detail', 'ms.campaign', 'ms.landing_path', 'ms.referrer_host'])
+                ->keyBy(fn ($row) => (int) $row->id);
+            $older = $this->olderTraces($payers->whereNull('source_id'));
+            $channelOf = $payers->map(fn ($payer) => $this->place($payer, $older)['channel']);
+
+            foreach ($channelOf as $channel) {
+                $out[$channel] ??= ['sales' => 0, 'money' => []];
+                $out[$channel]['sales']++;
+            }
+            // What was paid at that first moment (a plan and its extra, when both were charged together).
+            foreach (DB::table('payments')->whereIn('user_id', $payers->keys()->all())->where('paid_at', '>=', $from)->where('paid_at', '<', $to)->whereRaw($kept)
+                ->get(['user_id', 'paid_at', 'currency', 'amount_minor', 'refunded_minor']) as $payment) {
+                $id = (int) $payment->user_id;
+                if ((string) $payment->paid_at !== $firsts[$id]) {
+                    continue;
+                }
+                $currency = strtoupper((string) ($payment->currency ?: 'USD'));
+                $out[$channelOf[$id]]['money'][$currency] = ($out[$channelOf[$id]]['money'][$currency] ?? 0) + (int) $payment->amount_minor - (int) $payment->refunded_minor;
+            }
+        }
+
+        return $out;
+    }
+
     /** When the first member's source was kept, or null before anything was. */
     public static function recordedSince(): ?Carbon
     {
