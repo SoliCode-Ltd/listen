@@ -91,7 +91,7 @@ $plain = function (?string $text): string {
  * What a WAV recording sounds like in numbers: seconds, how soon speaking starts, how long it
  * lasts, how loud. Null when the file is not plain 16-bit WAV.
  *
- * @return array{seconds: float, lead: float, span: float, tail: float, spoken: float, peak: int, clipped: float}|null
+ * @return array{seconds: float, lead: float, span: float, tail: float, spoken: float, peak: int, clipped: float, above_room_db: float, pauses: int}|null
  */
 $sound = function (string $bytes): ?array {
     if (strlen($bytes) < 1000 || substr($bytes, 0, 4) !== 'RIFF' || substr($bytes, 8, 4) !== 'WAVE') {
@@ -155,8 +155,22 @@ $sound = function (string $bytes): ?array {
         }
     }
     $seconds = $count / $format['rate'];
+    // How far the speaking stands above the room: the loud frames against the quietest tenth, in decibels.
+    $floor = max(1.0, $ordered[(int) floor(count($ordered) * 0.1)] ?? 1.0);
+    $above = round(20 * log10(max(1.0, $top) / $floor), 1);
     if ($first === null) {
-        return ['seconds' => $seconds, 'lead' => $seconds, 'span' => 0.0, 'tail' => 0.0, 'spoken' => 0.0, 'peak' => $peak, 'clipped' => 0.0];
+        return ['seconds' => $seconds, 'lead' => $seconds, 'span' => 0.0, 'tail' => 0.0, 'spoken' => 0.0, 'peak' => $peak, 'clipped' => 0.0, 'above_room_db' => $above, 'pauses' => 0];
+    }
+    // Stretches of half a second and more without speaking, between the first word and the last.
+    $pauses = 0;
+    $quiet = 0;
+    for ($n = $first; $n <= $last; $n++) {
+        if ($levels[$n] < $threshold) {
+            $quiet++;
+        } else {
+            $pauses += $quiet >= 25 ? 1 : 0;
+            $quiet = 0;
+        }
     }
 
     return [
@@ -167,6 +181,8 @@ $sound = function (string $bytes): ?array {
         'spoken' => $spoken * 0.02,
         'peak' => $peak,
         'clipped' => $clipped / max(1, $count),
+        'above_room_db' => $above,
+        'pauses' => $pauses,
     ];
 };
 $median = function (array $values): ?float {
@@ -212,12 +228,14 @@ $by = ['end' => [], 'week' => [], 'voice_language' => [], 'consent_language' => 
     'consent_file' => [], 'sample_file' => [], 'consent_seconds_as_the_page_measured' => [], 'sample_seconds' => [], 'a_new_consent_sentence_was_sent' => [], 'removed_by_the_member' => [],
     'failure_code' => [], 'provider_status_of_consent_refusals' => [], 'provider_answer_of_consent_refusals' => [], 'provider_sentence_of_consent_refusals' => [], 'refusal_says' => []];
 $heard = [];
+$each = [];
 $read = 0;
 $memberEnds = [];
 
 foreach ($voices as $voice) {
     $meta = json_decode((string) $voice->metadata, true) ?: [];
     $end = $endOf($voice, $meta);
+    $body = strtolower((string) ($meta['provider_response'] ?? ''));
     $memberEnds[(int) $voice->user_id][] = $end;
     $add($by['end'], $end);
     $add($by['week'], Carbon::parse($voice->created_at)->startOfWeek()->toDateString(), $end);
@@ -252,6 +270,14 @@ foreach ($voices as $voice) {
             $add($by['refusal_says'], 'no answer kept');
         }
     }
+    // What the provider gave as its reason, in one word, set beside how the recordings came.
+    $said = $end !== 'failed_consent_sentence' ? $end : (str_contains($body, 'phrase didn') ? 'refused: the phrase did not match'
+        : (str_contains($body, 'voice mismatch') ? 'refused: not the same voice as the sample' : (str_contains($body, 'safety checks') ? 'refused: the sample failed a safety check' : 'refused: no reason kept')));
+    $add($by, 'reason_by_how_the_sample_came', (string) $voice->source_type, $said);
+    $add($by, 'reason_by_sample_seconds', $bucket((float) $voice->source_audio_duration_seconds, [10, 15, 20, 31]), $said);
+    $add($by, 'reason_by_consent_file', $ext($voice->consent_audio_path), $said);
+    $add($by, 'reason_by_sentence_language', $consentLanguage, $said);
+    $add($by, 'reason_by_new_sentence_sent', isset($meta['consent_replaced_at']) ? 'a new sentence was sent' : 'first sentence', $said);
 
     // The consent recording itself, in numbers, for the two ends that can be compared.
     if (in_array($end, ['ready', 'failed_consent_sentence'], true) && $read < 500 && filled($voice->consent_audio_path)) {
@@ -283,6 +309,11 @@ foreach ($voices as $voice) {
             $add($by, 'recording_ends_after_speaking', $numbers['tail'] < 0.1 ? 'under 0.1 s (may be cut at the end)' : ($numbers['tail'] < 0.5 ? '0.1 to 0.5 s' : 'over 0.5 s'), $end);
             $add($by, 'loudest_point', $numbers['peak'] < 2000 ? 'very quiet (under 6% of full)' : ($numbers['peak'] < 8000 ? 'quiet (6 to 25%)' : ($numbers['peak'] < 32000 ? 'normal' : 'at full (may distort)')), $end);
             $add($by, 'no_speaking_found', $numbers['span'] <= 0.0 ? 'yes' : 'no', $end);
+            $add($by, 'speaking_stands_above_the_room_by', $numbers['above_room_db'] < 15 ? 'under 15 dB (noisy room or sound all through)' : ($numbers['above_room_db'] < 30 ? '15 to 30 dB' : 'over 30 dB (quiet room)'), $end);
+            // Each recording in numbers, with no id: to see what the refused ones have in common.
+            $each[] = ['ended' => $said, 'sample_came_by' => (string) $voice->source_type, 'recording_s' => round($numbers['seconds'], 1), 'starts_after_s' => round($numbers['lead'], 1),
+                'speaking_lasts_s' => round($numbers['span'], 1), 'spoken_s' => round($numbers['spoken'], 1), 'pauses' => $numbers['pauses'], 'ends_after_s' => round($numbers['tail'], 1),
+                'loudest_pct' => (int) round($numbers['peak'] / 327.67), 'at_full_pct_of_sound' => round($numbers['clipped'] * 100, 2), 'above_room_db' => $numbers['above_room_db']];
         } catch (Throwable $e) {
             $add($by, 'consent_recording_read', $end, 'could not be read');
         }
@@ -302,6 +333,9 @@ foreach ($heard as $end => $numbers) {
         'loudest_point_of_32767' => $median($numbers['peak']),
     ];
 }
+
+usort($each, fn (array $a, array $b): int => [$a['ended'], $a['recording_s']] <=> [$b['ended'], $b['recording_s']]);
+$out['each_consent_recording_read'] = $each;
 
 /* ── Members ───────────────────────────────────────────────────────────────── */
 
