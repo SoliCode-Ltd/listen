@@ -60,6 +60,8 @@ if ($sources) {
     $query->leftJoin('member_sources as m', 'm.user_id', '=', 'u.id');
 }
 $columns = ['s.created_at as started', 's.stripe_status', 's.stripe_price', 'u.created_at as joined', 'u.stripe_id'];
+// A Google ad click the site kept on the account later (mostly at checkout): read for a member nothing was kept for when they joined.
+$columns[] = Schema::hasColumn('users', 'ads_click_id') ? DB::raw("case when u.ads_click_id is not null and u.ads_click_id <> '' then 1 else 0 end as ad_click_kept") : DB::raw('0 as ad_click_kept');
 foreach (['country_code'] as $column) {
     if (Schema::hasColumn('users', $column)) {
         $columns[] = 'u.'.$column;
@@ -92,7 +94,10 @@ foreach ($query->get($columns) as $row) {
         'joined' => $time($row->joined),
         'hours_from_joining' => round(Carbon::parse($row->joined)->diffInMinutes(Carbon::parse($row->started)) / 60, 1),
         'signed_up_in' => $row->signed_up_in ?? null,
-        'came_from' => $sources ? trim(($row->channel ?? '-').' / '.($row->detail ?? '-').($row->campaign ? ' / '.$row->campaign : '')) : null,
+        // As the admin's pages read them (SourceReport::place): nothing kept when they joined and a Google ad click kept later is Google Ads.
+        'came_from' => ! $sources ? null : (in_array((string) ($row->channel ?? 'unknown'), ['unknown', ''], true) && (int) $row->ad_click_kept === 1
+            ? 'google_ads / Google Ads (seen at checkout)'
+            : trim(($row->channel ?? '-').' / '.($row->detail ?? '-').($row->campaign ? ' / '.$row->campaign : ''))),
         'landing' => $row->landing_path ?? null,
         'referrer' => $row->referrer_host ?? null,
         'first_visit' => $sources ? trim(($row->first_channel ?? '-').' / '.($row->first_detail ?? '-')) : null,
