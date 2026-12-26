@@ -8,6 +8,7 @@ use App\Services\Acquisition\VisitSources;
 use App\Services\PlanAccessService;
 use App\Services\Sharing\VoiceShares;
 use App\Support\MailboxKey;
+use App\Support\PixelSignUp;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
@@ -79,6 +80,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             } catch (\Throwable) {
                 // Counting never stands in the way of an account.
             }
+
+            // Remembered for its first page in a browser, where an ad network's pixel is told of the sign-up once.
+            rescue(fn () => PixelSignUp::joined($user), null, false);
         });
     }
 

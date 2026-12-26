@@ -85,6 +85,8 @@
 {!! SeoHelper::structuredData($faqItems, $resolvedPageTitle, $pageKey) !!}
 {!! SeoHelper::analyticsScript() !!}
 {!! SeoHelper::facebookPixelScript() !!}
+{{-- A member who has just joined: told to the pixel above, once (App\Support\PixelSignUp). --}}
+{!! rescue(fn (): string => \App\Support\PixelSignUp::script(), '', false) !!}
 {!! SeoHelper::customHeadCode() !!}
 @endunless
 {!! SeoHelper::llmsDiscoveryTag() !!}
