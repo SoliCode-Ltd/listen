@@ -12,7 +12,10 @@
  *   - first payments (card and by hand) by source, how long after joining each was paid, and for the
  *     buyers from Google Ads, from search and by hand: the campaign, the day they joined, the day
  *     they paid and their country, as counts;
- *   - Google Ads sign-ups from Egypt, by the day they joined and the campaign.
+ *   - Google Ads sign-ups from Egypt, by the day they joined and the campaign;
+ *   - the members with no source recorded: how many are from where nothing may be kept (the UK,
+ *     the EEA, Switzerland, or a country not known), and how many of each source have an ad click
+ *     the server kept on its own (users.ads_click_id), which would make them an ad's.
  *
  * No emails, names or ids of any kind: days, countries, sources, campaign numbers and counts only.
  * Admins and the team's test members are left out. Nothing is written: on MySQL the session is
@@ -109,14 +112,29 @@ $joined = DB::table('users as u')
     ->where('u.created_at', '>=', $since)
     ->where(fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
     ->when($tests !== [], fn ($q) => $q->whereNotIn('u.id', $tests))
-    ->get(['u.created_at', 'u.country_code', 'm.channel', 'm.first_channel', 'm.campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
+    ->get(['u.created_at', 'u.country_code', 'u.ads_click_id', 'm.channel', 'm.first_channel', 'm.campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
 
+$consent = defined(App\Support\Countries::class.'::ADS_CONSENT_REQUIRED') ? array_map('strtoupper', App\Support\Countries::ADS_CONSENT_REQUIRED) : [];
+/** Why nothing could be kept for a member, as far as their country says. */
+$whyNot = fn (?string $country): string => match (true) {
+    trim((string) $country) === '' => 'country not known',
+    in_array(strtoupper((string) $country), $consent, true) => 'from the UK, the EEA or Switzerland',
+    default => 'another country (cookies blocked, or joined before the page could say)',
+};
+$adClickKept = $unknownWhy = $unknownByWeek = [];
 $bySource = $moved = $searchSites = $searchPages = $searchFirst = $adsSites = $egypt = [];
 $searchAll = $searchAdKept = 0;
 foreach ($joined as $member) {
     $channel = (string) ($member->channel ?? 'no record');
     $first = (string) ($member->first_channel ?? $channel);
     $count($bySource, $channel);
+    if (trim((string) $member->ads_click_id) !== '') {
+        $count($adClickKept, $channel);
+    }
+    if (in_array($channel, ['unknown', 'no record'], true)) {
+        $count($unknownWhy, $whyNot($member->country_code));
+        $count($unknownByWeek, 'week of '.Carbon::parse($member->created_at, 'UTC')->setTimezone($zone)->startOfWeek()->toDateString());
+    }
     if ($first !== $channel) {
         $count($moved, 'counted as '.$channel.', first came from '.$first);
     }
@@ -148,6 +166,8 @@ $out['new_members'] = [
         'with_a_google_ad_marker_kept_in_either_arrival' => $searchAdKept,
     ],
     'counted_as_google_ads' => ['sites_the_click_came_from' => $top($adsSites, 8)],
+    'with_an_ad_click_the_server_kept_itself' => $adClickKept,
+    'with_no_source_recorded' => ['why' => $unknownWhy, 'by_week_joined' => $unknownByWeek],
     'google_ads_sign_ups_from_egypt' => $grouped($egypt),
 ];
 
@@ -165,7 +185,7 @@ $buyers = $firstAt->isEmpty() ? collect() : DB::table('users as u')
     ->whereIn('u.id', $firstAt->keys()->all())
     ->where(fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
     ->when($tests !== [], fn ($q) => $q->whereNotIn('u.id', $tests))
-    ->get(['u.id', 'u.created_at', 'u.country_code', 'm.channel', 'm.campaign', 'm.first_channel', 'm.first_campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
+    ->get(['u.id', 'u.created_at', 'u.country_code', 'u.ads_click_id', 'm.channel', 'm.campaign', 'm.first_channel', 'm.first_campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
 $methods = $firstAt->isEmpty() ? collect() : DB::table('payments')
     ->whereIn('user_id', $firstAt->keys()->all())
     ->whereColumn('amount_minor', '>', 'refunded_minor')
@@ -174,7 +194,7 @@ $methods = $firstAt->isEmpty() ? collect() : DB::table('payments')
     ->unique('user_id')
     ->pluck('method', 'user_id');
 
-$paidBySource = $paidMoved = $waits = [];
+$paidBySource = $paidMoved = $waits = $paidAdClick = $paidUnknown = [];
 $fromAds = $fromSearch = $byHand = [];
 foreach ($buyers as $buyer) {
     $channel = (string) ($buyer->channel ?? 'no record');
@@ -183,6 +203,13 @@ foreach ($buyers as $buyer) {
     $method = (string) ($methods[$buyer->id] ?? '');
     $country = strtoupper((string) ($buyer->country_code ?? '')) ?: '??';
     $count($paidBySource, $channel);
+    if (trim((string) $buyer->ads_click_id) !== '') {
+        $count($paidAdClick, $channel);
+    }
+    if (in_array($channel, ['unknown', 'no record'], true)) {
+        $paidUnknown[] = ['paid' => $day($paidAt), 'joined' => $day($buyer->created_at), 'country' => $country, 'why' => $whyNot($buyer->country_code),
+            'ad_click_kept_by_the_server' => trim((string) $buyer->ads_click_id) !== ''];
+    }
     if ($first !== $channel) {
         $count($paidMoved, 'counted as '.$channel.', first came from '.$first);
     }
@@ -211,6 +238,8 @@ $out['first_payments'] = [
     'from_google_ads' => $grouped($fromAds),
     'from_search' => $grouped($fromSearch),
     'paid_by_hand' => $grouped($byHand),
+    'with_an_ad_click_the_server_kept_itself' => $paidAdClick,
+    'with_no_source_recorded' => $grouped($paidUnknown),
 ];
 
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
