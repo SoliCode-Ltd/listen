@@ -122,7 +122,7 @@ class VoiceDesignTest extends TestCase
         $admin = $this->member($this->plainPlan, VoiceCloningAccess::PREVIEW_EMAIL);
 
         $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()->assertDontSee('id="voiceDesignSection"', false);
-        $this->actingAs($this->member($this->freePlan))->getLocalizedRoute('demo.page')->assertOk()->assertDontSee('data-vd-config', false);
+        $this->actingAs($this->member($this->freePlan))->getLocalizedRoute('dashboard')->assertOk()->assertDontSee('data-vd-config', false);
         $this->actingAs($member)->postJsonLocalizedRoute('voice-design.enhance', ['idea' => 'a pirate'])->assertNotFound();
         // The admin email follows the plan rules too: no plan has it, so it has none of it either.
         $this->actingAs($admin)->getLocalizedRoute('dashboard')->assertDontSee('data-vd-submit', false);
@@ -736,17 +736,31 @@ class VoiceDesignTest extends TestCase
     }
 
     /* ------------------------------------------------------------ */
-    /*  The demo */
+    /*  The free take, for members on the free plan */
     /* ------------------------------------------------------------ */
 
-    public function test_the_demo_offers_voice_design_beside_text_to_speech(): void
+    public function test_a_free_members_studio_has_one_free_take_open_and_ready(): void
     {
-        $page = $this->actingAs($this->member($this->freePlan))->getLocalizedRoute('demo.page');
+        $page = $this->actingAs($this->member($this->freePlan))->getLocalizedRoute('dashboard');
 
         $page->assertOk()
-            ->assertSee('data-studio-tab="design"', false)
-            ->assertSee(__('voice_design.demo_tab'))
-            ->assertSee('data-studio-pane="design"', false);
+            ->assertSee('href="#voiceDesignSection"', false)
+            ->assertSee('id="voiceDesignSection"', false)
+            // The free take's own address, with the device that shares it (App\Services\DemoSamePerson).
+            ->assertSee(json_encode(route('demo.voice-design')), false)
+            ->assertSee('js/demo-device.js', false)
+            // What it takes from: the same free characters as the studio, said beside the title.
+            ->assertSee('data-vd-free-left', false)
+            // Listen writes the line; there is nothing to type one in.
+            ->assertDontSee('name="line"', false);
+        $this->assertDoesNotMatchRegularExpression('/data-vd-submit\s+hidden/', $page->getContent());
+    }
+
+    public function test_a_member_with_a_plan_without_voice_design_has_no_free_take(): void
+    {
+        $this->actingAs($this->member($this->plainPlan))->getLocalizedRoute('dashboard')->assertOk()
+            ->assertDontSee(json_encode(route('demo.voice-design')), false)
+            ->assertDontSee('data-vd-free-left', false);
     }
 
     public function test_the_demo_makes_one_take_paid_from_the_demo_characters(): void
@@ -800,9 +814,9 @@ class VoiceDesignTest extends TestCase
             ->assertStatus(422)->assertJson(['demo_used' => true]);
         $this->assertCount(1, $this->callsTo('POST', '/voices'));
 
-        // The demo then says the try is used, with the way to a plan, in place of the design button.
+        // The studio then says the try is used, with the way to a plan, in place of the design button.
         app()->setLocale('en');
-        $page = $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk();
+        $page = $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk();
         $page->assertSee(__('voice_design.limit_demo_title'), false)->assertSee(__('voice_design.limit_cta'), false);
         $this->assertMatchesRegularExpression('/data-vd-submit\s+hidden disabled/', $page->getContent());
         $page->assertDontSee('name="line"', false);

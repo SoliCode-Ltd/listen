@@ -645,6 +645,11 @@ final class VoiceShares
             $dialogue = (bool) ($snapshot['is_dialogue'] ?? $clip->is_dialogue);
             $own = str_starts_with($voiceName, 'cloned_') || str_starts_with($voiceName, 'designed_');
             $dialect = $snapshot['dialect'] ?? $clip->dialect;
+            // Speakers with dialects of their own: no one dialect is the voice's.
+            $speakers = $dialogue ? (array) data_get($clip->dialogue_metadata, 'speakers', []) : [];
+            if (array_filter($speakers, fn (mixed $speaker): bool => ! in_array(trim((string) data_get($speaker, 'dialect')), ['', trim((string) $dialect)], true)) !== []) {
+                $dialect = null;
+            }
         }
 
         $avatar = null;

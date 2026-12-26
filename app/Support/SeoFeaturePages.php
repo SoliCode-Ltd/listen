@@ -2,13 +2,16 @@
 
 namespace App\Support;
 
+use App\Services\VoiceCloningService;
+use App\Services\VoiceDesignService;
 use App\Support\Transcription\TranscriptionSettings;
 
 /**
  * One page per studio feature that people (and AI assistants) search for by name:
  * emotions, laughs and whispers written into the text; two voices in one recording;
- * cloning your own voice. Every number comes from the studio itself (StudioFacts), and
- * a page about a plan feature is shown only while a plan on sale includes it.
+ * cloning your own voice; a voice made from a description; saying a word your way. Every number comes from the studio itself (StudioFacts), and
+ * a page about a plan feature is shown only while a plan on sale includes it (saved
+ * pronunciations: while they are on for everyone).
  */
 final class SeoFeaturePages
 {
@@ -17,6 +20,8 @@ final class SeoFeaturePages
         'text-to-speech-with-emotions' => ['en' => 'Emotions, laughs and whispers', 'ar' => 'المشاعر والضحك والهمس'],
         'two-voice-dialogue' => ['en' => 'Two-voice dialogue', 'ar' => 'حوار بصوتين'],
         'voice-cloning' => ['en' => 'Voice cloning', 'ar' => 'استنساخ الصوت'],
+        'voice-design' => ['en' => 'Voice design', 'ar' => 'تصميم الصوت'],
+        'text-to-speech-pronunciation' => ['en' => 'Pronunciation', 'ar' => 'النُطق'],
         'speech-to-text' => ['en' => 'Speech to text', 'ar' => 'تحويل الصوت إلى نص'],
     ];
 
@@ -37,6 +42,8 @@ final class SeoFeaturePages
             'text-to-speech-with-emotions' => StudioFacts::emotions() > 0 && StudioFacts::soundTags() > 0,
             'two-voice-dialogue' => StudioFacts::dialoguePlans('en') !== [],
             'voice-cloning' => StudioFacts::cloning(),
+            'voice-design' => StudioFacts::voiceDesign(),
+            'text-to-speech-pronunciation' => Pronunciations::enabled(),
             'speech-to-text' => StudioFacts::speechToText(),
             default => false,
         };
@@ -98,6 +105,12 @@ final class SeoFeaturePages
             'voice-cloning' => $ar
                 ? 'استنساخ الصوت بالذكاء الاصطناعي باللهجات العربية'
                 : 'AI Voice Cloning in Arabic Dialects and English',
+            'voice-design' => $ar
+                ? 'تصميم صوت بالذكاء الاصطناعي من وصف مكتوب'
+                : 'AI Voice Design: Create a Voice from a Description',
+            'text-to-speech-pronunciation' => $ar
+                ? 'نُطق الأسماء والكلمات في تحويل النص إلى صوت'
+                : 'Text to Speech Pronunciation for Names and Brands',
             'speech-to-text' => $ar
                 ? 'تحويل الصوت إلى نص بالعربية ولهجاتها والإنجليزية'
                 : 'Speech to Text for Arabic Dialects and English',
@@ -119,6 +132,12 @@ final class SeoFeaturePages
             'voice-cloning' => $ar
                 ? 'سجّل صوتك مرة واحدة واستخدمه في كل ما تكتبه، باللهجة العربية التي تختارها أو بالإنجليزية.'
                 : 'Record your voice once and use it for anything you write, in the Arabic dialect you choose or in English.',
+            'voice-design' => $ar
+                ? 'صِف بكلماتك الصوت الذي تتخيله: العمر والنبرة واللهجة والطبع. استمع إليه، واحتفظ به، واستخدمه لأي نص بالعربية أو بالإنجليزية.'
+                : 'Describe the voice you imagine: its age, tone, accent and attitude. Hear it, keep it and use it for anything you write, in Arabic or English.',
+            'text-to-speech-pronunciation' => $ar
+                ? 'اختر كلمة من نصك، وشكّل حروفها أو اكتبها كما تُسمع، واحفظها مرة واحدة: كل صوت جديد ينطق الاسم أو العلامة التجارية كما تريد.'
+                : 'Pick a word in your text, mark its letters or write it the way it sounds, and save it once: every new voice says the name or brand your way.',
             'speech-to-text' => $ar
                 ? 'حوّل الصوت والفيديو إلى نص مع من قال كل جملة، بـ'.StudioFacts::speechToTextLanguages().' لغة منها العربية بلهجاتها. عدّله وترجمه ونزّله ترجمة مرئية أو مستنداً.'
                 : 'Turn audio and video into text with who said what, in '.StudioFacts::speechToTextLanguages().' languages including Arabic dialects. Edit, translate and download it as subtitles or a document.',
@@ -145,6 +164,8 @@ final class SeoFeaturePages
             'text-to-speech-with-emotions' => self::emotionsContent($ar),
             'two-voice-dialogue' => self::dialogueContent($ar),
             'voice-cloning' => self::cloningContent($ar),
+            'voice-design' => self::voiceDesignContent($ar),
+            'text-to-speech-pronunciation' => self::pronunciationContent($ar),
             'speech-to-text' => self::speechToTextContent($ar),
             default => [],
         };
@@ -202,7 +223,7 @@ final class SeoFeaturePages
                     ['question' => 'كيف أضيف ضحكة أو همسة إلى النص؟', 'answer' => 'اكتب اسم الصوت بين علامتين في المكان الذي يحدث فيه، مثل <ضحكة> أو <laugh> أو <همس>، أو اختره من قائمة المؤثرات في المحرر.'],
                     ['question' => 'هل يعمل ذلك مع اللهجات العربية؟', 'answer' => 'نعم، مع '.$languages.'.'],
                     ['question' => 'ما الفرق بين الشعور والصوت داخل النص؟', 'answer' => 'الشعور وأسلوب الأداء يُطبقان على النص كله أو على المقطع، أما الضحكة أو التنهيدة فتحدث مرة واحدة في المكان الذي كتبتها فيه.'],
-                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي.'],
+                    ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، دون الحاجة إلى بطاقة.'],
                 ],
                 'cta_title' => 'اكتب الأداء داخل النص',
                 'cta_body' => 'أنشئ حسابك وجرّب الضحك والهمس والمشاعر بصوتك المفضل.',
@@ -231,7 +252,7 @@ final class SeoFeaturePages
                 ['question' => 'How do I add a laugh or a whisper to the text?', 'answer' => 'Write the sound in angle brackets where it happens, such as <laugh>, <sigh> or <whispers>, or pick it from the effects menu in the editor.'],
                 ['question' => 'Does it work in Arabic dialects?', 'answer' => 'Yes, in '.$languages.'.'],
                 ['question' => 'What is the difference between an emotion and a sound in the text?', 'answer' => 'An emotion or performance style applies to the whole script or passage. A laugh or a sigh happens once, at the spot where you wrote it.'],
-                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members can try the voices once in the demo.'],
+                ['question' => 'Can I try it before I subscribe?', 'answer' => 'Yes. New members get one-time free characters to try the voices, no card needed.'],
             ],
             'cta_title' => 'Write the performance into the script',
             'cta_body' => 'Create your account and try laughs, whispers and emotions with your favourite voice.',
@@ -242,17 +263,21 @@ final class SeoFeaturePages
     private static function dialogueContent(bool $ar): array
     {
         $plans = StudioFacts::planList(StudioFacts::dialoguePlans($ar ? 'ar' : 'en'), $ar ? 'ar' : 'en');
+        $own = StudioFacts::ownVoicesInDialogue($ar ? 'ar' : 'en');
+        $ownVoice = StudioFacts::ownDialogueVoice($ar ? 'ar' : 'en');
+        $turns = DialogueSpeakers::MOST_TURNS;
 
         if ($ar) {
             return [
                 'intro' => 'اكتب الحوار سطراً سطراً واذكر من يتكلم، واختر لكل متحدث صوته ولهجته، فيؤدي الصوتان النص بالتناوب في تسجيل واحد. مصري يحاور سعودياً، أو مذيعة بالفصحى مع ضيف بالإنجليزية.',
                 'highlights_title' => 'كيف يعمل',
                 'highlights_intro' => 'تسجيل واحد جاهز، دون تركيب مقاطع منفصلة.',
-                'highlights' => [
+                'highlights' => array_values(array_filter([
                     ['title' => 'متحدثان باسميهما', 'body' => 'اكتب اسم المتحدث قبل كلامه، مثل «سارة:» و«أحمد:»، وتعرف المنصة من يقول كل سطر.'],
                     ['title' => 'صوت ولهجة لكل متحدث', 'body' => 'اختر لكل متحدث صوتاً مستقلاً ولهجة عربية أو لكنة إنجليزية مختلفة.'],
+                    $own !== '' ? ['title' => 'صوت خاص بك في الحوار', 'body' => 'اجعل أياً من المتحدثين يتكلم ب'.$ownVoice.'، إلى جانب أصوات الاستوديو.'] : null,
                     ['title' => 'مشاعر وضحك داخل الحوار', 'body' => 'أضف الضحكة والتنهيدة والهمسة في سطور أي من المتحدثين.'],
-                ],
+                ])),
                 'use_cases_title' => 'أين تستخدمه',
                 'use_cases_intro' => 'حيث يحتاج المحتوى إلى أكثر من صوت.',
                 'use_cases' => [
@@ -261,12 +286,14 @@ final class SeoFeaturePages
                     ['title' => 'دروس ومحادثات لتعلم اللغة', 'body' => 'حوار بين متحدثين بلهجتين أو بلغتين.'],
                     ['title' => 'قصص وتمثيل إذاعي', 'body' => 'شخصيتان تتبادلان الكلام في مشهد واحد.'],
                 ],
-                'faqs' => [
+                'faqs' => array_values(array_filter([
                     ['question' => 'كم متحدثاً في الحوار؟', 'answer' => 'متحدثان في التسجيل الواحد، لكل منهما صوته ولهجته.'],
-                    ['question' => 'هل يمكن أن يتكلم كل متحدث بلهجة مختلفة؟', 'answer' => 'نعم، تختار لكل متحدث لهجته العربية أو لكنته الإنجليزية.'],
+                    ['question' => 'هل يمكن أن يتكلم كل متحدث بلهجة مختلفة؟', 'answer' => 'نعم، تختار لكل متحدث لهجته العربية أو لكنته الإنجليزية، ويُقرأ كل سطر بصوت صاحبه وبلهجته.'],
+                    $own !== '' ? ['question' => 'هل يمكن أن يتكلم أحد المتحدثين ب'.$ownVoice.'؟', 'answer' => 'نعم. '.$own] : null,
+                    ['question' => 'كم يبلغ طول الحوار؟', 'answer' => 'طوله هو أطول نص تسمح به باقتك في المرة الواحدة. وحين يتكلم المتحدثان بلهجتين مختلفتين'.($own !== '' ? '، أو يتكلم أحدهما بصوت خاص بك،' : '').' يتسع التسجيل الواحد لما يصل إلى '.$turns.' دوراً في الكلام، ويُحسب تغيّر الشعور داخل السطر دوراً آخر. والحوار الأطول تقسمه على أكثر من تسجيل.'],
                     ['question' => 'في أي باقة تتوفر الحوارات؟', 'answer' => 'تتوفر الحوارات بصوتين في '.$plans.'.'],
                     ['question' => 'كيف أكتب النص؟', 'answer' => 'اكتب اسم المتحدث ثم نقطتين ثم كلامه، وكل سطر في سطر جديد.'],
-                ],
+                ])),
                 'cta_title' => 'اكتب حوارك واسمعه بصوتين',
                 'cta_body' => 'أنشئ حسابك واختر لكل متحدث صوته ولهجته.',
             ];
@@ -276,11 +303,12 @@ final class SeoFeaturePages
             'intro' => 'Write the conversation line by line and say who is speaking, give each speaker their own voice and dialect, and the two voices perform the script turn by turn in one recording. An Egyptian host talking to a Saudi guest, or a Fusha presenter with an English-speaking guest.',
             'highlights_title' => 'How it works',
             'highlights_intro' => 'One finished recording, with no separate clips to stitch together.',
-            'highlights' => [
+            'highlights' => array_values(array_filter([
                 ['title' => 'Two named speakers', 'body' => 'Write the speaker\'s name before their line, such as "Sara:" and "Ahmed:", and the studio knows who says each line.'],
                 ['title' => 'A voice and dialect for each speaker', 'body' => 'Give each speaker their own voice and a different Arabic dialect or English accent.'],
+                $own !== '' ? ['title' => 'A voice of your own in the dialogue', 'body' => 'Pick '.$ownVoice.' for either speaker, beside the studio voices.'] : null,
                 ['title' => 'Emotions and laughs inside the dialogue', 'body' => 'Add laughs, sighs and whispers to either speaker\'s lines.'],
-            ],
+            ])),
             'use_cases_title' => 'Where it is used',
             'use_cases_intro' => 'Wherever the content needs more than one voice.',
             'use_cases' => [
@@ -289,12 +317,14 @@ final class SeoFeaturePages
                 ['title' => 'Language-learning dialogues', 'body' => 'Conversations between speakers of two dialects or two languages.'],
                 ['title' => 'Stories and radio drama', 'body' => 'Two characters trading lines in one scene.'],
             ],
-            'faqs' => [
+            'faqs' => array_values(array_filter([
                 ['question' => 'How many speakers can a dialogue have?', 'answer' => 'Two speakers in one recording, each with their own voice and dialect.'],
-                ['question' => 'Can each speaker use a different dialect?', 'answer' => 'Yes. You choose each speaker\'s Arabic dialect or English accent.'],
+                ['question' => 'Can each speaker use a different dialect?', 'answer' => 'Yes. You choose each speaker\'s Arabic dialect or English accent, and every line is read in its speaker\'s own voice and dialect.'],
+                $own !== '' ? ['question' => 'Can a speaker in the dialogue be '.$ownVoice.'?', 'answer' => 'Yes. '.$own] : null,
+                ['question' => 'How long can a dialogue be?', 'answer' => 'As long as the longest text your plan allows. When the speakers have different dialects'.($own !== '' ? ', or one is a voice of your own' : '').', one recording also holds up to '.$turns.' turns, and a change of mood inside a line counts as another turn. Split a longer dialogue into several recordings.'],
                 ['question' => 'Which plan includes dialogue?', 'answer' => 'Two-voice dialogue is included in '.$plans.'.'],
                 ['question' => 'How do I write the script?', 'answer' => 'Write the speaker\'s name, a colon, then their line, with each line on a new line.'],
-            ],
+            ])),
             'cta_title' => 'Write your dialogue and hear it in two voices',
             'cta_body' => 'Create your account and give each speaker a voice and a dialect.',
         ];
@@ -395,6 +425,8 @@ final class SeoFeaturePages
     {
         [$min, $max] = StudioFacts::cloningRange() ?? [0, 0];
         $range = $min === $max ? (string) $max : $min.'–'.$max;
+        // Only while a cloned voice can be a dialogue's speaker (never said of a designed voice alone).
+        $inDialogue = StudioFacts::ownDialogueVoices()['cloned'];
 
         if ($ar) {
             return [
@@ -417,6 +449,7 @@ final class SeoFeaturePages
                 'faqs' => [
                     ['question' => 'ماذا أحتاج لاستنساخ صوتي؟', 'answer' => 'عينة قصيرة من صوتك وجملة موافقة تسجلها بنفسك.'],
                     ['question' => 'هل يتكلم الصوت المستنسخ بلهجات أخرى؟', 'answer' => 'نعم، تستخدمه باللهجة التي تختارها عند الإنشاء.'],
+                    ...($inDialogue ? [['question' => 'هل يمكن استخدام صوتي المستنسخ في حوار؟', 'answer' => 'نعم، اختره صوتاً لأي من المتحدثين في وضع الحوار، ولكل متحدث لهجته، في الباقات التي تشمل الحوار.']] : []),
                     ['question' => 'كم صوتاً يمكنني استنساخه؟', 'answer' => ($min === $max ? StudioFacts::arabicCount($max, 'صوت', 'أصوات', 'صوتاً') : 'من '.$min.' إلى '.StudioFacts::arabicCount($max, 'صوت', 'أصوات', 'صوتاً')).' حسب الباقة.'],
                     ['question' => 'هل يمكن استنساخ صوت شخص آخر؟', 'answer' => 'لا، يتطلب الاستنساخ جملة موافقة بصوت صاحب الصوت نفسه.'],
                 ],
@@ -445,11 +478,198 @@ final class SeoFeaturePages
             'faqs' => [
                 ['question' => 'What do I need to clone my voice?', 'answer' => 'A short sample of your voice and a consent line you record yourself.'],
                 ['question' => 'Does the cloned voice speak other dialects?', 'answer' => 'Yes. You use it in the dialect you choose when you generate.'],
+                ...($inDialogue ? [['question' => 'Can I use my cloned voice in a dialogue?', 'answer' => 'Yes. Choose it as the voice of either speaker in dialogue mode, each speaker with their own dialect, on the plans that include dialogue.']] : []),
                 ['question' => 'How many voices can I clone?', 'answer' => $range.' voices, depending on the plan.'],
                 ['question' => 'Can I clone someone else\'s voice?', 'answer' => 'No. Cloning needs a consent line spoken by the owner of the voice.'],
             ],
             'cta_title' => 'Make your digital voice',
             'cta_body' => 'Create your account and record your voice once.',
+        ];
+    }
+
+    /**
+     * Saved pronunciations («النُطق»): how a name, a brand or a term is said in every new voice.
+     *
+     * @return array<string, mixed>
+     */
+    private static function pronunciationContent(bool $ar): array
+    {
+        $limit = Pronunciations::LIMIT;
+        $dialects = StudioFacts::arabicDialects();
+        $accents = StudioFacts::englishAccents();
+        $voices = StudioFacts::voices();
+        $button = (string) trans('ui.dashboard.pron.button', [], $ar ? 'ar' : 'en');
+
+        if ($ar) {
+            return [
+                'facts' => [[$limit, 'كلمة تحفظها'], [$dialects, 'لهجة عربية'], [$accents, 'لكنة إنجليزية'], [$voices, 'صوتاً']],
+                'intro' => 'اسم شخص أو علامة تجارية أو مصطلح لا يُنطق كما تريد؟ اختر الكلمة من نصك، وشكّل حروفها أو اكتبها كما تُسمع، واحفظها مرة واحدة. بعدها ينطقها كل صوت جديد كما حددتها، دون أن تغيّر نصك.',
+                'highlights_title' => 'كيف يعمل',
+                'highlights_intro' => 'من زر «'.$button.'» فوق النص في الاستوديو.',
+                'highlights' => [
+                    ['title' => 'اختر الكلمة من نصك', 'body' => 'تظهر كلمات نصك جاهزة للاختيار، ويمكنك كتابة أي كلمة أخرى.'],
+                    ['title' => 'شكّل حروفها', 'body' => 'ضع الفتحة أو الضمة أو الكسرة أو السكون أو الشدّة على كل حرف: «علم» تصبح عِلْم أو عَلَم أو عَلِمَ.'],
+                    ['title' => 'أو اكتبها كما تُسمع', 'body' => 'للأسماء الأجنبية والاختصارات والكلمات الإنجليزية، اكتب الكلمة بالحروف التي تُسمع بها.'],
+                    ['title' => 'احفظها مرة واحدة', 'body' => 'تبقى في قائمتك، حتى '.$limit.' كلمة، وتُطبَّق على كل صوت جديد في الاستوديو وإضافة المتصفح وواجهة المطورين.'],
+                ],
+                'use_cases_title' => 'أين تستخدمه',
+                'use_cases_intro' => 'حيث يجب أن تُقال الكلمة بشكل واحد كل مرة.',
+                'use_cases' => [
+                    ['title' => 'أسماء الأشخاص والأماكن', 'body' => 'يُنطق الاسم كما ينطقه أصحابه في كل تسجيل.'],
+                    ['title' => 'العلامات التجارية والمنتجات', 'body' => 'اسم علامتك التجارية بالنُطق نفسه في كل إعلان ورسالة صوتية.'],
+                    ['title' => 'المصطلحات والاختصارات', 'body' => 'مصطلحات الطب والتقنية والتعليم تُقال كما يعرفها جمهورك.'],
+                    ['title' => 'كلمات تُقرأ بأكثر من طريقة', 'body' => 'الكلمة المحفوظة تُقال بنُطق واحد في كل نصوصك. وإن احتجت قراءتها الأخرى مرة، شكّلها في النص نفسه، فتشكيل النص هو المعتمد.'],
+                ],
+                'faqs' => [
+                    ['question' => 'كيف أغيّر نُطق كلمة في تحويل النص إلى صوت؟', 'answer' => 'افتح «'.$button.'» فوق النص في الاستوديو، واختر الكلمة، ثم شكّل حروفها أو اكتبها كما تُسمع، واحفظ. تُقال هكذا في كل صوت جديد.'],
+                    ['question' => 'هل يجب أن أشكّل النص كله؟', 'answer' => 'لا. يقرأ الصوت النص دون تشكيل، وتشكّل فقط الكلمة التي تريد تحديد نُطقها.'],
+                    ['question' => 'هل يعمل مع اللهجات العربية؟', 'answer' => 'نعم، مع كل اللهجات والفصحى. وفي اللهجات العامية لا تُنطق حركة الحرف الأخير عادةً، فشكّل الحروف التي قبله.'],
+                    ['question' => 'وماذا عن الكلمة حين يتصل بها حرف، مثل «وكريم»؟', 'answer' => 'حين تظهر الكلمة في نصك متصلة بحرف قبلها، مثل «وكريم» أو «لكريم»، يظهر عند الحفظ خيار لتُقال هي أيضاً بالنُطق نفسه.'],
+                    ['question' => 'هل يعمل مع الكلمات الإنجليزية؟', 'answer' => 'نعم. اكتب الكلمة كما تُسمع، مثل reed أو red لكلمة read. يُطبَّق ذلك على كل read في نصوصك، فإن أردت موضعاً واحداً فقط، غيّر كتابتها في النص نفسه.'],
+                    ['question' => 'هل يستهلك الحفظ رصيداً؟', 'answer' => 'لا. الحفظ لا يستهلك أي رصيد، ويُحسب الرصيد على الصوت الذي تنشئه فقط.'],
+                    ['question' => 'هل تتغير الأصوات التي أنشأتها من قبل؟', 'answer' => 'لا، تبقى كما هي. الكلمات المحفوظة تُطبَّق على الأصوات الجديدة، ويمكنك تعديل أي كلمة أو حذفها في أي وقت.'],
+                    ['question' => 'هل يتوفر في واجهة المطورين؟', 'answer' => 'نعم. القائمة نفسها تُطبَّق على الأصوات التي تُنشأ عبر واجهة المطورين، ومن خلالها يمكنك أيضاً عرض الكلمات وحفظها وحذفها، في الباقات التي تشمل واجهة المطورين.'],
+                ],
+                'cta_title' => 'اجعل كل اسم يُقال كما تريد',
+                'cta_body' => 'أنشئ حسابك واحفظ أول كلمة بنُطقها الصحيح.',
+            ];
+        }
+
+        return [
+            'facts' => [[$limit, 'words you can save'], [$dialects, 'Arabic dialects'], [$accents, 'English accents'], [$voices, 'voices']],
+            'intro' => 'A person\'s name, a brand or a term not said the way you want? Pick the word in your text, mark its letters or write it the way it sounds, and save it once. From then on every new voice says it your way, with no change to your script.',
+            'highlights_title' => 'How it works',
+            'highlights_intro' => 'From the '.$button.' button above the text in the studio.',
+            'highlights' => [
+                ['title' => 'Pick the word in your text', 'body' => 'The words of your script are ready to choose from, and you can type any other word.'],
+                ['title' => 'Mark its letters', 'body' => 'For Arabic, put the vowel mark you want on each letter, so «علم» becomes عِلْم (knowledge), عَلَم (flag) or عَلِمَ (he knew).'],
+                ['title' => 'Or write it the way it sounds', 'body' => 'For English words, foreign names and abbreviations, spell the word as it should be heard, such as "reed" or "red" for "read".'],
+                ['title' => 'Save it once', 'body' => 'It stays on your list, up to '.$limit.' words, and applies to every new voice in the studio, the browser extension and the developer API.'],
+            ],
+            'use_cases_title' => 'Where it is used',
+            'use_cases_intro' => 'Wherever a word has to be said the same way every time.',
+            'use_cases' => [
+                ['title' => 'Names of people and places', 'body' => 'A name said the way its owner says it, in every recording.'],
+                ['title' => 'Brands and products', 'body' => 'Your brand name with one pronunciation in every ad and voice message.'],
+                ['title' => 'Terms and abbreviations', 'body' => 'Medical, technical and teaching terms said the way your audience knows them.'],
+                ['title' => 'Words with more than one reading', 'body' => 'A saved word is said one way in all your texts. When you need its other reading once, mark it in the text itself: the marks in the text win.'],
+            ],
+            'faqs' => [
+                ['question' => 'How do I change how text to speech says a word?', 'answer' => 'Open '.$button.' above the text in the studio, pick the word, mark its letters or write it the way it sounds, and save. It is said that way in every new voice.'],
+                ['question' => 'Do I have to add vowel marks to the whole Arabic text?', 'answer' => 'No. The voice reads Arabic without marks, and you mark only the word whose reading you want to set.'],
+                ['question' => 'Does it work in Arabic dialects?', 'answer' => 'Yes, in every dialect and in Modern Standard Arabic. Spoken dialects do not usually say the vowel on a word\'s last letter, so mark the letters before it.'],
+                ['question' => 'What about an Arabic word with a letter joined to its front?', 'answer' => 'When your text has the word with a letter joined to it, such as «وكريم» (and Karim) or «لكريم» (for Karim), an option appears as you save so that these are said the same way too.'],
+                ['question' => 'Does it work for English words?', 'answer' => 'Yes. Write the word the way it sounds, such as "reed" or "red" for "read". It applies to every "read" in your texts, so when you mean only one of them, change its spelling in the text instead.'],
+                ['question' => 'Does saving a word use credits?', 'answer' => 'No. Saving uses no credits; only the audio you generate does.'],
+                ['question' => 'Do the voices I already made change?', 'answer' => 'No, they stay as they are. Saved words apply to new voices, and you can change or delete a word at any time.'],
+                ['question' => 'Is it in the developer API?', 'answer' => 'Yes. The same list applies to speech made with the API, where you can also list, save and delete words, on the plans that include the API.'],
+            ],
+            'cta_title' => 'Have every name said your way',
+            'cta_body' => 'Create your account and save your first word with the right pronunciation.',
+        ];
+    }
+
+    /**
+     * Voice Design: a new voice made from a written description. Its own words only: a designed
+     * voice keeps the accent it was designed with, lives in the studio, and is always an adult's.
+     *
+     * @return array<string, mixed>
+     */
+    private static function voiceDesignContent(bool $ar): array
+    {
+        $locale = $ar ? 'ar' : 'en';
+        $say = fn (string $key): string => (string) trans('voice_design.'.$key, [], $locale);
+        $takes = VoiceDesign::takes();
+        $letters = number_format(VoiceDesign::MAX_DESCRIPTION);
+        $emotions = StudioFacts::emotions();
+        $styles = StudioFacts::styles();
+        $plans = StudioFacts::voiceDesignPlans($locale);
+        $hours = intdiv(VoiceDesignService::DRAFT_MINUTES, 60);
+        // A plan without a limit counts nothing.
+        $counted = StudioFacts::voiceDesignCounted();
+        // Each only while it is open to everyone and on a plan on sale.
+        $cloning = StudioFacts::cloning() && VoiceCloningService::isEnabled()
+            && VoiceCloningAccess::audience() === VoiceCloningAccess::AUDIENCE_EVERYONE;
+        $inDialogue = StudioFacts::ownDialogueVoices()['designed'];
+
+        if ($ar) {
+            $listen = $takes === 1
+                ? 'يقول الصوت الجملة التي تكتبها أنت، أو جملة من منصة إسمع تناسب الشخصية.'
+                : 'تحصل على '.($takes === 2 ? 'نسختين تقولان' : StudioFacts::arabicCount($takes, 'نسخة', 'نسخ', 'نسخة').' تقول').' الجملة نفسها، وكل نسخة صوت مستقل. النسخة الأولى هي الأقرب إلى وصفك.';
+
+            return [
+                'facts' => [
+                    ...($takes > 2 ? [[$takes, 'نسخ لكل وصف']] : []), [$letters, 'حرف للوصف'], [$emotions, 'شعوراً'], [$styles, 'أسلوب أداء'],
+                ],
+                'intro' => 'صِف الصوت الذي تتخيله: العمر والنبرة واللهجة والطبع، فتصنع منصة إسمع من وصفك صوتاً جديداً يتكلم بالعربية أو بالإنجليزية، تحتفظ به وتستخدمه في الاستوديو لأي نص تكتبه، بلا تسجيل ولا مؤدٍّ صوتي.',
+                'highlights_title' => 'كيف يعمل',
+                'highlights_intro' => 'من قسم «'.$say('nav').'» في لوحة التحكم.',
+                'highlights' => [
+                    ['title' => 'صِف الصوت', 'body' => 'جملة أو جملتان تكفيان. ويمكنك كتابة فكرة قصيرة والضغط على «'.$say('write_for_me').'» لتتحول إلى وصف كامل.'],
+                    ['title' => 'اضبطه', 'body' => 'اختر اللغة والجنس، وحدد قوة الصوت والإيقاع كما تريد.'],
+                    ['title' => $takes === 1 ? 'استمع إليه' : 'استمع وقارن', 'body' => $listen],
+                    ['title' => 'احتفظ به واستخدمه', 'body' => 'سمِّ الصوت واحفظه، فيظهر في قائمة أصواتك في الاستوديو، وتختار له الشعور وأسلوب الأداء كأي صوت آخر.'],
+                ],
+                'use_cases_title' => 'أين تستخدمه',
+                'use_cases_intro' => 'حين لا تجد الصوت الذي في خيالك.',
+                'use_cases' => [
+                    ['title' => 'شخصيات القصص والرسوم المتحركة', 'body' => 'جدّة حنون أو قرصان غاضب أو غول من حكايات الصحراء، لكل شخصية صوتها.'],
+                    ['title' => 'الكتب الصوتية والوثائقيات', 'body' => 'راوٍ بالنبرة والإيقاع اللذين يناسبان كتابك أو فيلمك.'],
+                    ['title' => 'الإعلانات والعلامات التجارية', 'body' => 'صوت من تصميمك تعود إليه في كل إعلان.'],
+                    ['title' => 'الألعاب', 'body' => 'أصوات مميزة لشخصيات بالغة، من أبطال اللعبة إلى خصومهم، دون جلسات تسجيل.'],
+                ],
+                'faqs' => [
+                    ['question' => 'كيف أصمّم صوتاً بالذكاء الاصطناعي من وصف؟', 'answer' => 'افتح «'.$say('nav').'» في لوحة التحكم، واكتب وصف الصوت، واختر اللغة، ثم اضغط «'.$say('design_button').'». استمع إلى النتيجة واحتفظ بما يعجبك.'],
+                    ['question' => 'كيف أكتب وصفاً جيداً؟', 'answer' => 'قل من هو (العمر والجنس والشخصية)، وصِف الصوت نفسه (عميق أو مشرق، ناعم أو خشن)، وسمِّ اللهجة، وأضف الطبع والإيقاع. مثال: «'.$say('examples.cairo_grandma.description').'»'],
+                    ['question' => 'هل يتكلم الصوت المصمَّم باللهجات العربية؟', 'answer' => 'نعم. اذكر اللهجة في الوصف، مثل المصرية أو الخليجية أو الشامية أو الفصحى. ويبقى الصوت باللهجة التي صُمم بها، فإن أردت لهجة أخرى فصمّم لها صوتاً آخر.'],
+                    ...($cloning ? [['question' => 'ما الفرق بين تصميم الصوت واستنساخ الصوت؟', 'answer' => 'التصميم يصنع صوتاً جديداً من وصف مكتوب، ولا يحتاج إلى تسجيل. أما الاستنساخ فيصنع نسخة من صوتك أنت، من تسجيل قصير وجملة موافقة بصوتك.']] : []),
+                    ...($inDialogue ? [['question' => 'هل يمكن استخدام الصوت المصمَّم في حوار؟', 'answer' => 'نعم، يمكن أن يتكلم به أي من المتحدثين في وضع الحوار، في الباقات التي تشمل الحوار وتصميم الصوت.']] : []),
+                    ['question' => 'أي الباقات تشمل تصميم الصوت؟', 'answer' => 'يتوفر تصميم الصوت في: '.implode('، ', $plans).'.'.($counted ? ' في الباقات ذات العدد المحدد، يُحسب كل صوت تحتفظ به، حتى لو حذفته لاحقاً.' : '').' أما النسخ التي لا تحتفظ بها فلا تُحسب، وتُحذف بعد نحو '.($hours === 2 ? 'ساعتين' : StudioFacts::arabicCount($hours, 'ساعة', 'ساعات', 'ساعة')).'.'],
+                    ['question' => 'هل يستهلك التصميم رصيداً؟', 'answer' => 'نعم. تُحسب كل نسخة من رصيدك بطول الجملة، وترى التكلفة التقديرية قبل أن تبدأ. ولا يُخصم إلا مقابل النسخ التي تصل.'],
+                    ['question' => 'هل يمكن تصميم صوت طفل أو صوت شخص معروف؟', 'answer' => 'لا. لا يمكن تصميم أصوات الأطفال ولا تقليد أشخاص حقيقيين. صِف شخصية بالغة بكلماتك.'],
+                ],
+                'cta_title' => 'صِف الصوت الذي في خيالك',
+                'cta_body' => 'أنشئ حسابك واكتب أول وصف.',
+            ];
+        }
+
+        $listen = $takes === 1
+            ? 'The take speaks the line you write, or one Listen writes to suit the character.'
+            : 'You get '.$takes.' takes saying the same line, each a voice of its own. The first follows your description most closely.';
+
+        return [
+            'facts' => [
+                ...($takes > 1 ? [[$takes, 'takes for each description']] : []), [$letters, 'characters to describe it'], [$emotions, 'emotions'], [$styles, 'performance styles'],
+            ],
+            'intro' => 'Write what the voice in your head sounds like: its age, tone, accent and attitude. Listen turns that into a new voice that speaks Arabic or English, for you to keep and use in the studio for anything you write. No recording and no voice actor.',
+            'highlights_title' => 'How it works',
+            'highlights_intro' => 'From the '.$say('nav').' section of your dashboard.',
+            'highlights' => [
+                ['title' => 'Describe the voice', 'body' => 'One or two sentences is plenty. Or type a short idea and press "'.$say('write_for_me').'" to have it written out in full.'],
+                ['title' => 'Shape it', 'body' => 'Choose the language and gender, then set how powerful and how fast the voice should be.'],
+                ['title' => $takes === 1 ? 'Listen to it' : 'Listen and compare', 'body' => $listen],
+                ['title' => 'Keep it and use it', 'body' => 'Name the voice and save it. It joins your voice list in the studio, where you choose its emotion and performance style as with any other voice.'],
+            ],
+            'use_cases_title' => 'Where it is used',
+            'use_cases_intro' => 'When no ready-made voice is the one you imagine.',
+            'use_cases' => [
+                ['title' => 'Characters for stories and animation', 'body' => 'A warm grandmother, an angry pirate, an ogre under a bridge: each with a voice of its own.'],
+                ['title' => 'Audiobooks and documentaries', 'body' => 'A narrator with the tone and pace your book or film needs.'],
+                ['title' => 'Ads and brands', 'body' => 'A voice of your own design to come back to in every ad.'],
+                ['title' => 'Games', 'body' => 'Distinct voices for grown-up heroes and villains, with no recording sessions.'],
+            ],
+            'faqs' => [
+                ['question' => 'How do I create an AI voice from a description?', 'answer' => 'Open '.$say('nav').' in your dashboard, describe the voice, choose its language and press "'.$say('design_button').'". Listen to the result and keep what you like.'],
+                ['question' => 'What makes a good voice description?', 'answer' => 'Say who they are (age, gender, character), describe the sound (deep or bright, smooth or gravelly), name the accent, and add the attitude and pace. For example: "'.$say('examples.southern_woman.description').'"'],
+                ['question' => 'Can a designed voice speak Arabic dialects?', 'answer' => 'Yes. Name the dialect in the description, such as Egyptian, Gulf, Levantine or Modern Standard Arabic. The voice keeps the accent it was designed with, so design another voice for another accent.'],
+                ...($cloning ? [['question' => 'What is the difference between voice design and voice cloning?', 'answer' => 'Voice design makes a new voice from a written description and needs no recording. Voice cloning makes a copy of your own voice, from a short recording and a consent line you speak.']] : []),
+                ...($inDialogue ? [['question' => 'Can I use a designed voice in a dialogue?', 'answer' => 'Yes. Either speaker can have one in dialogue mode, on the plans that include both dialogue and Voice Design.']] : []),
+                ['question' => 'Which plans include Voice Design?', 'answer' => 'Voice Design is included in: '.implode(', ', $plans).'.'.($counted ? ' On plans with a set number of voices, every voice you keep counts, even if you delete it later.' : '').' Takes you do not keep are not counted, and are deleted after about '.($hours === 2 ? 'two' : $hours).' hours.'],
+                ['question' => 'Does designing a voice use credits?', 'answer' => 'Yes. Each take is charged for the length of the line, and you see an estimate before you start. Only takes that arrive are charged.'],
+                ['question' => 'Can I design a child\'s voice or a famous person\'s?', 'answer' => 'No. Voices of children and of real people cannot be designed. Describe an adult character in your own words.'],
+            ],
+            'cta_title' => 'Describe the voice you have in mind',
+            'cta_body' => 'Create your account and write your first description.',
         ];
     }
 }

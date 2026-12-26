@@ -161,6 +161,16 @@ class AudioGeneration extends Model
         }
     }
 
+    /** Who speaks a dialogue, by the names in its script: "Sultan + Noura"; null when it is not one. */
+    public function dialogueNames(): ?string
+    {
+        $names = $this->is_dialogue
+            ? array_filter(array_map(fn (mixed $speaker): string => trim((string) data_get($speaker, 'name')), (array) data_get($this->dialogue_metadata, 'speakers', [])))
+            : [];
+
+        return $names === [] ? null : implode(' + ', $names);
+    }
+
     /**
      * Everything the voice was made with, for the studio's "reuse" (the page then keeps
      * only what the member's plan has today: DashboardController::reuseForPlan).
@@ -179,8 +189,8 @@ class AudioGeneration extends Model
         }
 
         $voiceMeta = VoiceCatalog::voiceMeta($voiceName);
-        // A cloned voice is picked in the studio by its own name (cloned_12).
-        $voiceKey = $snapshot['voice_key'] ?? (is_array($voiceMeta) ? ($voiceMeta['key'] ?? null) : (str_starts_with($voiceName, 'cloned_') ? $voiceName : null));
+        // A cloned or designed voice is picked in the studio by its own name (cloned_12, designed_3).
+        $voiceKey = $snapshot['voice_key'] ?? (is_array($voiceMeta) ? ($voiceMeta['key'] ?? null) : (str_starts_with($voiceName, 'cloned_') || DesignedVoice::isKey($voiceName) ? $voiceName : null));
         $common = [
             'voice_name' => $voiceName,
             'voice_key' => $voiceKey,

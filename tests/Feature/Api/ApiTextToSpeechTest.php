@@ -300,7 +300,8 @@ class ApiTextToSpeechTest extends TestCase
         $this->assertApiError($speak(['dialogue' => ['speakers' => [1 => ['voice_id' => 'voice_999999']]]]), 422, 'invalid_dialogue', 'invalid_request_error', 'dialogue.speakers.1.voice_id');
         $this->assertApiError($speak(['dialogue' => ['speakers' => [1 => ['voice_id' => self::voiceId($arabic)]]]]), 422, 'invalid_dialogue', null, 'dialogue.speakers.1.voice_id');
         $this->assertApiError($speak(['text' => 'Nobody is named in this text.']), 422, 'invalid_dialogue', null, 'text');
-        $this->assertApiError($speak(['text' => "Sara: ".str_repeat('a', 2600)]), 422, 'text_too_long', null, 'text')
+        $this->assertApiError($speak(['text' => 'Sara: Omar never answers.']), 422, 'invalid_dialogue', null, 'text');
+        $this->assertApiError($speak(['text' => "Omar: Go on.\nSara: ".str_repeat('a', 2600)]), 422, 'text_too_long', null, 'text')
             ->assertJsonPath('error.max_characters', 2500);
         $this->assertApiError($this->speak($plain, $maya, [
             'text' => 'Sara: Alone.',

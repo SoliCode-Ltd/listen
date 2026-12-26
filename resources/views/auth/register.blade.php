@@ -692,6 +692,8 @@
 
         <form class="form-grid" method="POST" action="{{ route('register.submit') }}">
           @csrf
+          {{-- Filled by the script below once a person uses the form (App\Support\Auth\SignUpGuard). --}}
+          <input type="hidden" name="{{ \App\Support\Auth\SignUpGuard::FIELD }}" value="" data-sign-up-ready="{{ \App\Support\Auth\SignUpGuard::draw(request()) }}">
           <div>
             <label for="name">{{ __('ui.auth.name') }}</label>
             <input type="text" id="name" name="name" value="{{ old('name') }}" required autocomplete="name">
@@ -736,6 +738,21 @@
     'contact_prompt' => __('ui.auth.blocked_notice_contact_prompt'),
     'email' => 'help@listenai.studio',
   ])
+  <script>
+    /* Tells the server the sign-up form was filled in a browser (App\Support\Auth\SignUpGuard): on the
+       first key, touch or click in the form, and again on sending, the hidden field takes the
+       value the form was drawn with, turned round. */
+    (function () {
+      var field = document.querySelector('input[data-sign-up-ready]');
+      if (!field || !field.form) return;
+      function ready() {
+        field.value = String(field.getAttribute('data-sign-up-ready') || '').split('').reverse().join('');
+      }
+      ['keydown', 'pointerdown', 'touchstart', 'mousedown', 'input', 'change', 'submit'].forEach(function (name) {
+        field.form.addEventListener(name, ready, true);
+      });
+    })();
+  </script>
   <script>
     /* The eye in the password field: shows what was typed, and hides it again. */
     document.addEventListener('click', function (event) {

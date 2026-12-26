@@ -12,6 +12,8 @@ return [
         'voices' => 'See the voices and options on your plan',
         'history' => 'See your recordings',
         'account' => 'See your plan and the credits you have left',
+        // Only for a member who has saved pronunciations (the «النطق» button).
+        'pronunciations' => 'See your saved pronunciations, and save how a word is said in your new voices',
     ],
     'cannot' => 'It cannot see your password or payment details, and it cannot delete anything.',
     'manage' => 'You can disconnect it at any time in your dashboard, under Developer API.',

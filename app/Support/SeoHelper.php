@@ -4,13 +4,17 @@ namespace App\Support;
 
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Models\User;
 use App\Support\Agents\AgentAccess;
 use App\Support\Agents\HouseAgent;
 use App\Support\InApp\InApp;
+use App\Support\Ratings\ListenRatings;
 use App\Support\WhatsApp\WhatsAppAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
+use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
 class SeoHelper
 {
@@ -215,12 +219,13 @@ class SeoHelper
                 'sitemap_priority' => 0.9,
                 'sitemap_change_frequency' => 'weekly',
             ],
+            // The old demo page's address, which only leads on to the dashboard: here so that it stays out
+            // of the sitemap, where the owner's own lines may still name it. Nothing to edit in the admin.
             'demo' => [
-                'label' => 'Demo',
-                'title' => 'Demo',
-                'title_key' => 'ui.seo.demo_title',
-                'description' => 'Try Listen text to speech online and hear instant voice previews in multiple languages.',
-                'description_key' => 'ui.seo.demo_description',
+                'label' => 'Old demo address',
+                'title' => 'Studio',
+                'description' => 'Turn text into speech in the studio.',
+                'generated' => true,
                 'robots' => 'noindex,nofollow,noarchive,nosnippet',
                 'path' => '/demo',
                 'localized' => true,
@@ -422,7 +427,7 @@ class SeoHelper
                     'faqs' => [
                         ['question' => 'What is AI text to speech used for?', 'answer' => 'Teams use AI text to speech to convert written content into spoken audio for products, marketing, support, and training.'],
                         ['question' => 'Which languages does Listen speak?', 'answer' => 'Arabic, in Fusha and '.DialectCounts::arabic().'+ regional accents, and English in more than '.DialectCounts::english().' accents, from American and British to English with a Spanish, French or Arabic accent.'],
-                        ['question' => 'Can I test before I commit to a paid plan?', 'answer' => 'Yes. New members can try the voices once in the demo before choosing a plan.'],
+                        ['question' => 'Can I test before I commit to a paid plan?', 'answer' => 'Yes. New members get one-time free characters to try the voices before choosing a plan.'],
                         ['question' => 'Who is this page for?', 'answer' => 'It is ideal for creators, startups, product teams, agencies, and organizations that publish multilingual audio content.'],
                     ],
                     'cta_title' => 'Start generating production-ready audio',
@@ -452,7 +457,7 @@ class SeoHelper
                     'faqs' => [
                         ['question' => 'في ماذا يُستخدم تحويل النص إلى صوت بالذكاء الاصطناعي؟', 'answer' => 'يُستخدم لتحويل المحتوى المكتوب إلى صوت في المنتجات، والتسويق، والدعم، والتدريب، وتجارب الوصول الرقمي.'],
                         ['question' => 'ما اللغات التي تتحدث بها منصة إسمع؟', 'answer' => 'العربية بالفصحى وبـ'.DialectCounts::arabic().' لكنة محلية، والإنجليزية بأكثر من '.DialectCounts::english().' لكنة، من الأمريكية والبريطانية إلى الإنجليزية بلكنة إسبانية أو فرنسية أو عربية.'],
-                        ['question' => 'هل يمكن التجربة قبل الاشتراك المدفوع؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي قبل اختيار الباقة.'],
+                        ['question' => 'هل يمكن التجربة قبل الاشتراك المدفوع؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات قبل اختيار الباقة.'],
                         ['question' => 'لمن تناسب هذه الصفحة؟', 'answer' => 'تناسب صناع المحتوى، والشركات الناشئة، وفرق المنتجات، والجهات التعليمية، والفرق التي تعمل بلغتين.'],
                     ],
                     'cta_title' => 'ابدأ إنتاج صوت جاهز للنشر',
@@ -485,7 +490,7 @@ class SeoHelper
                         ['question' => 'What does an AI voice generator do?', 'answer' => 'It converts written scripts into spoken audio that can be used in media, product experiences, onboarding, and operations.'],
                         ['question' => 'Why use Listen instead of generic tools?', 'answer' => 'Listen focuses on premium Arabic and English output, production-ready speed, and a workflow built for teams.'],
                         ['question' => 'Can I use this for marketing content?', 'answer' => 'Yes. It is built for ads, explainers, social campaigns, and landing page media.'],
-                        ['question' => 'Can this connect with the rest of the product flow?', 'answer' => 'Yes. It fits naturally with the demo path, pricing journey, dashboard, and browser extension experience.'],
+                        ['question' => 'Can this connect with the rest of the product flow?', 'answer' => 'Yes. It fits naturally with the pricing page, dashboard, and browser extension experience.'],
                     ],
                     'cta_title' => 'Generate your next campaign voiceover faster',
                     'cta_body' => 'Start with Listen and produce premium AI voice content without slowing your release cycle.',
@@ -515,7 +520,7 @@ class SeoHelper
                         ['question' => 'ما وظيفة مولد الأصوات بالذكاء الاصطناعي؟', 'answer' => 'يحوّل النصوص المكتوبة إلى صوت قابل للاستخدام في الفيديوهات والمنتجات والتدريب والمحتوى التشغيلي.'],
                         ['question' => 'لماذا أستخدم منصة إسمع بدلاً من الأدوات العامة؟', 'answer' => 'لأن منصة إسمع تركّز على جودة عربية وإنجليزية مرتفعة وسير عمل مناسب للتشغيل الحقيقي داخل الفرق.'],
                         ['question' => 'هل يصلح للمحتوى التسويقي؟', 'answer' => 'نعم، مناسب للإعلانات، وفيديوهات الشرح، والمحتوى الاجتماعي، وصفحات الهبوط.'],
-                        ['question' => 'هل يتكامل مع باقي مسار المنتج؟', 'answer' => 'نعم، يرتبط بشكل طبيعي بمسار الديمو والأسعار ولوحة التحكم وصفحة إضافة المتصفح.'],
+                        ['question' => 'هل يتكامل مع باقي مسار المنتج؟', 'answer' => 'نعم، يرتبط بشكل طبيعي بصفحة الأسعار ولوحة التحكم وصفحة إضافة المتصفح.'],
                     ],
                     'cta_title' => 'أنشئ الصوت التالي لحملتك بسرعة أكبر',
                     'cta_body' => 'ابدأ مع منصة إسمع وأنشئ مخرجات صوتية احترافية دون تعطيل سرعة التنفيذ داخل فريقك.',
@@ -547,7 +552,7 @@ class SeoHelper
                         ['question' => 'Is this page focused on Arabic audio generation?', 'answer' => 'Yes. This page targets Arabic text to speech use cases where quality and production reliability matter.'],
                         ['question' => 'Can Listen also support English?', 'answer' => 'Yes. Listen supports both Arabic and English, while this page is focused on Arabic-first intent.'],
                         ['question' => 'Who benefits most from Arabic text to speech?', 'answer' => 'Product teams, educators, media creators, customer-support teams, and businesses serving Arabic-speaking audiences.'],
-                        ['question' => 'Can I compare plans before starting?', 'answer' => 'Yes. You can review pricing, try the demo flow, and choose the plan that fits your usage volume.'],
+                        ['question' => 'Can I compare plans before starting?', 'answer' => 'Yes. You can review pricing, try the voices with one-time free characters, and choose the plan that fits your usage volume.'],
                     ],
                     'cta_title' => 'Launch Arabic voice content with confidence',
                     'cta_body' => 'Use Listen to transform written Arabic into premium voice output for products, content, and customer communication.',
@@ -577,7 +582,7 @@ class SeoHelper
                         ['question' => 'كيف أحول نص عربي إلى صوت؟', 'answer' => 'أنشئ حساباً واختر باقة مدفوعة، الصق النص، اختر الصوت واللهجة، ثم اضغط توليد وحمّل الملف بصيغة MP3.'],
                         ['question' => 'هل يدعم التشكيل والنص غير المشكول؟', 'answer' => 'نعم، يقرأ النص المشكول وغير المشكول. إضافة التشكيل على الكلمات الملتبسة تساعد على نطق أدق.'],
                         ['question' => 'هل يمكن تحويل النص إلى صوت باللهجة السعودية أو المصرية أو المغربية؟', 'answer' => 'نعم، اختر اللهجة من الاستوديو: لهجات الخليج (السعودية بلكناتها، الإماراتية، الكويتية، القطرية، البحرينية، العُمانية)، والشام، ومصر والسودان، والعراق واليمن، والمغرب العربي.'],
-                        ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي، ثم تختار الباقة التي تناسب الرصيد الذي تحتاجه.'],
+                        ['question' => 'هل يمكن التجربة قبل الاشتراك؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات، ثم تختار الباقة التي تناسب الرصيد الذي تحتاجه.'],
                     ],
                     'cta_title' => 'حوّل نصك العربي إلى صوت الآن',
                     'cta_body' => 'أنشئ حسابك واسمع نصك بصوت عربي طبيعي خلال ثوانٍ.',
@@ -606,7 +611,7 @@ class SeoHelper
                     ],
                     'faq_title' => 'Frequently asked questions',
                     'faqs' => [
-                        ['question' => 'Can I try Listen before I pay?', 'answer' => 'Yes. New members can try the voices once in the demo. Plans add monthly credits, premium voices, dialects, accents and emotions.'],
+                        ['question' => 'Can I try Listen before I pay?', 'answer' => 'Yes. New members get one-time free characters to try the voices. Plans add monthly credits, premium voices, dialects, accents and emotions.'],
                         ['question' => 'How do I convert text to speech?', 'answer' => 'Sign up and choose a paid plan, paste your text, pick a language, voice and dialect, then generate and download the MP3.'],
                         ['question' => 'Which languages are supported?', 'answer' => 'Arabic, including Modern Standard Arabic and dialects from Egypt, the Gulf, the Levant, Iraq, Yemen, Sudan and the Maghreb, and English in more than '.DialectCounts::english().' accents.'],
                         ['question' => 'Can I read web pages aloud?', 'answer' => 'Yes. The Listen Reader Chrome extension reads selected text on any page.'],
@@ -636,7 +641,7 @@ class SeoHelper
                     ],
                     'faq_title' => 'الأسئلة الشائعة',
                     'faqs' => [
-                        ['question' => 'هل يمكن تجربة منصة إسمع قبل الدفع؟', 'answer' => 'نعم، يمكن للأعضاء الجدد تجربة الأصوات مرة واحدة في العرض التجريبي. الباقات تضيف رصيداً شهرياً وأصواتاً مميزة ولهجات ولكنات ومشاعر.'],
+                        ['question' => 'هل يمكن تجربة منصة إسمع قبل الدفع؟', 'answer' => 'نعم، يحصل الأعضاء الجدد على أحرف مجانية لمرة واحدة لتجربة الأصوات. الباقات تضيف رصيداً شهرياً وأصواتاً مميزة ولهجات ولكنات ومشاعر.'],
                         ['question' => 'كيف أحول الكتابة إلى صوت؟', 'answer' => 'سجّل حساباً واختر باقة مدفوعة، الصق النص، اختر اللغة والصوت واللهجة، ثم اضغط توليد وحمّل ملف MP3.'],
                         ['question' => 'ما اللغات المدعومة؟', 'answer' => 'العربية بالفصحى ولهجات مصر والخليج والشام والعراق واليمن والسودان والمغرب العربي، والإنجليزية بأكثر من '.DialectCounts::english().' لكنة.'],
                         ['question' => 'هل يمكن قراءة صفحات الويب بصوت عالٍ؟', 'answer' => 'نعم، إضافة إسمع لمتصفح كروم تقرأ أي نص تحدده على أي صفحة.'],
@@ -830,7 +835,7 @@ class SeoHelper
      */
     public const SITEMAP_CACHE = 'seo.sitemap_xml';
 
-    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing', 'agents', 'whatsapp'];
+    public const SITEMAP_SETTING_GROUPS = ['seo', 'video_dubbing', 'agents', 'whatsapp', 'tts', VoiceDesign::GROUP];
 
     /** Crawlers that only collect pages to train AI models: kept out. */
     public const AI_TRAINING_CRAWLERS = [
@@ -891,6 +896,8 @@ class SeoHelper
 
         $dialoguePlans = StudioFacts::dialoguePlans('en');
         $cloning = StudioFacts::cloningRange();
+        $ownInDialogue = StudioFacts::ownVoicesInDialogue('en');
+        $pronunciation = Pronunciations::enabled();
         $speechToText = StudioFacts::speechToText();
         $sttPlans = $speechToText ? StudioFacts::speechToTextPlans('en') : [];
         $formats = StudioFacts::downloadFormats();
@@ -919,18 +926,20 @@ class SeoHelper
             '- Emotions and performance styles: '.StudioFacts::emotions().' emotions and '.StudioFacts::styles().' styles for a whole script (ads, trailers, audiobooks, bedtime stories, news, lessons and more).',
             '- Delivery tags inside the text: [excited], [whispering], [sad] and '.(StudioFacts::deliveryTags() - 3).' more change the delivery from where they are written.',
             '- Live sounds inside the text: <laugh>, <sigh>, <short pause> and '.(StudioFacts::soundTags() - 3).' more are performed where they are written. Tags can be written in English or Arabic.',
-            $dialoguePlans !== [] ? '- Two-voice dialogue: one recording with two speakers, each in their own voice and dialect (on '.StudioFacts::planList($dialoguePlans, 'en').').' : null,
+            $dialoguePlans !== [] ? '- Two-voice dialogue: one recording with two speakers, each in their own voice and dialect (on '.StudioFacts::planList($dialoguePlans, 'en').').'.($ownInDialogue !== '' ? ' '.$ownInDialogue : '') : null,
             $cloning !== null ? '- Voice cloning: clone a voice from a short recording, with the speaker\'s consent, and have it speak any dialect ('.($cloning[0] === $cloning[1] ? $cloning[1] : $cloning[0].' to '.$cloning[1]).' voices, depending on the plan).' : null,
+            StudioFacts::voiceDesign() ? "- Voice design (in the studio, on the plans that include it): describe a voice in words (age, tone, accent, character), hear it, keep the one you like, and use it for anything you write, in Arabic or English. It keeps the accent it was designed with. Each take uses credits ({$base}/en/voice-design)." : null,
+            $pronunciation ? '- Saved pronunciations: pick a word, mark its letters or write it the way it sounds, and save it; every new voice then says that name, brand or term the same way, in the studio, the Chrome extension and the API. Up to '.Pronunciations::LIMIT." words, on every plan; saving uses no credits ({$base}/en/text-to-speech-pronunciation)." : null,
             StudioFacts::dubbing() ? "- Video dubbing: upload a short video and every line is re-voiced in the Arabic dialect or English accent you choose, on time with the picture; the music and sound effects stay. The first video is free with a small Listen mark; plans with dubbing download it without the mark ({$base}/en/dub-my-video)." : null,
             $speechToText ? '- Speech to text: upload audio or video, paste a link or record in the browser, and every word is written out with its speaker and time, in '.StudioFacts::speechToTextLanguages().' languages including Arabic dialects; an editor plays the audio in time with the text; translate it; download TXT, SRT, VTT or DOCX. It uses the plan\'s speech to text minutes ('.implode(', ', array_map(fn (array $p): string => $p['name'].' '.number_format($p['minutes']), $sttPlans)).' minutes a month), every second of the audio, not credits'.(Transcription\TranscriptionSettings::freeTrySeconds() > 0 ? '; members on other plans can try it with one short recording' : '')." ({$base}/en/speech-to-text)." : null,
             '- Sound environments: '.StudioFacts::environments().' places, devices and creative spaces, plus a studio polish for the voice.',
             '- Speed and pitch control, and translation before speech.',
             '- Long scripts are read in parts and joined into one recording.',
             '- History: every voice is kept with its settings, to play again, reuse or download'.$downloads.'.',
-            '- API for developers: the same voices, dialects, emotions and tags from your own app'.($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
+            '- API for developers: the same voices, dialects, emotions'.($pronunciation ? ', tags and saved pronunciations' : ' and tags').' from your own app'.($speechToText ? ', and speech to text' : '')." ({$base}/en/developers).",
             "- Chrome extension: reads selected text on any web page aloud ({$base}/en/browsers-extension).",
             self::voiceAgentsPublic() ? "- Voice agents for businesses: an AI voice agent that answers callers in their dialect, day and night (see Voice agents below, {$base}/en/voice-agents)." : null,
-            "- Plans are monthly; every plan has all the dialects and accents; new members can try the voices once in the demo ({$base}/en/pricing).",
+            "- Plans are monthly; every plan has all the dialects and accents; new members get one-time free characters to try the voices ({$base}/en/pricing).",
             ...self::voiceAgentLlmsLines($base),
             '',
             '## Official URLs',
@@ -941,7 +950,7 @@ class SeoHelper
             "- [AI text to speech]({$base}/en/ai-text-to-speech)",
             "- [AI voice generator]({$base}/en/ai-voice-generator)",
             "- [Voice samples]({$base}/en/voice-samples): samples of English accents, moods, conversations and sound environments, ready to play; the Arabic page ({$base}/ar/voice-samples) has samples of Arabic dialects",
-            "- [Pricing]({$base}/en/pricing): monthly plans; new members can try the voices once in the demo first",
+            "- [Pricing]({$base}/en/pricing): monthly plans; new members get one-time free characters to try the voices first",
             SeoComparePages::available()
                 ? "- [Compare prices]({$base}/en/".SeoComparePages::SLUG."): Listen's monthly plans and minutes beside another voice platform's, with the source and date of each number · [Arabic version]({$base}/ar/".SeoComparePages::SLUG.')'
                 : null,
@@ -1537,7 +1546,7 @@ class SeoHelper
             // Members' rating of Listen, on the home page only and only while its last section
             // shows the same figures to visitors (App\Support\Ratings\ListenRatings): a rating a
             // visitor cannot see on the page is against the search engines' rules.
-            $rating = $page === 'home' && ! InApp::active() ? \App\Support\Ratings\ListenRatings::forSearchEngines($locale) : null;
+            $rating = $page === 'home' && ! InApp::active() ? ListenRatings::forSearchEngines($locale) : null;
             if ($rating !== null) {
                 $app['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $rating['ratingValue'], 'ratingCount' => $rating['ratingCount'], 'bestRating' => '5', 'worstRating' => '1'];
             }
@@ -1945,6 +1954,15 @@ class SeoHelper
         if (StudioFacts::cloning()) {
             $list[] = $ar ? 'استنساخ الصوت بموافقة صاحبه، ويتكلم الصوت المستنسخ باللهجة التي تختارها' : 'Voice cloning with the speaker\'s consent, speaking the dialect you choose';
         }
+        if (StudioFacts::voiceDesign()) {
+            $list[] = $ar ? 'تصميم صوت جديد من وصف مكتوب' : 'Voice design: a new voice made from a written description';
+        }
+        if (($own = StudioFacts::ownDialogueVoice($locale)) !== '') {
+            $list[] = $ar ? $own.' لأي متحدث في الحوار' : ucfirst($own).' as a speaker in a dialogue';
+        }
+        if (Pronunciations::enabled()) {
+            $list[] = $ar ? 'حفظ نُطق الأسماء والعلامات التجارية والمصطلحات بالتشكيل أو كما تُسمع، لكل صوت جديد' : 'Saved pronunciations for names, brands and terms, with vowel marks or spelled as they sound, used in every new voice';
+        }
         if (StudioFacts::dubbing()) {
             $list[] = $ar ? 'دبلجة الفيديو إلى اللهجة العربية أو اللكنة الإنجليزية التي تختارها، مع بقاء الموسيقى والمؤثرات' : 'Video dubbing into the Arabic dialect or English accent you choose, keeping the music and sound effects';
         }
@@ -2225,6 +2243,34 @@ class SeoHelper
 HTML;
     }
 
+    /**
+     * Google Ads counts a sign-up when its tag sees the address of the free demo page, and the ads bid
+     * on that count. The page is gone, so the dashboard tells the ads tag (only that one, not Analytics)
+     * of the same visit when a free member arrives: the account's own rule goes on counting, with
+     * nothing to change there. Once for each member in a browser tab, however often the page is loaded.
+     */
+    public static function freeArrivalForAds(User $member): string
+    {
+        if (InApp::active() || preg_match_all('/\bAW-\d+\b/', self::analyticsScript(), $tags) < 1) {
+            return '';
+        }
+        $page = LaravelLocalization::getLocalizedURL(self::currentLocale(), route('demo.page'), [], true);
+        $view = Js::from(['send_to' => array_values(array_unique($tags[0])), 'page_location' => (string) $page]);
+        $id = (int) $member->id;
+
+        return <<<HTML
+<script>
+(() => {
+  try {
+    if (typeof gtag !== 'function' || sessionStorage.getItem('listen_ads_arrival') === '{$id}') return;
+    sessionStorage.setItem('listen_ads_arrival', '{$id}');
+    gtag('event', 'page_view', {$view});
+  } catch (e) {}
+})();
+</script>
+HTML;
+    }
+
     public static function facebookPixelScript(): string
     {
         return trim((string) SiteSetting::get('facebook_pixel_code', ''));
@@ -2370,14 +2416,16 @@ HTML;
         $voices = StudioFacts::voices();
         $cloning = StudioFacts::cloning();
         $dubbing = StudioFacts::dubbing();
+        $design = StudioFacts::voiceDesign();
+        $pronunciation = Pronunciations::enabled();
 
         return $locale === 'ar'
             ? 'استوديو أصوات احترافي بالذكاء الاصطناعي للعربية والإنجليزية: '.($voices > 0 ? 'مكتبة من '.StudioFacts::arabicCount($voices, 'صوت', 'أصوات', 'صوتاً').'، و' : '').DialectCounts::arabic().' لهجة عربية وأكثر من '.DialectCounts::english().' لكنة إنجليزية'
-                .($cloning ? '، واستنساخ الصوت' : '').($dubbing ? '، ودبلجة الفيديو' : '')
-                .'، مع المشاعر وأساليب الأداء ووسوم داخل النص'.($dialogue ? ' وحوارات بصوتين' : '').' وواجهة برمجية.'
+                .($cloning ? '، واستنساخ الصوت' : '').($design ? '، وتصميم الأصوات' : '').($dubbing ? '، ودبلجة الفيديو' : '')
+                .'، مع المشاعر وأساليب الأداء ووسوم داخل النص'.($dialogue ? ' وحوارات بصوتين' : '').($pronunciation ? ' ونُطق محفوظ للأسماء' : '').' وواجهة برمجية.'
             : 'Professional AI voice studio for Arabic and English: '.($voices > 0 ? $voices.' voices, ' : '').DialectCounts::arabic().'+ Arabic dialects and '.DialectCounts::english().'+ English accents'
-                .($cloning ? ', voice cloning' : '').($dubbing ? ', video dubbing' : '')
-                .', with emotions, performance styles, tags inside the text, '.($dialogue ? 'two-voice dialogue ' : '').'and an API.';
+                .($cloning ? ', voice cloning' : '').($design ? ', voice design' : '').($dubbing ? ', video dubbing' : '')
+                .', with emotions, performance styles, tags inside the text, '.implode(', ', array_filter([$dialogue ? 'two-voice dialogue' : '', $pronunciation ? 'saved pronunciations' : ''])).($dialogue || $pronunciation ? ' ' : '').'and an API.';
     }
 
     public static function currentLocale(): string
@@ -2734,7 +2782,6 @@ HTML;
             'terms' => ['resources/views/legal/terms.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             'cookies' => ['resources/views/legal/cookies.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             'ai_text_to_speech', 'ai_voice_generator', 'text_to_speech_arabic', 'text_to_speech' => ['resources/views/seo/landing-page.blade.php', 'app/Http/Controllers/HomeController.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
-            'demo' => ['resources/views/demo.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             'login' => ['resources/views/auth/login.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             'register' => ['resources/views/auth/register.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],
             'dashboard' => ['resources/views/dashboard.blade.php', 'lang/en/ui.php', 'lang/ar/ui.php'],

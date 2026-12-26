@@ -83,7 +83,7 @@
       <p class="nf-lead">{{ __('design.system.b404') }}</p>
       <div class="nf-actions">
         <a class="btn btn-primary" href="{{ url('/'.$notFoundLocale) }}">{{ __('design.system.home') }}</a>
-        <a class="btn" href="{{ url('/'.$notFoundLocale.'/demo') }}">{{ __('design.system.demo') }}</a>
+        <a class="btn" href="{{ url('/'.$notFoundLocale.'/voice-samples') }}">{{ __('ui.nav.samples') }}</a>
       </div>
       <p class="nf-small">{{ __('design.system.help') }} <a href="mailto:{{ $notFoundHelp }}">{{ $notFoundHelp }}</a></p>
     </div>

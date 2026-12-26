@@ -16,7 +16,7 @@ class ApiUsageKpis extends BaseWidget
 
     protected ?string $heading = 'Voices: usage & cost (last 30 days)';
 
-    protected ?string $description = 'Every text-to-speech voice: members, admins and the public demo. Each voice costs what the provider counted for it: every request, retries and the dialect rewrite included, at that day\'s price. Voices made before that was counted are estimated from its list prices. Voices are one part of what the AI providers cost: the whole of it, and each month\'s profit, are in "Money in and out" above and in Billing → Profit.';
+    protected ?string $description = 'Every text-to-speech voice: members\', their free ones included, and admins\'. Each voice costs what the provider counted for it: every request, retries and the dialect rewrite included, at that day\'s price. Voices made before that was counted are estimated from its list prices. Voices are one part of what the AI providers cost: the whole of it, and each month\'s profit, are in "Money in and out" above and in Billing → Profit.';
 
     protected function getColumns(): int
     {
@@ -65,7 +65,7 @@ class ApiUsageKpis extends BaseWidget
                 ->chart($monthly->pluck('chars')->all())
                 ->color('primary'),
             Stat::make('Every part of the site', static::usd($everything))
-                ->description('Member and demo voices '.static::usd($voicePart).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest)
+                ->description('Member and free voices '.static::usd($voicePart).' + voice design, cloning, agents, speech to text, dubbing and the rest '.static::usd($rest)
                     .'. Counted at list prices: the providers\' bills are in Billing → Profit'
                     .($complete ? '' : '. The site\'s record of every reply does not cover all 30 days yet, so some features are missing'))
                 ->descriptionIcon('heroicon-m-scale')
@@ -79,13 +79,13 @@ class ApiUsageKpis extends BaseWidget
                 ->description(static::usd($t['cost_per_audio_minute'] ?? 0, 4).' per audio minute')
                 ->descriptionIcon('heroicon-m-calculator'),
             Stat::make('Cost by who used it', static::usd($t['member_cost'] ?? 0))
-                ->description('members · demo '.static::usd($t['demo_cost'] ?? 0).' · admins '.static::usd($t['admin_cost'] ?? 0))
+                ->description('members · free voices '.static::usd($t['demo_cost'] ?? 0).' · admins '.static::usd($t['admin_cost'] ?? 0))
                 ->descriptionIcon('heroicon-m-user-group'),
             Stat::make('API cost per active member', static::usd($unit['api_cost_per_active_member'] ?? 0, 3))
                 ->description('Revenue per paying member '.static::usd($unit['revenue_per_paying_member'] ?? 0).' / month')
                 ->descriptionIcon('heroicon-m-user'),
-            Stat::make('Demo share of cost', static::percent($unit['demo_cost_share'] ?? 0))
-                ->description(static::compact($t['demo_chars'] ?? 0).' demo characters · '.number_format($t['translated'] ?? 0).' translated requests')
+            Stat::make('Free voices\' share of cost', static::percent($unit['demo_cost_share'] ?? 0))
+                ->description(static::compact($t['demo_chars'] ?? 0).' free characters · '.number_format($t['translated'] ?? 0).' translated requests')
                 ->descriptionIcon('heroicon-m-play')
                 ->color(($unit['demo_cost_share'] ?? 0) > 0.5 ? 'warning' : 'gray'),
         ];

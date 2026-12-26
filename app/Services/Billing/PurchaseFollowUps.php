@@ -14,6 +14,8 @@ use App\Services\Newsletter\NewsletterRenderer;
 use App\Services\Newsletter\PaidWelcomeEmail;
 use App\Services\PlanAccessService;
 use App\Support\LiveServer;
+use App\Support\Mail\EmailsSent;
+use App\Support\Mail\SendingService;
 use App\Support\StripeInvoice;
 use App\Support\TitanMailbox;
 use Closure;
@@ -21,7 +23,6 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -1116,26 +1117,26 @@ class PurchaseFollowUps
 
         $email = $this->emailFor($row);
 
-        $fromAddress = TitanMailbox::ADDRESS;
-        if (! app()->environment('testing')) {
-            TitanMailbox::apply();
-            TitanMailbox::requirePassword();
-            $fromAddress = TitanMailbox::username();
-        }
+        // A declined payment or renewal is about the member's own payment: an account email, through
+        // Amazon when those are ticked (Emails → Mailbox). The reminder to someone who opened the
+        // checkout and left is not an email they asked for, so it always leaves through the mailbox.
+        $via = $row->kind === PurchaseFollowUp::KIND_CHECKOUT_LEFT
+            ? SendingService::mailbox(EmailsSent::REMINDER)
+            : SendingService::for(SendingService::ACCOUNT);
 
         $mail = new PurchaseFollowUpMail(
             htmlBody: $email['html'],
             textBody: $email['text'],
             subjectLine: $email['subject'],
-            fromAddress: $fromAddress,
-            fromName: TitanMailbox::fromName(),
+            fromAddress: $via->fromAddress,
+            fromName: $via->fromName,
             replyToAddress: TitanMailbox::ADDRESS,
         );
 
         try {
-            (app()->environment('testing') ? Mail::mailer() : Mail::mailer('titan'))->to($to)->send($mail);
+            $via->send($to, $mail);
         } catch (\Throwable $e) {
-            throw new RuntimeException(TitanMailbox::explainFailure($e->getMessage()), 0, $e);
+            throw new RuntimeException($via->explain($e->getMessage()), 0, $e);
         }
     }
 

@@ -9,8 +9,8 @@ use App\Support\ArabicDialects;
 use App\Support\EnglishAccents;
 
 /**
- * The demo's Voice agents tab: three sample businesses (a dental clinic, a restaurant, a shop),
- * each with an agent in its own dialect, to call live from the demo page.
+ * The dashboard's sample call for free members: three sample businesses (a dental clinic, a restaurant, a shop),
+ * each with an agent in its own dialect, to call live from the dashboard.
  *
  * A member's calls use one practice agent of their own (status demo, kept deleted so it is
  * never one of their agents: not on their list, not counted against their plan), rewritten
@@ -31,7 +31,7 @@ final class DemoAgent
     }
 
     /**
-     * What the demo page needs: the businesses in the page's language and the free time left.
+     * What its section needs: the businesses in the page's language and the free time left.
      *
      * @return array{presets: array<int, array<string, mixed>>, free_left: int, min_seconds: int}
      */

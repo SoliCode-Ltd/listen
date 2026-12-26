@@ -1376,11 +1376,12 @@
           <p class="lead">{{ __('ui.landing.hero_subtitle') }}</p>
           <div class="hero-cta">
             @guest
-              <a class="btn btn-primary" href="{{ route('demo.page') }}">{{ __('ui.landing.try_demo') }}</a>
+              {{-- A new account has free characters in the studio: the first button leads there. --}}
+              <a class="btn btn-primary" href="{{ route('register', ['next' => 'studio']) }}">{{ __('ui.landing.create_free_account') }}</a>
               @if(!empty($trialPromo['show']))
                 <a class="btn btn-trial" href="{{ route('trial.start') }}">{{ __('ui.landing.trial_button', ['days' => (int) ($trialPromo['days'] ?? 7)]) }}</a>
               @else
-                <a class="btn" href="{{ route('register') }}">{{ __('ui.landing.create_free_account') }}</a>
+                <a class="btn" href="{{ route('samples') }}">{{ __('ui.nav.samples') }}</a>
               @endif
             @else
               <a class="btn btn-primary" href="{{ route('dashboard') }}">{{ __('ui.landing.go_to_dashboard') }}</a>
@@ -1502,7 +1503,7 @@
         :primary="['href' => route('dashboard'), 'label' => __('ui.landing.go_to_dashboard')]" />
     @else
       <x-closing-panel :title="__('ui.landing.cta_title')" :body="__('ui.landing.cta_subtitle')"
-        :primary="['href' => route('register'), 'label' => __('ui.landing.get_started_free')]"
+        :primary="['href' => route('register', ['next' => 'studio']), 'label' => __('ui.landing.get_started_free')]"
         :secondary="['href' => route('pricing'), 'label' => __('ui.nav.pricing')]" />
     @endauth
   </main>

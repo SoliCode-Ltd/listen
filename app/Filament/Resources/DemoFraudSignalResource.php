@@ -24,7 +24,7 @@ class DemoFraudSignalResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-exclamation';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Demo Tracking';
+    protected static string|\UnitEnum|null $navigationGroup = 'Free voices';
 
     protected static ?int $navigationSort = 3;
 

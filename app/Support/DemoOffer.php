@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\Plan;
 
 /**
- * The plan offer the free demo shows under a voice it has just made: "Like the voice?
+ * The plan offer the studio shows a free member under a voice they have just made: "Like the voice?
  * Subscribe now and get 50% off your first month. The offer ends 15 November." Its button
  * opens the checkout for the Starter plan, so the words are Starter's own offer: it shows by
  * itself while Starter has one running (Admin → Billing → Plans → Discount / Promotion) and

@@ -8,6 +8,7 @@ use App\Services\Api\ApiSpeechService;
 use App\Services\Transcription\TranscriptEditor;
 use App\Services\Transcription\TranscriptExport;
 use App\Support\AudioEffects;
+use App\Support\Pronunciations;
 use App\Support\SpeechLanguages;
 use App\Support\StudioFacts;
 use App\Support\Transcription\TranscriptionApi;
@@ -50,6 +51,7 @@ final class OpenApiSpec
             'tags' => [
                 ['name' => 'Text to speech', 'description' => 'Generate speech from text.'],
                 ['name' => 'Voices', 'description' => 'Voices, models and delivery options.'],
+                ['name' => 'Pronunciations', 'description' => 'How a word is said in every new voice you make.'],
                 ['name' => 'History', 'description' => 'Past generations and their audio.'],
                 ['name' => 'Speech to text', 'description' => 'Turn audio into text, with who said what.'],
                 ['name' => 'User', 'description' => 'Your account, plan and usage.'],
@@ -61,6 +63,13 @@ final class OpenApiSpec
         foreach ([ApiFeatureGate::CUSTOM_DIRECTION, ApiFeatureGate::SOUND_ENVIRONMENTS, ApiFeatureGate::DIALOGUE] as $feature) {
             if (! $offered[$feature]) {
                 unset($spec['components']['schemas']['TextToSpeechRequest']['properties'][ApiFeatureGate::FIELDS[$feature]]);
+            }
+        }
+        // Saved pronunciations are described once the studio's «النطق» button is on for everyone.
+        if (! Pronunciations::enabled()) {
+            $spec['tags'] = array_values(array_filter($spec['tags'], static fn (array $tag): bool => $tag['name'] !== 'Pronunciations'));
+            foreach (['Pronunciation', 'SavedPronunciation', 'PronunciationRequest'] as $schema) {
+                unset($spec['components']['schemas'][$schema]);
             }
         }
         // Speech to text is described once it is public (open to everyone, on a plan on sale).
@@ -92,12 +101,15 @@ final class OpenApiSpec
     /**
      * @return array<string, mixed>
      */
-    /** The paths, speech to text's once it is public (StudioFacts::speechToText()). */
+    /** The paths: speech to text's once it is public, saved pronunciations' once they are on for everyone. */
     private static function paths(): array
     {
         $paths = self::allPaths();
         if (! StudioFacts::speechToText()) {
             $paths = array_filter($paths, fn (string $path): bool => ! str_starts_with($path, '/transcriptions'), ARRAY_FILTER_USE_KEY);
+        }
+        if (! Pronunciations::enabled()) {
+            $paths = array_filter($paths, fn (string $path): bool => ! str_starts_with($path, '/pronunciations'), ARRAY_FILTER_USE_KEY);
         }
 
         return $paths;
@@ -249,6 +261,50 @@ final class OpenApiSpec
                             'properties' => ['models' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/Model']]],
                         ]),
                     ] + self::errorResponses(['401', '403', '429']),
+                ],
+            ],
+            '/pronunciations' => [
+                'get' => [
+                    'tags' => ['Pronunciations'],
+                    'operationId' => 'listPronunciations',
+                    'summary' => 'List saved pronunciations',
+                    'description' => 'The words you saved a pronunciation for, newest first: the same list as the studio\'s Pronunciation button. A saved word in the text of a text to speech request is said the way you saved it. Requires the pronunciations_read permission.',
+                    'responses' => [
+                        '200' => self::json('Your saved pronunciations.', [
+                            'type' => 'object',
+                            'properties' => [
+                                'pronunciations' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/Pronunciation']],
+                                'count' => ['type' => 'integer', 'description' => 'How many words you have saved.'],
+                                'limit' => ['type' => 'integer', 'description' => 'The most words you can keep.'],
+                            ],
+                        ]),
+                    ] + self::errorResponses(['401', '403', '429']),
+                ],
+                'post' => [
+                    'tags' => ['Pronunciations'],
+                    'operationId' => 'savePronunciation',
+                    'summary' => 'Save a pronunciation',
+                    'description' => 'Saves how a word is said in your new voices. A word already on your list takes the new pronunciation (200, created false); a new word answers 201. A full list answers 409 (pronunciation_limit_reached). Requires the pronunciations_write permission.',
+                    'requestBody' => ['required' => true, 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/PronunciationRequest']]]],
+                    'responses' => [
+                        '200' => self::json('The word was on your list: its pronunciation is changed.', ['$ref' => '#/components/schemas/SavedPronunciation']),
+                        '201' => self::json('The word is saved.', ['$ref' => '#/components/schemas/SavedPronunciation']),
+                    ] + self::errorResponses(['401', '403', '409', '422', '429']),
+                ],
+            ],
+            '/pronunciations/{pronunciation_id}' => [
+                'delete' => [
+                    'tags' => ['Pronunciations'],
+                    'operationId' => 'deletePronunciation',
+                    'summary' => 'Delete a saved pronunciation',
+                    'description' => 'Deletes one saved word for good. New voices then say it the usual way. Requires the pronunciations_write permission.',
+                    'parameters' => [['name' => 'pronunciation_id', 'in' => 'path', 'required' => true, 'description' => 'The id of a saved word, from GET /v1/pronunciations.', 'schema' => ['type' => 'integer']]],
+                    'responses' => [
+                        '200' => self::json('The word was deleted.', [
+                            'type' => 'object',
+                            'properties' => ['pronunciation_id' => ['type' => 'integer'], 'deleted' => ['type' => 'boolean']],
+                        ]),
+                    ] + self::errorResponses(['401', '403', '404', '429']),
                 ],
             ],
             '/history' => [
@@ -552,6 +608,31 @@ final class OpenApiSpec
                         'max_characters_per_request' => ['type' => 'integer', 'description' => 'Waiting for the file.'],
                         'max_characters_per_async_request' => ['type' => 'integer', 'description' => 'In the background (/async).'],
                         'supports' => ['type' => 'object', 'additionalProperties' => ['type' => 'boolean']],
+                    ],
+                ],
+                'Pronunciation' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'pronunciation_id' => ['type' => 'integer'],
+                        'word' => ['type' => 'string', 'description' => 'The word as it is written in your texts.'],
+                        'spoken' => ['type' => 'string', 'description' => 'How it is said: with its vowel marks, or spelled the way it sounds.'],
+                        'joined_letters' => ['type' => 'boolean', 'description' => 'Arabic only: also when a letter is joined to its front.'],
+                        'updated_at' => ['type' => ['string', 'null'], 'format' => 'date-time'],
+                    ],
+                ],
+                'SavedPronunciation' => [
+                    'allOf' => [
+                        ['$ref' => '#/components/schemas/Pronunciation'],
+                        ['type' => 'object', 'properties' => ['created' => ['type' => 'boolean', 'description' => 'True for a new word, false when a word on your list took the new pronunciation.']]],
+                    ],
+                ],
+                'PronunciationRequest' => [
+                    'type' => 'object',
+                    'required' => ['word', 'spoken'],
+                    'properties' => [
+                        'word' => ['type' => 'string', 'maxLength' => Pronunciations::WORD_MAX, 'description' => 'The word as it is written in your texts, without vowel marks: a word, a name or a brand, up to '.Pronunciations::WORD_TOKENS.' words.'],
+                        'spoken' => ['type' => 'string', 'maxLength' => Pronunciations::SPOKEN_MAX, 'description' => 'How it is said: the Arabic word with its vowel marks, on every letter for the most exact result, or an English word or a name spelled the way it sounds.'],
+                        'joined_letters' => ['type' => 'boolean', 'default' => false, 'description' => 'Arabic only: true to say it this way also when a letter is joined to its front.'],
                     ],
                 ],
                 'HistoryItem' => [

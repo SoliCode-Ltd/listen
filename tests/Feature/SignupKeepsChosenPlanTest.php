@@ -13,7 +13,7 @@ use Tests\TestCase;
 
 /**
  * A visitor who picks a paid plan on the pricing page signs up first, then
- * lands on that plan's checkout, not on the free demo.
+ * lands on that plan's checkout, not on the dashboard.
  */
 class SignupKeepsChosenPlanTest extends TestCase
 {
@@ -60,7 +60,7 @@ class SignupKeepsChosenPlanTest extends TestCase
             $this->assertNull(session('url.intended'), "plan '{$slug}'");
         }
 
-        $this->signUp('plain@example.test')->assertRedirect(route('demo.page'));
+        $this->signUp('plain@example.test')->assertRedirect(route('dashboard'));
     }
 
     private function openSignUp(string $query): TestResponse

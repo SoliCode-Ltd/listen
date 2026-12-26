@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Tts\GeminiKeyManager;
 use App\Services\Tts\TtsRoutingService;
+use App\Support\FreeAllowance;
 use App\Support\VoiceCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -84,10 +85,12 @@ class DialogueModeTest extends TestCase
 
         $this->postJsonLocalizedRoute('dashboard.generate', $request)->assertSuccessful();
 
-        $parts = $this->speechParts();
-        $this->assertSame(['سلطان', 'نورة'], array_map(fn ($p) => $p['speech_metadata']['speaker'], $parts));
-        $saudi = $parts[0]['speech_metadata']['style'];
-        $egyptian = $parts[1]['speech_metadata']['style'];
+        // One request holds one accent for everyone in it, so each turn is asked for on its own.
+        $turns = $this->turnsAsked();
+        $this->assertSame([$this->engineVoice($a), $this->engineVoice($b)], array_column($turns, 'voice'));
+        $this->assertStringNotContainsString('سلطان:', $turns[0]['text']);
+        $saudi = $turns[0]['style'];
+        $egyptian = $turns[1]['style'];
         $this->assertNotSame($saudi, $egyptian);
         $this->assertStringContainsString('Cairene Egyptian', $egyptian);
         $this->assertStringNotContainsString('Cairene', $saudi);
@@ -98,8 +101,8 @@ class DialogueModeTest extends TestCase
         $this->requests = [];
         $request['dialogue_speakers'][1]['dialect'] = 'ar-LB';
         $this->postJsonLocalizedRoute('dashboard.generate', $request)->assertSuccessful();
-        $this->assertNotEmpty($this->speechParts(), 'a new speech request was sent');
-        $this->assertStringNotContainsString('Cairene', $this->speechParts()[1]['speech_metadata']['style']);
+        $this->assertCount(2, $this->turnsAsked(), 'new speech requests were sent');
+        $this->assertStringNotContainsString('Cairene', $this->turnsAsked()[1]['style']);
     }
 
     public function test_english_speakers_can_have_different_accents(): void
@@ -123,9 +126,11 @@ class DialogueModeTest extends TestCase
 
         $this->postJsonLocalizedRoute('dashboard.generate', $request)->assertSuccessful();
 
-        $parts = $this->speechParts();
-        $this->assertStringContainsString('American English', $parts[0]['speech_metadata']['style']);
-        $this->assertStringContainsString('British English', $parts[1]['speech_metadata']['style']);
+        $turns = $this->turnsAsked();
+        $this->assertCount(2, $turns);
+        $this->assertStringContainsString('American English', $turns[0]['style']);
+        $this->assertStringNotContainsString('British English', $turns[0]['style']);
+        $this->assertStringContainsString('British English', $turns[1]['style']);
     }
 
     public function test_a_made_up_dialect_value_is_rejected(): void
@@ -271,10 +276,10 @@ class DialogueModeTest extends TestCase
 
         $this->postJsonLocalizedRoute('demo.preview', $request)->assertOk()->assertJson(['ok' => true]);
 
-        $parts = $this->speechParts();
-        $this->assertSame(['سلطان', 'نورة'], array_map(fn ($p) => $p['speech_metadata']['speaker'], $parts));
-        $this->assertStringContainsString('Cairene Egyptian', $parts[1]['speech_metadata']['style']);
-        $this->assertStringNotContainsString('Cairene', $parts[0]['speech_metadata']['style']);
+        $turns = $this->turnsAsked();
+        $this->assertSame([$this->engineVoice($a), $this->engineVoice($b)], array_column($turns, 'voice'));
+        $this->assertStringContainsString('Cairene Egyptian', $turns[1]['style']);
+        $this->assertStringNotContainsString('Cairene', $turns[0]['style']);
 
         $stored = \App\Models\DemoVoiceGeneration::latest('id')->first();
         $this->assertSame('ar-EG', $stored->metadata['dialogue_speakers'][1]['dialect']);
@@ -301,13 +306,14 @@ class DialogueModeTest extends TestCase
         $this->assertSame(0, \App\Models\DemoVoiceGeneration::count());
     }
 
-    public function test_the_demo_page_has_the_dialogue_panel(): void
+    public function test_a_free_members_studio_has_the_dialogue_panel(): void
     {
         $this->freePlan();
+        SiteSetting::set(FreeAllowance::NEW_MEMBERS_KEY, '0');
         $this->actingAs(User::factory()->create());
         app()->setLocale('ar');
 
-        $this->getLocalizedRoute('demo.page')->assertOk()
+        $this->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee('id="dialogueSpeakers"', false)
             ->assertSee('name="dialogue_speakers[1][dialect]"', false)
             ->assertSee('js/dialogue-mode.js', false);
@@ -356,6 +362,33 @@ class DialogueModeTest extends TestCase
         $speech = collect($this->requests)->first(fn ($r) => isset($r['body']['generationConfig']['speechConfig']['multiSpeakerVoiceConfig']));
 
         return $speech['body']['contents'][0]['parts'] ?? [];
+    }
+
+    /**
+     * The turns asked for one by one, in order: each with a single voice of its own.
+     *
+     * @return list<array{voice: string, text: string, style: string}>
+     */
+    private function turnsAsked(): array
+    {
+        $turns = [];
+        foreach ($this->requests as $request) {
+            $config = $request['body']['generationConfig']['speechConfig']['voiceConfig'] ?? null;
+            if ($config !== null) {
+                $part = $request['body']['contents'][0]['parts'][0];
+                $turns[] = ['voice' => $this->voiceOf(['voiceConfig' => $config]), 'text' => $part['text'], 'style' => $part['speech_metadata']['style'] ?? ''];
+            }
+        }
+        $this->assertSame([], $this->speechParts(), 'no request with both speakers in it');
+
+        return $turns;
+    }
+
+    /** @param  array<string, mixed>  $voice */
+    private function engineVoice(array $voice): string
+    {
+        return (string) (new \ReflectionMethod(\App\Services\Tts\GeminiTtsProvider::class, 'resolveGeminiVoice'))
+            ->invoke(app(\App\Services\Tts\GeminiTtsProvider::class), (string) VoiceCatalog::nameFromKeyForLanguage($voice['language'] ?? 'ar', $voice['key'], 'hd'), $voice['gender'] ?? null);
     }
 
     /**

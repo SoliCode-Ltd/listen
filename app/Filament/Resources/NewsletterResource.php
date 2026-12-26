@@ -8,6 +8,7 @@ use App\Filament\Resources\NewsletterResource\Pages\ListNewsletters;
 use App\Filament\Resources\NewsletterResource\RelationManagers\DeliveriesRelationManager;
 use App\Models\Newsletter;
 use App\Models\Plan;
+use App\Services\Newsletter\AmazonShare;
 use App\Services\Newsletter\NewsletterPace;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -58,6 +59,33 @@ class NewsletterResource extends Resource
     }
 
     /**
+     * Where the part of the newsletters that leaves through Amazon stands, for the newsletter's
+     * Delivery line and its "Send next batch" window: nothing while newsletters have no such part
+     * and none of this newsletter's emails wait for it.
+     */
+    public static function amazonSummary(AmazonShare $share, int $waitingHere): string
+    {
+        if (! $share->open() && $waitingHere < 1) {
+            return '';
+        }
+
+        $text = ' Through Amazon in the last 24 hours: '.number_format($share->sentLastDay()).' of '.number_format($share->dailyLimit()).'. Of this newsletter, waiting for Amazon: '.number_format($waitingHere).'.';
+        $hold = $share->holdReason();
+        if ($hold !== null) {
+            return $text.' Newsletters through Amazon are HELD: '.$hold.' What waits for Amazon is not sent by the mailbox instead.';
+        }
+        if ($waitingHere > 0) {
+            $why = $share->waitingReason();
+
+            return $text.($why !== null
+                ? ' They wait because: '.$why.' They are not sent by the mailbox instead; "Stop this batch" takes them out of the queue.'
+                : ' They go out by themselves in the background, at most '.$share->perSecond().' a second: this page need not stay open.');
+        }
+
+        return $text;
+    }
+
+    /**
      * @return array<int, Component>
      */
     public static function formSchema(): array
@@ -85,7 +113,10 @@ class NewsletterResource extends Resource
                             $queued = $record->queuedDeliveries()->count();
                             $pace = app(NewsletterPace::class);
                             $hold = $pace->holdReason();
-                            $sending = $queued > 0
+                            // What waits for Amazon goes out by itself, in the background: only the mailbox's part needs the button.
+                            $share = app(AmazonShare::class);
+                            $forAmazon = $share->queued((int) $record->getKey());
+                            $sending = $queued - $forAmazon > 0
                                 ? ' Press Send next batch. Queued mail goes out before this page finishes, up to '.$pace->hourlyRemaining().' this hour.'
                                 : '';
 
@@ -96,6 +127,7 @@ class NewsletterResource extends Resource
                                 .'. Mailbox today: '.$pace->sentToday().' of '.$pace->dailyLimit().'.'
                                 .$sending
                                 .($hold !== null ? ' Paused: '.$hold : '')
+                                .self::amazonSummary($share, $forAmazon)
                                 .$example;
                         }),
                     Textarea::make('internal_notes')
@@ -295,11 +327,12 @@ class NewsletterResource extends Resource
                 ->label('Label')
                 ->maxLength(80)
                 ->default($defaults['eyebrow_'.$locale]),
+            // Optional: an email with no headline opens on the greeting.
             TextInput::make('headline_'.$locale)
                 ->label('Headline')
                 ->maxLength(180)
                 ->default($defaults['headline_'.$locale])
-                ->required($requiredWhen),
+                ->helperText('The large line at the top. Leave it empty for an email with no headline.'),
             Textarea::make('intro_'.$locale)
                 ->label('Opening')
                 ->rows(3)
@@ -310,7 +343,7 @@ class NewsletterResource extends Resource
                 ->label('Body')
                 ->rows(5)
                 ->default($defaults['body_'.$locale])
-                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. A line with only {store_badges} shows the Google Play and App Store badges, each leading to the app. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
+                ->helperText('Leave a blank line between paragraphs. Start a line with "## " for a subheading, and lines with "- " for a list. Put **two stars** around words to make them bold, and write [words](https://...) for a link. A line with only {store_badges} shows the Google Play and App Store badges, each leading to the app. A line with only {video:pronunciation} shows the Pronunciation video as a picture: selecting the picture opens the video on the site. {name}, {plan}, {stt_minutes} and {yearly_discount} work here too.')
                 ->columnSpanFull(),
             Repeater::make('highlights_'.$locale)
                 ->label('Highlights')

@@ -125,14 +125,14 @@ class TtsSettings extends Page implements HasForms
                             ->options(StandardVoiceEngine::options())
                             ->default(StandardVoiceEngine::WAVENET)
                             ->required()
-                            ->helperText('Reads Standard-quality generations only: the free plan, and the demo if a visitor switches it to Standard. Paid plans and the demo default use HD (Gemini) and are not affected. With Chirp 3 HD, each standard voice in the picker is read by a matching Chirp 3 HD voice of the same language and gender. Pitch is ignored by Chirp 3 HD. Switch back at any time.'),
+                            ->helperText('Reads Standard-quality generations only: the free plan, and a free voice made in Standard. Paid plans and free characters use HD (Gemini) by default and are not affected. With Chirp 3 HD, each standard voice in the picker is read by a matching Chirp 3 HD voice of the same language and gender. Pitch is ignored by Chirp 3 HD. Switch back at any time.'),
                         Toggle::make(SpeechText::SETTING)
                             ->label('Smooth abbreviations and punctuation')
                             ->helperText('Before a voice is read, abbreviations that would pause like the end of a sentence are written out (د. أحمد → دكتور أحمد, الساعة ٩ م → الساعة ٩ مساءً, Dr. Lee → Dr Lee, e.g. → for example), and doubled marks (!!! ؟؟) become one. Only abbreviations with one meaning where they stand are changed. The member\'s text in their history is never changed.')
                             ->default(true)
                             ->columnSpanFull(),
                         Select::make(Pronunciations::SETTING)
-                            ->label('Members\' pronunciations (the «النطق» button)')
+                            ->label('Members\' pronunciations (the «النُطق» button)')
                             ->options([
                                 Pronunciations::OFF => 'Off',
                                 Pronunciations::ADMINS => 'Admin accounts only',
@@ -141,10 +141,10 @@ class TtsSettings extends Page implements HasForms
                             ])
                             ->default(Pronunciations::OFF)
                             ->required()
-                            ->helperText('On: members save how a word should be said, from the «النطق» button in the studio and the demo, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
+                            ->helperText('On: members save how a word should be said, from the «النُطق» button in the studio, and their new voices say it that way. Admin accounts only: just admin accounts, on their own voices. Test accounts only: just the members listed below. Off: the button is gone, nothing can be saved, and every voice is made from the text as written, exactly as before. Saved words are kept and work again when switched back on. Raed and Sara mention it only when it is on for everyone. Separate from smoothing above.'),
                         TextInput::make(Pronunciations::MEMBERS_SETTING)
                             ->label('Pronunciation test accounts (member ids)')
-                            ->helperText('Used by "Test accounts only": the member ids who get the «النطق» button, separated by commas.')
+                            ->helperText('Used by "Test accounts only": the member ids who get the «النُطق» button, separated by commas.')
                             ->maxLength(500),
                         Select::make(AutoReadings::SETTING)
                             ->label('Automatic pronunciation of words with two readings')
@@ -208,7 +208,7 @@ class TtsSettings extends Page implements HasForms
                     ->tabs([
                         Tab::make('Studio Defaults')
                             ->schema([
-                                Section::make('Studio Defaults (Demo + Dashboard)')
+                                Section::make('Studio Defaults')
                                     ->description('These defaults are used when the user has not chosen a custom value yet.')
                                     ->columns(2)
                                     ->schema([
@@ -249,7 +249,7 @@ class TtsSettings extends Page implements HasForms
                                             ->columnSpanFull(),
                                         Select::make('tts_default_dialect_ar')
                                             ->label('Default Arabic Dialect')
-                                            ->helperText(fn (Get $get): ?string => $get(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING) ? "While the switch above is on, the studio, the demo, the dub studio and the browser extension start on the member's country's dialect instead; the developer API still uses this one." : null)
+                                            ->helperText(fn (Get $get): ?string => $get(TtsStudioConfig::DIALECT_BY_COUNTRY_SETTING) ? "While the switch above is on, the studio, the dub studio and the browser extension start on the member's country's dialect instead; the developer API still uses this one." : null)
                                             ->options(['' => 'Auto-detect'] + $arabicDialectOptions)
                                             ->searchable(),
                                         Select::make('tts_default_dialect_en')

@@ -50,6 +50,9 @@ final class VoiceRatingLabels
 
     private static function voiceName(string $voice): string
     {
+        if (DialogueSpeakers::isOwnVoice($voice)) {
+            return 'Own voice';
+        }
         $meta = $voice !== '' ? VoiceCatalog::voiceMeta($voice) : null;
 
         return is_array($meta) && ! empty($meta['label']) ? (string) $meta['label'] : ($voice !== '' ? $voice : '—');

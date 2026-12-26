@@ -628,15 +628,3 @@ html[dir="rtl"] .tr-ledger tr.is-leaving { transform: translateX(-10px); }
 .ls-sheet .tr-menu-list a, .ls-sheet .tr-menu-list button { min-height: 50px; padding: .5rem .8rem; font-size: 1rem; white-space: normal; }
 .ls-sheet .tr-language-list .tr-menu-head { padding-top: .1rem; }
 @media (hover: none) { .ls-sheet .tr-menu-list a:hover:not(:focus-visible), .ls-sheet .tr-menu-list button:hover:not(:focus-visible) { background: none; } }
-
-/* In the demo, as the Speech to text tab's pane (demo.blade.php): its heading is the pane's, as
-   the voice agent's is (css/demo-agent.css). */
-/* Its card is the demo's other panes' card (the voice agent's: css/demo-agent.css), and its
-   headings the dashboard's sizes, which the demo page does not carry. */
-.tr-embed .tr-section {
-  padding: clamp(1.1rem, 2.6vw, 1.8rem); border: 1px solid var(--line); border-radius: 1.15rem;
-  background: var(--surface); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
-}
-.tr-embed .tr-section h2 { margin: 0 0 .6rem; font-size: 1.25rem; letter-spacing: -.01em; }
-.tr-embed .tr-section .tr-embed-title { margin: 0 0 .35rem; font-size: clamp(1.3rem, 2.2vw, 1.6rem); font-weight: 800; line-height: 1.35; color: var(--text); }
-html[dir="rtl"] .tr-embed .tr-section :is(h2, .tr-embed-title) { letter-spacing: 0; }

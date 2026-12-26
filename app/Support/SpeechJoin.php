@@ -66,6 +66,9 @@ final class SpeechJoin
                     }
                 } elseif (($asIs === null) !== ($pcm !== null) || ($asIs !== null && ($asIs !== 'audio/mpeg' || ! WavPcm::isMpeg($bytes)))) {
                     throw new \RuntimeException('The pieces of this voice came back in different audio formats.');
+                } elseif ($format !== null && ($pcm['rate'] !== $format['rate'] || $pcm['channels'] !== $format['channels'])) {
+                    // Joined as they are, one of them would play too fast or too slow.
+                    throw new \RuntimeException('The pieces of this voice came back at different sample rates.');
                 }
 
                 if ($format === null) {

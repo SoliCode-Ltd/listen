@@ -179,10 +179,4 @@ return [
         'minutes' => ':m min',
         'seconds' => ':s s',
     ],
-
-    // The demo's tab (resources/views/components/dub/mode-switch.blade.php).
-    'demo' => [
-        'tab' => 'Speech to text',
-        'tab_hint' => 'Turn a recording into text',
-    ],
 ];

@@ -4,9 +4,9 @@ namespace App\Services\Billing;
 
 use App\Models\User;
 use App\Support\LiveServer;
+use App\Support\Mail\SendingService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * The plain-text billing emails Listen sends by itself: plan end reminders,
@@ -40,7 +40,8 @@ class BillingLifecycleMail
         }
 
         try {
-            Mail::raw($body, function ($message) use ($user, $subject) {
+            // The site's default mailer as before, or Amazon when account emails are ticked for it.
+            SendingService::raw(SendingService::ACCOUNT, $body, function ($message) use ($user, $subject) {
                 $message->to($user->email, $user->name ?: null)->subject($subject);
             });
         } catch (\Throwable $exception) {

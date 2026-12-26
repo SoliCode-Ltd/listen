@@ -1,6 +1,6 @@
 {{--
   Speed and pitch, each with a short note on what it changes. Used by the
-  dashboard generator and the demo page; the page scripts read #speed and #pitch.
+  dashboard generator; the page scripts read #speed and #pitch.
 --}}
 @props(['speed' => '1.0', 'pitch' => '0'])
 <div {{ $attributes->merge(['class' => 'vs-row-2 vs-field']) }}>

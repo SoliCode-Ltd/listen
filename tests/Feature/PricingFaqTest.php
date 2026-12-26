@@ -11,7 +11,7 @@ use Tests\TestCase;
  * at once, up or down (BillingController::planChangeDetails), and the usage
  * goes on with it (CreditPeriod::carryOverPlanChange); generation stops at
  * the limit and overage is never billed; the accents are the catalog's; and
- * the free demo needs a confirmed email or phone, once per device.
+ * the free characters need a confirmed email or phone, once per device.
  */
 class PricingFaqTest extends TestCase
 {
@@ -60,10 +60,12 @@ class PricingFaqTest extends TestCase
         $this->assertStringNotContainsString('more than', $en(3));
         $this->assertStringNotContainsString('أكثر من', $ar(3));
 
-        // The demo, once, for a confirmed account, shared by the accounts on one device.
+        // The free characters, once, for a confirmed account, shared by the accounts on one device.
         $this->assertStringNotContainsString('Every new account', $en(4));
+        $this->assertStringContainsString('one-time free characters', $en(4));
         $this->assertStringContainsString('after confirming their email address or phone number', $en(4));
-        $this->assertStringContainsString('same device share one free demo', $en(4));
+        $this->assertStringContainsString('Accounts on the same device share them.', $en(4));
+        $this->assertStringContainsString('أحرف مجانية لمرة واحدة', $ar(4));
         $this->assertStringContainsString('بعد تأكيد البريد الإلكتروني أو رقم الهاتف', $ar(4));
         $this->assertStringContainsString('الجهاز نفسه', $ar(4));
     }

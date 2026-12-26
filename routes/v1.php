@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\HistoryController;
 use App\Http\Controllers\Api\V1\ModelController;
 use App\Http\Controllers\Api\V1\OpenApiController;
+use App\Http\Controllers\Api\V1\PronunciationController;
 use App\Http\Controllers\Api\V1\TextToSpeechController;
 use App\Http\Controllers\Api\V1\TranscriptionController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -50,6 +51,14 @@ Route::middleware(['api.key', 'throttle:public-api'])->group(function (): void {
         Route::get('/transcriptions', [TranscriptionController::class, 'index'])->name('v1.transcriptions');
         Route::get('/transcriptions/{transcriptionId}', [TranscriptionController::class, 'show'])->name('v1.transcriptions.show');
         Route::get('/transcriptions/{transcriptionId}/export', [TranscriptionController::class, 'export'])->name('v1.transcriptions.export');
+    });
+
+    // The member's own saved pronunciations: how a word is said in every new voice they make.
+    Route::get('/pronunciations', [PronunciationController::class, 'index'])
+        ->middleware('api.scope:'.ApiScopes::PRONUNCIATIONS_READ)->name('v1.pronunciations');
+    Route::middleware('api.scope:'.ApiScopes::PRONUNCIATIONS_WRITE)->group(function (): void {
+        Route::post('/pronunciations', [PronunciationController::class, 'store'])->name('v1.pronunciations.save');
+        Route::delete('/pronunciations/{pronunciationId}', [PronunciationController::class, 'destroy'])->name('v1.pronunciations.destroy');
     });
 
     Route::middleware('api.scope:'.ApiScopes::USER_READ)->group(function (): void {

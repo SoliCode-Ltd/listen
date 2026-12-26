@@ -2,28 +2,32 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\CaptureReferralVisit;
 use App\Http\Requests\Auth\PhoneAuthBridgeRequest;
 use App\Models\Plan;
 use App\Models\User;
+use App\Rules\CanBeEmailed;
 use App\Rules\NotDisposableEmail;
-use App\Services\BlockedUserService;
-use App\Services\MultiAccountEnforcementService;
 use App\Services\Auth\AppleSignIn;
 use App\Services\Auth\AuthSettingsService;
 use App\Services\Auth\FirstJoin;
 use App\Services\Auth\MemberSignIn;
 use App\Services\Auth\MemberSignUp;
 use App\Services\Auth\PhoneAuthBridgeService;
+use App\Services\BlockedUserService;
+use App\Services\MultiAccountEnforcementService;
 use App\Services\PlanAccessService;
+use App\Services\Referral\ReferralQualificationService;
 use App\Services\Referral\ReferralService;
-use App\Http\Middleware\CaptureReferralVisit;
-use GuzzleHttp\Client as GuzzleClient;
 use App\Support\Auth\DeviceCookie;
 use App\Support\Auth\SignUpContext;
+use App\Support\Auth\SignUpGuard;
 use App\Support\InApp\InApp;
+use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -49,8 +53,7 @@ class AuthController extends Controller
         private readonly ReferralService $referralService,
         private readonly MemberSignUp $memberSignUp,
         private readonly MemberSignIn $memberSignIn,
-    ) {
-    }
+    ) {}
 
     private function bindReferralFromRequest(Request $request, User $user): void
     {
@@ -65,9 +68,9 @@ class AuthController extends Controller
             $this->referralService->attachReferrerOnRegister($user, $code, $request);
             // A campaign that rewards the sign-up itself decides it now (the abuse guard
             // can hold it for review); other steps are decided when they happen.
-            app(\App\Services\Referral\ReferralQualificationService::class)->evaluate($user, 'signup');
-            \Illuminate\Support\Facades\Cookie::queue(
-                \Illuminate\Support\Facades\Cookie::forget(CaptureReferralVisit::COOKIE_NAME)
+            app(ReferralQualificationService::class)->evaluate($user, 'signup');
+            Cookie::queue(
+                Cookie::forget(CaptureReferralVisit::COOKIE_NAME)
             );
         } catch (\Throwable $e) {
             Log::warning('Failed to bind referral on registration.', [
@@ -79,8 +82,7 @@ class AuthController extends Controller
 
     /**
      * Where a member lands after signing in or up: the page they were heading
-     * to, else the dashboard. A member without a paid plan has no credits
-     * there, so they start on the free demo instead.
+     * to, else the dashboard, whatever their plan.
      */
     private function landingAfterSignIn(Request $request, User $user): string
     {
@@ -90,26 +92,13 @@ class AuthController extends Controller
             $intended = $dashboard;
         }
 
-        if ($this->isDashboardUrl($intended) && ! $user->is_admin && ! $this->hasPaidPlan($user)) {
-            return route('demo.page');
+        // The free demo page's work is done in the dashboard now. A visit that began before that may
+        // still be heading to its address: the dashboard in the same language, in one step.
+        if (preg_match('#^(?:/(ar|en))?/demo/?$#', (string) parse_url($intended, PHP_URL_PATH), $old) === 1) {
+            return isset($old[1]) ? AppShellController::localized('dashboard', $old[1]) : $dashboard;
         }
 
         return $intended;
-    }
-
-    private function isDashboardUrl(string $url): bool
-    {
-        $path = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
-        $path = (string) preg_replace('#^/[a-z]{2}(?=/|$)#', '', $path);
-
-        return $path === '/dashboard';
-    }
-
-    private function hasPaidPlan(User $user): bool
-    {
-        $plan = $this->planAccessService->resolveAccessPlanForUserId((int) $user->id);
-
-        return $plan !== null && ($plan->isPack() || (int) $plan->price_cents > 0);
     }
 
     public function showLogin()
@@ -200,8 +189,15 @@ class AuthController extends Controller
 
             return;
         }
-        $slug = trim((string) $request->query('plan', ''));
+        $slug = $request->query('plan');
+        $slug = is_string($slug) ? trim($slug) : '';
         if ($slug === '') {
+            // From the main button of the home, pricing and samples pages, or a friend's invitation: the
+            // studio, where the free characters are, and not a checkout they opened before and left.
+            if ($request->query('next') === 'studio' || filled($request->query('ref'))) {
+                $request->session()->put('url.intended', route('dashboard'));
+            }
+
             return;
         }
         $plan = Plan::query()->subscriptionPlans()->where('is_active', true)->where('price_cents', '>', 0)->where('slug', $slug)->first();
@@ -231,11 +227,15 @@ class AuthController extends Controller
         // The length first, and stop there: checking a very long "address" ties up the server.
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'email' => ['bail', 'required', 'string', 'max:255', 'email', 'unique:users,email', new NotDisposableEmail],
+            'email' => ['bail', 'required', 'string', 'max:255', 'email', 'unique:users,email', new NotDisposableEmail, new CanBeEmailed],
             // The sign-up page asks for the password once, with a way to see it. A page that still
             // sends a second copy (one opened before this, or kept by a browser) has it checked.
             'password' => array_merge(['required', 'string', 'min:8'], $request->has('password_confirmation') ? ['confirmed'] : []),
         ]);
+
+        // Asked before the account is made: whether its confirmation link goes out by itself, or
+        // waits for the member to ask for it (a script's sign-up, or a network already waiting).
+        $linkWaits = SignUpGuard::holds($request);
 
         $user = $this->memberSignUp->create([
             'name' => $validated['name'],
@@ -255,7 +255,12 @@ class AuthController extends Controller
         // The link that confirms the address, before the first free demo, in the page's
         // language. It goes out after the reply, so sign-up never waits for the mail
         // server; if it fails, that is logged and the member can send a new one.
-        $this->memberSignUp->sendConfirmation($user, app()->getLocale());
+        // Held back by the sign-up guard, the page the member lands on has the button that sends it.
+        if ($linkWaits === null) {
+            $this->memberSignUp->sendConfirmation($user, app()->getLocale());
+        } else {
+            Log::info(SignUpGuard::LOG_LINE, ['user_id' => $user->id, 'reason' => $linkWaits]);
+        }
 
         $intended = $this->landingAfterSignIn($request, $user);
 

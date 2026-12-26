@@ -64,7 +64,7 @@ class TranscriptionResource extends Resource
         'url' => 'Link',
         'api' => 'API',
         'mcp' => 'MCP',
-        'demo' => 'Demo',
+        'demo' => 'Free try',
     ];
 
     public static function getEloquentQuery(): Builder

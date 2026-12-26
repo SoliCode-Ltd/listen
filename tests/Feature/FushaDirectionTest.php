@@ -87,10 +87,16 @@ class FushaDirectionTest extends TestCase
             ],
         ]);
 
-        $parts = $this->bodies[0]['contents'][0]['parts'];
-        $this->assertStringContainsString(self::FORMAL, $parts[0]['speech_metadata']['style']);
-        $this->assertStringNotContainsString('regional', $parts[0]['speech_metadata']['style']);
-        $this->assertStringContainsString(self::REGIONAL, $parts[1]['speech_metadata']['style']);
+        // Two dialects: each turn is a request of its own, in its speaker's voice.
+        $styles = [];
+        foreach ($this->bodies as $body) {
+            $voice = $body['generationConfig']['speechConfig']['voiceConfig'];
+            $styles[$voice['prebuiltVoiceConfig']['voiceName'] ?? $voice['voice']] = $body['contents'][0]['parts'][0]['speech_metadata']['style'];
+        }
+        $this->assertCount(2, $this->bodies);
+        $this->assertStringContainsString(self::FORMAL, $styles['Charon']);
+        $this->assertStringNotContainsString('regional', $styles['Charon']);
+        $this->assertStringContainsString(self::REGIONAL, $styles['Puck']);
     }
 
     public function test_cloned_voices_already_ask_fusha_for_formal_pronunciation(): void

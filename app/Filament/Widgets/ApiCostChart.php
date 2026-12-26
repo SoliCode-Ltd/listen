@@ -11,7 +11,7 @@ class ApiCostChart extends ChartWidget
 
     protected ?string $heading = 'API cost and characters per month';
 
-    protected ?string $description = 'Text-to-speech cost by provider (USD, stacked) and characters processed, members + demo + admins.';
+    protected ?string $description = 'Text-to-speech cost by provider (USD, stacked) and characters processed, members + free voices + admins.';
 
     protected static ?int $sort = -17;
 

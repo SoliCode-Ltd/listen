@@ -179,10 +179,4 @@ return [
         'minutes' => ':m د',
         'seconds' => ':s ث',
     ],
-
-    // تبويب العرض التجريبي (resources/views/components/dub/mode-switch.blade.php).
-    'demo' => [
-        'tab' => 'تحويل الصوت إلى نص',
-        'tab_hint' => 'حوّل تسجيلك إلى نص',
-    ],
 ];

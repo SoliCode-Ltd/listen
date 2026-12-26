@@ -31,6 +31,7 @@ use App\Http\Controllers\ListenRatingController;
 use App\Http\Controllers\ManualPaymentController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NewsletterUnsubscribeController;
+use App\Http\Controllers\OpenDashboardController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PayLinkController;
 use App\Http\Controllers\PronunciationController;
@@ -45,6 +46,7 @@ use App\Http\Controllers\VoiceCloningController;
 use App\Http\Controllers\VoiceDesignController;
 use App\Http\Controllers\VoiceRatingController;
 use App\Http\Controllers\VoiceShareController;
+use App\Http\Controllers\WatchVideoController;
 use App\Http\Middleware\CaptureAdClickId;
 use App\Http\Middleware\EnsureAgentsOpen;
 use App\Http\Middleware\EnsureUserIsNotBlocked;
@@ -360,7 +362,15 @@ Route::get('/favicon.ico', function () {
 
 // A signed link: the controller checks the signature itself, so the https links
 // in emails still work when the proxy hands the request over as http.
-Route::get('/newsletter/unsubscribe', NewsletterUnsubscribeController::class)
+// Also by POST, with no form token: a mail program's own "Unsubscribe" button posts to this same
+// link (one-click unsubscribe, RFC 8058), from its servers and without the reader's browser. The
+// link's signature is what proves the request, as it does for the GET.
+Route::match(['get', 'post'], '/newsletter/unsubscribe', NewsletterUnsubscribeController::class)
+    ->withoutMiddleware([
+        // Laravel 13's name, and 12's: the servers run either for a minute while a deploy's packages go in.
+        PreventRequestForgery::class,
+        ValidateCsrfToken::class,
+    ])
     ->name('newsletter.unsubscribe');
 
 // The button in the email after a declined first payment: on to Stripe's page for that
@@ -467,6 +477,8 @@ Route::group([
         ->whereIn('guide', SeoGuides::slugs())
         ->name('seo.guide');
     Route::get('/'.SeoComparePages::SLUG, [HomeController::class, 'comparePage'])->name('seo.compare');
+    // One of Listen's own films, where the picture in a newsletter leads (App\Support\SiteVideos).
+    Route::get('/watch/{video}', WatchVideoController::class)->where('video', '[a-z0-9-]{1,60}')->name('watch');
     // Text to speech in Claude (App\Support\SeoClaudePage).
     Route::get('/'.SeoClaudePage::SLUG, [HomeController::class, 'claudePage'])->name('seo.claude');
     // An AI agent for WhatsApp (App\Support\SeoWhatsAppPage): there only while members can connect a number.
@@ -513,7 +525,8 @@ Route::group([
             ->middleware(['auth.method:email', 'throttle:login'])
             ->name('login.submit');
 
-        Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+        // An invitation (/register?ref=CODE) is recorded here, as at the old demo address below.
+        Route::get('/register', [AuthController::class, 'showRegister'])->middleware('referral.capture')->name('register');
         Route::post('/register', [AuthController::class, 'register'])
             ->middleware(['auth.method:email', 'throttle:register'])
             ->name('register.submit');
@@ -603,12 +616,18 @@ Route::group([
     });
     Route::get('/account/deleted', [AccountDeletionController::class, 'done'])->name('account.deleted');
 
-    // Referral capture runs BEFORE auth so guests landing on the demo page
-    // with ?ref=CODE still record the visit and get the referral cookie set
-    // before the login redirect.
+    // The old address of the free demo page: one step to the dashboard, by sign-up or sign-in for a
+    // visitor. It works for ever (ads, newsletters, invitations already sent, the phone apps). The
+    // language redirects are skipped, so /demo without a language is one step too; an invitation's
+    // code is kept on the way. Nothing that waits for another service runs here.
+    Route::get('/demo', OpenDashboardController::class)
+        ->middleware('referral.capture')
+        ->withoutMiddleware(['localeSessionRedirect', 'localizationRedirect'])
+        ->name('demo.page');
+
+    // What the free characters, the free designed voice and the sample call are used through.
     Route::middleware(['referral.capture'])->group(function () {
         Route::middleware(['auth', 'subscription.sync', 'demo.free'])->group(function () {
-            Route::get('/demo', [HomeController::class, 'demoPage'])->name('demo.page');
             Route::post('/demo/quota', [HomeController::class, 'demoQuota'])->name('demo.quota');
             // Spending the demo needs a confirmed email (Google and phone sign-ins have one).
             Route::post('/demo', [HomeController::class, 'demo'])->middleware('demo.verified')->name('demo.run');

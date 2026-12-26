@@ -21,7 +21,7 @@ use Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect;
 use Tests\TestCase;
 
 /**
- * The demo page's Voice agent tab (DemoAgent): a live call with a sample business's agent. It
+ * The sample call in a free member's dashboard (DemoAgent): a live call with a sample business's agent. It
  * comes out of the member's free test seconds, never their credits, and runs on a practice
  * agent that is never one of their agents.
  */
@@ -53,19 +53,33 @@ class DemoAgentTest extends TestCase
         return $this->withoutLocale()->actingAs($user)->postJson($this->localizedRoute('demo.agent-call'), ['preset' => $preset]);
     }
 
-    public function test_free_members_get_a_voice_agent_tab_with_three_businesses_and_their_free_time(): void
+    public function test_free_members_get_a_sample_call_with_three_businesses_and_their_free_time(): void
     {
-        $page = $this->actingAs($this->member())->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee('data-studio-tab="agent"', false)
+        $page = $this->actingAs($this->member())->getLocalizedRoute('dashboard')->assertOk()
+            ->assertSee('href="#voiceAgentSection"', false)
+            ->assertSee('id="voiceAgentSection"', false)
+            ->assertSee('js/agent-call.js', false)
             ->assertSee('data-demo-agent', false)
             ->assertSee(__('agents.demo.title'))
             ->assertSee(__('agents.demo.left', ['time' => '2:00']));
         $this->assertSame(3, substr_count($page->getContent(), 'name="demo-agent-preset"'));
 
-        // Where Agents are closed, the tab is not there.
+        // Where Agents are closed, it is not there.
         SiteSetting::set('agents_audience', AgentAccess::AUDIENCE_OFF, 'agents');
-        $this->actingAs($this->member())->getLocalizedRoute('demo.page')->assertOk()
-            ->assertDontSee('data-studio-tab="agent"', false)
+        $this->actingAs($this->member())->getLocalizedRoute('dashboard')->assertOk()
+            ->assertDontSee('href="#voiceAgentSection"', false)
+            ->assertDontSee('data-demo-agent', false)
+            ->assertDontSee('js/agent-call.js', false);
+    }
+
+    public function test_a_member_with_a_plan_has_agents_of_their_own_and_no_sample_call(): void
+    {
+        $plan = Plan::factory()->create(['slug' => 'creator-x', 'price_cents' => 2200, 'voice_tier' => 'hd', 'is_active' => true, 'agents_enabled' => true]);
+        $owner = $this->member();
+        Subscription::create(['user_id' => $owner->id, 'plan_id' => $plan->id, 'status' => 'active']);
+
+        $this->actingAs($owner)->getLocalizedRoute('dashboard')->assertOk()
+            ->assertDontSee('id="voiceAgentSection"', false)
             ->assertDontSee('data-demo-agent', false);
     }
 
@@ -119,7 +133,7 @@ class DemoAgentTest extends TestCase
             ->assertJsonPath('seconds', 10)
             ->assertJsonPath('can_call', false);
         // The page says so, with the plans, and the call button is held back.
-        $this->actingAs($member)->getLocalizedRoute('demo.page')->assertOk()
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()
             ->assertSee(__('agents.demo.used_up'))
             ->assertSee('data-demo-plans', false);
     }

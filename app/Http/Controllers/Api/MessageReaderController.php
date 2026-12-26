@@ -182,7 +182,7 @@ class MessageReaderController extends Controller
         }
 
         if ($dialogueEnabled && ($validated['is_dialogue'] ?? false)) {
-            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''));
+            DialogueSpeakers::ensureUsable($requestedTier, (array) ($validated['dialogue_speakers'] ?? []), (string) ($validated['content'] ?? $validated['text'] ?? ''), 'content', $validated['target_language'], $user, $activePlan, $validated['dialect'] ?? null);
         }
 
         $voiceKey = trim((string) ($validated['voice_key'] ?? ''));
@@ -214,7 +214,9 @@ class MessageReaderController extends Controller
         if (! \App\Support\GeminiVocalTags::hasWords($text)) {
             throw ValidationException::withMessages(['content' => __('ui.backend.dashboard_text_needs_words')]);
         }
-        $sourceLanguage = preg_match('/[\x{0600}-\x{06FF}]/u', $text) ? 'ar' : 'en';
+        $sourceLanguage = $dialogueEnabled && ($validated['is_dialogue'] ?? false)
+            ? DialogueSpeakers::language($text, $validated['dialogue_speakers'] ?? null)
+            : (preg_match('/[\x{0600}-\x{06FF}]/u', $text) ? 'ar' : 'en');
         // A slower speed makes longer audio, so the reservation allows for it, as in the dashboard.
         $estimate = ApiSpeechService::estimate($text, (float) $studioOptions['speed'], $requestedTier, $studioOptions);
         if ($estimate['chars'] > $maxChars) {
@@ -223,19 +225,21 @@ class MessageReaderController extends Controller
             ]);
         }
 
-        $runAsync = $processingMode === 'queue';
         // Otherwise a long text is made after the reply, whatever the extension asks (an
         // older one asks to wait for every text): no time limit of the web server cuts it
         // short, and it needs no queue worker. The extension checks on it. A shorter one
         // is too when the extension asks not to wait (prefer_sync false), as Chrome may
         // stop an extension while one request takes over 30 seconds.
-        $afterResponse = ! $runAsync && (
-            GenerateAudioJob::runsAfterResponse($estimate['chars']) || ! (bool) ($validated['prefer_sync'] ?? true)
-        );
-        $initialStatus = $runAsync ? 'queued' : 'processing';
         $isDialogue = $dialogueEnabled
             && $requestedTier !== VoiceTier::STANDARD
             && ($validated['is_dialogue'] ?? false);
+        $takesLong = $isDialogue && DialogueSpeakers::takesLong((array) ($validated['dialogue_speakers'] ?? []), $studioOptions['dialect'], $text, (bool) ($validated['translate'] ?? false));
+        // A dialogue that takes long never goes to the queue: a worker's time is too short for its waits.
+        $runAsync = $processingMode === 'queue' && ! GenerateAudioJob::runsAfterResponse(0, $takesLong);
+        $afterResponse = ! $runAsync && (
+            GenerateAudioJob::runsAfterResponse($estimate['chars'], $takesLong) || ! (bool) ($validated['prefer_sync'] ?? true)
+        );
+        $initialStatus = $runAsync ? 'queued' : 'processing';
         $dialogueMetadata = $isDialogue && ! empty($validated['dialogue_speakers'])
             ? ['speakers' => $validated['dialogue_speakers']]
             : null;

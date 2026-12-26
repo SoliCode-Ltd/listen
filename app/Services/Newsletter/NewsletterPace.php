@@ -4,9 +4,16 @@ namespace App\Services\Newsletter;
 
 use App\Models\NewsletterDelivery;
 use App\Models\SiteSetting;
+use App\Support\Mail\AmazonSes;
 use App\Support\TitanMailbox;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
+/**
+ * The mailbox's limits for newsletters (a minute, an hour, a day) and its hold. They count only
+ * the emails the mailbox itself sends: the part of a newsletter that leaves through Amazon has
+ * its own limits and its own holds (AmazonShare), and is never counted or held here.
+ */
 class NewsletterPace
 {
     public function dailyLimit(): int
@@ -42,10 +49,10 @@ class NewsletterPace
         return $this->sentSince(now()->subHour());
     }
 
+    /** How many wait for the mailbox. What waits for Amazon is not the mailbox's to send. */
     public function queued(): int
     {
-        return NewsletterDelivery::query()
-            ->where('is_test', false)
+        return $this->mailboxRows()
             ->where('status', NewsletterDelivery::STATUS_QUEUED)
             ->count();
     }
@@ -62,6 +69,11 @@ class NewsletterPace
 
     public function isMailboxFailure(string $message): bool
     {
+        // Amazon's answer, already in plain words: decided by what it is about, not by the numbers in its text.
+        if (AmazonSes::said($message)) {
+            return AmazonSes::stopsABatch($message);
+        }
+
         if ($this->isAuthFailure($message)) {
             return true;
         }
@@ -124,6 +136,10 @@ class NewsletterPace
 
     public function holdUntilFor(string $message): Carbon
     {
+        if (AmazonSes::said($message)) {
+            return AmazonSes::holdUntil($message);
+        }
+
         if ($this->isAuthFailure($message)) {
             return now()->addHours(12);
         }
@@ -150,10 +166,22 @@ class NewsletterPace
 
     private function sentSince(Carbon $since): int
     {
-        return NewsletterDelivery::query()
-            ->where('is_test', false)
+        return $this->mailboxRows()
             ->where('status', NewsletterDelivery::STATUS_SENT)
             ->where('sent_at', '>=', $since)
             ->count();
+    }
+
+    /**
+     * The mailbox's own real emails. Before the rows can say which service they belong to (their
+     * migration has not run) every row is the mailbox's, as it always was.
+     *
+     * @return Builder<NewsletterDelivery>
+     */
+    private function mailboxRows(): Builder
+    {
+        return NewsletterDelivery::query()
+            ->where('is_test', false)
+            ->when(AmazonShare::routesKnown(), fn (Builder $query) => $query->where('via', AmazonShare::MAILBOX));
     }
 }

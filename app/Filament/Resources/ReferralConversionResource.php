@@ -153,7 +153,7 @@ class ReferralConversionResource extends Resource
                         'paid_plan' => 'Paid Plan',
                         'signup' => 'Signup',
                         'email_verified' => 'Email Verified',
-                        'first_demo_generation' => 'First Demo',
+                        'first_demo_generation' => 'First Free Voice',
                     ]),
             ])
             ->recordActions([
@@ -210,7 +210,7 @@ class ReferralConversionResource extends Resource
                     }),
                 DeleteAction::make()
                     ->modalHeading('Delete conversion & revoke reward')
-                    ->modalDescription('Any demo reward characters granted from this conversion will be revoked from the referrer.')
+                    ->modalDescription('Any free characters granted from this conversion will be revoked from the referrer.')
                     ->before(function (ReferralConversion $record) {
                         self::revokeRewardForConversion($record);
                     }),

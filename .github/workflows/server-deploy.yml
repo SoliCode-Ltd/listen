@@ -85,6 +85,10 @@ name: Server deploy
 #            texts of the last 90 days fared, and PHP's memory and time errors
 #            in the app's logs (counts, times and code lines, never a text).
 #            Prints member ids only.
+#   release-errors: read-only (READ ONLY database session). The kinds of error in
+#            the app's logs since the last deploy, beside the time before it, and
+#            the names of saved texts that still speak of the free demo page. Never
+#            a message, a member or a saved text (scripts/support/release_errors.php).
 #   wording-blocks: read-only. Re-checks the accounts the wording rule blocked
 #            by itself against today's word list and rule (member ids and words
 #            only, never a text). wording-blocks-apply unblocks the accounts
@@ -139,6 +143,7 @@ name: Server deploy
 #            period and payment, and opens the lists (each sort, search and
 #            filter), a sample of members' pages and a period's and a
 #            payment's page as the first admin, with the time each took.
+#            Also opens Content → Pronunciations and adds up its summary.
 #            Before the deploy (the site still has the old lists) it runs the
 #            new lists' queries on the site's data instead.
 #            Member ids, counts and times only
@@ -168,6 +173,33 @@ name: Server deploy
 #            what was off, where the voices were made, paid against free, and
 #            every voice rated down by id. Counts and ids only, never a member's
 #            note or text (scripts/support/voice_ratings_check.php).
+#   dialogue-check: read-only. Why a dialogue came out with one voice or with
+#            its dialects mixed, over the last days (input "member": empty for
+#            7, or a number of days): how many had a speaker whose name never
+#            started a line, how many were read by the member's own voice alone,
+#            and each one's voices, dialects and, for every line, whose it is and
+#            its length. Counts, ids and codes only, never a text or a name
+#            (scripts/support/dialogue_check.php).
+#   dialogue-test: staging only. Real dialogues with this server's code, asked for
+#            as the studio asks for them, for the admin email's account: input
+#            "member" is dry (nothing made), clean (deletes them), again (hears the
+#            kept recordings three more times, makes nothing), or one or more
+#            of dialects, designed, cloned, beside, details, same and long, with commas. It prints
+#            each speech request and what the text model hears in the recording
+#            (who, which dialect, which words), and keeps the recordings with the
+#            run, all but cloned: a person's voice, deleted at once
+#            (scripts/support/dialogue_test.php). A request for each turn from
+#            the speech quota staging shares with live: only when the owner has
+#            said yes.
+#   free-voice-dry: the same check as free-voice-test with a record written in the
+#            voice's place: no audio. Run it first.
+#   free-voice-test: staging only. One free voice made in the studio, by a member
+#            the script makes and deletes again: the studio's free characters must
+#            be the server's own number and go down by exactly the text's
+#            length, a longer text must be refused, and a second account in the
+#            same browser must get no new allowance. MAKES ONE SHORT VOICE from
+#            the speech quota staging shares with live: only when the owner has
+#            said yes (scripts/support/free_voice_test.php).
 #   content-check: makes no audio and changes nothing. Asks the reading of a
 #            text's meaning (the content check that refuses sexual content before
 #            a voice is made) for real, on the server's own text model. Input
@@ -373,6 +405,13 @@ name: Server deploy
 #            member, with the site's own figures, as text
 #            (scripts/support/newsletter_draft_apps.php). apps-draft-save saves it
 #            in Admin -> Newsletter as a draft. Neither sends anything.
+#   pron-draft: read-only. The email announcing members' own pronunciations (the
+#            «النطق» button) to every member, with the panel's own names, who it
+#            would reach as a count, and the whole email as text
+#            (scripts/support/newsletter_draft_pronunciations.php). pron-draft-save
+#            saves it in Admin -> Newsletter as a draft. Neither sends anything.
+#            While the button is not on for everyone, the draft's name and notes
+#            say that it must wait.
 #   admin-mfa-enrol: for the owner only, the first time after the migration
 #            that adds the admin's authenticator step. Prints a one-time set-up
 #            code (input "member": the admin's email) that the admin types on
@@ -400,7 +439,7 @@ on:
         default: staging
       mode:
         type: choice
-        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, admin-mfa-enrol, admin-mfa-reset]
+        options: [inspect, deploy, ffmpeg, indexnow, migrate, cancellations-preview, cancellations-import, composer, house-agent, house-agent-off, house-agent-print, house-agent-check, house-agent-knowledge, page-copies-on, page-copies-off, apology-on, apology-off, apology-status, queue, settings, php-limits, data-checks, release-errors, email-check, member-audio-check, readings-check, content-check, upgrade-check, upgrade-test, demo-links, promises, speech-rates, speed-check, admin-lists-check, owner-todo, plan-lines, plan-lines-apply, agent-plans, join-check, wording-blocks, wording-blocks-apply, page-check, share-check, extra-credits-test, unpaid-offer-test, billing-trace, chatgpt-ads-check, plan-audit, dub-test, stt-test, stt-check, stt-queue, ratings-check, dialogue-check, dialogue-test, free-voice-dry, free-voice-test, keep-words-test, stt-preview, voice-design-test, voice-design-log, voice-cloning-examples, agent-redteam, chat-cache-check, house-answers-check, plan-price, plan-price-apply, price-offer, price-offer-apply, price-offer-rehearse, price-offer-test, newsletter-draft, newsletter-draft-save, yearly-invite-draft, yearly-invite-draft-save, apple-keys, saudi-draft, saudi-draft-save, apps-draft, apps-draft-save, pron-draft, pron-draft-save, admin-mfa-enrol, admin-mfa-reset]
         default: inspect
       customer:
         description: "billing-trace and chatgpt-ads-check: the Stripe customer id (cus_...)"
@@ -411,7 +450,7 @@ on:
         type: string
         default: ""
       member:
-        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. join-check also: empty (every member's newest long voices) or spread (two minutes or more, at most four of one voice). readings-check and ratings-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300. admin-mfa-enrol and admin-mfa-reset (owner only): the admin's email"
+        description: "email-check, member-audio-check, demo-links, join-check and speed-check: a member's email or member id. join-check also: empty (every member's newest long voices) or spread (two minutes or more, at most four of one voice). readings-check, ratings-check and dialogue-check: empty, or a number of days. keep-words-test: dry:<voice ids>, make:<voice ids> or clean. content-check: empty, a member id, or sample:300. admin-mfa-enrol and admin-mfa-reset (owner only): the admin's email"
         type: string
         default: ""
       dub:
@@ -443,7 +482,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     # A test dub takes the server several minutes (separation, hearing, a voice for each line).
-    timeout-minutes: ${{ (inputs.mode == 'dub-test' || inputs.mode == 'agent-redteam') && 45 || (inputs.mode == 'stt-test' || inputs.mode == 'stt-check') && 30 || 15 }}
+    timeout-minutes: ${{ (inputs.mode == 'dub-test' || inputs.mode == 'dialogue-test' || inputs.mode == 'agent-redteam') && 45 || (inputs.mode == 'stt-test' || inputs.mode == 'stt-check') && 30 || 15 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -822,6 +861,11 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit 0
           fi
+          if [ "$MODE" = release-errors ]; then
+            tool release_errors.php | $S "$FIND; php"
+            rm -f ~/.ssh/id_deploy
+            exit 0
+          fi
           if [ "$MODE" = data-checks ]; then
             tool data_checks.php | $S "$FIND; php"
             rm -f ~/.ssh/id_deploy
@@ -928,6 +972,43 @@ jobs:
             case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
             failed=0
             tool voice_ratings_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = dialogue-check ]; then
+            case "$MEMBER" in *[!0-9]*) echo "member must be empty or a number of days"; exit 1;; esac
+            failed=0
+            tool dialogue_check.php | $S "$FIND; DAYS='$MEMBER' php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = dialogue-test ]; then
+            [ "$TARGET" = staging ] || { echo "dialogue-test runs on staging only"; exit 1; }
+            printf '%s' "$MEMBER" | grep -qE '^(dry|clean|again|(dialects|designed|cloned|beside|details|same|long)(,(dialects|designed|cloned|beside|details|same|long)){0,6})$' || { echo "member must be dry, clean, again, or some of dialects,designed,cloned,beside,details,same,long"; exit 1; }
+            failed=0
+            mkdir -p dialogue-test
+            for C in $(printf '%s' "$MEMBER" | tr , ' '); do
+              tool dialogue_test.php | $S "$FIND; DT='$C' php" || failed=1
+              $S "$FIND; cat storage/app/listen-deploy/dialogue-test/$C.* 2>/dev/null" > "dialogue-test/$C.mp3" || true
+              [ -s "dialogue-test/$C.mp3" ] || rm -f "dialogue-test/$C.mp3"
+            done
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = free-voice-dry ]; then
+            [ "$TARGET" = staging ] || { echo "free-voice-dry runs on staging only"; exit 1; }
+            failed=0
+            tool free_voice_test.php | $S "$FIND; LISTEN_DRY=1 php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
+          if [ "$MODE" = free-voice-test ]; then
+            [ "$TARGET" = staging ] || { echo "free-voice-test runs on staging only"; exit 1; }
+            failed=0
+            mkdir -p free-voice-test
+            tool free_voice_test.php | $S "$FIND; php" || failed=1
+            $S "$FIND; cat storage/app/listen-deploy/free-voice-test/voice.audio 2>/dev/null" > free-voice-test/voice.audio || true
+            [ -s free-voice-test/voice.audio ] || rm -f free-voice-test/voice.audio
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
@@ -1171,6 +1252,12 @@ jobs:
             rm -f ~/.ssh/id_deploy
             exit "$failed"
           fi
+          if [ "$MODE" = pron-draft ] || [ "$MODE" = pron-draft-save ]; then
+            failed=0
+            tool newsletter_draft_pronunciations.php | $S "$FIND; NL_APPLY=$([ "$MODE" = pron-draft-save ] && echo 1 || echo 0) php" || failed=1
+            rm -f ~/.ssh/id_deploy
+            exit "$failed"
+          fi
           if [ "$MODE" = newsletter-draft ] || [ "$MODE" = newsletter-draft-save ]; then
             failed=0
             tool newsletter_draft.php | $S "$FIND; NL_APPLY=$([ "$MODE" = newsletter-draft-save ] && echo 1 || echo 0) php" || failed=1
@@ -1276,6 +1363,22 @@ jobs:
         with:
           name: dub-test
           path: dub-test/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Keep the test dialogues with the run
+        if: always() && inputs.mode == 'dialogue-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dialogue-test
+          path: dialogue-test/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Keep the free voice with the run
+        if: always() && inputs.mode == 'free-voice-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-voice-test
+          path: free-voice-test/
           if-no-files-found: ignore
           retention-days: 3
       - name: Keep the test design's takes with the run

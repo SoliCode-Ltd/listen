@@ -2,18 +2,14 @@
 
 namespace App\Http\Middleware;
 
-use App\Services\PlanAccessService;
+use App\Support\FreeMember;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/** The free characters, take and call are for members on the free plan (App\Support\FreeMember). */
 class EnsureFreeDemoAccess
 {
-    public function __construct(
-        private readonly PlanAccessService $planAccessService,
-    ) {
-    }
-
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -21,10 +17,7 @@ class EnsureFreeDemoAccess
             return $next($request);
         }
 
-        $activePlan = $this->planAccessService->resolveActivePlanForUserId((int) $user->id);
-        $planSlug = strtolower(trim((string) ($activePlan?->slug ?? 'free')));
-
-        if ($planSlug !== 'free') {
+        if (! FreeMember::is($user)) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'ok' => false,

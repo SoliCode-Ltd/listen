@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Support\Clarity;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter;
@@ -60,22 +62,41 @@ class ClarityTest extends TestCase
             ->assertSee('visit-check', false);
     }
 
-    public function test_the_free_demo_loads_it_for_the_member_trying_it_with_their_name_hidden(): void
+    public function test_no_page_of_any_kind_loads_it_for_a_signed_in_member(): void
     {
-        $this->actingAs(User::factory()->create(['name' => 'Mona Adel']))->getLocalizedRoute('demo.page')->assertOk()
-            ->assertSee(self::RECORDER, false)
-            ->assertSee('id="userMenu" data-clarity-mask="True"', false)
-            ->assertSee('id="text" name="text" data-clarity-mask="True"', false);
+        // The free demo page was the one that did. Its work is in the studio now, which is never recorded.
+        $this->assertSame([], Clarity::MEMBER_PAGES);
+
+        $routes = collect(app('router')->getRoutes()->getRoutes())->filter(fn (Route $route): bool => $route->getName() !== null && in_array('GET', $route->methods(), true));
+        $this->assertGreaterThan(100, $routes->count());
+        $asked = function (Route $route, ?User $user): ?string {
+            $request = Request::create('/');
+            $request->setRouteResolver(fn (): Route => $route);
+            $request->setUserResolver(fn (): ?User => $user);
+
+            return Clarity::forPage($request);
+        };
+
+        $this->assertSame('zguy8b887j', $asked($routes->first(fn (Route $route): bool => $route->getName() === 'pricing'), null), 'a visitor on a public page');
+        foreach ([User::factory()->create(), User::factory()->create(['is_admin' => true])] as $member) {
+            foreach ($routes as $route) {
+                $this->assertNull($asked($route, $member), (string) $route->getName());
+            }
+        }
+        // Nor does a visitor load it on a page for members, or at the old demo address.
+        foreach (['dashboard', 'billing.page', 'demo.page'] as $name) {
+            $this->assertNull($asked($routes->first(fn (Route $route): bool => $route->getName() === $name), null), $name);
+        }
     }
 
     public function test_never_for_the_team_members_on_public_pages_the_studio_or_in_the_app(): void
     {
-        $this->actingAs(User::factory()->create(['is_admin' => true]))->getLocalizedRoute('demo.page')->assertDontSee(self::RECORDER, false);
+        $this->actingAs(User::factory()->create(['is_admin' => true]))->getLocalizedRoute('dashboard')->assertOk()->assertDontSee(self::RECORDER, false);
 
         $member = User::factory()->create(['subscription_status_checked_at' => now()]);
         $this->actingAs($member)->page('pricing')->assertOk()->assertDontSee(self::RECORDER, false);
         $this->actingAs($member)->getLocalizedRoute('billing.page')->assertOk()->assertDontSee(self::RECORDER, false);
-        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertDontSee(self::RECORDER, false);
+        $this->actingAs($member)->getLocalizedRoute('dashboard')->assertOk()->assertDontSee(self::RECORDER, false);
 
         auth()->logout();
         // Inside the app (its home and pricing pages lead into the app's own screens).

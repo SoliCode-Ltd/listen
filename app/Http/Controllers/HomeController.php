@@ -10,14 +10,12 @@ use App\Models\User;
 use App\Models\VoiceSample;
 use App\Rules\DoesNotContainProfanity;
 use App\Rules\PassesContentCheck;
-use App\Services\Auth\EmailVerificationMailer;
 use App\Services\Billing\CharPackService;
 use App\Services\Billing\PlanChanges;
 use App\Services\Billing\TrialEligibilityService;
 use App\Services\BlockedGenerationLogger;
 use App\Services\ContentSafety\TextContentCheck;
 use App\Services\DemoFraudService;
-use App\Services\DemoLinkedAccounts;
 use App\Services\DemoSamePerson;
 use App\Services\GenerationErrorRecorder;
 use App\Services\LocalizedPricingService;
@@ -29,16 +27,15 @@ use App\Services\TranslationService;
 use App\Services\Tts\TtsRoutingService;
 use App\Services\TtsService;
 use App\Services\VoiceDesignService;
-use App\Support\Agents\DemoAgent;
 use App\Support\AudioDuration;
 use App\Support\AudioEffects;
 use App\Support\AudioUrl;
 use App\Support\DemoAllowance;
-use App\Support\DemoOffer;
+use App\Support\DialogueScript;
 use App\Support\DialogueSpeakers;
 use App\Support\DiscountTerms;
-use App\Support\EmailVerification;
 use App\Support\FreeAllowance;
+use App\Support\FreeMember;
 use App\Support\GeminiSpend;
 use App\Support\GeminiVocalTags;
 use App\Support\HeroCast;
@@ -58,12 +55,9 @@ use App\Support\SpeakerAvatar;
 use App\Support\SpeakerVoices;
 use App\Support\SpeechLanguages;
 use App\Support\SpeechText;
-use App\Support\Transcription\TranscriptionAccess;
-use App\Support\Transcription\TranscriptionPresenter;
 use App\Support\TtsStudioConfig;
 use App\Support\UsageEstimator;
 use App\Support\VersionedAsset;
-use App\Support\VideoDubbing;
 use App\Support\VoiceCatalog;
 use App\Support\VoiceDesign;
 use App\Support\VoiceFlag;
@@ -71,8 +65,8 @@ use App\Support\VoicePreviews;
 use App\Support\VoiceTier;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
@@ -81,12 +75,13 @@ use Illuminate\Validation\ValidationException;
 
 class HomeController extends Controller
 {
-    private const DEMO_DEVICE_COOKIE = 'listen_demo_device';
-
     private const DEMO_QUOTA_LOCK = 'demo:quota:lock';
 
     // A request that dies mid-generation must not hold its chars forever.
     private const DEMO_PENDING_TTL_SECONDS = 600;
+
+    /** On the request: what it holds while its voice is made, [the free allowance's characters, invitation characters]. */
+    private const HELD_DEMO_CHARS = 'held_demo_chars';
 
     public function __construct(
         private readonly PlanAccessService $planAccessService,
@@ -665,12 +660,18 @@ class HomeController extends Controller
             'pageContent' => $content,
             'faqItems' => $content['faqs'] ?? [],
             'ctaPrimaryUrl' => $request->user()
-                ? route('dashboard').($feature === 'speech-to-text' ? '#transcribeSection' : '')
+                ? route('dashboard').match ($feature) {
+                    'speech-to-text' => '#transcribeSection',
+                    'voice-design' => '#voiceDesignSection',
+                    default => '',
+                }
                 : route('register'),
             // Speech to text has no voices to play: the page is its words alone.
             'samples' => $feature === 'speech-to-text' ? null : $this->seoSamples(match ($feature) {
                 'two-voice-dialogue' => 'dialogue',
                 'voice-cloning' => 'cloning',
+                'voice-design' => 'design',
+                'text-to-speech-pronunciation' => 'pronunciation',
                 default => 'emotions',
             }, $locale),
             'currentFeature' => $feature,
@@ -785,88 +786,6 @@ class HomeController extends Controller
         ]);
     }
 
-    public function demoPage(Request $request)
-    {
-        $this->syncCurrentUserDeviceIdentity($request);
-
-        $defaultTier = VoiceTier::HD;
-        $defaultProvider = $this->demoPreferredProviderForTier($defaultTier);
-        $defaultVoiceKeysByTier = [];
-
-        foreach (VoiceTier::all() as $tier) {
-            $provider = $this->demoPreferredProviderForTier($tier);
-            $defaultVoiceKeysByTier[$tier] = [
-                'ar' => (string) data_get(
-                    VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('ar', $tier, $provider)),
-                    'key',
-                    ''
-                ),
-                'en' => (string) data_get(
-                    VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('en', $tier, $provider)),
-                    'key',
-                    ''
-                ),
-            ];
-        }
-
-        $upgradePlanSlug = (string) (Plan::query()->subscriptionPlans()
-            ->where('is_active', true)
-            ->where('price_cents', '>', 0)
-            ->orderBy('price_cents')
-            ->value('slug') ?? 'starter');
-
-        // An account that must confirm its email first sees what to do, with a button for a new link, instead of Generate.
-        $member = $request->user();
-        $verifyEmail = EmailVerification::requiredForFreeUse($member)
-            ? ['address' => (string) $member->email, 'sent' => EmailVerificationMailer::linkSentRecently($member)]
-            : null;
-
-        $response = response()->view('demo', [
-            'verifyEmail' => $verifyEmail,
-            'voiceCatalog' => $this->demoVoiceCatalog(),
-            'defaultTier' => $defaultTier,
-            'defaultVoiceAr' => VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('ar', $defaultTier, $defaultProvider)),
-            'defaultVoiceEn' => VoiceCatalog::voiceMeta(VoiceCatalog::defaultForLanguageAndProvider('en', $defaultTier, $defaultProvider)),
-            'defaultVoiceKeysByTier' => $defaultVoiceKeysByTier,
-            'studioPerformanceStyles' => TtsStudioConfig::performanceStyleCatalog(),
-            'studioEmotions' => TtsStudioConfig::emotionCatalog(),
-            'studioDialectsByLanguage' => TtsStudioConfig::dialectCatalogByLanguage(),
-            'studioDefaultsByLanguage' => [
-                'ar' => [
-                    'performance_style' => TtsStudioConfig::defaultPerformanceStyle('ar'),
-                    'emotion' => TtsStudioConfig::defaultEmotion('ar'),
-                    // The member's own country's dialect (App\Support\TtsStudioConfig::startingDialect).
-                    'dialect' => TtsStudioConfig::startingDialect('ar', $member, $request),
-                ],
-                'en' => [
-                    'performance_style' => TtsStudioConfig::defaultPerformanceStyle('en'),
-                    'emotion' => TtsStudioConfig::defaultEmotion('en'),
-                    'dialect' => TtsStudioConfig::defaultDialect('en'),
-                ],
-            ],
-            'demoQuota' => $this->demoQuotaForPageLoad($request),
-            'trialAllowanceChars' => $this->demoCharAllowance($request),
-            'upgradePlanSlug' => $upgradePlanSlug,
-            // Under a voice the demo has just made: the plan offer running now, if any.
-            'demoOffer' => DemoOffer::current(),
-            // Dub a video, beside the text studio: the free dub (App\Support\VideoDubbing).
-            'dubStudio' => VideoDubbing::openTo($member) ? VideoDubbing::studio($member, $request) : null,
-            // Voice Design, beside it too: one take from the demo's characters (App\Support\VoiceDesign).
-            'voiceDesign' => VoiceDesign::openTo($member)
-                ? VoiceDesign::studio($member, $this->planAccessService->resolveAccessPlanForUserId((int) $member->id), true)
-                    + ['demo_used' => $this->usedDemoDesign($member, $request)]
-                : null,
-            // A Voice agent: a live call with a sample business's agent, from the free test seconds
-            // (App\Support\Agents\DemoAgent).
-            'demoAgent' => DemoAgent::openTo($member) ? DemoAgent::studio($member, app()->getLocale()) : null,
-            // Speech to text, once it is public: the free try, one for each person (App\Support\Transcription\TranscriptionAccess).
-            'transcribe' => rescue(fn () => TranscriptionAccess::openTo($member)
-                ? TranscriptionPresenter::account($member, app()->getLocale() === 'ar') : null, null, false),
-        ]);
-
-        return $this->attachDemoDeviceCookie($request, $response);
-    }
-
     public function demoQuota(Request $request)
     {
         $this->syncCurrentUserDeviceIdentity($request);
@@ -921,7 +840,7 @@ class HomeController extends Controller
                 throw ValidationException::withMessages(['target_language' => __('ui.backend.dashboard_language_not_available_for_tier')]);
             }
             if ($validated['is_dialogue'] ?? false) {
-                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text');
+                DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language'], dialect: $validated['dialect'] ?? null);
             }
             $voiceName = $this->normalizeVoiceSelection(
                 $validated['target_language'],
@@ -934,7 +853,7 @@ class HomeController extends Controller
             if (! GeminiVocalTags::hasWords($text)) {
                 throw ValidationException::withMessages(['text' => __('ui.backend.dashboard_text_needs_words')]);
             }
-            $sourceLanguage = SpeechLanguages::detect($text);
+            $sourceLanguage = DialogueSpeakers::language($text, ($validated['is_dialogue'] ?? false) ? ($validated['dialogue_speakers'] ?? null) : null);
             $estimate = UsageEstimator::estimate($text);
             if ($estimate['chars'] > $maxChars) {
                 throw ValidationException::withMessages([
@@ -998,6 +917,7 @@ class HomeController extends Controller
         TranslationService $translationService,
         TtsService $ttsService,
     ) {
+        $this->refuseBrokenText($request);
         $this->syncCurrentUserDeviceIdentity($request);
         $this->readTextAsCounted($request);
 
@@ -1044,7 +964,7 @@ class HomeController extends Controller
         }
         $isDialogue = (bool) ($validated['is_dialogue'] ?? false);
         if ($isDialogue) {
-            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text');
+            DialogueSpeakers::ensureUsable($tier, (array) ($validated['dialogue_speakers'] ?? []), (string) $validated['text'], 'text', $validated['target_language'], dialect: $validated['dialect'] ?? null);
         }
         $demoRoutingPlan = $this->demoRoutingPlan($demoPlan, $tier);
         $voiceName = $this->normalizeVoiceSelection(
@@ -1058,7 +978,7 @@ class HomeController extends Controller
         if (! GeminiVocalTags::hasWords($text)) {
             throw ValidationException::withMessages(['text' => __('ui.backend.dashboard_text_needs_words')]);
         }
-        $sourceLanguage = SpeechLanguages::detect($text);
+        $sourceLanguage = DialogueSpeakers::language($text, $isDialogue ? ($validated['dialogue_speakers'] ?? null) : null);
         $estimate = UsageEstimator::estimate($text);
         if ($estimate['chars'] > $maxChars) {
             throw ValidationException::withMessages([
@@ -1075,12 +995,28 @@ class HomeController extends Controller
             $quota = $this->enforceDemoPolicy($request, $estimate['chars'], true, true);
             $quotaReserved = true;
 
-            $textForSpeech = $translationService->maybeTranslate(
-                $text,
+            $translated = fn (string $words): string => $translationService->maybeTranslate(
+                $words,
                 $sourceLanguage,
                 $validated['target_language'],
                 (bool) ($validated['translate'] ?? false),
             );
+            // As in the studio: a dialogue's names are labels, written one way and never translated.
+            $speakerNames = $isDialogue ? array_map('strval', array_column((array) ($validated['dialogue_speakers'] ?? []), 'name')) : [];
+            if ($speakerNames !== [] && ($validated['translate'] ?? false)) {
+                $translationService->prefetch(array_column(DialogueScript::turns($text, $speakerNames), 'text'), $sourceLanguage, $validated['target_language']);
+            }
+            $textForSpeech = match (true) {
+                $speakerNames === [] => $translated($text),
+                (bool) ($validated['translate'] ?? false) => DialogueScript::mapWords($text, $speakerNames, $translated),
+                default => DialogueScript::canonical($text, $speakerNames),
+            };
+            // The typed text is what is counted, so a translation may be longer than it only as far as languages
+            // really differ (Chinese and Japanese write a word in a letter or two).
+            $times = preg_match('/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]/u', $text) === 1 ? 8 : 3;
+            if ($textForSpeech !== $text && self::spokenLength($textForSpeech) > $times * self::spokenLength($text) + 30) {
+                throw new TranslationFailedException(__('ui.backend.translation_failed'));
+            }
 
             $studioOptions = $this->sanitizeStudioOptionsForTier($tier, [
                 'dialect' => SpeechLanguages::premiumOnly($validated['target_language']) ? null : ($validated['dialect'] ?? null),
@@ -1110,7 +1046,7 @@ class HomeController extends Controller
                 'pitch' => $studioOptions['pitch'],
             ] + ($keepWords ? [KeepWords::KEY => true] : []);
             if ($isDialogue) {
-                $voiceOptions['speakers'] = DialogueSpeakers::forSpeech(
+                $voiceOptions['speakers'] = DialogueSpeakers::cast(
                     $validated['dialogue_speakers'] ?? [],
                     $validated['target_language'],
                     $tier,
@@ -1118,11 +1054,13 @@ class HomeController extends Controller
                 );
             }
             // As in the studio: abbreviations written out and the member's own pronunciations.
+            // Free characters are counted as typed, so those may make the voice read only a little more than that.
             $forVoice = SpeechText::forVoice(
                 $textForSpeech,
                 $validated['target_language'],
                 (int) $request->user()->id,
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'name') : [],
+                countedAsTyped: true,
             );
             // The member's own words changed what the voice reads: that text is read too, like the typed one.
             if ($forVoice['keep'] !== []) {
@@ -1136,6 +1074,7 @@ class HomeController extends Controller
                 $isDialogue ? array_column($voiceOptions['speakers'] ?? [], 'dialect', 'name') : [],
             );
             $voiceOptions['pronounce'] = array_values(array_unique(array_merge($forVoice['keep'], $inDialect['keep'])));
+            $voiceOptions['pronounce_sounds'] = $isDialogue ? [] : $forVoice['keep'];
 
             $audio = $ttsService->synthesizeAdvanced(
                 $inDialect['text'],
@@ -1162,13 +1101,9 @@ class HomeController extends Controller
             // Speech-text metrics are stored separately in metadata for analytics.
             $speechEstimate = UsageEstimator::estimate($textForSpeech);
 
-            // Split charge: base lifetime cap first, referral reward as overflow.
+            // Which characters pay for it was settled when they were held (assertDemoLimits).
             $userId = (int) $request->user()->id;
-            $lifetimeCap = $this->demoCharAllowance($request);
-            $usedBase = $this->trialUsedCharsByUser($userId, $request);
-            $baseAvailable = max(0, $lifetimeCap - $usedBase);
-            $baseCharge = (int) min($estimate['chars'], $baseAvailable);
-            $rewardCharge = (int) max(0, $estimate['chars'] - $baseCharge);
+            [$baseCharge, $rewardCharge] = $request->attributes->get(self::HELD_DEMO_CHARS);
 
             $spend->stop();
             $audio['cost_estimate_usd'] = $spend->totalWith($audio);
@@ -1189,21 +1124,9 @@ class HomeController extends Controller
                 (int) $estimate['chars'],
             );
 
-            if ($rewardCharge > 0) {
-                app(DemoRewardLedgerService::class)->consume(
-                    $request->user(),
-                    $rewardCharge,
-                    $generation,
-                    'demo_generation_overflow',
-                );
-            }
-
-            // The stored row now counts these chars. If storing failed, the
-            // reservation is left to expire so the audio is still charged for a while.
+            // The stored row now counts these chars.
             $quotaReserved = false;
-            if ($generation !== null) {
-                $this->releaseDemoReservation($userId, (int) $estimate['chars']);
-            }
+            $this->releaseDemoReservation($request);
 
             // Trigger first-demo-generation qualification check for referrals.
             // Safe to call on every generation — idempotent via conversion status.
@@ -1233,7 +1156,7 @@ class HomeController extends Controller
                 'voice_tier_label' => VoiceTier::label($tier),
                 'audio_url' => AudioUrl::fromPath($audio['audio_path']),
                 // The voice the member can rate ("Did this sound right?"), when it was kept.
-                'rating_id' => $generation?->id ? (int) $generation->id : null,
+                'rating_id' => (int) $generation->id,
                 'duration_seconds' => $audio['duration_seconds'] ?? $speechEstimate['seconds'],
                 'estimated_chars' => $estimate['chars'],
                 'quota' => $quota,
@@ -1339,6 +1262,7 @@ class HomeController extends Controller
      */
     public function designVoice(Request $request, VoiceDesignService $designer)
     {
+        $this->refuseBrokenText($request);
         $this->syncCurrentUserDeviceIdentity($request);
         abort_unless(VoiceDesign::openTo($request->user()), 404);
         $user = $request->user();
@@ -1389,7 +1313,7 @@ class HomeController extends Controller
             $validated = VoiceDesignController::validateDesign($request, min(VoiceDesign::MAX_PREVIEW, $maxChars));
             $left = (int) $this->demoQuotaForClient($request)['total_remaining_chars'];
             if ($left < VoiceDesign::MIN_PREVIEW) {
-                throw ValidationException::withMessages(['line' => $this->demoLimitExceededMessage($request, $maxChars)]);
+                throw ValidationException::withMessages(['line' => __('voice_design.limit_free_chars_text', ['count' => VoiceDesign::MIN_PREVIEW])]);
             }
             @set_time_limit(120);
             // A line written for the character fits in what is left of the demo.
@@ -1417,9 +1341,7 @@ class HomeController extends Controller
 
             // The demo history keeps its own copy: the take itself is cleared if it is not kept.
             $audioPath = $this->storeDemoAudioCopy((string) $take->preview_audio_path);
-            $usedBase = $this->trialUsedCharsByUser($userId, $request);
-            $baseCharge = (int) min($estimate['chars'], max(0, $maxChars - $usedBase));
-            $rewardCharge = (int) max(0, $estimate['chars'] - $baseCharge);
+            [$baseCharge, $rewardCharge] = $request->attributes->get(self::HELD_DEMO_CHARS);
             $generation = $this->storeDemoVoiceGeneration(
                 $request,
                 ['target_language' => $validated['language'], 'voice_tier' => VoiceTier::HD],
@@ -1438,20 +1360,15 @@ class HomeController extends Controller
                 $rewardCharge,
                 (int) $estimate['chars'],
             );
-            $generation?->forceFill([
+            $generation->forceFill([
                 'voice_label' => __('voice_design.demo_voice_label'),
                 'metadata' => array_merge((array) $generation->metadata, ['voice_design' => [
                     'description' => $validated['description'],
                     'designed_voice_id' => $take->id,
                 ]]),
             ])->save();
-            if ($rewardCharge > 0) {
-                app(DemoRewardLedgerService::class)->consume($user, $rewardCharge, $generation, 'demo_generation_overflow');
-            }
             $quotaReserved = false;
-            if ($generation !== null) {
-                $this->releaseDemoReservation($userId, (int) $estimate['chars']);
-            }
+            $this->releaseDemoReservation($request);
 
             $quota = $this->demoQuotaForClient($request);
             $this->syncStoredDemoVoiceGenerationQuota($generation, $quota);
@@ -1590,13 +1507,12 @@ class HomeController extends Controller
         // Referral reward characters (when present) act as an overflow bucket
         // consumed only AFTER the base lifetime cap is exhausted, so users see
         // their base allowance drain naturally first.
-        $linkedIds = $this->demoLinkedUserIds($userId, $request);
-        $lifetimeCap = $this->demoCharAllowance($request);
-        $usedChars = app(DemoSamePerson::class)->demoCharsUsed($user, $request) + $this->pendingDemoChars($linkedIds);
-        $overflowNeeded = max(0, ($usedChars + $chars) - $lifetimeCap);
-        $rewardBalance = app(DemoRewardLedgerService::class)->balanceFor($user);
+        // The numbers are the ones the pages show (DemoAllowance::quota), less what is being made now.
+        $left = DemoAllowance::quota($user, $request);
+        $base = min($chars, max(0, $left['remaining_chars'] - $this->pendingDemoChars($this->demoLinkedUserIds($userId, $request))));
+        $reward = $chars - $base;
 
-        if ($overflowNeeded > $rewardBalance) {
+        if ($reward > $left['reward_chars_remaining'] - (int) Cache::get($this->pendingDemoRewardKey($userId), 0)) {
             throw ValidationException::withMessages([
                 'text' => __('ui.backend.demo_trial_exhausted'),
             ]);
@@ -1630,8 +1546,10 @@ class HomeController extends Controller
             Cache::put($globalRequestKey, $globalUsedRequests + 1, $dayEnd);
             Cache::put($globalCharKey, $globalUsedChars + $chars, $dayEnd);
 
-            $pendingKey = $this->pendingDemoCharsKey($userId);
-            Cache::put($pendingKey, (int) Cache::get($pendingKey, 0) + $chars, self::DEMO_PENDING_TTL_SECONDS);
+            foreach ([$this->pendingDemoCharsKey($userId) => $base, $this->pendingDemoRewardKey($userId) => $reward] as $key => $held) {
+                Cache::put($key, (int) Cache::get($key, 0) + $held, self::DEMO_PENDING_TTL_SECONDS);
+            }
+            $request->attributes->set(self::HELD_DEMO_CHARS, [$base, $reward]);
         }
     }
 
@@ -1639,11 +1557,19 @@ class HomeController extends Controller
      * The generation has been stored (or failed), so its chars no longer
      * need holding as pending.
      */
-    private function releaseDemoReservation(int $userId, int $chars): void
+    private function releaseDemoReservation(Request $request): void
     {
-        $this->withDemoQuotaLock(function () use ($userId, $chars): void {
-            $this->decrementCacheCounter($this->pendingDemoCharsKey($userId), $chars, now()->addSeconds(self::DEMO_PENDING_TTL_SECONDS));
-        });
+        $this->withDemoQuotaLock(fn () => $this->dropHeldDemoChars($request));
+    }
+
+    private function dropHeldDemoChars(Request $request): void
+    {
+        $userId = (int) $request->user()->id;
+        [$base, $reward] = $request->attributes->get(self::HELD_DEMO_CHARS, [0, 0]);
+        $request->attributes->remove(self::HELD_DEMO_CHARS);
+        $until = now()->addSeconds(self::DEMO_PENDING_TTL_SECONDS);
+        $this->decrementCacheCounter($this->pendingDemoCharsKey($userId), $base, $until);
+        $this->decrementCacheCounter($this->pendingDemoRewardKey($userId), $reward, $until);
     }
 
     private function rollbackDemoPolicy(Request $request, int $chars, bool $preview): array
@@ -1653,12 +1579,12 @@ class HomeController extends Controller
             $day = now()->format('Ymd');
             $dayEnd = now()->endOfDay();
 
-            $this->withDemoQuotaLock(function () use ($userId, $chars, $day, $dayEnd): void {
+            $this->withDemoQuotaLock(function () use ($request, $userId, $chars, $day, $dayEnd): void {
                 $this->decrementCacheCounter("demo:req:{$day}:preview:u:{$userId}", 1, $dayEnd);
                 $this->decrementCacheCounter("demo:chars:{$day}:preview:u:{$userId}", $chars, $dayEnd);
                 $this->decrementCacheCounter("demo:req:{$day}:preview:global", 1, $dayEnd);
                 $this->decrementCacheCounter("demo:chars:{$day}:preview:global", $chars, $dayEnd);
-                $this->decrementCacheCounter($this->pendingDemoCharsKey($userId), $chars, now()->addSeconds(self::DEMO_PENDING_TTL_SECONDS));
+                $this->dropHeldDemoChars($request);
             });
         }
 
@@ -1688,6 +1614,12 @@ class HomeController extends Controller
     private function pendingDemoCharsKey(int $userId): string
     {
         return "demo:pending_chars:u:{$userId}";
+    }
+
+    /** The member's invitation characters held for a voice being made: theirs alone, not shared with other accounts. */
+    private function pendingDemoRewardKey(int $userId): string
+    {
+        return "demo:pending_reward_chars:u:{$userId}";
     }
 
     /**
@@ -1730,29 +1662,6 @@ class HomeController extends Controller
         return $voiceName;
     }
 
-    /**
-     * Demo rule: standard previews use Google, premium/HD previews use Gemini when available.
-     *
-     * @return array<string, array<string, array<int, array<string, mixed>>>>
-     */
-    private function demoVoiceCatalog(): array
-    {
-        $catalog = [];
-
-        foreach (VoiceTier::all() as $tier) {
-            $provider = $this->demoPreferredProviderForTier($tier);
-            $voices = VoiceCatalog::publicCatalog($tier, $provider);
-
-            if (! $this->voiceCatalogHasVoices($voices)) {
-                $voices = VoiceCatalog::publicCatalog($tier);
-            }
-
-            $catalog[$tier] = $voices;
-        }
-
-        return $catalog;
-    }
-
     private function demoPreferredProviderForTier(string $tier): ?string
     {
         $normalizedTier = VoiceTier::normalize($tier);
@@ -1776,20 +1685,6 @@ class HomeController extends Controller
         $routingPlan->tts_provider_policy = 'auto';
 
         return $routingPlan;
-    }
-
-    /**
-     * @param  array<string, array<int, array<string, mixed>>>  $catalog
-     */
-    private function voiceCatalogHasVoices(array $catalog): bool
-    {
-        foreach ($catalog as $voices) {
-            if (is_array($voices) && $voices !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -1969,6 +1864,23 @@ class HomeController extends Controller
     }
 
     /**
+     * Every field must be proper text, names of fields included: the database refuses
+     * anything else, and a voice that cannot be recorded cannot be counted.
+     */
+    private function refuseBrokenText(Request $request): void
+    {
+        if (! mb_check_encoding((array) $request->input(), 'UTF-8')) {
+            throw ValidationException::withMessages(['text' => __('ui.backend.request_validation_failed')]);
+        }
+    }
+
+    /** Letters as a listener hears them: vowel marks add no length, so marking a word stays free. */
+    private static function spokenLength(string $text): int
+    {
+        return mb_strlen((string) preg_replace('/\p{Mn}+/u', '', $text));
+    }
+
+    /**
      * The page counts a line break as one character, but its form sends it as
      * \r\n: read as the page counted it, the text is checked, charged and spoken the same.
      */
@@ -1982,19 +1894,6 @@ class HomeController extends Controller
     private function demoLimitExceededMessage(Request $request, int $maxChars): string
     {
         return __('ui.backend.demo_trial_limit_exceeded', ['max' => $maxChars]);
-    }
-
-    /**
-     * Quota snapshot for the page load (GET).
-     *
-     * Source of truth is the authenticated user's own usage history.
-     */
-    private function demoQuotaForPageLoad(Request $request): array
-    {
-        return $this->formatDemoQuotaForClient(
-            $this->demoQuotaSnapshot($request, false),
-            true,
-        );
     }
 
     /**
@@ -2036,36 +1935,13 @@ class HomeController extends Controller
      */
     private function demoQuotaSnapshot(Request $request, bool $preview): array
     {
-        $user = $request->user();
-        $userId = (int) $user->id;
-        $limit = $this->demoCharAllowance($request);
-        $used = min($limit, max(0, $this->trialUsedCharsByUser($userId, $request)));
-        $remaining = max(0, $limit - $used);
-
-        $ledger = app(DemoRewardLedgerService::class);
-        $rewardRemaining = $ledger->balanceFor($user);
-        $rewardEarned = $ledger->totalGrantedFor($user);
-        $totalRemaining = $remaining + $rewardRemaining;
+        $quota = DemoAllowance::quota($request->user(), $request);
 
         return [
             'scope' => 'trial',
-            'limit_chars' => $limit,
-            'used_chars' => $used,
-            'remaining_chars' => $remaining,
-            'is_exhausted' => $totalRemaining <= 0,
+            'is_exhausted' => $quota['total_remaining_chars'] <= 0,
             'verification_source' => 'user_only',
-            'reward_chars_remaining' => $rewardRemaining,
-            'reward_chars_earned' => $rewardEarned,
-            'total_remaining_chars' => $totalRemaining,
-        ];
-    }
-
-    /** Demo characters the member has used, with every account that is the same person (App\Services\DemoSamePerson). */
-    private function trialUsedCharsByUser(int $userId, ?Request $request = null): int
-    {
-        $member = $this->demoMember($userId, $request);
-
-        return $member ? app(DemoSamePerson::class)->demoCharsUsed($member, $request) : 0;
+        ] + $quota;
     }
 
     /**
@@ -2096,38 +1972,6 @@ class HomeController extends Controller
         return DemoSamePerson::fingerprintFrom($request);
     }
 
-    private function demoDeviceIdFromRequest(Request $request): ?string
-    {
-        $raw = trim((string) $request->cookie(self::DEMO_DEVICE_COOKIE, ''));
-
-        if ($raw !== '' && preg_match('/^[A-Za-z0-9_-]{24,128}$/', $raw) === 1) {
-            return $raw;
-        }
-
-        return null;
-    }
-
-    private function attachDemoDeviceCookie(Request $request, Response $response): Response
-    {
-        if ($this->demoDeviceIdFromRequest($request) !== null) {
-            return $response;
-        }
-
-        return $response->cookie(
-            cookie(
-                self::DEMO_DEVICE_COOKIE,
-                Str::random(48),
-                60 * 24 * 730,
-                '/',
-                null,
-                $request->isSecure(),
-                true,
-                false,
-                'lax'
-            )
-        );
-    }
-
     private function syncCurrentUserDeviceIdentity(Request $request): void
     {
         $user = $request->user();
@@ -2135,30 +1979,7 @@ class HomeController extends Controller
             return;
         }
 
-        // Every browser and device the member uses the demo from, so a new account
-        // in an incognito window on the same device shares this one's demo.
-        app(DemoLinkedAccounts::class)->record($user, $request);
-
-        $updates = [];
-        $deviceId = $this->demoDeviceIdFromRequest($request);
-
-        if ($deviceId !== null) {
-            if ((string) $user->last_seen_device_id !== $deviceId) {
-                $updates['last_seen_device_id'] = $deviceId;
-            }
-
-            if (! filled($user->registration_device_id)) {
-                $updates['registration_device_id'] = $deviceId;
-            }
-        }
-
-        if ($updates === []) {
-            return;
-        }
-
-        $user->forceFill($updates)->saveQuietly();
-        Cache::forget("demo:ip_linked_users:{$user->id}");
-        Cache::forget('admin:suspicious_users_count');
+        FreeMember::rememberDevice($user, $request);
     }
 
     /**
@@ -2181,7 +2002,7 @@ class HomeController extends Controller
         ?int $speechChars = null,
         ?int $rewardCharsConsumed = null,
         ?int $totalChars = null,
-    ): ?DemoVoiceGeneration {
+    ): DemoVoiceGeneration {
         try {
             $voiceMeta = VoiceCatalog::voiceMeta($voiceName);
             $voiceLabel = null;
@@ -2190,7 +2011,7 @@ class HomeController extends Controller
                 $voiceLabel = trim((string) ($voiceMeta['label'] ?? $voiceMeta['label_ar'] ?? $voiceMeta['name'] ?? ''));
             }
 
-            return DemoVoiceGeneration::query()->create([
+            $record = [
                 'user_id' => $request->user()?->id,
                 'primary_identity_hash' => $this->extractClientFingerprint($request),
                 'link_group' => null,
@@ -2241,15 +2062,63 @@ class HomeController extends Controller
                     // The speech cache's copy of this take (TtsService): deleted with the voice.
                     'cache_copy' => $audio['cache_path'] ?? null,
                 ],
-            ] + (array) ($audio['api_columns'] ?? []));
+            ] + (array) ($audio['api_columns'] ?? []);
+
+            return $this->bookDemoVoice($request->user(), $record, (int) $rewardCharsConsumed);
         } catch (\Throwable $e) {
             Log::warning('Failed to store demo voice generation.', [
                 'exception_class' => get_class($e),
                 'exception_message' => $e->getMessage(),
             ]);
-
-            return null;
         }
+
+        // Once more with only what counts and plays it. If that fails too, the voice is not handed over and its
+        // characters go back (the caller's catch): no voice leaves here without being counted.
+        try {
+            return $this->bookDemoVoice($request->user(), [
+                'user_id' => $request->user()->id,
+                'primary_identity_hash' => 'u:'.$request->user()->id,
+                'input_text' => mb_scrub($inputText),
+                'speech_text' => mb_scrub($speechText),
+                'source_language' => $sourceLanguage,
+                'target_language' => (string) ($validated['target_language'] ?? ''),
+                'voice_name' => $voiceName,
+                'voice_label' => $voiceName,
+                'voice_tier' => isset($validated['voice_tier']) ? VoiceTier::normalize((string) $validated['voice_tier']) : null,
+                'audio_path' => isset($audio['audio_path']) ? (string) $audio['audio_path'] : null,
+                'duration_seconds' => isset($audio['duration_seconds']) ? (int) $audio['duration_seconds'] : null,
+                'billable_chars' => $originalChars ?? UsageEstimator::estimate($inputText)['chars'],
+                'metadata' => [
+                    'speech_chars' => $speechChars,
+                    'reward_chars_consumed' => (int) $rewardCharsConsumed,
+                    'total_chars' => $totalChars ?? $originalChars,
+                    'cache_copy' => $audio['cache_path'] ?? null,
+                ],
+            ], (int) $rewardCharsConsumed);
+        } catch (\Throwable $e) {
+            if (str_starts_with((string) ($audio['audio_path'] ?? ''), 'audio/demo/')) {
+                Storage::disk('public')->delete($audio['audio_path']);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * The voice and the invitation characters it used are written down together, or not at all.
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function bookDemoVoice(User $user, array $record, int $rewardChars): DemoVoiceGeneration
+    {
+        return DB::transaction(function () use ($user, $record, $rewardChars): DemoVoiceGeneration {
+            $generation = DemoVoiceGeneration::query()->create($record);
+            if ($rewardChars > 0) {
+                app(DemoRewardLedgerService::class)->consume($user, $rewardChars, $generation, 'demo_generation_overflow');
+            }
+
+            return $generation;
+        });
     }
 
     /**
@@ -2486,6 +2355,40 @@ class HomeController extends Controller
                 }
                 $title = $isArabic ? 'استمع إلى صوت مستنسخ' : 'Hear a cloned voice';
                 $note = '';
+            } elseif ($kind === 'design') {
+                // Voice Design's example characters, each beside its description (the voices were made from
+                // the English ones; the Arabic page shows them translated): the page's language first.
+                $order = $isArabic
+                    ? ['fusha_narrator', 'cairo_grandma', 'gulf_commentator', 'levant_storyteller', 'desert_ghoul', 'trailer_voice', 'british_ceo']
+                    : ['trailer_voice', 'british_ceo', 'southern_woman', 'angry_pirate', 'evil_ogre', 'little_mouse', 'cairo_grandma'];
+                $voices = array_column(VoiceDesign::examples($locale), null, 'key');
+                foreach ($order as $key) {
+                    if (($voices[$key]['clip'] ?? null) !== null) {
+                        $picked[] = $voices[$key] + ['kind' => 'designed', 'caption' => (string) __('ui.samples.designed_from')];
+                    }
+                }
+                $title = $isArabic ? 'من وصف مكتوب إلى صوت' : 'From a written description to a voice';
+                $note = $isArabic ? 'على كل بطاقة وصف الشخصية، ثم ما تقوله بصوتها.' : 'Each card shows the character\'s description, then what it says in its own voice.';
+            } elseif ($kind === 'pronunciation') {
+                // The panel's own examples: one written word, said each way it can be saved.
+                $words = [
+                    'ar-ilm' => ['علم', 'عِلْم', 'example_ar_gloss.ilm'], 'ar-alam' => ['علم', 'عَلَم', 'example_ar_gloss.alam'], 'ar-alima' => ['علم', 'عَلِمَ', 'example_ar_gloss.alima'],
+                    'en-reed' => ['read', 'reed', $isArabic ? 'read في المضارع' : 'read, present tense'], 'en-red' => ['read', 'red', $isArabic ? 'read في الماضي' : 'read, past tense'],
+                ];
+                foreach ($words as $key => [$written, $saved, $gloss]) {
+                    $file = 'audio/pronunciation/'.$key.'.mp3';
+                    if (! is_file(public_path($file))) {
+                        continue;
+                    }
+                    $picked[] = [
+                        'kind' => 'designed', 'key' => 'pron-'.$key, 'orb' => str_starts_with($key, 'ar') ? 'arabic' : 'english', 'language' => substr($key, 0, 2),
+                        'name' => $saved, 'caption' => str_starts_with($key, 'ar') ? (string) __('ui.dashboard.pron.'.$gloss) : $gloss,
+                        'description' => '', 'line' => $written.(str_starts_with($key, 'ar') ? ' ← ' : ' → ').$saved,
+                        'clip' => VersionedAsset::url($file),
+                    ];
+                }
+                $title = $isArabic ? 'الكلمة نفسها، والنُطق الذي تحفظه' : 'The same word, said the way you save it';
+                $note = $isArabic ? 'ما كُتب في النص، ثم ما حُفظ في «النُطق».' : 'What the text says, then what was saved in Pronunciation.';
             } else {
                 $picked = array_map($mood, $perCountry($singles, $kind === 'generator' ? 2 : 4));
                 if ($dialogue = $dialogues->first()) {

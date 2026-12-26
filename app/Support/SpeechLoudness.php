@@ -56,6 +56,24 @@ final class SpeechLoudness
     /** Pieces within this of their part's level are left as they are. */
     private const SAME_LEVEL_DB = 0.5;
 
+    /**
+     * A dialogue read turn by turn numbers its parts by speaker: speaker × this + the
+     * mood (0: none). Its speakers are then brought to one level too (betweenSpeakers()).
+     */
+    public const SPEAKER = 1_000_000;
+
+    /**
+     * In place of the mood, a turn that is only a sound (a laugh, a sigh): often far quieter
+     * than speech, it never tells how loud its speaker talks.
+     */
+    public const SOUNDS = 500_000;
+
+    /** Such a sound is heard under the talk: not louder than it, nor more than this much quieter. */
+    private const SOUND_UNDER_DB = 8.0;
+
+    /** A turn of a dialogue with fewer 400 ms blocks than this (about 0.6 s) is not measured on its own. */
+    private const TURN_BLOCKS = 3;
+
     /** Quieter than this is not speech (silence or hiss): left as it is. */
     private const QUIETEST_LUFS = -50.0;
 
@@ -182,6 +200,10 @@ final class SpeechLoudness
      */
     private static function levelling(array $blocks, array $pieces, int $rate): array
     {
+        if (max(array_column($pieces, 2)) >= self::SPEAKER) {
+            return self::betweenSpeakers($blocks, $pieces, $rate);
+        }
+
         $levels = [];
         foreach ($pieces as $k => [$start, $end, $part]) {
             if (($end - $start) / $rate >= self::SHORT_SECONDS) {
@@ -200,6 +222,78 @@ final class SpeechLoudness
                 $move = max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $middle - $level));
                 $moves[$k] = abs($move) < self::SAME_LEVEL_DB ? 0.0 : $move;
             }
+        }
+
+        return array_filter($moves) === [] ? [] : $moves;
+    }
+
+    /**
+     * The same for a dialogue whose turns were each a take of their own. Turns are
+     * often under 3 s, so any with something to measure is brought to the middle
+     * level of its speaker and mood; then the speakers are brought to one level,
+     * each measured on the turns without a mood, so a whisper stays a whisper
+     * beside its speaker's other turns. A turn too short to measure goes with its speaker.
+     *
+     * @param  array<int, array{0: float, 1: float}>  $blocks
+     * @param  array<int, array{0: int, 1: int, 2: int}>  $pieces
+     * @return array<int, float>
+     */
+    private static function betweenSpeakers(array $blocks, array $pieces, int $rate): array
+    {
+        $levels = [];
+        foreach ($pieces as $k => [$start, $end, $part]) {
+            if ($part % self::SPEAKER === self::SOUNDS) {
+                continue;
+            }
+            $own = array_column(self::within($blocks, [$start, $end], $rate), 1);
+            $level = count($own) >= self::TURN_BLOCKS ? self::gated($own) : null;
+            if ($level !== null && $level >= self::QUIETEST_LUFS) {
+                $levels[$part][$k] = $level;
+            }
+        }
+
+        $moves = array_fill(0, count($pieces), 0.0);
+        $speakers = [];
+        ksort($levels);
+        foreach ($levels as $part => $partLevels) {
+            $middle = self::median(array_values($partLevels));
+            foreach ($partLevels as $k => $level) {
+                $moves[$k] = max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $middle - $level));
+            }
+            // The parts come in order, so a speaker's turns without a mood are the first of theirs.
+            $speakers[intdiv($part, self::SPEAKER)] ??= $middle;
+        }
+        // A speaker whose turns without a mood are all too short to measure one by one is measured on
+        // them together, never on a whisper: that would lift the whisper and shout the short turns.
+        $plain = [];
+        foreach ($pieces as $k => [$start, $end, $part]) {
+            if ($part % self::SPEAKER === 0 && ! isset($levels[$part])) {
+                $speaker = intdiv($part, self::SPEAKER);
+                $own = array_column(self::within($blocks, [$start, $end], $rate), 1)
+                    ?: self::around($blocks, [$start, $end], [$pieces[$k - 1][1] ?? 0, $pieces[$k + 1][0] ?? PHP_INT_MAX], $rate);
+                $plain[$speaker] = [...($plain[$speaker] ?? []), ...$own];
+            }
+        }
+        foreach ($plain as $speaker => $own) {
+            $level = $own !== [] ? self::gated($own) : null;
+            unset($speakers[$speaker]);
+            if ($level !== null && $level >= self::QUIETEST_LUFS) {
+                $speakers[$speaker] = $level;
+            }
+        }
+        if ($speakers === []) {
+            return [];
+        }
+
+        $shared = self::median(array_values($speakers));
+        foreach ($pieces as $k => [, , $part]) {
+            $moves[$k] += max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $shared - ($speakers[intdiv($part, self::SPEAKER)] ?? $shared)));
+            $sound = $part % self::SPEAKER === self::SOUNDS ? self::gated(array_column(self::within($blocks, [$pieces[$k][0], $pieces[$k][1]], $rate), 1)) : null;
+            if ($sound !== null && $sound >= self::QUIETEST_LUFS) {
+                $heard = max($shared - self::SOUND_UNDER_DB, min($shared, $sound));
+                $moves[$k] = max(-self::MAX_LEVELLING_DB, min(self::MAX_LEVELLING_DB, $heard - $sound));
+            }
+            $moves[$k] = abs($moves[$k]) < self::SAME_LEVEL_DB ? 0.0 : $moves[$k];
         }
 
         return array_filter($moves) === [] ? [] : $moves;
@@ -265,6 +359,32 @@ final class SpeechLoudness
         $to = $range[1] / $rate - $length + 0.001;
 
         return array_values(array_filter($entries, fn (array $e): bool => $e[0] >= $from && $e[0] <= $to));
+    }
+
+    /**
+     * The level of a word shorter than one 400 ms block («لا.»): the block that holds
+     * most of it and nothing of the turns beside it ($free, frames), without the
+     * quiet around the word. Empty when there is none.
+     *
+     * @param  array<int, array{0: float, 1: float}>  $blocks
+     * @param  array{0: int, 1: int}  $range
+     * @param  array{0: int, 1: int}  $free
+     * @return array<int, float>
+     */
+    private static function around(array $blocks, array $range, array $free, int $rate): array
+    {
+        [$start, $end] = [$range[0] / $rate, $range[1] / $rate];
+        $most = 0.05;
+        $level = null;
+        foreach (self::within($blocks, $free, $rate) as [$at, $loud]) {
+            $held = min($end, $at + 0.4) - max($start, $at);
+            if ($held > $most + 0.001) {
+                $most = $held;
+                $level = $loud + 10 * log10(0.4 / min(0.4, $held));
+            }
+        }
+
+        return $level === null ? [] : [$level];
     }
 
     /**

@@ -11,7 +11,7 @@ class BusinessGrowthChart extends ChartWidget
 
     protected ?string $heading = 'Growth: signups vs active members';
 
-    protected ?string $description = 'Monthly signups (excl. admins), members who generated audio that month, and demo generations.';
+    protected ?string $description = 'Monthly signups (excl. admins), members who generated audio that month, and free voices.';
 
     protected static ?int $sort = -20;
 
@@ -42,7 +42,7 @@ class BusinessGrowthChart extends ChartWidget
                     'tension' => 0.3,
                 ],
                 [
-                    'label' => 'Demo generations',
+                    'label' => 'Free voices',
                     'data' => $monthly->pluck('demo_generations')->all(),
                     'borderColor' => '#6366f1',
                     'backgroundColor' => 'transparent',

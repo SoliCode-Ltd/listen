@@ -36,7 +36,7 @@
           @php
             $isDemo = $rating->clip_kind === \App\Models\VoiceRating::KIND_DEMO;
             $clip = $isDemo ? $rating->demo : $rating->audio;
-            $label = $isDemo ? 'Demo voice' : ('#'.($rating->audio?->user_sequence_number ?: $rating->clip_id));
+            $label = $isDemo ? 'Free voice' : ('#'.($rating->audio?->user_sequence_number ?: $rating->clip_id));
             $adminUrl = $clip ? ($isDemo
               ? \App\Filament\Resources\DemoVoiceGenerationResource::getUrl('view', ['record' => $clip])
               : \App\Filament\Resources\AudioGenerationResource::getUrl('view', ['record' => $clip])) : null;

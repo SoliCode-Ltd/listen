@@ -9,6 +9,9 @@ if (! app()->environment('local')) {
 }
 use App\Models\{Plan, SiteSetting, Subscription, User, Agent};
 foreach (['voice_design_audience', 'video_dubbing_audience', 'voice_cloning_audience', 'agents_audience'] as $s) SiteSetting::set($s, 'everyone');
+// As on live: a free member has no monthly credits, only the free characters given once.
+SiteSetting::set(\App\Support\FreeAllowance::NEW_MEMBERS_KEY, '0');
+SiteSetting::set(\App\Support\DemoAllowance::SETTING_KEY, '300');
 // The yearly offer bar is switched on, as it can be on live: the checks then prove that no page the app shows carries it.
 SiteSetting::set('billing_yearly_discount_percentage', '50', 'billing');
 SiteSetting::set(\App\Support\YearlyOfferBanner::ENABLED, '1', \App\Support\YearlyOfferBanner::GROUP);

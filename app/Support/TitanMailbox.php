@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\SiteSetting;
+use App\Support\Mail\AmazonSes;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -130,6 +131,11 @@ class TitanMailbox
      */
     public static function explainFailure(string $message): string
     {
+        // Amazon's answer, already in plain words (App\Support\Mail\AmazonSes): not the mailbox's to explain.
+        if (AmazonSes::said($message)) {
+            return $message;
+        }
+
         $authFailed = str_contains($message, '535')
             || str_contains(strtolower($message), 'authentication failed')
             || str_contains($message, 'UGFzc3dvcmQ6');

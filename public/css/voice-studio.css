@@ -1,6 +1,6 @@
 /*
- * Voice studio: the editor and the side panel used by the dashboard
- * generator and the demo page (components/voice-studio/*, js/voice-studio.js).
+ * Voice studio: the editor and the side panel used by the dashboard's
+ * generator (components/voice-studio/*, js/voice-studio.js).
  * Uses each page's colour tokens (--surface, --surface2, --line, --text,
  * --muted, --a), so it follows light and dark themes.
  */
@@ -503,6 +503,16 @@ html[lang="ar"] .vs-select-group { letter-spacing: 0; font-size: .84rem; }
 }
 .dialogue-speaker-dialect { grid-column: 1 / -1; }
 .dialogue-guide { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.6; }
+.dialogue-notice {
+  margin: 0;
+  padding: .6rem .75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, #F59E0B 14%, transparent);
+  color: var(--text);
+  font-size: .82rem;
+  line-height: 1.6;
+}
+.dialogue-notice[hidden] { display: none; }
 .dialogue-example-btn { justify-self: start; }
 @media (max-width: 560px) {
   .dialogue-speaker-row { grid-template-columns: minmax(0, 1fr); }
@@ -985,12 +995,6 @@ html[lang="ar"] .vs-tb-group { letter-spacing: 0; font-size: .8rem; }
 .vs-setbar .vs-pick-ico .vs-flag { width: 34px; height: 34px; }
 .vs-setbar .vs-pick-value { font-size: .86rem; }
 .vs-setbar .vs-pick-desc { font-size: .74rem; }
-/* The demo's text box sits inside its own card. */
-.s-card-editor .vs-setbar {
-  margin-bottom: .6rem;
-  border: 1px solid color-mix(in oklab, var(--line) 85%, transparent);
-  border-radius: 14px;
-}
 
 /* ---------- Voice library ---------- */
 .vs-lib { padding: 0 1.85rem; }
@@ -1663,6 +1667,9 @@ html[lang="ar"] .vs-pane > .vs-section-title { letter-spacing: 0; font-size: .86
 }
 .vs-panel [data-dialogue] .dialogue-speaker-row .vs-select-label,
 .vs-panel [data-dialogue] .dialogue-speaker-row input[type="text"] { font-size: .9rem; font-weight: 600; }
+/* A designed voice's long name ends in "…" beside its picture. */
+.vs-panel [data-dialogue] .vs-select-label:has(.vs-select-avatar) { display: block; line-height: 2; }
+.vs-panel [data-dialogue] .vs-select-label .vs-select-avatar { vertical-align: middle; margin-inline-end: .6rem; }
 .vs-panel [data-dialogue] .dialogue-guide { margin-top: 1rem; font-size: .8rem; }
 .vs-panel [data-dialogue] .dialogue-example-btn { margin-top: .75rem; }
 
@@ -1868,7 +1875,8 @@ html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; 
 .vs-pron-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgb(15 23 42 / .14), 0 0 0 1px var(--pron-line); }
 .vs-pron-total { min-width: 1.5rem; padding: .05rem .4rem; border-radius: 999px; background: var(--pron-soft); color: var(--pron-ink); font-size: .75rem; font-variant-numeric: tabular-nums; line-height: 1.5; text-align: center; }
 
-.vs-pron-body { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.25rem 1.25rem; }
+/* What scrolls up under the tabs fades out over the body's own top padding, so nothing is seen cut in half there. */
+.vs-pron-body { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.25rem 1.25rem; scrollbar-width: thin; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 .35rem); mask-image: linear-gradient(to bottom, transparent 0, #000 .35rem); }
 .vs-pron-view { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .85rem; }
 .vs-pron-view[hidden] { display: none; }
 /* A step or a tab changes: only what is inside the body fades in, the panel itself stays put. */
@@ -1881,36 +1889,45 @@ html[data-theme="light"] .vs-pron { --pron-danger: #c4285a; --pron-ok: #0b7a49; 
 .vs-pron-fold.is-folded { grid-template-rows: 0fr; opacity: 0; }
 .vs-pron-fold-in { min-height: 0; overflow: hidden; }
 
-/* Behind «؟»: the example to hear, and what saving does. */
-.vs-pron-help-card { display: grid; gap: .6rem; margin-bottom: 1rem; padding: .85rem .9rem .9rem; border: 1px solid color-mix(in oklab, var(--a, #7659FA) 22%, var(--line)); border-radius: 14px; background: var(--pron-soft); }
-.vs-pron-help-text { margin: 0; font-size: .92rem; font-weight: 600; line-height: 1.6; color: var(--text); }
-.vs-pron-help-foot { margin: 0; font-size: .82rem; line-height: 1.65; color: var(--text); opacity: .86; }
-.vs-pron-example-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .45rem; }
+/* Behind «؟»: one spelling and its readings to hear, then what saving does. A quiet tray of the
+   tabs' own grey: the only colour in it is the vowel marks and the play buttons. No shadows
+   (the fold clips them). */
+.vs-pron-help-card { display: grid; gap: .7rem; margin-bottom: 1rem; padding: .9rem; border-radius: 16px; background: var(--pron-stage); }
+.vs-pron-help-text { margin: 0; font-size: .95rem; font-weight: 600; line-height: 1.55; color: var(--text); }
+/* Small print, under a hairline. */
+.vs-pron-help-foot { margin: 0; padding-top: .7rem; border-top: 1px solid var(--pron-line); font-size: .8rem; line-height: 1.7; color: color-mix(in oklab, var(--text) 74%, var(--pron-stage)); }
+.vs-pron-example-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
 .vs-pron-example-row[hidden] { display: none; }
-/* Each reading: a small play button, the word and what it means. */
+/* Each reading: the word, large, then a small play button beside what it means. */
 .vs-pron-example-item {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .1rem;
   min-width: 0;
-  min-height: 56px;
-  padding: .35rem .6rem;
+  min-height: 86px;
+  padding: .5rem .35rem .6rem;
   border: 1px solid var(--pron-line);
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  text-align: start;
+  text-align: center;
   cursor: pointer;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .15s ease, background-color .15s ease;
 }
 @media (hover: hover) { .vs-pron-example-item:hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); } }
-.vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); box-shadow: inset 0 0 0 1px var(--a, #7659FA); }
-.vs-pron-example-words { display: grid; min-width: 0; }
-.vs-pron-example-word { font-size: 1.15rem; font-weight: 700; line-height: 1.6; }
-.vs-pron-example-gloss { font-size: .76rem; line-height: 1.35; color: var(--muted); }
-.vs-pron-play { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--a, #7659FA); }
-.vs-pron-play svg { width: 13px; height: 13px; fill: #fff; }
+.vs-pron-example-item.is-playing { border-color: var(--a, #7659FA); background: var(--pron-soft); }
+.vs-pron-example-word { display: inline-grid; justify-items: start; max-width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.5; }
+/* The marked word and, over it, its bare letters (js: exampleWord). */
+.vs-pron-example-marks, .vs-pron-example-letters { grid-area: 1 / 1; white-space: nowrap; }
+.vs-pron-example-marks { color: color-mix(in oklab, var(--a, #7659FA) 84%, var(--text)); }
+.vs-pron-example-cap { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; max-width: 100%; }
+.vs-pron-example-gloss { min-width: 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+.vs-pron-play { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in oklab, var(--a, #7659FA) 16%, var(--surface)); color: var(--pron-ink); transition: background-color .15s ease, color .15s ease; }
+.vs-pron-play svg { width: 12px; height: 12px; fill: currentColor; }
+.vs-pron-example-item.is-playing .vs-pron-play { background: var(--a, #7659FA); color: #fff; }
 .vs-pron-play-off { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-on { display: none; }
 .vs-pron-example-item.is-playing .vs-pron-play-off { display: inline; }
@@ -2074,8 +2091,11 @@ html[dir="rtl"] .vs-pron-back svg { transform: scaleX(-1); }
   cursor: pointer;
   transition: border-color .12s ease, background-color .12s ease, color .12s ease;
 }
-/* Room under the letter for a kasra or a tanween, so it never touches the mark's name. */
-.vs-pron-mark-glyph { margin-bottom: .2rem; font-size: 1.5rem; font-weight: 600; line-height: 1.6; }
+/* Room under the letter for a kasra or a tanween, so it never touches the mark's name. On a tall
+   letter (ا ل ك) a mark above would reach the button's edge, and under a deep one (ل ج) a kasra would
+   reach the name: the script moves the whole set by one distance, and makes it a little smaller
+   only if no distance clears both (js: fitMarkGlyphs). A transform, so no button changes size. */
+.vs-pron-mark-glyph { margin-bottom: .2rem; font-size: 1.5rem; font-weight: 600; line-height: 1.6; transform: translateY(var(--pron-glyph-shift, 0px)) scale(var(--pron-glyph-scale, 1)); transform-origin: 50% var(--pron-glyph-base, 60%); }
 .vs-pron-mark-name { max-width: 100%; font-size: .72rem; font-weight: 600; line-height: 1.3; color: var(--muted); text-align: center; text-wrap: balance; transition: color .12s ease; }
 @media (hover: hover) { .vs-pron-mark:not(:disabled):not([aria-pressed="true"]):hover { border-color: color-mix(in oklab, var(--a, #7659FA) 55%, var(--line)); background: color-mix(in oklab, var(--a, #7659FA) 7%, var(--surface)); } }
 /* The chosen letter's own marks: clearly set, not to be taken for a hover. */
@@ -2234,7 +2254,7 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron .vs-modal-dialog, .vs-pron .vs-modal-backdrop, .vs-pron-view.is-swap, .vs-pron-row.is-new, .vs-pron-chip.is-in,
   .vs-pron.is-closing .vs-modal-dialog, .vs-pron.is-closing .vs-modal-backdrop { animation: none; }
   .vs-pron-fold, .vs-pron-row.is-leaving, .vs-pron-row.is-growing, .vs-pron-icon, .vs-pron-tabs button, .vs-pron-w, .vs-pron-letter,
-  .vs-pron-mark, .vs-pron-mark-name, .vs-pron-example-item, .vs-pron-row button, .vs-pron-save { transition: none; }
+  .vs-pron-mark, .vs-pron-mark-name, .vs-pron-example-item, .vs-pron-play, .vs-pron-row button, .vs-pron-save { transition: none; }
 }
 @media (max-width: 640px) {
   /* The sheet: most of the screen, all of what a keyboard leaves. */
@@ -2245,7 +2265,6 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron-tabs { margin-inline: 1rem; }
   .vs-pron-body { padding: .75rem 1rem 1rem; }
   .vs-pron-view { gap: .6rem; }
-  .vs-pron-help-card { margin-bottom: .85rem; }
   .vs-pron-foot { gap: .45rem; padding: .55rem 1rem calc(.8rem + env(safe-area-inset-bottom)); }
   .vs-pron-letter { width: 46px; height: 58px; font-size: 1.5rem; }
   .vs-pron-letter-word { gap: .36rem; }
@@ -2260,7 +2279,8 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   /* A mark's English name («Damma (u)») stays on one line beside the others. */
   .vs-pron-mark-name { font-size: .68rem; }
   .vs-pron-links { margin: -.6rem 0; }
-  .vs-pron-example-item { padding-inline: .45rem; gap: .4rem; }
+  .vs-pron-help-card { margin-bottom: .85rem; padding: .8rem; }
+  .vs-pron-example-row { gap: .4rem; }
   /* Closing slides the sheet back down, the way it came up. */
   .vs-pron.is-closing .vs-modal-dialog { animation: vs-pron-sheet-out .2s ease-in forwards; }
 }
@@ -2320,8 +2340,11 @@ html:not([data-theme="light"]) .vs-pron-also input { color-scheme: dark; }
   .vs-pron-total { font-size: .85rem; }
   .vs-pron-q { font-size: 1.3rem; }
   .vs-pron-help-text { font-size: 1rem; }
-  .vs-pron-help-foot, .vs-pron-list-foot, .vs-pron-save-note { font-size: .95rem; }
+  .vs-pron-help-foot { font-size: .9rem; }
+  .vs-pron-list-foot, .vs-pron-save-note { font-size: .95rem; }
   .vs-pron-example-gloss { font-size: .88rem; }
+  .vs-pron-example-word { font-size: 1.75rem; }
+  .vs-pron-play { width: 26px; height: 26px; }
   .vs-pron-mark-name { font-size: .86rem; }
   .vs-pron-mark-glyph { font-size: 1.7rem; }
   .vs-pron-also, .vs-pron-also-line, .vs-pron-limit-note, .vs-pron-field-error { font-size: 1rem; }

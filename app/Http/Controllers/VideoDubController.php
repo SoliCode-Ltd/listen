@@ -28,7 +28,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * "Dub my video": a member uploads a short video, picks Arabic (a dialect) or
  * English (an accent) and a voice, and gets it back in that dialect (App\Services\Dubbing\VideoDubber). The
- * same studio sits on its own page, in the demo and on the dashboard
+ * same studio sits on its own page and on the dashboard
  * (components/dub/studio.blade.php); all of them send here.
  *
  * A free account gets one free dub (a paid plan without dubbing none), watched

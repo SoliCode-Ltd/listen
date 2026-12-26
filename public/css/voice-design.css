@@ -1,6 +1,6 @@
 /*
- * Voice Design (components/voice-design/studio.blade.php): the dashboard's section and the
- * demo's tab. Uses the pages' colour tokens (--surface, --surface2, --line, --text, --muted,
+ * Voice Design (components/voice-design/studio.blade.php): the dashboard's section.
+ * Uses the page's colour tokens (--surface, --surface2, --line, --text, --muted,
  * --a, --b), so it follows light and dark themes, and logical properties, so Arabic mirrors it.
  * One control height, one label style and one spacing step for every field.
  */
@@ -26,6 +26,8 @@
 .vd-section-head h1 { margin: 0 0 .45rem; }
 .vd-section-head p { margin: 0; max-width: 62ch; color: var(--muted); line-height: 1.7; }
 .vd-section-meta { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* On the free plan: the free characters left for its one take. */
+.vd-free-left { margin: 0; padding: .5rem 1rem; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--a) 28%, var(--line)); background: color-mix(in oklab, var(--a) 7%, var(--surface)); color: var(--accent-text, var(--a)); font-size: .88rem; font-weight: 700; line-height: 1.5; }
 
 /* ---------- Layout ---------- */
 .vd-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 1.25rem; align-items: start; }

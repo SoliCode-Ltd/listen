@@ -9,6 +9,7 @@ use App\Services\Tts\TtsRoutingService;
 use App\Support\Api\ApiModels;
 use App\Support\Api\OpenApiSpec;
 use App\Support\Credits;
+use App\Support\Pronunciations;
 use App\Support\Transcription\TranscriptionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
@@ -400,6 +401,9 @@ class ApiReadEndpointsTest extends TestCase
         $this->assertSame([], array_values(array_filter(array_keys($this->get('/v1/openapi.json')->assertOk()->json('paths')), fn (string $path): bool => str_starts_with($path, '/transcriptions'))));
         $this->assertStringNotContainsString('/transcriptions', (string) $this->get('/v1/openapi.json')->json('info.description'));
         SiteSetting::set('transcription_audience', TranscriptionSettings::AUDIENCE_EVERYONE, TranscriptionSettings::GROUP);
+        // And until saved pronunciations are on for everyone, theirs (ApiPronunciationsTest).
+        $this->assertArrayNotHasKey('/pronunciations', $this->get('/v1/openapi.json')->assertOk()->json('paths'));
+        SiteSetting::set(Pronunciations::SETTING, Pronunciations::ON, 'tts');
 
         $response = $this->get('/v1/openapi.json')->assertOk();
 
@@ -412,9 +416,9 @@ class ApiReadEndpointsTest extends TestCase
 
         $served = collect(Route::getRoutes()->getRoutes())
             ->filter(fn ($route): bool => str_starts_with($route->uri(), 'v1/') && $route->uri() !== 'v1/openapi.json');
-        $this->assertCount(16, $served);
+        $this->assertCount(19, $served);
         foreach ($served as $route) {
-            $path = strtr(substr($route->uri(), 2), ['{voiceId}' => '{voice_id}', '{historyItemId}' => '{history_item_id}', '{transcriptionId}' => '{transcription_id}']);
+            $path = strtr(substr($route->uri(), 2), ['{voiceId}' => '{voice_id}', '{historyItemId}' => '{history_item_id}', '{transcriptionId}' => '{transcription_id}', '{pronunciationId}' => '{pronunciation_id}']);
             $method = strtolower(collect($route->methods())->reject(fn (string $m): bool => $m === 'HEAD')->first());
             $this->assertArrayHasKey($path, $spec['paths'], "{$path} is described");
             $this->assertArrayHasKey($method, $spec['paths'][$path], "{$method} {$path} is described");

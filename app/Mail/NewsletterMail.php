@@ -39,6 +39,9 @@ class NewsletterMail extends Mailable
                         'List-Unsubscribe',
                         '<'.$this->unsubscribeUrl.'>'
                     );
+                    // One-click unsubscribe (RFC 8058): the reader's mail program may post to that
+                    // same link itself, so they need not open a page (NewsletterUnsubscribeController).
+                    $message->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
                 },
             ],
         );

@@ -11,7 +11,7 @@ use Normalizer;
 /**
  * A member's pronunciations: words they write one way and want said another
  * (with Arabic vowel marks, or spelled the way it sounds). Saved in the
- * studio's (or the demo's) pronunciation panel, applied to the text of every new
+ * studio's pronunciation panel, applied to the text of every new
  * voice just before it is read: the studio, the demo, the browser extension and
  * the developer API (App\Support\SpeechText::forVoice).
  *
@@ -165,6 +165,24 @@ final class Pronunciations
     private const SUKUN = "\u{0652}";
 
     private const DAGGER_ALEF = "\u{0670}";
+
+    /**
+     * How each mark is told to the voice (soundsNote), a letter's vowel before its shadda. Only the
+     * five marks heard in the listening tests: a word's other marks are still in its spelling.
+     */
+    private const SOUNDS = [
+        "\u{064E}" => 'said with a short "a" (fatha)',
+        "\u{064F}" => 'said with a short "u" (damma)',
+        "\u{0650}" => 'said with a short "i" (kasra)',
+        self::SUKUN => 'said with no vowel (sukun)',
+        self::SHADDA => 'doubled (shadda)',
+    ];
+
+    /**
+     * Most characters of that note: the longest one heard (four words with every letter marked). A longer direction can pull the rest of the voice off its tone, so a word that does not
+     * fit is named with its marks only.
+     */
+    private const SOUNDS_MAX = 420;
 
     /** Short vowels and tanween: a case ending. */
     private const VOWELS = ["\u{064B}", "\u{064C}", "\u{064D}", "\u{064E}", "\u{064F}", "\u{0650}"];
@@ -327,13 +345,14 @@ final class Pronunciations
      *
      * @param  list<string>  $labels  the dialogue's speaker names
      * @param  (callable(string, string): bool)|null  $keepsDot  see applyEntries
+     * @param  bool  $countedAsTyped  see applyEntries
      * @return array{text: string, spoken: list<string>} spoken: what was put in the text, for the voice's direction and the dialect rewrite's lock
      */
-    public static function apply(string $text, ?int $userId, array $labels = [], ?callable $keepsDot = null): array
+    public static function apply(string $text, ?int $userId, array $labels = [], ?callable $keepsDot = null, bool $countedAsTyped = false): array
     {
         $entries = self::allowsMember($userId) ? self::forUser($userId) : collect();
 
-        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels, $keepsDot);
+        return $entries->isEmpty() ? ['text' => $text, 'spoken' => []] : self::applyEntries($text, $entries, $labels, $keepsDot, $countedAsTyped);
     }
 
     /**
@@ -342,8 +361,9 @@ final class Pronunciations
      * (the same wording as the automatic readings, Tashkeel\WordReadings::direction).
      *
      * @param  list<string>  $spoken
+     * @param  list<string>  $sounds  the member's own words among them, whose marks are also told letter by letter (soundsNote)
      */
-    public static function direction(string $text, array $spoken): string
+    public static function direction(string $text, array $spoken, array $sounds = []): string
     {
         $here = array_values(array_unique(array_filter($spoken, fn ($s): bool => is_string($s) && $s !== '' && mb_strpos($text, $s) !== false)));
         if ($here === []) {
@@ -355,9 +375,43 @@ final class Pronunciations
         // so the word is not stressed or slowed.
         return 'Pronounce '.($one ? 'this word' : 'these words').' exactly as '.($one ? 'it is' : 'they are')
             .' written, following every vowel mark and letter: «'.implode('», «', array_slice($here, 0, 20)).'», '
+            .self::soundsNote(array_values(array_intersect($here, $sounds)))
             .'even where the dialect or accent asked for would say '.($one ? 'it' : 'them').' another way. '
             .'Say '.($one ? 'it' : 'them').' at the same pace, pitch and loudness as the rest of the text, '
             .'with no stress, pause or slowing.';
+    }
+
+    /**
+     * The sound of each marked letter, in words: «سُمْك» is told that its س has a short "u" and its م no
+     * vowel. A mark alone is sometimes passed over for how the dialect would say the word. Told this way
+     * too (listening tests, 22 December 2026, one or two takes each), nothing was said worse, Egyptian
+     * was put right, and Saudi only when every letter was marked («هَتْحُلَّك», not «هتحُلك»); Qatari still
+     * said that word its own way. Heard in a single voice only: cloned and designed voices and
+     * dialogues are told as before.
+     *
+     * @param  list<string>  $words
+     */
+    private static function soundsNote(array $words): string
+    {
+        $told = [];
+        $length = 0;
+        foreach ($words as $word) {
+            preg_match_all('/(\p{L})(\p{Mn}+)/u', $word, $letters, PREG_SET_ORDER);
+            $of = [];
+            foreach ($letters as [, $letter, $marks]) {
+                $said = array_intersect_key(self::SOUNDS, array_flip(mb_str_split($marks)));
+                if ($said !== []) {
+                    $of[] = "its {$letter} is ".implode(' and ', $said);
+                }
+            }
+            $line = "in «{$word}» ".implode(', ', $of).'; ';
+            if ($of !== [] && $length + mb_strlen($line) <= self::SOUNDS_MAX) {
+                $told[] = $line;
+                $length += mb_strlen($line);
+            }
+        }
+
+        return $told === [] ? '' : 'that is, '.implode('', $told);
     }
 
     /**
@@ -366,11 +420,13 @@ final class Pronunciations
      * @param  (callable(string, string): bool)|null  $keepsDot  for the voice only (SpeechText::forVoice): given a
      *                                                           replaced word as written and the text after it, whether a full stop right after it stays
      *                                                           (smoothing reads "Dr. Lee" as "Dr Lee": a saved "Dr" must not leave "Doctor. Lee")
+     * @param  bool  $countedAsTyped  the free characters: only the typed letters are counted, so the words may
+     *                                make the voice read only a little more than those (run, the growth cap)
      * @return array{text: string, spoken: list<string>}
      */
-    public static function applyEntries(string $text, iterable $entries, array $labels = [], ?callable $keepsDot = null): array
+    public static function applyEntries(string $text, iterable $entries, array $labels = [], ?callable $keepsDot = null, bool $countedAsTyped = false): array
     {
-        $found = self::run($text, $entries, $labels);
+        $found = self::run($text, $entries, $labels, $countedAsTyped);
         if ($found === []) {
             return ['text' => $text, 'spoken' => []];
         }
@@ -423,7 +479,7 @@ final class Pronunciations
      * @param  list<string>  $labels
      * @return list<array{s: int, e: int, replace: string, output: string, joined: bool, word: string}> in text order, byte offsets
      */
-    private static function run(string $text, iterable $entries, array $labels): array
+    private static function run(string $text, iterable $entries, array $labels, bool $countedAsTyped = false): array
     {
         if (trim($text) === '' || ! mb_check_encoding($text, 'UTF-8')) {
             return [];
@@ -492,12 +548,14 @@ final class Pronunciations
         }
         usort($found, fn (array $a, array $b): int => $a['s'] <=> $b['s']);
 
-        // The growth cap (rule 11).
-        $length = mb_strlen($text);
-        $cap = max(1.5 * $length, $length + 200);
+        // The growth cap (rule 11). On the free characters it is half as much again, or up to six letters in a short
+        // text but never more than the text has itself; vowel marks add nothing to it.
+        $size = fn (string $s): int => mb_strlen($countedAsTyped ? (string) preg_replace('/\p{Mn}+/u', '', $s) : $s);
+        $length = $size($text);
+        $cap = $countedAsTyped ? $length + max(min(6, $length), $length / 2) : max(1.5 * $length, $length + 200);
         $kept = [];
         foreach ($found as $m) {
-            $grow = mb_strlen($m['replace']) - mb_strlen(substr($text, $m['s'], $m['e'] - $m['s']));
+            $grow = $size($m['replace']) - $size(substr($text, $m['s'], $m['e'] - $m['s']));
             if ($length + $grow > $cap) {
                 break;
             }

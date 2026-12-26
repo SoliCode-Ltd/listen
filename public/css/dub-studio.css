@@ -1,6 +1,6 @@
 /*
  * The dubbing studio (components/dub/studio.blade.php) and the dashboard's
- * dubbing section; the switch beside the text studio is css/studio-modes.css.
+ * dubbing section.
  * Uses the pages' colour tokens (--surface, --surface2, --line, --text,
  * --muted, --a, --b), so it follows light and dark themes, and the voice
  * studio's card and pickers (voice-studio.css).

@@ -2,11 +2,11 @@
 
 namespace App\Support;
 
-use App\Support\InApp\InApp;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Billing\PlanChanges;
 use App\Services\PlanAccessService;
+use App\Support\InApp\InApp;
 use Carbon\CarbonImmutable;
 use Throwable;
 
@@ -41,7 +41,7 @@ final class YearlyOfferBanner
      * studio and the account pages never show it.
      */
     public const ROUTES = [
-        'home', 'pricing', 'samples', 'demo.page', 'agents-landing', 'browsers-extension.page',
+        'home', 'pricing', 'samples', 'agents-landing', 'browsers-extension.page',
         'contact', 'developers', 'seo.*',
     ];
 

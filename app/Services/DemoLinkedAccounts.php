@@ -12,13 +12,13 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Accounts made on one device share one free demo, whichever window or
- * browser profile they were made in. The demo page tells the server two
+ * browser profile they were made in. The dashboard tells the server two
  * things about where it runs: its device cookie (an incognito window or
  * another browser starts without it) and a fingerprint of the device itself,
  * which an incognito window keeps: how it draws text and shapes, its graphics
  * card, its fonts, processor count, platform, time zone and kind of browser,
  * but not the window's size, the zoom or the browser's version, which change
- * by themselves (resources/views/demo.blade.php).
+ * by themselves (public/js/demo-device.js).
  *
  * Linked to a member: every account that shares a browser with them, however
  * far apart they were made; then every account that shares the device with
@@ -60,7 +60,7 @@ final class DemoLinkedAccounts
     }
 
     /**
-     * The device fingerprint the demo page sent, and whether the device is a
+     * The device fingerprint the dashboard sent, and whether the device is a
      * phone or tablet (the page says so, or the browser does).
      *
      * @return array{signal: string, touch: bool}|null

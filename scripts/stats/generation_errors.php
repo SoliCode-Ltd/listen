@@ -319,6 +319,8 @@ $needles = [
     'server_error' => 'Gemini TTS API returned a server error',
     'key_rotated' => 'Gemini TTS key hit 429, rotating',
     'premium_failed' => 'Premium voice failed; the request fails',
+    // The provider itself refused a key until its next day (not this site's own count).
+    'key_out_for_the_day' => 'Gemini key reached its daily limit',
 ];
 $sinceDay = $since->toDateString();
 
@@ -337,7 +339,7 @@ foreach ($files as $file) {
             $log['stopped_at_budget'] = true;
             break;
         }
-        if (! str_contains($line, 'Gemini TTS') && ! str_contains($line, 'Premium voice failed')) {
+        if (! str_contains($line, 'Gemini TTS') && ! str_contains($line, 'Premium voice failed') && ! str_contains($line, 'Gemini key reached')) {
             continue;
         }
         if (preg_match('/^\[(\d{4}-\d{2}-\d{2}) /', $line, $m) !== 1 || $m[1] < $sinceDay) {
