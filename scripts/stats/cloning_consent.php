@@ -84,7 +84,7 @@ $plain = function (?string $text): string {
     $text = (string) preg_replace('/"[^"]*"|\'[^\']{3,}\'|`[^`]*`/u', '…', (string) $text);
     $text = (string) preg_replace('/voices\/[\w-]+|[\w-]*\d[\w-]*/u', '#', $text);
 
-    return mb_substr(trim((string) preg_replace('/\s+/u', ' ', $text)), 0, 170);
+    return mb_substr(trim((string) preg_replace('/\s+/u', ' ', $text)), 0, 460);
 };
 
 /**
