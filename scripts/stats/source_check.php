@@ -271,6 +271,10 @@ $out['first_payments'] = [
     'from_google_ads' => $grouped($fromAds),
     'from_search' => $grouped($fromSearch),
     'paid_by_hand' => $grouped($byHand),
+    // The same first payments as the admin's own pages count them (SourceReport, which the "Your ads" boxes read).
+    'as_the_admin_pages_count_them' => class_exists(App\Services\Acquisition\SourceReport::class) && method_exists(App\Services\Acquisition\SourceReport::class, 'firstPayments')
+        ? array_map(fn (array $its): int => (int) $its['sales'], app(App\Services\Acquisition\SourceReport::class)->firstPayments($since, Carbon::now('UTC')->addMinute(), $tests))
+        : 'this site does not have that count yet',
     'with_an_ad_click_the_server_kept_itself' => $paidAdClick,
     'with_no_source_recorded' => $grouped($paidUnknown),
 ];
