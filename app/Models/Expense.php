@@ -39,6 +39,8 @@ class Expense extends Model
 
     public const SOURCE_GOOGLE_ADS = 'google_ads';
 
+    public const SOURCE_META_ADS = 'meta_ads';
+
     protected $fillable = [
         'category', 'label', 'amount_minor', 'currency', 'spent_on', 'repeats_monthly', 'ends_on',
         'source', 'reference', 'meta', 'note',

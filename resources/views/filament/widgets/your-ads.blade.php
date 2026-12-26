@@ -51,7 +51,7 @@
                             <dt class="{{ $name }}">Spent</dt>
                             <dd>
                                 @if ($network['spent'] === null)
-                                    <span class="mt-1 block text-base font-semibold text-gray-950 dark:text-white">Not typed in</span>
+                                    <span class="mt-1 block text-base font-semibold text-gray-950 dark:text-white">{{ $network['missing'] }}</span>
                                     <span class="{{ $under }}">for these days</span>
                                 @else
                                     <span class="{{ $figure }}">{{ $network['spent'] }}</span>

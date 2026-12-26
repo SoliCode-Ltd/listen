@@ -15,8 +15,9 @@ use Illuminate\Support\Carbon;
  * site itself counted from it: new members, new paying members, and what they first paid.
  *
  * - The cost is the Advertising spending kept for the network: Google Ads' arrives by itself
- *   (AdSpendFeed); another network's is typed in (the spending form's "Ad network"), for one day
- *   or for a stretch of days it is then spread evenly over.
+ *   (AdSpendFeed), and Facebook's too once a key is kept (MetaAdSpend); another network's is
+ *   typed in (the spending form's "Ad network"), for one day or for a stretch of days it is
+ *   then spread evenly over.
  * - New members and first payments are the site's own record of where each member came from
  *   (SourceReport), never the networks' counts, so the networks are measured the same way.
  *   Admins and the team's test members are left out, as on the figures page.
@@ -70,6 +71,9 @@ final class AdsAtAGlance
         }
         if ($expense->source === Expense::SOURCE_GOOGLE_ADS) {
             return Channels::GOOGLE_ADS;
+        }
+        if ($expense->source === Expense::SOURCE_META_ADS) {
+            return Channels::META_ADS;
         }
         $network = (string) ($expense->meta[self::NETWORK] ?? '');
 
@@ -137,6 +141,10 @@ final class AdsAtAGlance
         $costless = [];
         foreach (self::NETWORKS as $key) {
             $spent = $costs['by'][$key] ?? null;
+            // Facebook answers for these days itself: one with no line is a day it spent nothing.
+            if ($spent === null && $key === Channels::META_ADS && MetaAdSpend::answersFor($window['first'], $now)) {
+                $spent = [];
+            }
             $members = (int) ($signUps[$key] ?? 0);
             $sales = (int) ($firsts[$key]['sales'] ?? 0);
             if ($spent === null && $members === 0 && $sales === 0 && ! in_array($key, self::ALWAYS, true)) {
@@ -148,7 +156,9 @@ final class AdsAtAGlance
 
             $networks[] = $this->row(Channels::label($key), $currency, $cost, $members, $sales, $money, $window['days']) + [
                 'key' => $key,
-                'how' => $this->how($key, $spent !== null, $costs['by_hand'][$key] ?? false),
+                'how' => $this->how($key, $spent !== null, $costs['by_hand'][$key] ?? false, $now),
+                // What stands in the "Spent" box when there is no cost to show.
+                'missing' => $key === Channels::META_ADS && MetaAdSpend::connected() ? 'Not arriving' : 'Not typed in',
                 // Beside a cost in another currency, the same in the one the whole is added up in.
                 'about' => $currency === $home || $cost === null ? null : [
                     'spent' => self::amount($this->convert($cost, $currency, $home, $lost), $home),
@@ -156,7 +166,7 @@ final class AdsAtAGlance
                 ],
             ];
             if ($spent === null && ($members > 0 || $sales > 0)) {
-                $costless[] = Channels::label($key);
+                $costless[$key === Channels::META_ADS && MetaAdSpend::connected() ? 'stopped' : 'typed'][] = Channels::label($key);
             }
             $all['sign_ups'] += $members;
             $all['sales'] += $sales;
@@ -164,15 +174,24 @@ final class AdsAtAGlance
         }
 
         $notes = [];
-        if ($costless !== []) {
-            $notes[] = '"All ads together" is without the cost of '.implode(' and ', $costless).', which is not typed in for these days: its cost for each sale is really higher.';
+        if (isset($costless['typed'])) {
+            $notes[] = '"All ads together" is without the cost of '.implode(' and ', $costless['typed']).', which is not typed in for these days: its cost for each sale is really higher.';
+        }
+        if (isset($costless['stopped'])) {
+            $notes[] = '"All ads together" is without the cost of '.implode(' and ', $costless['stopped']).', which is not arriving for these days: its cost for each sale is really higher.';
         }
         $loose = $this->sum($costs['loose'], $home, $lost);
         if (abs($loose) >= 0.005) {
             $notes[] = '"All ads together" includes '.self::amount($loose, $home).' of advertising spending that names no ad network.';
         }
         if ($window['running']) {
-            $notes[] = 'Today is not over: Google Ads\' cost for today is what it had sent by '.$this->lastSentAt().'.';
+            $facebook = MetaAdSpend::arriving($now) ? MetaAdSpend::lastReceived() : null;
+            $notes[] = 'Today is not over: Google Ads\' cost for today is what it had sent by '.$this->lastSentAt()
+                .($facebook === null ? '' : ', and Facebook\'s what it had reported by '.Carbon::parse($facebook['at'])->setTimezone(self::ZONE)->format('H:i')).'.';
+        }
+        $zone = MetaAdSpend::coveredFrom() !== null ? MetaAdSpend::zone() : null;
+        if ($zone !== null && $zone !== self::ZONE) {
+            $notes[] = 'Facebook counts its days in its ad account\'s own time ('.$zone.'), not Cairo\'s: a day\'s cost can sit a few hours off the day here.';
         }
         if ($lost !== []) {
             $notes[] = 'Left out, because the site has no exchange rate for them: amounts in '.implode(', ', array_keys($lost)).'.';
@@ -260,8 +279,12 @@ final class AdsAtAGlance
             $latest = Expense::query()->where('category', Expense::ADS)
                 ->when($network === Channels::GOOGLE_ADS,
                     fn ($q) => $q->where('source', Expense::SOURCE_GOOGLE_ADS),
-                    fn ($q) => $q->where('source', Expense::SOURCE_MANUAL)->where('meta->'.self::NETWORK, $network))
+                    fn ($q) => $q->where(fn ($q) => $q
+                        ->where(fn ($q) => $q->where('source', Expense::SOURCE_MANUAL)->where('meta->'.self::NETWORK, $network))
+                        ->when($network === Channels::META_ADS, fn ($q) => $q->orWhere('source', Expense::SOURCE_META_ADS))))
                 ->orderByDesc('spent_on')->orderByDesc('id')->value('currency');
+            // With no line at all yet, what Facebook said its ad account is charged in.
+            $latest = is_string($latest) && $latest !== '' ? $latest : ($network === Channels::META_ADS ? MetaAdSpend::currency() : null);
             if (is_string($latest) && $latest !== '') {
                 $currency[$network] = strtoupper($latest);
             }
@@ -271,7 +294,7 @@ final class AdsAtAGlance
     }
 
     /** Where a network's cost comes from, said under its name. */
-    private function how(string $network, bool $hasCost, bool $typed): string
+    private function how(string $network, bool $hasCost, bool $typed, ?CarbonInterface $now = null): string
     {
         if ($network === Channels::GOOGLE_ADS) {
             $last = AdSpendFeed::lastReceived();
@@ -281,9 +304,16 @@ final class AdsAtAGlance
                 : 'Their cost arrives by itself, last '.Carbon::parse($last['at'])->diffForHumans().'.');
         }
 
+        // Facebook's once a key is kept: when it last answered, or that it stopped and where to see why.
+        $standing = $network === Channels::META_ADS && ! ($hasCost && $typed) ? MetaAdSpend::standing($now) : null;
+        if ($standing !== null && (MetaAdSpend::connected() || $hasCost)) {
+            return $standing;
+        }
+
         return $hasCost
             ? ($typed ? 'Its cost is typed in by hand.' : 'Its cost arrives by itself.')
-            : 'No cost typed in for these days: "Add spending", Advertising, then this network.';
+            : 'No cost typed in for these days: "Add spending", Advertising, then this network.'
+                .($network === Channels::META_ADS ? ' Or let it arrive by itself: "Automatic Facebook ads spend".' : '');
     }
 
     private function lastSentAt(): string

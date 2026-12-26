@@ -66,6 +66,9 @@ Schedule::command('listen:purchase-follow-ups')->cron('2-59/5 * * * *')->without
 Schedule::command('listen:apology-emails')->cron('4-59/5 * * * *')->withoutOverlapping(10);
 // Paid plans for ChatGPT Ads that could not be sent the moment they were paid (ChatGptAdsConversions).
 Schedule::command('listen:chatgpt-ads-send')->cron('3-59/5 * * * *')->withoutOverlapping(10);
+// Facebook and Instagram ad cost, asked of the ad account every three hours once a key is kept
+// (Billing → Spending, App\Support\Billing\MetaAdSpend). Without a key it does nothing.
+Schedule::command('listen:meta-ad-spend')->cron('21 */3 * * *')->withoutOverlapping(30);
 // Lower plans whose day has come take over (paid by hand, or by card after a plan paid by hand).
 Schedule::command('listen:plan-changes')->everyMinute()->withoutOverlapping(10);
 
