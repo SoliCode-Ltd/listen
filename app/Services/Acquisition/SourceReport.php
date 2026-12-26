@@ -57,7 +57,7 @@ final class SourceReport
 
         $this->members($from, $to)->chunkById(self::CHUNK, function (Collection $rows) use (&$totals, &$channels, &$campaigns, &$landings, &$sites): void {
             $money = $this->moneyByMember($rows->pluck('id')->all());
-            $older = $this->olderTraces($rows->whereNull('source_id'));
+            $older = $this->olderTraces($this->withNothingKept($rows));
 
             foreach ($rows as $row) {
                 $place = $this->place($row, $older);
@@ -116,7 +116,7 @@ final class SourceReport
     {
         $counts = [];
         $this->members($from, $to)->when($without !== [], fn ($q) => $q->whereNotIn('u.id', $without))->chunkById(self::CHUNK, function (Collection $rows) use (&$counts): void {
-            $older = $this->olderTraces($rows->whereNull('source_id'));
+            $older = $this->olderTraces($this->withNothingKept($rows));
             foreach ($rows as $row) {
                 $channel = $this->place($row, $older)['channel'];
                 $counts[$channel] = ($counts[$channel] ?? 0) + 1;
@@ -159,7 +159,7 @@ final class SourceReport
                 ->where(fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
                 ->get(['u.id', 'u.created_at', 'u.ads_click_id', 'ms.id as source_id', 'ms.channel', 'ms.detail', 'ms.campaign', 'ms.landing_path', 'ms.referrer_host'])
                 ->keyBy(fn ($row) => (int) $row->id);
-            $older = $this->olderTraces($payers->whereNull('source_id'));
+            $older = $this->olderTraces($this->withNothingKept($payers));
             $channelOf = $payers->map(fn ($payer) => $this->place($payer, $older)['channel']);
 
             foreach ($channelOf as $channel) {
@@ -265,8 +265,8 @@ final class SourceReport
     }
 
     /**
-     * For members without a MemberSource (they joined before it was kept): what the site kept of an ad
-     * or invite then.
+     * For members nothing was kept for when they joined (no MemberSource, or one that says so): what
+     * the site itself kept of an ad or an invite, then or later (a Google ad click mostly at checkout).
      *
      * @return array{google: array<int, true>, chatgpt: array<int, true>, invite: array<int, true>}
      */
@@ -301,6 +301,12 @@ final class SourceReport
         return $traces;
     }
 
+    /** The members nothing was kept for when they joined: no record, or a record that says so. */
+    private function withNothingKept(Collection $rows): Collection
+    {
+        return $rows->filter(fn (object $row): bool => $row->source_id === null || (string) $row->channel === Channels::UNKNOWN);
+    }
+
     /**
      * Where one member came from.
      *
@@ -309,24 +315,25 @@ final class SourceReport
      */
     private function place(object $row, array $older): array
     {
-        if ($row->source_id !== null) {
-            $channel = (string) $row->channel;
-
+        $recorded = $row->source_id !== null;
+        if ($recorded && (string) $row->channel !== Channels::UNKNOWN) {
             return [
-                'channel' => $channel,
-                'detail' => $row->detail ?? ($channel === Channels::UNKNOWN ? self::NOTHING_KEPT : null),
+                'channel' => (string) $row->channel,
+                'detail' => $row->detail,
                 'campaign' => $row->campaign,
                 'landing' => $row->landing_path,
                 'site' => $row->referrer_host,
             ];
         }
 
+        // Nothing was kept when they joined (no record, or a record that says so): what the site
+        // itself saw of them later says where they came from, a Google ad click first.
         $id = (int) $row->id;
         [$channel, $detail] = match (true) {
-            isset($older['google'][$id]) => [Channels::GOOGLE_ADS, 'Google Ads (seen at checkout)'],
+            isset($older['google'][$id]) => [Channels::GOOGLE_ADS, MemberSource::SEEN_AT_CHECKOUT],
             isset($older['chatgpt'][$id]) => [Channels::CHATGPT_ADS, 'ChatGPT Ads'],
             isset($older['invite'][$id]) => [Channels::INVITE, 'Invite link'],
-            default => [Channels::UNKNOWN, self::BEFORE],
+            default => [Channels::UNKNOWN, $recorded ? ($row->detail ?? self::NOTHING_KEPT) : self::BEFORE],
         };
 
         return ['channel' => $channel, 'detail' => $detail, 'campaign' => null, 'landing' => null, 'site' => null];
@@ -355,7 +362,7 @@ final class SourceReport
                 ->get(['u.id', 'u.created_at', 'u.ads_click_id', 'ms.id as source_id', 'ms.channel', 'ms.detail', 'ms.campaign', 'ms.landing_path', 'ms.referrer_host']));
         }
         $payers = $payers->keyBy(fn ($row) => (int) $row->id);
-        $older = $this->olderTraces($payers->whereNull('source_id'));
+        $older = $this->olderTraces($this->withNothingKept($payers));
 
         $rows = [];
         $count = 0;

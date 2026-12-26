@@ -41,6 +41,9 @@ class MemberSource extends Model
         'visits' => 'array',
     ];
 
+    /** How the admin names a member whose own record is empty but whose Google ad click the site kept later. */
+    public const SEEN_AT_CHECKOUT = 'Google Ads (seen at checkout)';
+
     private static ?bool $ready = null;
 
     public function user(): BelongsTo
@@ -102,6 +105,24 @@ class MemberSource extends Model
             'first_came_at' => $first !== null && $first->at > 0 ? Carbon::createFromTimestamp($first->at) : null,
             'visits' => $first !== null ? array_filter(['f' => $first->toArray(), 'l' => $last?->toArray()]) : null,
         ]);
+    }
+
+    /**
+     * Where the admin reads a member as coming from: their record, or, when nothing was kept for
+     * them (no record, or a record that says so), the Google ad click the site kept on their
+     * account later, which mostly happens at checkout. The reports place them the same way
+     * (SourceReport::place, SalesFiguresReport), so a list and a report never disagree.
+     *
+     * @return array{channel: string, detail: ?string}
+     */
+    public static function readFor(?self $source, ?string $adsClickId): array
+    {
+        $kept = $source !== null && $source->channel !== Channels::UNKNOWN;
+        if (! $kept && trim((string) $adsClickId) !== '') {
+            return ['channel' => Channels::GOOGLE_ADS, 'detail' => self::SEEN_AT_CHECKOUT];
+        }
+
+        return ['channel' => $source?->channel ?? Channels::UNKNOWN, 'detail' => $source?->detail];
     }
 
     public function channelLabel(): string

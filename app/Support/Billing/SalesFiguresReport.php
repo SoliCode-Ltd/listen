@@ -141,13 +141,13 @@ class SalesFiguresReport
         };
 
         // Who came from Google Ads: the site's source record says so (member_sources, kept at sign-up).
-        // An account with no record (made before the record began, or nothing could be kept) counts
-        // only where a Google click id was kept on it, which mostly happens at checkout, as the
-        // admin's own source report reads them.
+        // An account with no record (made before the record began), or whose record says nothing could
+        // be kept, counts only where a Google click id was kept on it, which mostly happens at
+        // checkout, as the admin's own source report reads them (SourceReport::place).
         $sourced = $has('member_sources');
         $clicked = "u.ads_click_id is not null and u.ads_click_id <> ''";
         $fromAd = $sourced
-            ? "case when ms.id is not null then (case when ms.channel = '".Channels::GOOGLE_ADS."' then 1 else 0 end) when ".$clicked.' then 1 else 0 end'
+            ? "case when ms.id is not null and ms.channel <> '".Channels::UNKNOWN."' then (case when ms.channel = '".Channels::GOOGLE_ADS."' then 1 else 0 end) when ".$clicked.' then 1 else 0 end'
             : 'case when '.$clicked.' then 1 else 0 end';
         $recordedOn = $sourced ? $dayOf(DB::table('member_sources')->min('created_at')) : null;
 
@@ -297,7 +297,7 @@ class SalesFiguresReport
         $p('"New" is a member\'s first kept payment ever. "Repeat" is any later one: a renewal, a plan change or extra credits (extra credits are also shown on their own, told by the payment\'s description).');
         $p('"Used" means at least one finished voice in the studio or one demo voice under the account.');
         $p('"From Google Ads" follows the site\'s own source record, kept at sign-up'.($recordedOn ? ' since '.Carbon::parse($recordedOn)->format('j M Y') : ' (nothing is recorded yet)')
-            .'. An account with no record counts only where a Google click id was kept on it, which mostly happens at checkout: so before that day this marks payers more than sign-ups.');
+            .'. An account with no record, or whose record says nothing could be kept, counts only where a Google click id was kept on it, which mostly happens at checkout: so before that day, and for those members, this marks payers more than sign-ups.');
         $p('Plan: the payment row does not hold the plan. For a card payer it is the plan of their card subscription as it stands now; for a pay-by-hand payer, the plan of that request; else the plan of their account now.');
         $ledgerLast = DB::table('payments')->max('paid_at');
         $p('Ledger: '.count($payments).' kept payments in all; the latest is from '.($ledgerLast ? Carbon::parse($ledgerLast, 'UTC')->setTimezone(self::ZONE)->format('j M Y H:i') : 'never').' Cairo time.');
