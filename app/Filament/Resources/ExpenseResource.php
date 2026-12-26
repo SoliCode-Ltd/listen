@@ -6,6 +6,8 @@ use App\Filament\Resources\ExpenseResource\Pages\CreateExpense;
 use App\Filament\Resources\ExpenseResource\Pages\EditExpense;
 use App\Filament\Resources\ExpenseResource\Pages\ListExpenses;
 use App\Models\Expense;
+use App\Support\Acquisition\Channels;
+use App\Support\Billing\AdsAtAGlance;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -23,6 +25,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * Billing → Spending: what the business paid for, so that each month's profit can
@@ -73,6 +76,13 @@ class ExpenseResource extends Resource
                     ->helperText(fn ($get): ?string => $get('category') === Expense::AI_PROVIDER
                         ? 'What the provider\'s own billing page says one month cost (the cost of what was used, not a top-up of credit). One row for each month and billing account. A month with a bill here uses it in place of the site\'s own count.'
                         : null),
+                Select::make('ad_network')
+                    ->label('Ad network')
+                    ->options(AdsAtAGlance::typedNetworks())
+                    ->placeholder('Not an ad network\'s cost')
+                    ->live()
+                    ->visible(fn ($get): bool => $get('category') === Expense::ADS)
+                    ->helperText('Choose it for what an ad network charged, so its cost shows in "Your ads" on the Spending page. Google Ads is not here: its cost arrives by itself, and typing it too would count it twice.'),
                 TextInput::make('label')
                     ->label('Name')
                     ->placeholder('What was paid for')
@@ -97,23 +107,38 @@ class ExpenseResource extends Resource
                     ->required()
                     ->helperText('Other currencies are turned into dollars at the rate the site uses for its prices today.'),
                 DatePicker::make('spent_on')
-                    ->label(fn ($get): string => $get('category') === Expense::AI_PROVIDER ? 'Any day of the month it is for' : 'Day it was paid')
+                    ->label(fn ($get): string => match (true) {
+                        $get('category') === Expense::AI_PROVIDER => 'Any day of the month it is for',
+                        self::forAnAdNetwork($get) => 'First day it covers',
+                        default => 'Day it was paid',
+                    })
                     ->default(fn (): string => now()->format('Y-m-d'))
                     ->required(),
+                DatePicker::make('ad_until')
+                    ->label('Last day it covers')
+                    ->helperText('For a cost that covers several days, such as a week of ads: "Your ads" spreads it evenly from the first day to this one. Leave empty when it is one day\'s cost. The month\'s profit counts the whole of it in the month of its first day.')
+                    ->afterOrEqual('spent_on')
+                    ->visible(fn ($get): bool => self::forAnAdNetwork($get)),
                 Toggle::make('repeats_monthly')
                     ->label('Paid again every month')
                     ->helperText('Counted on the same day of each month after, until the last day below.')
                     ->live()
-                    ->hidden(fn ($get): bool => $get('category') === Expense::AI_PROVIDER),
+                    ->hidden(fn ($get): bool => $get('category') === Expense::AI_PROVIDER || self::forAnAdNetwork($get)),
                 DatePicker::make('ends_on')
                     ->label('Last day it is paid')
                     ->helperText('Leave empty while it is still being paid.')
                     ->afterOrEqual('spent_on')
-                    ->visible(fn ($get): bool => (bool) $get('repeats_monthly') && $get('category') !== Expense::AI_PROVIDER),
+                    ->visible(fn ($get): bool => (bool) $get('repeats_monthly') && $get('category') !== Expense::AI_PROVIDER && ! self::forAnAdNetwork($get)),
                 Textarea::make('note')
                     ->maxLength(2000)
                     ->columnSpanFull(),
             ]);
+    }
+
+    /** Whether the form is being filled for what an ad network charged. */
+    private static function forAnAdNetwork(callable $get): bool
+    {
+        return $get('category') === Expense::ADS && filled($get('ad_network'));
     }
 
     /** The amount as typed, to the currency's hundredths. */
@@ -137,6 +162,7 @@ class ExpenseResource extends Resource
                     ->color('gray'),
                 TextColumn::make('label')
                     ->label('Name')
+                    ->description(fn (Expense $record): ?string => self::adLine($record))
                     ->searchable()
                     ->wrap(),
                 TextColumn::make('amount_minor')
@@ -172,6 +198,18 @@ class ExpenseResource extends Resource
                     DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /** Under a typed-in ad cost's name: its network and the days it covers. */
+    public static function adLine(Expense $expense): ?string
+    {
+        $network = AdsAtAGlance::networkOf($expense);
+        if ($network === null || $expense->isAutomatic()) {
+            return null;
+        }
+        $last = AdsAtAGlance::lastDayOf($expense);
+
+        return Channels::label($network).($last > $expense->spent_on->format('Y-m-d') ? ', up to '.Carbon::parse($last)->format('j M Y') : '');
     }
 
     public static function getPages(): array

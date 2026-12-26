@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ExpenseResource\Pages;
 
 use App\Filament\Pages\Profit;
 use App\Filament\Resources\ExpenseResource;
+use App\Filament\Widgets\YourAds;
 use App\Support\Billing\AdsConversionsLink;
 use App\Support\Billing\AdSpendFeed;
 use App\Support\Billing\GoogleCloudBilling;
@@ -35,6 +36,11 @@ class ListExpenses extends ListRecords
             : 'Advertising cost last arrived by itself '.Carbon::parse($last['at'])->diffForHumans().', up to '.Carbon::parse($last['to'])->format('j F Y').'.';
 
         return 'Everything the business pays for, so each month\'s profit can be worked out. '.$ads;
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [YourAds::class];
     }
 
     protected function getHeaderActions(): array
