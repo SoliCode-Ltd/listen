@@ -272,6 +272,62 @@ class MemberSourcesTest extends TestCase
         $this->assertStringNotContainsString((string) $searchUnpaid->email, json_encode($report));
     }
 
+    public function test_a_member_with_nothing_kept_is_read_by_the_google_ad_click_the_site_kept_later(): void
+    {
+        $from = now()->subDays(10);
+        // Nothing could be kept when they joined (the record says so), but checkout kept their Google ad click.
+        $clicked = $this->member(Channels::UNKNOWN, 'Nothing could be kept', ['country_code' => 'SA'], now()->subDays(3));
+        $clicked->forceFill(['ads_click_id' => 'gclid-kept'])->save();
+        $this->pay($clicked, 900, 'USD', now()->subDays(2));
+        // Nothing kept and no click either: still not recorded.
+        $nothing = $this->member(Channels::UNKNOWN, 'Nothing could be kept', ['country_code' => 'DE'], now()->subDays(3));
+        $this->pay($nothing, 700, 'USD', now()->subDays(2));
+        // A record that names a source is never overridden by a click kept later.
+        $searcher = $this->member(Channels::SEARCH, 'Google', [], now()->subDays(3));
+        $searcher->forceFill(['ads_click_id' => 'gclid-later'])->save();
+        $this->pay($searcher, 500, 'USD', now()->subDays(2));
+        // No record at all and a click: as before.
+        $older = User::factory()->create(['created_at' => now()->subDays(5), 'ads_click_id' => 'gclid-older']);
+
+        $report = app(SourceReport::class)->build($from, now()->addSecond());
+        $channels = collect($report['channels'])->keyBy('key');
+        $this->assertSame([2, 1], [$channels[Channels::GOOGLE_ADS]['members'], $channels[Channels::GOOGLE_ADS]['paid']]);
+        $this->assertSame(['Google Ads (seen at checkout)'], array_column($channels[Channels::GOOGLE_ADS]['details'], 'label'));
+        $this->assertSame([1, 1], [$channels[Channels::UNKNOWN]['members'], $channels[Channels::UNKNOWN]['paid']]);
+        $this->assertSame('Nothing could be kept', $channels[Channels::UNKNOWN]['details'][0]['label']);
+        $this->assertSame([1, 1], [$channels[Channels::SEARCH]['members'], $channels[Channels::SEARCH]['paid']]);
+
+        // The boxes' counts (new members, and first payments with their money) place them the same way.
+        $this->assertEquals([Channels::GOOGLE_ADS => 2, Channels::UNKNOWN => 1, Channels::SEARCH => 1], app(SourceReport::class)->signUps($from, now()->addSecond()));
+        $firsts = app(SourceReport::class)->firstPayments($from, now()->addSecond());
+        $this->assertSame([1, ['USD' => 900]], [$firsts[Channels::GOOGLE_ADS]['sales'], $firsts[Channels::GOOGLE_ADS]['money']]);
+        $this->assertSame([1, ['USD' => 700]], [$firsts[Channels::UNKNOWN]['sales'], $firsts[Channels::UNKNOWN]['money']]);
+        $this->assertSame([1, ['USD' => 500]], [$firsts[Channels::SEARCH]['sales'], $firsts[Channels::SEARCH]['money']]);
+
+        // One member's own reading, as the list and their page show it.
+        $this->assertSame(['channel' => Channels::GOOGLE_ADS, 'detail' => MemberSource::SEEN_AT_CHECKOUT], MemberSource::readFor($clicked->memberSource, $clicked->ads_click_id));
+        $this->assertSame(['channel' => Channels::GOOGLE_ADS, 'detail' => MemberSource::SEEN_AT_CHECKOUT], MemberSource::readFor(null, 'gclid-older'));
+        $this->assertSame(Channels::UNKNOWN, MemberSource::readFor($nothing->memberSource, null)['channel']);
+        $this->assertSame(Channels::UNKNOWN, MemberSource::readFor(null, '  ')['channel']);
+        $this->assertSame(['channel' => Channels::SEARCH, 'detail' => 'Google'], MemberSource::readFor($searcher->memberSource, $searcher->ads_click_id));
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ListUsers::class)
+            ->filterTable('came_from', Channels::GOOGLE_ADS)
+            ->assertCanSeeTableRecords([$clicked, $older])
+            ->assertCanNotSeeTableRecords([$nothing, $searcher])
+            ->filterTable('came_from', Channels::UNKNOWN)
+            ->assertCanSeeTableRecords([$nothing])
+            ->assertCanNotSeeTableRecords([$clicked, $older, $searcher])
+            ->filterTable('came_from', Channels::SEARCH)
+            ->assertCanSeeTableRecords([$searcher])
+            ->assertCanNotSeeTableRecords([$clicked, $nothing, $older]);
+        $this->get(UserResource::getUrl('view', ['record' => $clicked]))->assertOk()->assertSee('Google Ads · seen at checkout (nothing could be kept when they joined)');
+        $this->get(UserResource::getUrl('view', ['record' => $nothing]))->assertOk()->assertSee('Nothing could be kept (cookies blocked');
+        $this->get(UserResource::getUrl('view', ['record' => $searcher]))->assertOk()->assertSee('Search results · Google');
+    }
+
     public function test_the_dashboard_the_reports_and_the_members_list_show_the_sources(): void
     {
         $member = $this->member(Channels::AI, 'ChatGPT', ['landing_path' => '/ar/voices', 'campaign' => 'answers'], now()->subDay());

@@ -202,7 +202,7 @@ HTML;
                     ->schema([
                         Placeholder::make('source_came_from')
                             ->label('Came from (the last place before signing up)')
-                            ->content(fn (?User $record): string => self::sourceLine($record?->memberSource, false)),
+                            ->content(fn (?User $record): string => self::sourceLine($record?->memberSource, false, $record?->ads_click_id)),
                         Placeholder::make('source_first_visit')
                             ->label('First visit')
                             ->content(fn (?User $record): string => self::sourceLine($record?->memberSource, true)),
@@ -331,10 +331,16 @@ HTML;
                     ->sortable()
                     ->toggleable(),
                 // How they found the site, kept at sign-up (the dashboard's "Where members come from" counts these).
+                // A member nothing was kept for, whose Google ad click the site kept later, reads as the reports count them.
                 TextColumn::make('memberSource.channel')
                     ->label('Came from')
+                    ->getStateUsing(fn (User $record): string => MemberSource::readFor($record->memberSource, $record->ads_click_id)['channel'])
                     ->formatStateUsing(fn (?string $state) => Channels::label($state))
-                    ->description(fn (User $record): ?string => ($detail = $record->memberSource?->detail) !== null && $detail !== Channels::label($record->memberSource?->channel) ? $detail : null)
+                    ->description(function (User $record): ?string {
+                        $read = MemberSource::readFor($record->memberSource, $record->ads_click_id);
+
+                        return $read['detail'] !== null && $read['detail'] !== Channels::label($read['channel']) ? $read['detail'] : null;
+                    })
                     ->placeholder('Not recorded')
                     ->toggleable(),
                 TextColumn::make('phone_number')
@@ -430,9 +436,13 @@ HTML;
                     ->options(Channels::LABELS)
                     ->query(fn (Builder $query, array $data) => match ($data['value'] ?? null) {
                         null, '' => $query,
-                        // Not recorded: nothing kept, or joined before sources were kept.
-                        Channels::UNKNOWN => $query->where(fn (Builder $q) => $q->doesntHave('memberSource')
-                            ->orWhereHas('memberSource', fn (Builder $m) => $m->where('channel', Channels::UNKNOWN))),
+                        // Not recorded: nothing kept, or joined before sources were kept, and no Google ad click kept later either.
+                        Channels::UNKNOWN => $query->where(fn (Builder $q) => self::withNothingKept($q))
+                            ->where(fn (Builder $q) => $q->whereNull('ads_click_id')->orWhere('ads_click_id', '')),
+                        // Google Ads: the record says so, or nothing was kept and the site kept a Google ad click later (MemberSource::readFor).
+                        Channels::GOOGLE_ADS => $query->where(fn (Builder $q) => $q
+                            ->whereHas('memberSource', fn (Builder $m) => $m->where('channel', Channels::GOOGLE_ADS))
+                            ->orWhere(fn (Builder $q) => $q->where(fn (Builder $q) => self::withNothingKept($q))->whereNotNull('ads_click_id')->where('ads_click_id', '!=', ''))),
                         default => $query->whereHas('memberSource', fn (Builder $m) => $m->where('channel', $data['value'])),
                     }),
                 TernaryFilter::make('is_admin')
@@ -612,9 +622,19 @@ HTML;
         ];
     }
 
-    /** "Search results · Google, 12 Dec 2026 14:05" for the member's source (or their first visit). */
-    private static function sourceLine(?MemberSource $source, bool $first): string
+    /** Members nothing was kept for when they joined: no source record, or one that says so. */
+    private static function withNothingKept(Builder $query): Builder
     {
+        return $query->doesntHave('memberSource')->orWhereHas('memberSource', fn (Builder $m) => $m->where('channel', Channels::UNKNOWN));
+    }
+
+    /** "Search results · Google, 12 Dec 2026 14:05" for the member's source (or their first visit). */
+    private static function sourceLine(?MemberSource $source, bool $first, ?string $adsClickId = null): string
+    {
+        // Nothing kept when they joined, but a Google ad click kept on the account later: read as the reports count them.
+        if (! $first && MemberSource::readFor($source, $adsClickId)['detail'] === MemberSource::SEEN_AT_CHECKOUT) {
+            return Channels::label(Channels::GOOGLE_ADS).' · seen at checkout (nothing could be kept when they joined)';
+        }
         if ($source === null) {
             return 'Not recorded (joined before this was kept)';
         }

@@ -155,6 +155,30 @@ class SalesFiguresPageTest extends TestCase
         $this->assertStringNotContainsString('FROM GOOGLE ADS,', $text);
     }
 
+    public function test_a_record_that_says_nothing_was_kept_gives_way_to_a_click_id_kept_at_checkout(): void
+    {
+        // Nothing could be kept when they joined, but checkout kept their Google click: an ad's member, and its sale.
+        $kept = $this->member('kept', 'SA', '2026-12-05 10:00:00', 'click-s');
+        // Nothing kept at all: still not an ad's.
+        $none = $this->member('none', 'SA', '2026-12-06 10:00:00');
+        // A record that names a source is never overridden by a click kept later.
+        $searcher = $this->member('searcher', 'KW', '2026-12-06 10:00:00', 'click-later');
+        $this->cameFrom($kept, 'unknown');
+        $this->cameFrom($none, 'unknown');
+        $this->cameFrom($searcher, 'search');
+        $this->pay($kept, 'charge:k', 'card', 7500, 'SAR', '2026-12-05 11:00:00', 'Subscription creation', 'SA');
+        $this->pay($searcher, 'charge:s', 'card', 9210, 'KWD', '2026-12-06 11:00:00', 'Subscription creation', 'KW');
+
+        $lines = SalesFiguresReport::lines('2026-12-22');
+        $text = implode("\n", $lines);
+
+        $this->assertStringContainsString('3 new accounts. Of them: 1 came from Google Ads', $text);
+        // One account from an ad, and it paid; two not from an ad, one of which paid.
+        $this->assertCount(1, array_filter($lines, fn (string $line): bool => str_starts_with($line, 'FROM GOOGLE ADS, Gulf six | 1 | 0 | 0.0% | 1 | 100.0%')));
+        $this->assertCount(1, array_filter($lines, fn (string $line): bool => str_starts_with($line, 'NOT FROM GOOGLE ADS, Gulf six | 2 | 0 | 0.0% | 1 | 50.0%')));
+        $this->assertStringContainsString('or whose record says nothing could be kept, counts only where a Google click id was kept on it', $text);
+    }
+
     public function test_no_name_email_or_click_id_is_in_the_figures(): void
     {
         $this->seedSales();
