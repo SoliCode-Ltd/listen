@@ -112,14 +112,14 @@ $joined = DB::table('users as u')
     ->where('u.created_at', '>=', $since)
     ->where(fn ($q) => $q->where('u.is_admin', false)->orWhereNull('u.is_admin'))
     ->when($tests !== [], fn ($q) => $q->whereNotIn('u.id', $tests))
-    ->get(['u.created_at', 'u.country_code', 'u.ads_click_id', 'u.google_id', 'u.apple_id', 'u.auth_provider', 'u.email_verified_at', 'm.signed_up_in', 'm.channel', 'm.first_channel', 'm.campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
+    ->get(['u.id', 'u.created_at', 'u.country_code', 'u.ads_click_id', 'u.google_id', 'u.apple_id', 'u.auth_provider', 'u.email_verified_at', 'm.signed_up_in', 'm.channel', 'm.first_channel', 'm.campaign', 'm.referrer_host', 'm.landing_path', 'm.visits']);
 /** How a member made their account: where (website or an app) and with what. */
 $way = fn (object $member): string => ((string) ($member->signed_up_in ?? '') ?: 'no record').', '.match (true) {
     trim((string) $member->apple_id) !== '' => 'with Apple',
     trim((string) $member->google_id) !== '' => 'with Google',
     default => 'with '.((string) ($member->auth_provider ?? '') ?: 'email'),
 };
-$ways = $unknownWays = $unknownDays = $allDays = $emailAccounts = [];
+$ways = $unknownWays = $unknownDays = $allDays = $emailAccounts = $emailIds = [];
 
 $consent = defined(App\Support\Countries::class.'::ADS_CONSENT_REQUIRED') ? array_map('strtoupper', App\Support\Countries::ADS_CONSENT_REQUIRED) : [];
 /** Why nothing could be kept for a member, as far as their country says. */
@@ -144,7 +144,9 @@ foreach ($joined as $member) {
         $count($allDays, (string) $day($member->created_at));
         // An account made with an email and a password: whether its address was ever confirmed, by whether a source was kept.
         if (trim((string) $member->apple_id) === '' && trim((string) $member->google_id) === '') {
-            $count($emailAccounts, (in_array($channel, ['unknown', 'no record'], true) ? 'no source kept' : 'source kept').', address '.($member->email_verified_at !== null ? 'confirmed' : 'never confirmed'));
+            $kind = (in_array($channel, ['unknown', 'no record'], true) ? 'no source kept' : 'source kept').', address '.($member->email_verified_at !== null ? 'confirmed' : 'never confirmed');
+            $count($emailAccounts, $kind);
+            $emailIds[$kind][] = (int) $member->id;
         }
         if (in_array($channel, ['unknown', 'no record'], true)) {
             $count($unknownWays, $way($member));
@@ -172,6 +174,15 @@ foreach ($joined as $member) {
         }
     }
 }
+// Whether those email accounts ever made a voice (a studio voice, or a free one), as counts.
+$emailVoices = [];
+foreach ($emailIds as $kind => $ids) {
+    $made = DB::table('audio_generations')->where('status', 'done')->whereIn('user_id', $ids)->distinct()->pluck('user_id')->all();
+    if (Schema::hasTable('demo_voice_generations') && Schema::hasColumn('demo_voice_generations', 'user_id')) {
+        $made = array_unique(array_merge($made, DB::table('demo_voice_generations')->whereIn('user_id', $ids)->distinct()->pluck('user_id')->all()));
+    }
+    $emailVoices[$kind] = count($made).' of '.count($ids).' ever made a voice';
+}
 arsort($bySource);
 arsort($moved);
 $out['new_members'] = [
@@ -188,7 +199,7 @@ $out['new_members'] = [
     'counted_as_google_ads' => ['sites_the_click_came_from' => $top($adsSites, 8)],
     'with_an_ad_click_the_server_kept_itself' => $adClickKept,
     'with_no_source_recorded' => ['why' => $unknownWhy, 'by_week_joined' => $unknownByWeek],
-    'where_a_source_may_be_kept' => ['accounts_by_how_they_were_made' => $ways, 'of_them_with_no_source' => $unknownWays, 'made_with_an_email_and_password' => $emailAccounts,
+    'where_a_source_may_be_kept' => ['accounts_by_how_they_were_made' => $ways, 'of_them_with_no_source' => $unknownWays, 'made_with_an_email_and_password' => $emailAccounts, 'of_them_who_made_a_voice' => $emailVoices,
         'by_day' => array_map(fn (string $d): string => ($unknownDays[$d] ?? 0).' of '.$allDays[$d], array_combine(array_keys($allDays), array_keys($allDays)))],
     'google_ads_sign_ups_from_egypt' => $grouped($egypt),
 ];
