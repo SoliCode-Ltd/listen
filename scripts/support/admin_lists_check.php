@@ -17,6 +17,8 @@
  *      added up on this site's database, with the time that took.
  *      And Billing → Sign-up and sales figures, opened for today and for an
  *      earlier day: whether it opens and how long it took, never its figures.
+ *      And Billing → Spending with its "Your ads" boxes, worked out for each
+ *      period: whether they open and how long each took, never their figures.
  *
  * On a site that does not have the new lists yet (before the deploy), it prints
  * what the site's payments and usage look like (counts, methods, currencies)
@@ -490,6 +492,26 @@ if (class_exists(App\Filament\Pages\SalesFigures::class)) {
     $open('/admin/sales-figures?to='.now()->subDays(20)->toDateString(), [200], '== Checks ==');
 } else {
     echo "  --    this site does not have the Sign-up and sales figures page yet\n";
+}
+
+echo "\n== Spending page, \"Your ads\" ==\n";
+if (class_exists(App\Support\Billing\AdsAtAGlance::class)) {
+    // The page and its boxes add their figures up as they open: status, size and time only are printed here, never a figure.
+    $open('/admin/spending', [200], 'Add spending');
+    // Each period's boxes, worked out on this site's own data: the time each took and how many rows and notes it has.
+    foreach (array_keys(App\Support\Billing\AdsAtAGlance::PERIODS) as $period) {
+        try {
+            [$figures, $ms] = $timed(fn () => app(App\Support\Billing\AdsAtAGlance::class)->figures($period));
+            $whole = isset($figures['all']['spent'], $figures['all']['sign_ups'], $figures['all']['sales']) && count($figures['networks']) >= 2;
+            printf("  %-4s  %-62s %d ms, %d network(s), %d note(s)\n", $whole ? 'ok' : 'FAIL', 'the boxes for "'.$period.'"', $ms, count($figures['networks']), count($figures['notes']));
+            $failed += $whole ? 0 : 1;
+        } catch (Throwable $e) {
+            $failed++;
+            printf("  FAIL  the boxes for \"%s\": %s: %s\n", $period, get_class($e), mb_substr($e->getMessage(), 0, 300));
+        }
+    }
+} else {
+    echo "  --    this site does not have the \"Your ads\" boxes yet\n";
 }
 
 echo "\n== Never email page ==\n";
